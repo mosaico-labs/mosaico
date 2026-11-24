@@ -794,18 +794,10 @@ impl HandleWriter {
 #[cfg(test)]
 mod tests {
     use mosaicod_core::{self as core, types::NotificationType};
-    use mosaicod_query as query;
 
     use super::*;
+    use crate::testing::test_context;
     use crate::{sequence, session};
-
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
-        let database = db::testing::Database::new(pool);
-        let store = store::testing::Store::new_random_on_tmp().unwrap();
-        let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
-
-        Context::new((*store).clone(), (*database).clone(), ts_gw)
-    }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
@@ -1063,24 +1055,6 @@ mod tests {
         assert_eq!(topics[0].time_window.row_count, 0);
     }
 
-    /// Like [`test_context`], but also returns the temporary store, which must be kept alive
-    /// by the test, so the test can manipulate the data files on disk.
-    fn test_context_with_store(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) -> (Context, store::testing::Store) {
-        // Chunk encoding reads the daemon parameters.
-        mosaicod_config::testing::load();
-
-        let database = db::testing::Database::new(pool);
-        let store = store::testing::Store::new_random_on_tmp().unwrap();
-        let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
-
-        (
-            Context::new((*store).clone(), (*database).clone(), ts_gw),
-            store,
-        )
-    }
-
     fn test_schema() -> SchemaRef {
         Arc::new(arrow::datatypes::Schema::new(vec![
             arrow::datatypes::Field::new(
@@ -1185,7 +1159,7 @@ mod tests {
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_stores_range_of_written_data(pool: sqlx::Pool<db::DatabaseType>) {
-        let (context, _store) = test_context_with_store(pool);
+        let context = test_context(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
         // Samples are not sorted within a chunk: the range is min..max, not first..last row.
         write_chunk(&context, &mut writer, &uuid, &[20, 10, 30]).await;
@@ -1201,7 +1175,7 @@ mod tests {
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_without_chunks_stores_no_range(pool: sqlx::Pool<db::DatabaseType>) {
-        let (context, _store) = test_context_with_store(pool);
+        let context = test_context(pool);
         let (locator, _, writer) = create_topic_writer(&context).await;
 
         // Only empty batches sent: no chunk is written nor recorded.
@@ -1216,13 +1190,13 @@ mod tests {
     async fn topic_finalize_range_covers_chunk_missing_in_store(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
-        let (context, store) = test_context_with_store(pool);
+        let context = test_context(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
         write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
         let newest = write_chunk(&context, &mut writer, &uuid, &[40, 50]).await;
 
         // The newest chunk is recorded in the database but its file is not visible in the store.
-        std::fs::remove_file(store.root.join(&newest)).unwrap();
+        std::fs::remove_file(context.store_root().join(&newest)).unwrap();
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
         assert_eq!(
@@ -1236,7 +1210,7 @@ mod tests {
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_fails_after_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
-        let (context, _store) = test_context_with_store(pool);
+        let context = test_context(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
         write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
 
@@ -1276,13 +1250,17 @@ mod tests {
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_does_not_read_store(pool: sqlx::Pool<db::DatabaseType>) {
-        let (context, store) = test_context_with_store(pool);
+        let context = test_context(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
         let missing = write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
         let unreadable = write_chunk(&context, &mut writer, &uuid, &[40, 50]).await;
 
-        std::fs::remove_file(store.root.join(&missing)).unwrap();
-        std::fs::write(store.root.join(&unreadable), b"not a parquet file").unwrap();
+        std::fs::remove_file(context.store_root().join(&missing)).unwrap();
+        std::fs::write(
+            context.store_root().join(&unreadable),
+            b"not a parquet file",
+        )
+        .unwrap();
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
         assert_eq!(
