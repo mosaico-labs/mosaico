@@ -33,6 +33,8 @@ dependencies = [
     # protobuf < 5.27 fails to import on Python 3.14
     "protobuf>=4.25.0; python_version < '3.14'",
     "protobuf>=5.27.0; python_version >= '3.14'",
+    # mosaicolabs.profiles writes TOML; tomllib only reads
+    "tomli-w>=1.0.0,<2.0.0",
 ]
 
 [project.optional-dependencies]
