@@ -77,6 +77,16 @@ impl core::error::PublicError for Error {
         match self {
             Error::MissingDbData(msg) => core::Error::internal(Some(msg.clone())),
             Self::Query(e) => e.error(),
+            Self::MigrationsPending(_) => core::Error::migrations_pending(format!(
+                "{self}, run `mosaicod migrate apply` to apply them"
+            )),
+            Self::MigrationsUnknown(v) => core::Error::migrations_out_of_sync(format!(
+                "the database is newer than this mosaicod version (unknown migrations: {})",
+                join(v)
+            )),
+            Self::MigrationsModified(_) | Self::MigrationsFailed(_) => {
+                core::Error::migrations_out_of_sync(self.to_string())
+            }
             _ => core::Error::internal(None),
         }
     }
