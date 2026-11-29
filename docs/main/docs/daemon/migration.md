@@ -9,7 +9,7 @@ import CollapsibleSection from '@site/src/components/CollapsibleSection';
 
 This page collects the steps required to upgrade `mosaicod` from one version to the next. Each section covers a single upgrade path; if you are skipping versions, apply the sections in order.
 
-Database schema migrations are applied automatically when `mosaicod` starts. Each migration runs inside its own transaction: if it fails, its changes are rolled back, your data is left untouched and `mosaicod` refuses to start. Migrations are not reversible, so **back up your database before upgrading** if you want to be able to roll back to a previous version.
+Database schema migrations are applied with [`mosaicod migrate apply`](cli.md#mosaicod-migrate): after upgrading, run it before starting `mosaicod`, which refuses to start while migrations are pending. Use `mosaicod migrate status` to see the pending migrations and `mosaicod migrate show` to review their SQL first. On PostgreSQL each migration runs inside its own transaction: if it fails, its changes are rolled back and the migrations before it stay applied. Migrations are not reversible, so **back up your database before upgrading** if you want to be able to roll back to a previous version.
 
 <CollapsibleSection>
 
