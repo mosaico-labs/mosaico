@@ -4,41 +4,10 @@
 use std::collections::BTreeMap;
 
 use mosaicod_core::error::PublicResult as Result;
+use mosaicod_core::types::{MigrationScript, MigrationState, MigrationStatus};
 use mosaicod_db as db;
 
 use crate::{Context, Error};
-
-/// A migration embedded in the binary.
-#[derive(Debug, Clone)]
-pub struct MigrationScript {
-    pub version: i64,
-    pub description: String,
-    pub sql: String,
-}
-
-/// How a migration compares between the binary and the database.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MigrationState {
-    /// Applied, and identical to the one embedded in the binary.
-    Applied,
-    /// Embedded in the binary, not applied yet.
-    Pending,
-    /// Applied, but not embedded in the binary: the database is newer than the binary.
-    Unknown,
-    /// Applied, but different from the one embedded in the binary.
-    Modified,
-    /// Started but never completed.
-    Failed,
-}
-
-/// The state of a single migration, see [`MigrationState`].
-#[derive(Debug, Clone)]
-pub struct MigrationStatus {
-    pub version: i64,
-    /// `None` for a migration unknown to the binary.
-    pub description: Option<String>,
-    pub state: MigrationState,
-}
 
 /// Returns every migration, embedded or applied, in version order.
 pub async fn status(context: &Context) -> Result<Vec<MigrationStatus>> {
@@ -85,6 +54,12 @@ pub async fn check(context: &Context) -> Result<()> {
 
 /// Applies the pending migrations in version order, and returns them. Stops at the first
 /// failure: the migrations applied before it stay applied.
+///
+/// # Failures
+///
+/// With the `postgres` feature, after a failure a connection of the database of `context`
+/// keeps the migration lock (see [`db::migration_apply`]): the database must be dropped, or
+/// the process ended, to release it.
 pub async fn apply(context: &Context) -> Result<Vec<MigrationScript>> {
     let pending = pending(context).await?;
     let mut cx = context.db.connection();
@@ -94,12 +69,6 @@ pub async fn apply(context: &Context) -> Result<Vec<MigrationScript>> {
 
 /// Compares the migrations embedded in the binary with the ones applied to the database,
 /// and returns one [`MigrationStatus`] for each of them, in version order.
-///
-/// An embedded migration is [`MigrationState::Failed`] if it is dirty,
-/// [`MigrationState::Pending`] if it is not applied, [`MigrationState::Modified`] if the
-/// checksums differ, and [`MigrationState::Applied`] otherwise. An applied migration that
-/// is not embedded is [`MigrationState::Unknown`], or [`MigrationState::Failed`] if it is
-/// dirty.
 fn compare(
     embedded: &[db::MigrationRecord],
     applied: &[db::AppliedMigrationRecord],
