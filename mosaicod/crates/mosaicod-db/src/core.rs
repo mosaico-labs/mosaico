@@ -78,6 +78,13 @@ pub struct Cx<'a> {
     inner: &'a Pool<DatabaseType>,
 }
 
+impl<'a> Cx<'a> {
+    /// The pool behind the connection, for the APIs of sqlx that need one.
+    pub(crate) fn pool(&self) -> &'a Pool<DatabaseType> {
+        self.inner
+    }
+}
+
 impl AsExec for Cx<'_> {}
 
 impl Sealed for Cx<'_> {
@@ -112,6 +119,16 @@ impl Database {
         let database = Self::connect(config).await?;
         database.migrate().await?;
         Ok(database)
+    }
+
+    /// Connects to the database and **applies pending migrations**.
+    pub async fn connect_and_migrate(config: &Config) -> Result<Self, Error> {
+        let db = Self::connect(config).await?;
+
+        debug!("running migrations");
+        sqlx::migrate!().run(&db.pool).await?;
+
+        Ok(db)
     }
 
     /// Connects to the database, without running the migrations. A failure that

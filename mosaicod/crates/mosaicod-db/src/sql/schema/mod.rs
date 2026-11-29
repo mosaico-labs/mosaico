@@ -32,3 +32,6 @@ pub use instance_registry_record::*;
 
 mod hook_record;
 pub use hook_record::*;
+
+mod migration_record;
+pub use migration_record::*;
