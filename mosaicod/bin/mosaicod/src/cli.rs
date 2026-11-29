@@ -235,12 +235,10 @@ mod tests {
 
     #[test]
     fn migrate_subcommands() {
-        let cli = parse(&["migrate", "apply", "--dry-run"]);
+        let cli = parse(&["migrate", "apply"]);
         assert!(matches!(
             cli.cmd,
-            Commands::Utility(UtilityCommands::Migrate(command::Migrate::Apply {
-                dry_run: true
-            }))
+            Commands::Utility(UtilityCommands::Migrate(command::Migrate::Apply))
         ));
 
         let cli = parse(&["migrate", "status"]);

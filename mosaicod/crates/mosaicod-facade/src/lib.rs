@@ -34,5 +34,7 @@ pub mod auth;
 
 pub mod hook;
 
+pub mod migration;
+
 mod context;
 pub use context::Context;

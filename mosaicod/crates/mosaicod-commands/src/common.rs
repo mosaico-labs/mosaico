@@ -25,7 +25,7 @@ pub fn startup_time() -> &'static std::time::Instant {
 
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {
     let database = rt.block_on(async {
-        let database = db::Database::try_new(config).await?;
+        let database = db::Database::connect_and_migrate(config).await?;
         Ok::<db::Database, mosaicod_core::error::BoxPublicError>(database)
     })?;
 
