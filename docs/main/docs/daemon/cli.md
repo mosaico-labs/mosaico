@@ -125,6 +125,53 @@ Include dead instances and full timestamps:
 mosaicod ps --all --verbose
 ```
 
+## mosaicod migrate
+
+Manage the database migrations. `mosaicod` doesn't apply migrations when it starts: after installing or upgrading it, run `mosaicod migrate apply` before starting any other command.
+
+### apply
+
+Apply the pending migrations, in version order. It stops at the first migration that fails: the migrations applied before it stay applied.
+
+```bash
+mosaicod migrate apply
+```
+
+### status
+
+List every migration, embedded in `mosaicod` or applied to the database, with its status:
+
+| Status | Description |
+| :--- | :--- |
+| `applied` | Applied to the database. |
+| `pending` | Not applied yet: run `mosaicod migrate apply`. |
+| `unknown` | Applied to the database but unknown to this `mosaicod` version: the database is newer than `mosaicod`. |
+| `modified` | Applied to the database, but different from the one in this `mosaicod` version. |
+| `failed` | Started but never completed. |
+
+```bash
+mosaicod migrate status
+```
+
+It exits with a non-zero code if the database is not up to date, see [exit codes](#exit-codes).
+
+### show
+
+Print the SQL of the pending migrations, without applying them. Only SQL is printed on the standard output, so it can be saved to a file and reviewed before running `mosaicod migrate apply`.
+
+```bash
+mosaicod migrate show > pending.sql
+```
+
+### Exit codes
+
+Every command checks the database migrations right after connecting, and fails with a dedicated exit code if the database doesn't match `mosaicod`:
+
+| Exit code | Description |
+| :--- | :--- |
+| `3` | There are pending migrations: run `mosaicod migrate apply`. |
+| `4` | The database doesn't match this `mosaicod` version: it has `unknown`, `modified` or `failed` migrations. |
+
 ## mosaicod api-key
 
 Manage API keys.
