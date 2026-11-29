@@ -106,16 +106,6 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to the database and **applies pending migrations**.
-    pub async fn connect_and_migrate(config: &Config) -> Result<Self, Error> {
-        let db = Self::connect(config).await?;
-
-        debug!("running migrations");
-        sqlx::migrate!().run(&db.pool).await?;
-
-        Ok(db)
-    }
-
     /// Connects to the database, without applying any migration.
     pub async fn connect(config: &Config) -> Result<Self, Error> {
         debug!("creating database connection pool");

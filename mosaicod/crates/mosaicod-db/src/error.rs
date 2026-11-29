@@ -121,6 +121,7 @@ impl core::error::PublicError for Error {
             Self::NotFound => core::Error::not_found(String::new()),
             Self::AlreadyExists => core::Error::already_exists(String::new()),
             Self::QueryError(e) => e.error(),
+            Self::MigrationExecution { .. } => core::Error::internal(Some(self.to_string())),
             _ => core::Error::internal(Some("database failure".to_owned())),
         }
     }

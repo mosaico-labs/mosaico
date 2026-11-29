@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 use mosaicod_config::{self as config, default};
 use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_db as db;
+use mosaicod_facade as facade;
 use mosaicod_store as store;
 
 /// Stores startup time.
@@ -23,13 +24,14 @@ pub fn startup_time() -> &'static std::time::Instant {
     )
 }
 
+/// Connects to the database and checks that its migrations match the binary. It doesn't
+/// apply any migration: that is `mosaicod migrate apply`.
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {
-    let database = rt.block_on(async {
-        let database = db::Database::connect_and_migrate(config).await?;
-        Ok::<db::Database, mosaicod_core::error::BoxPublicError>(database)
-    })?;
-
-    Ok(database)
+    rt.block_on(async {
+        let database = db::Database::connect(config).await?;
+        facade::migration::check(&database).await?;
+        Ok(database)
+    })
 }
 
 pub fn init_runtime() -> Result<tokio::runtime::Runtime> {

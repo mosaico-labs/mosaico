@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::time::Instant;
 
 use clap::Subcommand;
 use colored::{ColoredString, Colorize};
@@ -6,7 +6,6 @@ use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
-use mosaicod_query as query;
 
 use crate::print::{TableRow, print_table};
 use crate::{Context, Execute, common};
@@ -26,58 +25,83 @@ pub enum Migrate {
 
 impl Execute for Migrate {
     fn execute(self, _ctx: &Context) -> Result<()> {
+        let rt = common::init_runtime()?;
+        let config = db_config()?;
+
+        // Opened without checking the migrations: these commands are the ones that fix them.
+        let db = rt.block_on(db::Database::connect(&config))?;
+
         match self {
-            Self::Apply => apply(),
-            Self::Status => status(),
-            Self::Show => show(),
+            Self::Apply => rt.block_on(apply(&db, &config)),
+            Self::Status => rt.block_on(status(&db)),
+            Self::Show => rt.block_on(show(&db)),
         }
     }
 }
 
-fn apply() -> Result<()> {
-    Err(core::Error::unimplemented().into())
+async fn apply(db: &db::Database, config: &db::Config) -> Result<()> {
+    let start = Instant::now();
+
+    let pending = facade::migration::pending(db).await?;
+    if pending.is_empty() {
+        println!("Nothing to apply, the database is up to date.");
+        return Ok(());
+    }
+
+    println!(
+        "Applying {} migrations to {}\n",
+        pending.len(),
+        config.db_url.to_string().yellow()
+    );
+
+    let applied = facade::migration::apply(db).await?;
+
+    print_table(&applied, "");
+    println!(
+        "\nApplied {} migrations in {} ms.",
+        applied.len(),
+        start.elapsed().as_millis()
+    );
+
+    Ok(())
 }
 
-fn status() -> Result<()> {
-    let rt = common::init_runtime()?;
-    let context = context(&rt)?;
-
-    let status = rt.block_on(facade::migration::status(&context))?;
+async fn status(db: &db::Database) -> Result<()> {
+    let status = facade::migration::status(db).await?;
 
     print_table(&status, "No migrations.");
     println!();
 
-    let count = |state| status.iter().filter(|s| s.state == state).count();
-    let out_of_sync = count(types::MigrationState::Unknown)
-        + count(types::MigrationState::Modified)
-        + count(types::MigrationState::Failed);
-    let pending = count(types::MigrationState::Pending);
+    facade::migration::verify(&status)?;
 
-    // TODO: exit with a dedicated code when the database is not up to date.
-    if out_of_sync > 0 {
-        println!(
-            "{}",
-            "The database doesn't match this mosaicod version.".red()
-        );
-    } else if pending > 0 {
-        println!("{pending} pending migrations.");
-    } else {
-        println!("The database is up to date.");
+    println!("The database is up to date.");
+    Ok(())
+}
+
+/// Prints only SQL on stdout, so that it can be saved to a file or piped to a client.
+async fn show(db: &db::Database) -> Result<()> {
+    let pending = facade::migration::pending(db).await?;
+
+    if pending.is_empty() {
+        eprintln!("No pending migrations.");
+        return Ok(());
+    }
+
+    for (i, migration) in pending.iter().enumerate() {
+        if i > 0 {
+            println!();
+        }
+        println!("-- {} {}", migration.version, migration.description);
+        println!("{}", migration.sql.trim_end());
     }
 
     Ok(())
 }
 
-fn show() -> Result<()> {
-    Err(core::Error::unimplemented().into())
-}
-
-/// The facade context of the migrate commands. The database is opened without applying
-/// any migration.
-fn context(rt: &tokio::runtime::Runtime) -> Result<facade::Context> {
+fn db_config() -> Result<db::Config> {
     let params = default::params();
 
-    let db_config = db::Config {
+    Ok(db::Config {
         db_url: params.db_url.value.parse().map_err(|_| {
             core::Error::invalid_configuration(
                 params.db_url.env.clone(),
@@ -88,13 +112,7 @@ fn context(rt: &tokio::runtime::Runtime) -> Result<facade::Context> {
         password: params.db_password.value.clone(),
         // Here we are using only one connection since it's a CLI command
         max_connections: 1,
-    };
-
-    let db = rt.block_on(db::Database::connect(&db_config))?;
-    let store = common::init_store()?;
-    let ts_gw = Arc::new(query::TimeseriesEngine::try_new(store.clone(), 0)?);
-
-    Ok(facade::Context::new(store, db, ts_gw))
+    })
 }
 
 impl TableRow for types::MigrationStatus {
@@ -116,6 +134,19 @@ impl TableRow for types::MigrationStatus {
             self.version.to_string().normal(),
             self.description.as_deref().unwrap_or("-").normal(),
             state,
+        ]
+    }
+}
+
+impl TableRow for types::MigrationScript {
+    fn headers() -> &'static [&'static str] {
+        &["VERSION", "DESCRIPTION"]
+    }
+
+    fn cells(&self) -> Vec<ColoredString> {
+        vec![
+            self.version.to_string().normal(),
+            self.description.as_str().normal(),
         ]
     }
 }

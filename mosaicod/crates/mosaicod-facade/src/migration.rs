@@ -1,5 +1,8 @@
 //! Database migrations: how the migrations embedded in the binary compare with the ones
 //! applied to the database, and applying the pending ones.
+//!
+//! These functions take the database instead of a [`crate::Context`]: commands check the
+//! migrations right after connecting, before they build anything else.
 
 use std::collections::BTreeMap;
 
@@ -7,11 +10,11 @@ use mosaicod_core::error::PublicResult as Result;
 use mosaicod_core::types::{MigrationScript, MigrationState, MigrationStatus};
 use mosaicod_db as db;
 
-use crate::{Context, Error};
+use crate::Error;
 
 /// Returns every migration, embedded or applied, in version order.
-pub async fn status(context: &Context) -> Result<Vec<MigrationStatus>> {
-    let mut cx = context.db.connection();
+pub async fn status(db: &db::Database) -> Result<Vec<MigrationStatus>> {
+    let mut cx = db.connection();
     let applied = db::migration_applied(&mut cx).await?;
     Ok(compare(&db::migration_embedded(), &applied))
 }
@@ -19,8 +22,8 @@ pub async fn status(context: &Context) -> Result<Vec<MigrationStatus>> {
 /// Returns the migrations embedded in the binary and not applied yet, in version order.
 ///
 /// Fails if a migration is failed, modified or unknown to the binary.
-pub async fn pending(context: &Context) -> Result<Vec<MigrationScript>> {
-    let status = status(context).await?;
+pub async fn pending(db: &db::Database) -> Result<Vec<MigrationScript>> {
+    let status = status(db).await?;
 
     in_sync(&status)?;
 
@@ -39,12 +42,16 @@ pub async fn pending(context: &Context) -> Result<Vec<MigrationScript>> {
 
 /// Checks that the database schema matches the binary: no pending, unknown, modified or
 /// failed migrations.
-pub async fn check(context: &Context) -> Result<()> {
-    let status = status(context).await?;
+pub async fn check(db: &db::Database) -> Result<()> {
+    verify(&status(db).await?)
+}
 
-    in_sync(&status)?;
+/// Fails if `status`, as returned by [`status`], has pending, unknown, modified or failed
+/// migrations.
+pub fn verify(status: &[MigrationStatus]) -> Result<()> {
+    in_sync(status)?;
 
-    let pending = versions(&status, MigrationState::Pending);
+    let pending = versions(status, MigrationState::Pending);
     if !pending.is_empty() {
         Err(Error::MigrationsPending(pending))?;
     }
@@ -57,12 +64,12 @@ pub async fn check(context: &Context) -> Result<()> {
 ///
 /// # Failures
 ///
-/// With the `postgres` feature, after a failure a connection of the database of `context`
-/// keeps the migration lock (see [`db::migration_apply`]): the database must be dropped, or
-/// the process ended, to release it.
-pub async fn apply(context: &Context) -> Result<Vec<MigrationScript>> {
-    let pending = pending(context).await?;
-    let mut cx = context.db.connection();
+/// With the `postgres` feature, after a failure a connection of `db` keeps the migration lock
+/// (see [`db::migration_apply`]): the database must be dropped, or the process ended, to
+/// release it.
+pub async fn apply(db: &db::Database) -> Result<Vec<MigrationScript>> {
+    let pending = pending(db).await?;
+    let mut cx = db.connection();
     db::migration_apply(&mut cx).await?;
     Ok(pending)
 }
@@ -143,22 +150,10 @@ fn versions(status: &[MigrationStatus], state: MigrationState) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::sync::Arc;
-
-    use mosaicod_query as query;
-    use mosaicod_store as store;
 
     use super::*;
 
     const FUTURE_VERSION: i64 = 99991231000000;
-
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
-        let database = db::testing::Database::new(pool);
-        let store = store::testing::Store::new_random_on_tmp().unwrap();
-        let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
-
-        Context::new((*store).clone(), (*database).clone(), ts_gw)
-    }
 
     fn count(status: &[MigrationStatus], state: MigrationState) -> usize {
         versions(status, state).len()
@@ -192,29 +187,29 @@ mod tests {
 
     #[sqlx::test(migrations = false)]
     async fn apply_on_an_empty_database(pool: sqlx::PgPool) {
-        let context = test_context(pool);
+        let db = db::testing::Database::new(pool);
         let total = db::migration_embedded().len();
 
-        let status = status(&context).await.unwrap();
+        let status = status(&db).await.unwrap();
         assert_eq!(count(&status, MigrationState::Pending), total);
-        assert!(is_error(check(&context).await, "MigrationsPending"));
+        assert!(is_error(check(&db).await, "MigrationsPending"));
 
-        assert_eq!(apply(&context).await.unwrap().len(), total);
+        assert_eq!(apply(&db).await.unwrap().len(), total);
 
-        let status = super::status(&context).await.unwrap();
+        let status = super::status(&db).await.unwrap();
         assert_eq!(count(&status, MigrationState::Applied), total);
-        check(&context).await.unwrap();
-        assert!(pending(&context).await.unwrap().is_empty());
+        check(&db).await.unwrap();
+        assert!(pending(&db).await.unwrap().is_empty());
     }
 
     #[sqlx::test(migrations = false)]
     async fn unknown_migration_blocks_apply(pool: sqlx::PgPool) {
         future_migrator().await.run(&pool).await.unwrap();
-        let context = test_context(pool);
+        let db = db::testing::Database::new(pool);
 
-        let status = status(&context).await.unwrap();
+        let status = status(&db).await.unwrap();
         assert_eq!(count(&status, MigrationState::Unknown), 1);
-        assert!(is_error(check(&context).await, "MigrationsUnknown"));
-        assert!(is_error(apply(&context).await, "MigrationsUnknown"));
+        assert!(is_error(check(&db).await, "MigrationsUnknown"));
+        assert!(is_error(apply(&db).await, "MigrationsUnknown"));
     }
 }

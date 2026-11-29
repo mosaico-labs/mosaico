@@ -266,6 +266,9 @@ run_full_stack_tests() {
         cargo build --bin mosaicod 2>&1
     fi
 
+    # Apply the database migrations, mosaicod doesn't apply them on startup
+    ./target/debug/mosaicod migrate apply
+
     if $GENERATE_API_KEY; then
         MOSAICO_API_KEY_READ=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p read)
         MOSAICO_API_KEY_WRITE=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p write)
