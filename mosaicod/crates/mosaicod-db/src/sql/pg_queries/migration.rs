@@ -50,6 +50,14 @@ pub async fn migration_applied(
 
 /// Applies the pending migrations in version order, and stops at the first failure: the
 /// migrations applied before it stay applied.
+///
+/// # Failures
+///
+/// With the `postgres` feature, sqlx holds a session lock while migrating and doesn't release
+/// it when a migration fails: the connection that took it goes back to the pool still holding
+/// it, and any later migration of the same database waits forever. After a failure the
+/// [`crate::Database`] must be dropped, or the process ended, so that the connection is closed
+/// and the lock released.
 pub async fn migration_apply(cx: &mut Cx<'_>) -> Result<(), Error> {
     debug!("applying migrations");
     MIGRATOR.run(cx.pool()).await.map_err(migrate_error)
