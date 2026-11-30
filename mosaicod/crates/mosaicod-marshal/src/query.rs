@@ -37,6 +37,17 @@ fn timestamp(v: query::Value) -> Result<query::Timestamp, query::OpError> {
     }
 }
 
+/// Scalar extractor for user metadata fields, which accept integers, floats, text and booleans.
+fn metadata_value(v: query::Value) -> Result<query::Value, query::OpError> {
+    match v {
+        query::Value::Integer(_)
+        | query::Value::Float(_)
+        | query::Value::Text(_)
+        | query::Value::Boolean(_) => Ok(v),
+        _ => Err(query::OpError::WrongType),
+    }
+}
+
 /// Splits an array value into its scalar elements.
 fn array_elements(v: query::Value) -> Result<Vec<query::Value>, query::OpError> {
     Ok(match v {
@@ -169,10 +180,11 @@ fn user_metadata(
                 )));
             }
 
-            let condition = condition_from_proto(c, Ok).map_err(|e| query::Error::OpError {
-                field: k.clone(),
-                err: e,
-            })?;
+            let condition =
+                condition_from_proto(c, metadata_value).map_err(|e| query::Error::OpError {
+                    field: k.clone(),
+                    err: e,
+                })?;
 
             Ok((k, condition))
         })
@@ -433,6 +445,45 @@ mod tests {
                 key
             );
         }
+    }
+
+    #[test]
+    fn test_metadata_rejects_lists() {
+        let texts = Some(proto_query::value::Kind::TextArray(
+            proto_query::TextArray {
+                values: vec!["a".to_owned(), "b".to_owned()],
+            },
+        ));
+
+        for op in [proto_query::Operator::Eq, proto_query::Operator::Ne] {
+            for value in [integers(vec![1, 2]), texts.clone()] {
+                let input = HashMap::from([("note".to_owned(), condition(op, value))]);
+                let err = user_metadata(input).unwrap_err();
+                assert!(matches!(
+                    err,
+                    query::Error::OpError { ref field, err: query::OpError::WrongType } if field == "note"
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn test_metadata_in_and_between() {
+        let input = HashMap::from([
+            (
+                "in".to_owned(),
+                condition(proto_query::Operator::In, integers(vec![1, 2])),
+            ),
+            (
+                "between".to_owned(),
+                condition(proto_query::Operator::Between, integers(vec![1, 2])),
+            ),
+        ]);
+
+        let output = user_metadata(input).unwrap();
+        let expected = query::Op::In(vec![query::Value::Integer(1), query::Value::Integer(2)]);
+        assert_eq!(output.get("in"), Some(&expected));
+        assert!(matches!(output.get("between"), Some(query::Op::Between(_))));
     }
 
     #[test]

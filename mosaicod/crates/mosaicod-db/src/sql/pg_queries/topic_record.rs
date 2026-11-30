@@ -475,7 +475,10 @@ pub async fn topic_from_query_filter(
             | query::Value::FloatArray(_)
             | query::Value::TextArray(_)
             | query::Value::BooleanArray(_) => {
-                unreachable!("array values are not produced by SQL/JSON query compilers")
+                return Err(query::Error::DeserializationError(
+                    "array values are not supported in sequence and topic filters".to_owned(),
+                )
+                .into());
             }
         }
     }
@@ -819,5 +822,23 @@ mod tests {
 
         assert_eq!(res.len(), 1);
         assert_eq!(res[0].locator_name, "my_sequence2/topic");
+    }
+
+    #[sqlx::test]
+    async fn test_filter_rejects_arrays(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+
+        let array = query::Value::TextArray(vec!["a".into(), "b".into()]);
+        for filter in [
+            topic_filter(None, "key1", query::Op::Eq(array.clone())),
+            sequence_filter(None, "key1", query::Op::Neq(array)),
+        ] {
+            let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic).await;
+            assert!(matches!(
+                res,
+                Err(Error::QueryError(query::Error::DeserializationError(_)))
+            ));
+        }
     }
 }
