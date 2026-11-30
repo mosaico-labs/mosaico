@@ -69,13 +69,13 @@ mosaico sequence ls -l -o tsv | awk -F'\t' 'NR>1 {s+=$2} END {print s}'
 
 ### `stat`
 
-Shows detailed information (creation time, size, contained topics, time range, metadata) for one or more sequences.
+Prints every field of one or more sequences, one record per line, with the same fields as `sequence ls --long`.
 
 ```bash
-mosaico sequence stat [HANDLER...]
+mosaico sequence stat [-o FORMAT] [--no-header] [HANDLER...]
 ```
 
-Handlers can be passed as positional arguments or piped in via stdin; at least one source is required.
+Handlers can be passed as positional arguments or piped in via stdin, as `csv` lines or as `tsv` with a header row; at least one source is required. A sequence that doesn't exist is reported on stderr, and the command exits with `1` after printing the others. See [Output](#output) for the options; `csv` prints the handler triplet.
 
 #### Examples
 
@@ -85,6 +85,7 @@ mosaico sequence stat "alpha_sequence,1700000000000000000,1700003600000000000"
 
 ```bash
 mosaico sequence ls --locator "alpha_*" | mosaico sequence stat
+mosaico sequence ls -o tsv --locator "alpha_*" | mosaico sequence stat -o json
 ```
 
 ## `mosaico topic`

@@ -5,11 +5,8 @@ import typer
 from typing_extensions import Annotated
 
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import (
-    _flatten_metadata,
-    console,
-    error_console,
-)
+from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.handlers import read_handlers
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -161,43 +158,39 @@ def list_sequences(
     )
 
 
-@app.command(name="stat")
+@app.command(
+    name="stat",
+    help="Show every field of one or more sequences, one record per line.\n\n"
+    + fields_help(_LONG_FIELDS),
+)
 def stat_sequence(
     ctx: typer.Context,
     handlers: Annotated[
         Optional[List[str]],
         typer.Argument(
-            help="Sequence handler(s) as 'name,tsmin,tsmax'. Omit to read from stdin."
+            help="Sequence handler(s) as 'name,tsmin,tsmax'. Omit to read them from "
+            "stdin, as csv or as tsv with a header row."
         ),
     ] = None,
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ) -> None:
-    """
-    Show detailed information about one or more sequences.
+    output = resolve_output(output)
+    try:
+        requested = read_handlers(handlers)
+    except ValueError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        raise typer.Exit(code=1)
 
-    Each handler is a comma-separated string: name,timestamp_ns_min,timestamp_ns_max
-    """
-    spinner = console.status("[bold cyan]Fetching sequences...")
-    if sys.stdout.isatty():
+    spinner = error_console.status("[bold cyan]Fetching sequences...")
+    if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
+    records: List[Record] = []
+    failed = False
     try:
-        # Resolve sequence handlers: args > stdin
-        if not handlers:
-            if sys.stdin.isatty():
-                error_console.print(
-                    "[bold red]Error:[/bold red] No sequence handlers provided. Pass as arguments or pipe via stdin."
-                )
-                raise typer.Exit(code=1)
-            handlers = [line.strip() for line in sys.stdin if line.strip()]
-
-        if not handlers:
-            error_console.print(
-                "[bold red]Error:[/bold red] No sequence handlers received."
-            )
-            raise typer.Exit(code=1)
-
         with MosaicoClient.connect(
             host=profile.host,
             port=profile.port,
@@ -205,39 +198,24 @@ def stat_sequence(
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
         ) as client:
-            output_blocks = []
-            for raw in handlers:
-                parts = raw.split(",")
-                if len(parts) != 3:
+            for item in requested:
+                handler = client.sequence_handler(item.locator)
+                if handler is None:
                     error_console.print(
-                        f"[bold red]Error:[/bold red] Invalid handler format '{raw}'. Expected 'name,tsmin,tsmax'."
+                        f"[bold red]Error:[/bold red] Sequence '{item.locator}' not found."
                     )
+                    failed = True
                     continue
-
-                name = parts[0].strip()
-                handler = client.sequence_handler(name)
-                if not handler:
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Sequence '{name}' not found."
-                    )
-                    continue
-
-                block = []
-                block.append(f"[bold cyan]Sequence:[/bold cyan] {handler.name}")
-                block.append(f"  Created:    {handler.created_timestamp}")
-                block.append(f"  Size:       {handler.total_size_bytes} bytes")
-                block.append(f"  Topics:     {handler.topics}")
-                block.append(
-                    f"  Time range: {handler.timestamp_ns_min} - {handler.timestamp_ns_max}"
-                )
-                metadata_str = ", ".join(_flatten_metadata(handler.user_metadata))
-                if metadata_str:
-                    block.append(f"  Metadata:   {metadata_str}")
-                output_blocks.append(block)
+                records.append(_sequence_record(handler))
     finally:
         spinner.stop()
 
-    for block in output_blocks:
-        for line in block:
-            console.print(line)
-        console.print()
+    render(
+        records,
+        _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
+        output,
+        header=not no_header,
+        title="Mosaico Sequence stat Results",
+    )
+    if failed:
+        raise typer.Exit(code=1)

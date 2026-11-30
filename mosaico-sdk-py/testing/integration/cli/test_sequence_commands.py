@@ -1,3 +1,5 @@
+import json
+
 from typer.testing import CliRunner
 
 from mosaicolabs_cli.main import app
@@ -324,3 +326,26 @@ class TestSequenceStat:
         )
         assert result.exit_code == 0
         assert UPLOADED_SEQUENCE_NAME in result.output
+
+    def test_stat_reports_missing_sequences(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            [
+                "sequence",
+                "stat",
+                "-o",
+                "json",
+                f"{UPLOADED_SEQUENCE_NAME},,",
+                "ghost-sequence-xyz,,",
+            ],
+            env=cli_env,
+        )
+        assert result.exit_code == 1
+        records = json.loads(result.stdout)
+        assert [r["locator"] for r in records] == [UPLOADED_SEQUENCE_NAME]
+        assert "ghost-sequence-xyz" in result.stderr
