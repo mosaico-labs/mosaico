@@ -329,8 +329,15 @@ Runs the official SDK examples: small runnable programs for trying out the base 
 Lists the available examples.
 
 ```bash
-mosaico examples ls [--output table|csv]
+mosaico examples ls [-o FORMAT] [--no-header]
 ```
+
+See [Output](#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `name` | str | Example name, used as `mosaico examples <name>`. |
+| `description` | str | What the example does. |
 
 ### `<EXAMPLE>`
 
