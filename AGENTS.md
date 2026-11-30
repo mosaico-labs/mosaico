@@ -41,6 +41,8 @@ Commit messages on the branch follow the same format.
 
 PR body: use the sections of `.github/pull_request_template.md` and delete the checklist preamble. Keep it **very short**: a sentence or two per section, only what a reviewer really needs to know. Leave out details visible in the diff, file lists and restated commit messages. Write "No." for sections that don't apply. Link the issue in the Rationale. Under "Tested", say what you ran and what you could not verify.
 
+The squash commit takes the PR title as subject and the PR body as message. When a later push changes the substance of the PR (scope, approach, user-facing behaviour, breaking or not), update the title and the body too, so the commit on `main` describes what is actually merged.
+
 **First-time contributors say what an AI agent was used for.** If the PR author is not yet listed in `CONTRIBUTORS.md` and an agent worked on the PR, state in the PR body what it was used for (for example: writing the implementation, writing tests, drafting docs, reviewing). One short, factual line.
 
 Process:
