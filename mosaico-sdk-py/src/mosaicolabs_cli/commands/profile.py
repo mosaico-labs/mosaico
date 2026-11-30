@@ -1,8 +1,6 @@
-import sys
 from typing import NoReturn, Optional
 
 import typer
-from rich.table import Table
 
 from mosaicolabs.profiles import (
     Profile,
@@ -10,8 +8,16 @@ from mosaicolabs.profiles import (
     ProfileNotFoundError,
     ProfileStore,
 )
-from mosaicolabs_cli.utils.config import OutputFormat, console, error_console
+from mosaicolabs_cli.utils.config import console, error_console
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT
+from mosaicolabs_cli.utils.output import (
+    Field,
+    NoHeaderOption,
+    OutputOption,
+    fields_help,
+    render,
+    resolve_output,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -170,58 +176,49 @@ def remove_profile(
         )
 
 
-@app.command(name="ls")
-def list_profiles(
-    output: Optional[OutputFormat] = typer.Option(
-        None, "--output", help="Force output format. If omitted, default to table."
+_LS_FIELDS = [
+    Field("name", "str", "Profile name."),
+    Field("host", "str", "Host of the daemon."),
+    Field("port", "int", "Port of the daemon."),
+    Field(
+        "default",
+        "bool",
+        "Whether this is the default profile.",
+        human=lambda is_default: "✓" if is_default else "",
     ),
+]
+
+
+@app.command(
+    name="ls",
+    help="List the configured profiles. The API key is never printed.\n\n"
+    + fields_help(_LS_FIELDS),
+)
+def list_profiles(
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ):
-    """
-    List all configured Mosaico platform profiles from the config file.
-    """
     try:
         profiles = ProfileStore().list()
     except ProfileError as e:
         _fail(e)
 
     if not profiles:
-        console.print(
+        error_console.print(
             "[yellow]No profiles configured yet.[/yellow] Use `mosaico profile add` to create one."
         )
-        return
 
-    if not output:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
-
-    if output == OutputFormat.TABLE:
-        table = Table(
-            title="Mosaico Connection Profiles",
-            title_style="bold magenta",
-            header_style="bold cyan",
-            box=None,
-            padding=(0, 2),
-        )
-
-        table.add_column("Profile Name", style="bold white", width=15)
-        table.add_column("Host", style="green", width=35)
-        table.add_column("Port", style="green", width=10)
-        table.add_column("Default", justify="center", width=10)
-
-        for p in profiles:
-            default_marker = "[bold green]✓[/bold green]" if p.default else ""
-            table.add_row(p.name, p.host, str(p.port), default_marker)
-
-        console.print(table)
-
-    elif output == OutputFormat.CSV:
-        for p in profiles:
-            console.print(f"{p.name},{p.host},{p.port},{str(p.default).lower()}")
-
-    else:
-        error_console.print(
-            f"[bold red]Error:[/bold red] Unsupported output format: '{output}'. Use 'table' or 'csv'."
-        )
-        raise typer.Exit(code=1)
+    records = [
+        {"name": p.name, "host": p.host, "port": p.port, "default": p.default}
+        for p in profiles
+    ]
+    render(
+        records,
+        _LS_FIELDS,
+        resolve_output(output),
+        header=not no_header,
+        title="Mosaico Connection Profiles",
+    )
 
 
 @app.command(name="default")
