@@ -24,12 +24,13 @@
 //!
 //! Changing the encoding changes every stored hash, so do it on purpose, by bumping `DOMAIN`.
 
+use std::collections::HashMap;
+use std::fmt;
+
 use arrow::datatypes::{
     DataType, Field, Fields, IntervalUnit, Schema, TimeUnit, UnionFields, UnionMode,
 };
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::fmt;
 
 const DOMAIN: &str = "mosaico.schema.v1";
 const STRUCT: u8 = 25;
@@ -271,9 +272,10 @@ fn union_mode_tag(mode: &UnionMode) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::collections::BTreeSet;
     use std::sync::Arc;
+
+    use super::*;
 
     fn hash(fields: Vec<Field>) -> SchemaHash {
         SchemaHash::new(&Schema::new(fields))
