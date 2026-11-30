@@ -37,14 +37,14 @@ fn timestamp(v: query::Value) -> Result<query::Timestamp, query::OpError> {
     }
 }
 
-/// Scalar extractor for user metadata fields, which accept any scalar but no array.
+/// Scalar extractor for user metadata fields, which accept integers, floats, text and booleans.
 fn metadata_value(v: query::Value) -> Result<query::Value, query::OpError> {
     match v {
-        query::Value::IntegerArray(_)
-        | query::Value::FloatArray(_)
-        | query::Value::TextArray(_)
-        | query::Value::BooleanArray(_) => Err(query::OpError::WrongType),
-        v => Ok(v),
+        query::Value::Integer(_)
+        | query::Value::Float(_)
+        | query::Value::Text(_)
+        | query::Value::Boolean(_) => Ok(v),
+        _ => Err(query::OpError::WrongType),
     }
 }
 
