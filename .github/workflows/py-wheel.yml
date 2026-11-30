@@ -99,7 +99,7 @@ jobs:
           WHEEL: ${{ steps.wheel.outputs.path }}
         run: |
           uv venv .venv-cli
-          uv pip install --python .venv-cli "$WHEEL[cli]"
+          uv pip install --python .venv-cli "$WHEEL"
           source .venv-cli/bin/activate
           mosaico --help
           mosaicolabs.examples --help

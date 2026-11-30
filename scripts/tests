@@ -150,7 +150,7 @@ start_docker() {
 install_python_deps() {
     title "uv" "." "${BLUE}"
     cd "${PYTHON_SDK_PATH}"
-    uv sync --locked --extra cli
+    uv sync --locked
 }
 
 # Run mosaicod unit tests
@@ -172,12 +172,12 @@ run_sdk_pytest() {
     cd "${PYTHON_SDK_PATH}"
     if [ -z "${WHEEL}" ]; then
         # Against the sources
-        uv run --locked --extra cli pytest ./testing "$@"
+        uv run --locked pytest ./testing "$@"
     else
         # Against the wheel, installed in an isolated environment. MOSAICO_TEST_WHEEL makes
         # conftest.py check that the SDK is imported from the wheel.
         MOSAICO_TEST_WHEEL=1 uv run --isolated --no-project \
-            --with "${WHEEL}[cli]" --with pytest \
+            --with "${WHEEL}" --with pytest \
             pytest ./testing "$@"
     fi
 }
