@@ -103,6 +103,24 @@ class TestSequenceLs:
         assert "," in result.output
         assert UPLOADED_SEQUENCE_NAME in result.output
 
+    def test_ls_long_tsv(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            ["sequence", "ls", "-l", "-o", "tsv", "--locator", UPLOADED_SEQUENCE_NAME],
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        header, row = result.stdout.splitlines()
+        assert header.split("\t")[:2] == ["locator", "size_bytes"]
+        locator, size_bytes = row.split("\t")[:2]
+        assert locator == UPLOADED_SEQUENCE_NAME
+        assert int(size_bytes) > 0
+
     def test_ls_no_results(
         self,
         cli_runner: CliRunner,
@@ -114,7 +132,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_multiple_metadata_filters(
         self,
@@ -191,7 +210,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_created_before_epoch_excludes(
         self,
@@ -212,7 +232,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_created_before_far_future_includes(
         self,

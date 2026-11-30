@@ -61,6 +61,14 @@ NoHeaderOption = Annotated[
 ]
 """The `--no-header` option shared by the commands that print records."""
 
+LongOption = Annotated[
+    bool,
+    typer.Option(
+        "--long", "-l", help="Print every field. csv output always has the short ones."
+    ),
+]
+"""The `-l/--long` option of the listing commands."""
+
 
 @dataclass(frozen=True)
 class Field:

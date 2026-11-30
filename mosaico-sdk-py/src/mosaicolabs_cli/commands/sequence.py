@@ -1,17 +1,31 @@
 import sys
-from typing import List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import typer
-from rich.table import Table
 from typing_extensions import Annotated
 
 from mosaicolabs_cli.utils.config import (
-    OutputFormat,
     _flatten_metadata,
     console,
     error_console,
 )
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.output import (
+    Field,
+    LongOption,
+    NoHeaderOption,
+    OutputFormat,
+    OutputOption,
+    Record,
+    fields_help,
+    format_bytes,
+    format_ns,
+    render,
+    resolve_output,
+)
+
+if TYPE_CHECKING:
+    from mosaicolabs import SequenceHandler
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -29,7 +43,62 @@ def _require_profile(ctx: typer.Context):
         raise typer.Exit(code=1)
 
 
-@app.command(name="ls")
+def _flatten_for_table(metadata: Dict[str, Any]) -> str:
+    return ", ".join(_flatten_metadata(metadata))
+
+
+_LS_FIELDS = [
+    Field("locator", "str", "Sequence name."),
+    Field(
+        "timestamp_ns_min",
+        "int",
+        "Timestamp of the first message.",
+        unit="ns",
+        human=format_ns,
+    ),
+    Field(
+        "timestamp_ns_max",
+        "int",
+        "Timestamp of the last message.",
+        unit="ns",
+        human=format_ns,
+    ),
+]
+
+_LONG_FIELDS = [
+    _LS_FIELDS[0],
+    Field(
+        "size_bytes",
+        "int",
+        "Size of the stored data.",
+        unit="bytes",
+        human=format_bytes,
+    ),
+    Field("created_ns", "int", "Creation time.", unit="ns", human=format_ns),
+    *_LS_FIELDS[1:],
+    Field("topics", "list", "Names of the topics."),
+    Field("user_metadata", "object", "User metadata.", human=_flatten_for_table),
+]
+
+
+def _sequence_record(handler: "SequenceHandler") -> Record:
+    return {
+        "locator": handler.name,
+        "size_bytes": handler.total_size_bytes,
+        "created_ns": handler.created_timestamp,
+        "timestamp_ns_min": handler.timestamp_ns_min,
+        "timestamp_ns_max": handler.timestamp_ns_max,
+        "topics": handler.topics,
+        "user_metadata": handler.user_metadata,
+    }
+
+
+@app.command(
+    name="ls",
+    help="List sequences.\n\n"
+    + fields_help(_LONG_FIELDS)
+    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+)
 def list_sequences(
     ctx: typer.Context,
     locator: Optional[str] = typer.Option(
@@ -56,22 +125,18 @@ def list_sequences(
     limit: Optional[int] = typer.Option(
         None, "--limit", help="Maximum number of sequence results to return."
     ),
-    output: Optional[OutputFormat] = typer.Option(
-        None,
-        "--output",
-        "-o",
-        help="Force output format. Automatically inferred if omitted.",
-    ),
+    long: LongOption = False,
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ) -> None:
-    """
-    List sequences.
-    """
-    spinner = console.status("[bold cyan]Querying sequences...")
-    if sys.stdout.isatty():
+    output = resolve_output(output)
+    spinner = error_console.status("[bold cyan]Querying sequences...")
+    if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     profile: MosaicoProfile = ctx.obj
     from mosaicolabs import MosaicoClient, QuerySequence
 
+    records: List[Record] = []
     try:
         with MosaicoClient.connect(
             host=profile.host,
@@ -98,59 +163,24 @@ def list_sequences(
                     key, value = md.split("=", 1)
                     query = query.with_user_metadata(key, eq=value)
 
-            results = client.query(query)
-
-            if not results:
-                spinner.stop()
-                console.print("No sequences found matching the criteria.")
-                raise typer.Exit()
-
-            limited_results = results[:limit] if limit else results
-
-            rows = []
-            for item in limited_results:
+            results = client.query(query) or []
+            for item in results[:limit] if limit else results:
                 handler = client.sequence_handler(item.sequence.name)
-                if handler is None:
-                    continue
-                metadata_str = ", ".join(_flatten_metadata(handler.user_metadata))
-                rows.append(
-                    (
-                        item.sequence.name,
-                        str(handler.created_timestamp),
-                        str(handler._timestamp_ns_min),
-                        str(handler._timestamp_ns_max),
-                        metadata_str,
-                    )
-                )
+                if handler is not None:
+                    records.append(_sequence_record(handler))
     finally:
         spinner.stop()
 
-    if not output:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
+    if not records:
+        error_console.print("No sequences found matching the criteria.")
 
-    if output == OutputFormat.TABLE:
-        table = Table(
-            title="Mosaico Sequence ls Results",
-            title_style="bold magenta",
-            header_style="bold cyan",
-            box=None,
-            padding=(1, 2),
-        )
-
-        table.add_column("Locator", style="bold white", width=25)
-        table.add_column("Created", style="green", width=25)
-        table.add_column("Min Timestamp", style="green", width=25)
-        table.add_column("Max Timestamp", style="green", width=25)
-        table.add_column("User Metadata", style="green", width=35)
-
-        for row in rows:
-            table.add_row(*row)
-
-        console.print(table)
-
-    else:
-        for name, created, ts_min, ts_max, _ in rows:
-            print(f"{name},{ts_min},{ts_max}")
+    render(
+        records,
+        _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
+        output,
+        header=not no_header,
+        title="Mosaico Sequence ls Results",
+    )
 
 
 @app.command(name="stat")

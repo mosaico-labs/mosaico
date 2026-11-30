@@ -34,7 +34,18 @@ mosaico sequence ls [OPTIONS]
 | `--created-before <TIMESTAMP>` | | Only sequences created before this epoch-nanosecond timestamp. |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
 | `--limit <N>` | | Cap the number of results returned. |
-| `-o`, `--output <table\|csv>` | inferred | Force the output format (see [Piping](#piping)). |
+| `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
+| `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
+
+| Field | Type | Unit | Description |
+| :--- | --- | --- | :--- |
+| `locator` | str | | Sequence name. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
+| `timestamp_ns_min` | int | ns | Timestamp of the first message. |
+| `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `topics` | list | | Names of the topics. Only with `--long`. |
+| `user_metadata` | object | | User metadata. Only with `--long`. |
 
 #### Examples
 
@@ -48,6 +59,12 @@ Filter on creation time and on two user metadata fields at once:
 
 ```bash
 mosaico sequence ls --created-after 1704067200000000000 --metadata "vehicle=truck" --metadata "region=eu"
+```
+
+Sum the size of every sequence, skipping the header row:
+
+```bash
+mosaico sequence ls -l -o tsv | awk -F'\t' 'NR>1 {s+=$2} END {print s}'
 ```
 
 ### `stat`
