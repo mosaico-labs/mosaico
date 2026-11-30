@@ -14,6 +14,11 @@ from mosaicolabs_cli.utils.config import (
     error_console,
 )
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.notifications import (
+    NotificationTarget,
+    list_notifications,
+    purge_notifications,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -339,3 +344,83 @@ def mcat_topic(
 
                 if count is not None and emitted >= count:
                     break
+
+
+def _parse_topic_locator(raw: str) -> Optional[str]:
+    from mosaicolabs.helpers.helpers import unpack_topic_full_path
+
+    unpacked = unpack_topic_full_path(raw)
+    if unpacked is None:
+        return None
+    sequence_name, topic_name = unpacked
+    if not sequence_name or topic_name == "/":
+        return None
+    return f"{sequence_name}{topic_name}"
+
+
+def _split_topic_locator(locator: str) -> tuple[str, str]:
+    sequence_name, topic_name = locator.split("/", 1)
+    return sequence_name, "/" + topic_name
+
+
+_TOPIC_TARGET = NotificationTarget(
+    kind="topic",
+    parse_locator=_parse_topic_locator,
+    list_notifications=lambda client, locator: client.list_topic_notifications(
+        *_split_topic_locator(locator)
+    ),
+    clear_notifications=lambda client, locator: client.clear_topic_notifications(
+        *_split_topic_locator(locator)
+    ),
+)
+
+notification_app = typer.Typer(no_args_is_help=True)
+app.add_typer(
+    notification_app,
+    name="notification",
+    help="List and purge topic notifications.",
+)
+
+
+@notification_app.command(name="ls")
+def list_topic_notifications(
+    ctx: typer.Context,
+    locators: Annotated[
+        Optional[List[str]],
+        typer.Argument(
+            help="Topic locator(s) as 'SEQUENCE/TOPIC'. Omit to read from stdin."
+        ),
+    ] = None,
+    output: Optional[OutputFormat] = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Force output format. Automatically inferred if omitted.",
+    ),
+) -> None:
+    """
+    List the notifications of one or more topics.
+    """
+    list_notifications(ctx, _TOPIC_TARGET, locators, output)
+
+
+@notification_app.command(name="purge")
+def purge_topic_notifications(
+    ctx: typer.Context,
+    locators: Annotated[
+        Optional[List[str]],
+        typer.Argument(
+            help="Topic locator(s) as 'SEQUENCE/TOPIC'. Omit to read from stdin."
+        ),
+    ] = None,
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-f",
+        help="Skip the confirmation prompt. Required when reading from stdin.",
+    ),
+) -> None:
+    """
+    Delete all notifications of one or more topics.
+    """
+    purge_notifications(ctx, _TOPIC_TARGET, locators, force)
