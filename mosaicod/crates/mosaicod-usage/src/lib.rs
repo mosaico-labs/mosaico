@@ -9,8 +9,8 @@
 //!   bridge: events are only emitted through [`UsageReporter`], so no log line of the
 //!   customer's can become a usage event;
 //! - its resource reads no `OTEL_*` variable, and its exporter overrides those that would
-//!   change where and how it sends, and drops the headers they add (see [`client`]), so
-//!   none of the customer's endpoints, headers or resource attributes reach us.
+//!   change where and how it sends, and drops the headers they add (see the `client`
+//!   module), so none of the customer's endpoints, headers or resource attributes reach us.
 //!
 //! Records are exported in batches by a task on mosaicod's Tokio runtime, through a
 //! bounded queue that drops records when full: an unreachable endpoint never slows a
@@ -71,7 +71,7 @@ pub struct Config {
     pub endpoint: String,
 
     /// Shared by every process connected to the same database. `None` when it couldn't be
-    /// read: records then carry [`UNKNOWN_INSTALLATION_ID`].
+    /// read: records then carry the nil UUID.
     pub installation_id: Option<types::Uuid>,
 
     /// This process's entry in the instance registry, as `mosaicod ps` shows it. Unique only
