@@ -315,6 +315,12 @@ class LeRobotReader:
             if feature.is_image()
             and (column_names is None or feature.key in column_names)
         ]
+        self._video_column_names: List[str] = [
+            feature.key
+            for feature in meta.features
+            if feature.is_video()
+            and (column_names is None or feature.key in column_names)
+        ]
 
         self._timeseries_column_names: List[str] = [
             feature.key
@@ -439,13 +445,14 @@ class LeRobotReader:
     @property
     def cameras_column_names(self) -> List[str]:
         """
-        Returns the names of the selected image columns (the features of type `image`, restricted
-        to `column_names`), as accepted by `iter_image_by_name_batches`.
+        Returns the names of the selected camera columns (the features of type `image`, then those
+        of type `video`, restricted to `column_names`), as accepted by
+        `iter_image_by_name_batches`.
 
         Returns:
-            List[str]: The image column names (e.g. `observation.images.front`).
+            List[str]: The image and video column names (e.g. `observation.images.front`).
         """
-        return list(self._image_column_names)
+        return [*self._image_column_names, *self._video_column_names]
 
     @property
     def timeseries_column_names(self) -> List[str]:
