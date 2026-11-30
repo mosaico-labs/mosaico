@@ -160,7 +160,7 @@ zero-row batches were written — those don't produce a chunk):
   "data_info": {
     "interval": { "start_ns": 10000, "end_ns": 10030 },
     "total_row_count": 7,
-    "total_bytes": 895,
+    "total_bytes": 893,
     "total_chunks_count": 1
   },
   "time_window_info": null
@@ -185,7 +185,7 @@ reports only what falls inside `[10014, 10018)`:
   "data_info": {
     "interval": { "start_ns": 10000, "end_ns": 10030 },
     "total_row_count": 7,
-    "total_bytes": 895,
+    "total_bytes": 893,
     "total_chunks_count": 1
   },
   "time_window_info": {
@@ -212,7 +212,7 @@ Same topic, but the requested range falls entirely outside the topic's data
   "data_info": {
     "interval": { "start_ns": 10000, "end_ns": 10030 },
     "total_row_count": 7,
-    "total_bytes": 895,
+    "total_bytes": 893,
     "total_chunks_count": 1
   },
   "time_window_info": {
