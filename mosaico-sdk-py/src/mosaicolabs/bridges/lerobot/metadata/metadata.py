@@ -108,15 +108,14 @@ class LeRobotDatasetMeta:
     @property
     def column_names(self) -> List[str]:
         """
-        The data columns read by the bridge: the image and timeseries features. The `timestamp`
-        column (the time of every message), the position of the frames (`index`,
-        `frame_index` and `episode_index`, rebuilt on export) and the video features (stored
-        in separate video files, not supported yet) are excluded.
+        The data columns read by the bridge: the image, video and timeseries features. The
+        `timestamp` column (the time of every message) and the position of the frames (`index`,
+        `frame_index` and `episode_index`, rebuilt on export) are excluded.
         """
         return [
             feature.key
             for feature in self.features
-            if feature.is_image() or feature.is_timeseries()
+            if feature.is_image() or feature.is_video() or feature.is_timeseries()
         ]
 
     def get_parquet_file(self, episode_index: int) -> Path:

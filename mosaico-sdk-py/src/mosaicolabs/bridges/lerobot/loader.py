@@ -29,11 +29,13 @@ class LeRobotLoader(BaseLoader):
     """
     Loader of a LeRobot v3.0 dataset folder, ingested one episode at a time.
 
-    Its topics (in the `BaseLoader` sense) are the data columns of the dataset: the image and
-    timeseries features of `meta/info.json`, filtered by the `columns` patterns. The `timestamp`
-    column (the time of every message) and the video features (not supported yet) are not part of
-    them. Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, which streams
-    the messages of that episode: each episode is ingested as its own sequence.
+    Its topics (in the `BaseLoader` sense) are the data columns of the dataset: the image,
+    video and timeseries features of `meta/info.json`, filtered by the `columns` patterns. The
+    `timestamp` column (the time of every message) is not part of them. Mosaico has no video
+    ontology yet, so a video feature is stored like an image feature: its frames are decoded
+    from the `.mp4` files under `videos/` and pushed as a list of images, one `CompressedImage`
+    per frame. Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, which
+    streams the messages of that episode: each episode is ingested as its own sequence.
 
     The message counts are per column, every column having one row per frame. The loader conforms
     to the `LoaderUIAPI` protocol, making it usable with `LeRobotProgressManager`.
@@ -130,17 +132,8 @@ class LeRobotLoader(BaseLoader):
 
         metadata = self._resolve_metadata()
 
-        video_columns = [
-            feature.key for feature in metadata.features if feature.is_video()
-        ]
-        if video_columns:
-            logger.warning(
-                f"Skipping video features {video_columns}: video files are not supported yet."
-            )
-            metadata = metadata.drop_features(video_columns)
-
-        # Resolved topics are all the columns from the .parquet (except for:
-        # timestamp, index, frame_index, episode_index, and videos)
+        # Resolved topics are the image, video and timeseries features (not:
+        # timestamp, index, frame_index, episode_index)
         self._resolved_topics = metadata.column_names
 
         matched_columns = _filter_from_list(
