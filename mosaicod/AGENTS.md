@@ -20,7 +20,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 - The `cargo lint` alias (`.cargo/config.toml`) is a subset of the CI checks, not a replacement.
 - `cargo doc` fails on any rustdoc warning, private items included, so intra-doc links must resolve.
 - `cargo test` needs Postgres and `DATABASE_URL`: the `#[sqlx::test]` tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
-- Run the daemon: `cargo run -- server --port 6276`. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
+- Run the daemon: start `docker/devel`, `cp env.devel .env` (the daemon loads `.env` from the working directory, and needs the database and store settings), then `cargo run -- server`. It listens on 6726, the default port of the SDK and CLI. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
 
 ## Crate layout
 
@@ -59,7 +59,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 
 ## Conventions
 
-- **Errors:** `thiserror`, one `error.rs` per crate. Errors returned to clients implement `mosaicod_core::error::PublicError`, and internal details are never exposed to clients. Map errors with `result.map_err(..).into()`.
+- **Errors:** `thiserror`, one `error.rs` per crate. Errors returned to clients implement `mosaicod_core::error::PublicError`, and internal details are never exposed to clients. Map an error to the crate's error type with one of its constructors and `?`, e.g. `.map_err(|e| core::Error::unsupported_time(e.to_string()))?`. In the gRPC crates, convert to `tonic::Status` with `.to_status()` or `.log_to_status()` (`ToStatusExt` in `mosaicod-grpc-common`).
 - **Logging:** `tracing` macros (`use tracing::{debug, info, warn};`). No `println!` outside CLI output and build scripts.
 - **Async:** the Tokio runtime is built explicitly in `mosaicod-commands`. Don't add `#[tokio::main]`.
 - **Imports:** alias internal crates by their short name: `use mosaicod_db as db;`, `use mosaicod_marshal as marshal;`.
