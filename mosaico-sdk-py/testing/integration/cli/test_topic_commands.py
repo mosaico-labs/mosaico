@@ -72,7 +72,34 @@ class TestTopicLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No topics found" in result.output
+        assert result.stdout == ""
+        assert "No topics found" in result.stderr
+
+    def test_ls_long_json(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-l", "-o", "json", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        records = json.loads(result.stdout)
+        assert f"{UPLOADED_SEQUENCE_NAME}{topic_list[0]}" in [
+            r["locator"] for r in records
+        ]
+        assert set(records[0]) == {
+            "locator",
+            "size_bytes",
+            "created_ns",
+            "timestamp_ns_min",
+            "timestamp_ns_max",
+            "ontology",
+            "user_metadata",
+        }
 
     def test_ls_with_metadata_filter(
         self,

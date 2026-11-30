@@ -1,19 +1,32 @@
 import base64
 import json
 import sys
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 import typer
-from rich.table import Table
 from typing_extensions import Annotated
 
+from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import (
-    OutputFormat,
     _flatten_metadata,
     console,
     error_console,
 )
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.output import (
+    Field,
+    LongOption,
+    NoHeaderOption,
+    OutputFormat,
+    OutputOption,
+    Record,
+    fields_help,
+    render,
+    resolve_output,
+)
+
+if TYPE_CHECKING:
+    from mosaicolabs import TopicHandler
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -31,7 +44,41 @@ def _require_profile(ctx: typer.Context):
         raise typer.Exit(code=1)
 
 
-@app.command(name="ls")
+_LS_FIELDS = [
+    Field("locator", "str", "Topic path, as `<sequence>/<topic>`."),
+    fields.TIMESTAMP_NS_MIN,
+    fields.TIMESTAMP_NS_MAX,
+]
+
+_LONG_FIELDS = [
+    _LS_FIELDS[0],
+    fields.SIZE_BYTES,
+    fields.CREATED_NS,
+    fields.TIMESTAMP_NS_MIN,
+    fields.TIMESTAMP_NS_MAX,
+    Field("ontology", "str", "Ontology tag of the messages."),
+    fields.USER_METADATA,
+]
+
+
+def _topic_record(locator: str, handler: "TopicHandler") -> Record:
+    return {
+        "locator": locator,
+        "size_bytes": handler.total_size_bytes,
+        "created_ns": handler.created_timestamp,
+        "timestamp_ns_min": handler.timestamp_ns_min,
+        "timestamp_ns_max": handler.timestamp_ns_max,
+        "ontology": handler.ontology_tag,
+        "user_metadata": handler.user_metadata,
+    }
+
+
+@app.command(
+    name="ls",
+    help="List topics.\n\n"
+    + fields_help(_LONG_FIELDS)
+    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+)
 def list_topics(
     ctx: typer.Context,
     locator: Optional[str] = typer.Option(
@@ -48,23 +95,19 @@ def list_topics(
     limit: Optional[int] = typer.Option(
         None, "--limit", help="Maximum number of topic results to return."
     ),
-    output: Optional[OutputFormat] = typer.Option(
-        None,
-        "--output",
-        "-o",
-        help="Force output format. Automatically inferred if omitted.",
-    ),
+    long: LongOption = False,
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ):
-    """
-    List topics.
-    """
-    spinner = console.status("[bold cyan]Querying topics...")
-    if sys.stdout.isatty():
+    output = resolve_output(output)
+    spinner = error_console.status("[bold cyan]Querying topics...")
+    if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     from mosaicolabs import MosaicoClient, QueryTopic
 
     profile: MosaicoProfile = ctx.obj
 
+    records: List[Record] = []
     try:
         with MosaicoClient.connect(
             host=profile.host,
@@ -85,26 +128,13 @@ def list_topics(
                     key, value = md.split("=", 1)
                     query = query.with_user_metadata(key, eq=value)
 
-            results = client.query(query)
-
-            if not results:
-                spinner.stop()
-                console.print("No topics found matching the criteria.")
-                raise typer.Exit()
-
-            limited_results = results[:limit] if limit else results
-
-            rows = []
-            for item in limited_results:
+            results = client.query(query) or []
+            for item in results[:limit] if limit else results:
                 for topic in item.topics:
                     handler = client.topic_handler(item.sequence.name, topic.name)
                     if handler:
-                        rows.append(
-                            (
-                                f"{item.sequence.name}{topic.name}",
-                                str(handler.timestamp_ns_min),
-                                str(handler.timestamp_ns_max),
-                            )
+                        records.append(
+                            _topic_record(f"{item.sequence.name}{topic.name}", handler)
                         )
                     else:
                         error_console.print(
@@ -113,29 +143,16 @@ def list_topics(
     finally:
         spinner.stop()
 
-    if not output:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
+    if not records:
+        error_console.print("No topics found matching the criteria.")
 
-    if output == OutputFormat.TABLE:
-        table = Table(
-            title="Mosaico Topic ls Results",
-            title_style="bold magenta",
-            header_style="bold cyan",
-            box=None,
-            padding=(0, 2),
-        )
-        table.add_column("Locator", style="white bold", no_wrap=True)
-        table.add_column("Start Time", justify="right", style="yellow")
-        table.add_column("End Time", justify="right", style="blue")
-
-        for row in rows:
-            table.add_row(*row)
-
-        console.print(table)
-
-    else:
-        for locator_str, ts_min, ts_max in rows:
-            print(f"{locator_str},{ts_min},{ts_max}")
+    render(
+        records,
+        _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
+        output,
+        header=not no_header,
+        title="Mosaico Topic ls Results",
+    )
 
 
 @app.command(name="stat")

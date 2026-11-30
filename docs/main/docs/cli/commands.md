@@ -102,7 +102,18 @@ mosaico topic ls [OPTIONS]
 | `--locator <PATTERN>` | `*` | Glob-style search pattern on the topic name (e.g. `/camera/front`, `/imu*`). |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
 | `--limit <N>` | | Cap the number of results returned. |
-| `-o`, `--output <table\|csv>` | inferred | Force the output format (see [Piping](#piping)). |
+| `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
+| `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
+
+| Field | Type | Unit | Description |
+| :--- | --- | --- | :--- |
+| `locator` | str | | Topic path, as `<sequence>/<topic>`. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
+| `timestamp_ns_min` | int | ns | Timestamp of the first message. |
+| `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `ontology` | str | | Ontology tag of the messages. Only with `--long`. |
+| `user_metadata` | object | | User metadata. Only with `--long`. |
 
 The pattern is matched against the topic name only, so **do not prefix it with the sequence name** (`my_sequence/imu*` matches nothing). Topic names always begin with `/`, so the pattern must begin with `/` too: `/camera*` matches `/camera_front` and `/camera/left`, while `camera*` matches nothing.
 

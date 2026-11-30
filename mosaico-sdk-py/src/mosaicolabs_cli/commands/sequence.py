@@ -1,9 +1,10 @@
 import sys
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 import typer
 from typing_extensions import Annotated
 
+from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import (
     _flatten_metadata,
     console,
@@ -18,8 +19,6 @@ from mosaicolabs_cli.utils.output import (
     OutputOption,
     Record,
     fields_help,
-    format_bytes,
-    format_ns,
     render,
     resolve_output,
 )
@@ -43,41 +42,20 @@ def _require_profile(ctx: typer.Context):
         raise typer.Exit(code=1)
 
 
-def _flatten_for_table(metadata: Dict[str, Any]) -> str:
-    return ", ".join(_flatten_metadata(metadata))
-
-
 _LS_FIELDS = [
     Field("locator", "str", "Sequence name."),
-    Field(
-        "timestamp_ns_min",
-        "int",
-        "Timestamp of the first message.",
-        unit="ns",
-        human=format_ns,
-    ),
-    Field(
-        "timestamp_ns_max",
-        "int",
-        "Timestamp of the last message.",
-        unit="ns",
-        human=format_ns,
-    ),
+    fields.TIMESTAMP_NS_MIN,
+    fields.TIMESTAMP_NS_MAX,
 ]
 
 _LONG_FIELDS = [
     _LS_FIELDS[0],
-    Field(
-        "size_bytes",
-        "int",
-        "Size of the stored data.",
-        unit="bytes",
-        human=format_bytes,
-    ),
-    Field("created_ns", "int", "Creation time.", unit="ns", human=format_ns),
-    *_LS_FIELDS[1:],
+    fields.SIZE_BYTES,
+    fields.CREATED_NS,
+    fields.TIMESTAMP_NS_MIN,
+    fields.TIMESTAMP_NS_MAX,
     Field("topics", "list", "Names of the topics."),
-    Field("user_metadata", "object", "User metadata.", human=_flatten_for_table),
+    fields.USER_METADATA,
 ]
 
 
