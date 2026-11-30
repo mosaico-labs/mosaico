@@ -26,6 +26,8 @@ fn otel_variables_never_reach_the_usage_endpoint() {
         std::env::set_var("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json");
         std::env::set_var("OTEL_RESOURCE_ATTRIBUTES", "customer.team=robotics");
         std::env::set_var("OTEL_SERVICE_NAME", "customer-service");
+        // Would make building the batch processor panic.
+        std::env::set_var("OTEL_BLRP_MAX_QUEUE_SIZE", "0");
     }
 
     // The runtime and the endpoint start only now, so that none of their threads runs while

@@ -140,12 +140,22 @@ impl UsageReporter {
             ])
             .build();
 
+        // Every value is set, so that no `OTEL_BLRP_*` variable can change it.
+        let batch_config = BatchConfigBuilder::default()
+            .with_max_queue_size(OTEL_BLRP_MAX_QUEUE_SIZE_DEFAULT)
+            .with_scheduled_delay(OTEL_BLRP_SCHEDULE_DELAY_DEFAULT)
+            .with_max_export_batch_size(OTEL_BLRP_MAX_EXPORT_BATCH_SIZE_DEFAULT)
+            .with_max_export_timeout(EXPORT_TIMEOUT)
+            .build();
+
         let processor = {
             // Building the processor spawns its export task with `tokio::spawn`, which only
             // works on a thread that has entered a runtime: this one enters `rt` until the
             // block ends.
             let _rt = rt.enter();
-            BatchLogProcessor::builder(exporter, runtime::Tokio).build()
+            BatchLogProcessor::builder(exporter, runtime::Tokio)
+                .with_batch_config(batch_config)
+                .build()
         };
 
         let provider = SdkLoggerProvider::builder()
