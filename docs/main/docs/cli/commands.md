@@ -364,10 +364,36 @@ The `mosaicolabs.examples` script, which took `--host`, `--port`, `--tls` and `-
 Lists every extension currently discoverable on `$PATH`, i.e. every executable named `mosaico-<name>`.
 
 ```bash
-mosaico extension ls [--output table|csv]
+mosaico extension ls [-o FORMAT] [--no-header]
 ```
 
-If nothing is found, the command prints a hint instead of an empty table. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
+See [Output](#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `name` | str | Extension name, used as `mosaico <name>`. |
+| `binary` | str | Name of the executable. |
+| `path` | str | Absolute path of the executable. |
+
+If nothing is found, the command prints a hint on stderr. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
+
+## Output
+
+The commands that print records share the same options:
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `-o`, `--output <FORMAT>` | inferred | `table`, `tsv`, `json`, `jsonl` or `csv`. Defaults to `table` on a terminal and `csv` when the output is redirected. |
+| `--no-header` | | Omit the header row of `table` and `tsv`. |
+
+- `table` is for reading in a terminal: times and sizes are human-readable (`2026-11-30T10:02:11.123Z`, `12.3 MiB`), and long values wrap instead of being cut.
+- `tsv` prints one record per line, with a header row of field names. Tabs, newlines and backslashes inside a value are written as `\t`, `\n` and `\\`, lists are comma-separated, and objects are compact JSON.
+- `json` prints a single JSON array of records, and `jsonl` one JSON record per line.
+- `csv` prints the values without a header row (see [Piping](#piping)).
+
+Field names are the same in every format, and each command lists its fields in its `--help` and on this page. Sizes are in bytes and times in nanoseconds since the Unix epoch (UTC), except in `table`.
+
+Only data goes to stdout: messages, hints and progress go to stderr. With no results, `table` prints nothing, `tsv` only its header and `json` an empty array.
 
 ## Piping
 

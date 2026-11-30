@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, TextIO
 
+import typer
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
+from typing_extensions import Annotated
 
 Record = Dict[str, Any]
 """A record printed by a command, keyed by field name."""
@@ -41,6 +43,23 @@ class OutputFormat(str, Enum):
 
     CSV = "csv"
     """Comma-separated raw values, without a header row."""
+
+
+OutputOption = Annotated[
+    Optional[OutputFormat],
+    typer.Option(
+        "--output",
+        "-o",
+        help="Output format. Defaults to table on a terminal and csv otherwise.",
+    ),
+]
+"""The `-o/--output` option shared by the commands that print records."""
+
+NoHeaderOption = Annotated[
+    bool,
+    typer.Option("--no-header", help="Omit the header row of table and tsv output."),
+]
+"""The `--no-header` option shared by the commands that print records."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +110,8 @@ def render(
 ) -> None:
     """Print records in the given format.
 
-    Only the declared fields are printed, in the declared order.
+    Only the declared fields are printed, in the declared order. With no
+    records, a table prints nothing, TSV only its header and JSON `[]`.
 
     Args:
         records (Iterable[Record]): The records to print. JSON Lines are written
@@ -218,7 +238,9 @@ def _write_table(
             else:
                 cells.append(Text(_plain(value)))
         table.add_row(*cells)
-    Console(file=stream).print(table)
+    # An empty table is noise: the command reports the empty result on stderr.
+    if table.row_count:
+        Console(file=stream).print(table)
 
 
 def _write_tsv(

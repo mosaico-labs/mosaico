@@ -80,6 +80,14 @@ def test_table_formats_values_and_does_not_truncate():
     assert f"2.0KiB{locator}" in output
 
 
+def test_empty_table_prints_nothing():
+    stream = io.StringIO()
+
+    render([], FIELDS, OutputFormat.TABLE, stream=stream)
+
+    assert stream.getvalue() == ""
+
+
 def test_format_bytes():
     assert format_bytes(512) == "512 B"
     assert format_bytes(1536) == "1.5 KiB"
