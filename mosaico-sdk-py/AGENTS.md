@@ -1,0 +1,104 @@
+# mosaico-sdk-py/AGENTS.md
+
+Python SDK and CLI. Read the root `AGENTS.md` first. This file adds what is specific to `mosaico-sdk-py/`.
+
+Python 3.11 or newer (CI tests 3.11 to 3.14). uv 0.13.1 or newer.
+
+## Commands
+
+Run from `mosaico-sdk-py/`. Always keep `--locked`, and `--extra cli` so the CLI dependencies stay installed.
+
+```bash
+uv sync --locked --extra cli
+uv run --locked --extra cli pre-commit install                # ruff check --fix + ruff format on commit
+
+uv run --locked --only-group dev ruff format --check .         # CI lint
+uv run --locked --only-group dev ruff check .
+
+uv run --locked --extra cli pytest testing -k unit             # unit tests, no daemon needed
+../scripts/tests --full-stack                                  # integration tests against a real mosaicod
+```
+
+- Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. There are no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
+- Integration tests need a running daemon. `scripts/tests` starts one on port **6276**. The SDK and CLI default port is **6726**, so don't confuse the two.
+- There is no type checker in CI. The typing style below is enforced in review.
+- Add dependencies with `uv add` (or `uv add --dev`) and commit `pyproject.toml` and `uv.lock` together. Leave a comment next to any unusual pin to explain it.
+
+## Layout
+
+- `src/mosaicolabs/`: the SDK.
+  - `comm/`: `MosaicoClient`, created only through `MosaicoClient.connect(...)` or `from_env()`.
+  - `handlers/`: sequence and topic writers, readers and streamers.
+  - `models/`: the ontology (pydantic v2 `Serializable` subclasses).
+  - `query/`: query builders and the `.Q` proxy.
+  - `ml/`: DataFrame extraction and sync transformers.
+  - `bridges/`: ROS, MCAP, ULog, LeRobot.
+  - `profiles/`: connection profiles (`~/.mosaico/config.toml`), shared with the CLI.
+  - `proto/v1/`: generated protobuf code. Don't edit it, see the root `AGENTS.md`.
+- `src/mosaicolabs_cli/`: the Typer CLI (`mosaico` command).
+- `testing/`: all tests (`unit/`, `integration/`). **Never** add tests under `src/`.
+
+## Code style
+
+**Typing.** Use the `typing` module forms:
+
+```python
+from typing import Dict, List, Optional, Union
+
+def get_default(self) -> Optional[Profile]: ...
+path: Optional[Union[str, os.PathLike[str]]] = None
+```
+
+- Never use `X | None`, `A | B` or builtin generics (`dict[...]`, `list[...]`, `tuple[...]`) in new code. Some old files still use them; don't copy them.
+- The SDK requires Python 3.11: remove any 3.10 compatibility shim you find (for example, `import tomllib` directly, without a `tomli` fallback).
+
+**Docstrings.** Google style, complete on every public function and method:
+
+```python
+def connect(cls, host: str, port: int) -> "MosaicoClient":
+    """Open a connection to a mosaicod instance.
+
+    Args:
+        host (str): Hostname of the daemon.
+        port (int): Port of the daemon.
+
+    Returns:
+        MosaicoClient: The connected client.
+
+    Raises:
+        ConnectionError: If the daemon cannot be reached.
+    """
+```
+
+- Types in the docstring match the type hints.
+- Cross-references use the mkdocstrings form, e.g. `` [`QueryOntologyCatalog`][mosaicolabs.query.builders.QueryOntologyCatalog] ``.
+- A constant's docstring goes right after the constant.
+- State scope limits explicitly (for example "single pass" or "whole episodes only").
+
+**Other conventions:**
+
+- Logging: `logger = get_logger(__name__)` from `mosaicolabs.logging_config`. No `print` in the SDK. The CLI prints with rich, and warnings and errors go to stderr.
+- Errors: a module-level exception hierarchy when callers need to tell errors apart (see `profiles/errors.py`), built-ins otherwise. Chain with `raise ... from e`.
+- Value objects are `@dataclass` (often frozen). Ontology and wire models subclass `Serializable`.
+- Private helpers start with `_`. Internal modules go in `internal/` subpackages. Constants are `UPPER_CASE`.
+- CLI flags use dashes, not underscores. Reuse the shared argument types in `mosaicolabs_cli` (`InputFileArg`, `InputDirArg`, ...) instead of redefining them. CLI output must stay machine-parseable.
+
+## Pitfalls
+
+- `mosaicolabs` must never import `typer` or anything else that only ships with the `cli` extra. CI imports the wheel without extras.
+- Don't remove or reorder the side-effect imports in `src/mosaicolabs/__init__.py` (`models.futures`, marked `!!DO NOT REMOVE!!`, and `bridges.ros.data_ontology`, marked `# isort: skip`). They register ontology types.
+- Two `Serializable` classes with the same name or `__ontology_tag__` raise `ValueError` at import. Give test ontologies unique names.
+- Bridges keep their metadata under a single reserved key (`_mcap_`, `_ros_`, `_lerobot_`, ...).
+- A new or renamed console script in `[project.scripts]` must be added to the smoke tests in `.github/workflows/py-ci.yml`.
+
+## Public API and docs
+
+When you add or rename a public symbol:
+
+1. Re-export it in the subpackage `__init__.py` with the explicit form `from .module import Name as Name`.
+2. If it is top-level, also import it in `src/mosaicolabs/__init__.py` and add it to `__all__`.
+3. Add a `::: mosaicolabs.<path>.<Name>` entry to the matching page in `docs/py/docs/SDK/API_reference/`, and register any new page in the `nav` of `docs/py/mkdocs.yml`.
+4. Update the narrative page in `docs/py/docs/SDK/` (and the CLI page in `docs/main/docs/cli/` for CLI changes) when users will notice the change.
+5. Build the API reference locally, because PR CI doesn't: `cd ../docs/py && uv sync --locked && uv run --locked mkdocs build`.
+
+Removing or renaming a public API is a breaking change for the SDK: mark the PR title with `!`.
