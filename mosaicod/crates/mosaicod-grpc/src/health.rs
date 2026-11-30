@@ -12,12 +12,12 @@ use tracing::{info, warn};
 
 /// Health service name for liveness: `SERVING` as long as the server is up.
 ///
-/// It deliberately ignores PostgreSQL and the store: restarting the process doesn't fix their
+/// It deliberately ignores the database and the store: restarting the process doesn't fix their
 /// outages, and failing liveness on them would restart every replica at once.
 pub const LIVENESS_SERVICE: &str = "";
 
-/// Health service name for readiness: `NOT_SERVING` while PostgreSQL is unreachable, as seen by
-/// the last instance heartbeat.
+/// Health service name for readiness: `NOT_SERVING` while the database is unreachable, as seen
+/// by the last instance heartbeat.
 pub const READINESS_SERVICE: &str = "mosaicod";
 
 /// Keeps the health statuses up to date while the server runs.

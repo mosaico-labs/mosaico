@@ -11,11 +11,11 @@ description: "How mosaicod reports liveness and readiness through the gRPC healt
 | Service | Purpose | `SERVING` | `NOT_SERVING` |
 | --- | --- | --- | --- |
 | `""` (empty) | Liveness | The server is up. | The server is shutting down. |
-| `mosaicod` | Readiness | The last heartbeat reached PostgreSQL. | The last heartbeat failed to reach PostgreSQL, or the server is shutting down. |
+| `mosaicod` | Readiness | The last heartbeat reached the database. | The last heartbeat failed to reach the database, or the server is shutting down. |
 
-**Liveness** never depends on PostgreSQL or the object store, so that an outage of either doesn't restart every replica.
+**Liveness** never depends on the database or the object store, so that an outage of either doesn't restart every replica.
 
-**Readiness** follows the heartbeat that `mosaicod` sends to PostgreSQL every 30 seconds, so it can lag an outage by up to about a minute. It doesn't check the object store.
+**Readiness** follows the heartbeat that `mosaicod` sends to the database every 30 seconds, so it can lag an outage by up to about a minute. It doesn't check the object store.
 
 ## Authentication
 

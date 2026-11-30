@@ -1,4 +1,4 @@
-//! A TCP proxy that can simulate a network outage, e.g. between mosaicod and PostgreSQL.
+//! A TCP proxy that can simulate a network outage, e.g. between mosaicod and the database.
 
 use std::net::SocketAddr;
 

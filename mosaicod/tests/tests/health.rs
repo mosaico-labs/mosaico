@@ -94,8 +94,8 @@ async fn test_health_without_api_key(pool: sqlx::Pool<db::DatabaseType>) {
     server.shutdown().await;
 }
 
-/// Readiness turns `NOT_SERVING` when PostgreSQL becomes unreachable and back to `SERVING` once
-/// it's reachable again, while liveness stays `SERVING` throughout.
+/// Readiness turns `NOT_SERVING` when the database becomes unreachable and back to `SERVING`
+/// once it's reachable again, while liveness stays `SERVING` throughout.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_readiness_follows_database(pool: sqlx::Pool<db::DatabaseType>) {
     let upstream = pool.connect_options();
