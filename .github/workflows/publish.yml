@@ -115,7 +115,6 @@ jobs:
   binaries:
     name: Build mosaicod (${{ matrix.target }})
     needs: verify
-    # Each binary is built natively on a runner of its architecture, so no cross-compiler is needed.
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -140,11 +139,11 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # musl-gcc compiles the C code of the dependencies (ring, zstd, SQLite, mimalloc) for musl.
       - name: Install musl tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+          # musl-gcc compiles the C code of the dependencies (ring, zstd, SQLite, mimalloc) for musl.
           echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Rust Cache
