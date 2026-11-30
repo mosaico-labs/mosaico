@@ -126,13 +126,13 @@ mosaico topic ls --locator "/imu/*"
 
 ### `stat`
 
-Shows detailed information (creation time, size, ontology, time range, metadata) for one or more topics.
+Prints every field of one or more topics, one record per line, with the same fields as `topic ls --long`.
 
 ```bash
-mosaico topic stat [HANDLER...]
+mosaico topic stat [-o FORMAT] [--no-header] [HANDLER...]
 ```
 
-Same handler resolution rules as `sequence stat`: positional arguments, or piped via stdin.
+Same handler resolution, error handling and output options as [`sequence stat`](#stat).
 
 #### Examples
 

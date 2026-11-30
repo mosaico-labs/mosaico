@@ -184,6 +184,30 @@ class TestTopicStat:
         assert result.exit_code == 0
         assert target_topic in result.output
 
+    def test_stat_reads_tsv_from_ls(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        target = f"{UPLOADED_SEQUENCE_NAME}{topic_list[0]}"
+        listed = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-o", "tsv", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert listed.exit_code == 0
+
+        result = cli_runner.invoke(
+            app,
+            ["topic", "stat", "-o", "jsonl"],
+            input=listed.stdout,
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        assert target in [r["locator"] for r in records]
+
     def test_stat_nonexistent_topic(
         self,
         cli_runner: CliRunner,
