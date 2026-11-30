@@ -443,14 +443,13 @@ Most commands exchange CSV-formatted lines rather than raw arguments in the form
 - `<locator>` is a sequence name (e.g. `my_sequence`) or a topic path within a sequence (e.g. `my_sequence/imu/acceleration`); 
 - the two timestamps are the time range, in epoch nanoseconds. Both bounds are inclusive: they are the timestamps of the first and last message, so `topic mcat` emits the message at `<timestamp_ns_max>` too.
 
-This is exactly what `sequence ls` and `topic ls` print in their CSV output, and exactly what `sequence stat`, `topic stat`, and `topic mcat` accept, so the typical flow is to pipe a listing straight into a follow-up command:
+This is exactly what `sequence ls`, `topic ls` and `stat` print in their CSV output, and exactly what `sequence stat`, `topic stat`, and `topic mcat` accept, so the typical flow is to pipe a listing straight into a follow-up command:
 
 ```bash
 mosaico topic ls --locator "/camera*" | mosaico topic mcat --count 100
 ```
 
-Every listing command (`sequence ls`, `topic ls`, `extension ls`) detects whether its output is going to a terminal or being redirected. 
-Attached to a TTY, it renders a formatted, colorized table. Piped into a file or another program, it switches to plain CSV, one record per line, so results can be fed straight into another command or into tools like `jq`, `grep`, or `awk`. You can force either mode explicitly with `--output table` or `--output csv`.
+Attached to a terminal, every command that prints records renders a table. Piped into a file or another program, it switches to plain CSV, one record per line, so results can be fed straight into another command or into tools like `grep` or `awk`. `stat` and `mcat` also read the `tsv` output, which has a header row: `mosaico topic ls -o tsv | mosaico topic mcat`. See [Output](#output) for every format.
 
 Chaining a search into a read this way turns each stage of the pipeline into a plain Unix filter: `topic ls` narrows the catalog down to a set of handlers by locator, `topic mcat` turns each handler into a stream of JSON messages, and a tool like `jq` reaches into those messages to pull out a single field. None of the three stages needs to know anything about the others beyond the line format they agree on, CSV handlers in, JSONL messages out.
 

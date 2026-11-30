@@ -1,15 +1,9 @@
-from enum import Enum
 from typing import Any, Dict, List
 
 from rich.console import Console
 
 console = Console()
 error_console = Console(stderr=True)
-
-
-class OutputFormat(str, Enum):
-    TABLE = "table"
-    CSV = "csv"
 
 
 def _flatten_metadata(data: Dict[str, Any], prefix: str = "") -> List[str]:
