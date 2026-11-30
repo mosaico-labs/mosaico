@@ -25,9 +25,12 @@ The batches are cut and merged so that each one is as large as possible within t
 size accepted by the server.
 """
 
+import io
+from itertools import dropwhile, takewhile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Type
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Type
 
+import av
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -224,6 +227,34 @@ def _to_lerobot_batch(
         msco_ontology,
         batch.num_rows,
     )
+
+
+class VideoDecoder:
+    """
+    # TODO -> reads the video in video_path from ts to ts and returns an iterator of struct Dict like this {"bytes"; "path"} since there will be no path I need to fake it like frames-NNNNNN.png
+    I decode the video with av, but I need a way to bypass reading the full video if I'm at the end because it would take too long
+    """
+
+    def __init__(self, from_ts: float, to_ts: float, video_path: str | Path):
+        self.from_ts = from_ts
+        self.to_ts = to_ts
+        self.video_path = video_path
+
+    def __iter__(self) -> Iterator[Tuple[bytes, str]]:
+        """Yields each frame as `(encoded bytes, format)`, e.g. `(b"...", "png")`."""
+        eps = 1e-4
+        fmt = "png"
+        with av.open(str(self.video_path)) as container:
+            av_time_start = int(self.from_ts * av.time_base)
+            container.seek(av_time_start)  # microseconds, backward to a keyframe
+            frames = dropwhile(
+                lambda f: f.time < self.from_ts - eps, container.decode(video=0)
+            )
+            frames = takewhile(lambda f: f.time < self.to_ts - eps, frames)
+            for frame in frames:
+                buffer = io.BytesIO()
+                frame.to_image().save(buffer, format=fmt)
+                yield buffer.getvalue(), fmt
 
 
 class LeRobotReader:

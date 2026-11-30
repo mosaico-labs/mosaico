@@ -1,11 +1,14 @@
+import io
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable, List
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 import pyarrow.parquet as pq
 import pytest
+from PIL import Image as PILImage
 
 from mosaicolabs import CompressedImage
 from mosaicolabs.bridges.helpers import _fit_batch, _max_rows_within
@@ -26,17 +29,22 @@ from .config import (
     DATA_SCHEMA,
     EPISODE_LENGTHS,
     EPISODES_PATH,
+    IMAGE_HEIGHT,
+    IMAGE_WIDTH,
     POSITION_COLUMN_NAMES,
     STATE_COLUMN_NAME,
     TASK,
     TASK_COLUMN_NAME,
     TIMESERIES_COLUMN_NAMES,
     TIMESTAMP_COLUMN_NAME,
+    VIDEO_COLUMN_NAME,
+    VIDEO_PIXEL_TOLERANCE,
     action_value,
     episode_frames,
     image_value,
     state_value,
     timestamp_ns_value,
+    video_frame_value,
 )
 
 MAX_BATCH_SIZE_BYTES = 64 * 1024 * 1024
@@ -47,6 +55,7 @@ CAMERA_TOPIC_NAMES = {
     "observation.images.front": "/observation/images/front",
     "observation.images.wrist": "/observation/images/wrist",
 }
+VIDEO_TOPIC_NAME = "/observation/images/side"
 
 VECTOR_TYPE = DATA_SCHEMA.field(ACTION_COLUMN_NAME).type
 IMAGE_TYPE = DATA_SCHEMA.field(CAMERA_COLUMN_NAMES[0]).type
@@ -523,6 +532,68 @@ def test_iter_image_batches_reads_the_selected_cameras_only(lerobot_dataset):
     batches = list(reader.iter_image_batches(0))
 
     assert [batch.column_names for batch in batches] == [[CAMERA_COLUMN_NAMES[1]]]
+
+
+# --- LeRobotReader: video columns, decoded into a list of images ---
+
+
+@pytest.fixture
+def video_reader(lerobot_dataset_factory) -> LeRobotReader:
+    return LeRobotReader(lerobot_dataset_factory(with_video=True), MAX_BATCH_SIZE_BYTES)
+
+
+def test_reader_reads_a_video_column_as_a_camera(video_reader):
+    assert video_reader.cameras_column_names == [
+        *CAMERA_COLUMN_NAMES,
+        VIDEO_COLUMN_NAME,
+    ]
+    assert video_reader.get_msco_topic_name(VIDEO_COLUMN_NAME) == VIDEO_TOPIC_NAME
+
+
+@pytest.mark.parametrize("episode_index", range(len(EPISODE_LENGTHS)))
+def test_video_batches_hold_one_image_per_frame_of_the_episode(
+    video_reader, episode_index
+):
+    """Episode 1 starts mid-file, after a keyframe: it must not start at frame 4."""
+    frames = episode_frames(episode_index)
+
+    batch = _wire_batch(
+        list(video_reader.iter_image_by_name_batches(episode_index, VIDEO_COLUMN_NAME))
+    )
+
+    assert batch.column("timestamp_ns").to_pylist() == [
+        timestamp_ns_value(frame_index) for frame_index in range(len(frames))
+    ]
+    assert batch.column("format").to_pylist() == ["png"] * len(frames)
+    for index, image in zip(frames, batch.column("data").to_pylist()):
+        np.testing.assert_allclose(
+            np.asarray(PILImage.open(io.BytesIO(image)), dtype=int),
+            np.full((IMAGE_HEIGHT, IMAGE_WIDTH, 3), video_frame_value(index)),
+            atol=VIDEO_PIXEL_TOLERANCE,
+            err_msg=f"frame {index}",
+        )
+
+
+def test_video_batches_split_by_max_batch_size_hold_every_frame(
+    lerobot_dataset_factory,
+):
+    root = lerobot_dataset_factory(with_video=True)
+    whole = _wire_batch(
+        list(
+            LeRobotReader(root, MAX_BATCH_SIZE_BYTES).iter_image_by_name_batches(
+                1, VIDEO_COLUMN_NAME
+            )
+        )
+    )
+
+    batches = list(
+        LeRobotReader(root, _batch_size(whole, 0, 2)).iter_image_by_name_batches(
+            1, VIDEO_COLUMN_NAME
+        )
+    )
+
+    assert len(batches) > 1
+    assert _wire_batch(batches).equals(whole)
 
 
 # --- LeRobotReader: errors while reading an episode ---

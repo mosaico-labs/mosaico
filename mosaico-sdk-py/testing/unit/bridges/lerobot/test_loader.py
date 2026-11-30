@@ -19,6 +19,7 @@ from .config import (
     TASK_INDEX_COLUMN_NAME,
     TIMESERIES_COLUMN_NAMES,
     TIMESTAMP_COLUMN_NAME,
+    VIDEO_COLUMN_NAME,
 )
 
 MAX_BATCH_SIZE_BYTES = 64 * 1024 * 1024
@@ -98,13 +99,18 @@ def test_loader_rejects_a_filter_matching_no_column(lerobot_dataset):
         _ = loader.topics
 
 
-def test_loader_skips_the_video_columns(lerobot_dataset_factory):
-    """Video files are not supported yet."""
-    root = lerobot_dataset_factory(with_video=True)
+def test_loader_loads_the_video_columns(lerobot_dataset_factory):
+    loader = LeRobotLoader(
+        lerobot_dataset_factory(with_video=True), MAX_BATCH_SIZE_BYTES
+    )
 
-    loader = LeRobotLoader(root, MAX_BATCH_SIZE_BYTES)
-
-    assert loader.resolved_topics == COLUMN_NAMES
+    assert loader.resolved_topics == [
+        ACTION_COLUMN_NAME,
+        STATE_COLUMN_NAME,
+        *CAMERA_COLUMN_NAMES,
+        VIDEO_COLUMN_NAME,
+        TASK_INDEX_COLUMN_NAME,
+    ]
 
 
 # --- Opening the dataset ---
@@ -231,3 +237,15 @@ def test_episode_returns_stats_of_the_accepted_columns_only(lerobot_dataset):
 
     for ep_loader in loader:
         assert set(ep_loader.stats) == {ACTION_COLUMN_NAME}
+
+
+def test_episode_streams_the_video_frames_as_images(lerobot_dataset_factory):
+    root = lerobot_dataset_factory(with_video=True)
+    episode_loader = next(
+        iter(LeRobotLoader(root, MAX_BATCH_SIZE_BYTES, [VIDEO_COLUMN_NAME]))
+    )
+
+    results = list(episode_loader)
+
+    assert [exc for _, exc in results] == [None] * len(results)
+    assert sum(msg.n_rows or 0 for msg, _ in results) == EPISODE_LENGTHS[0]
