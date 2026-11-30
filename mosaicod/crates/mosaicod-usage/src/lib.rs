@@ -8,15 +8,16 @@
 //! - its logger provider is never installed as the global one, and there is no `tracing`
 //!   bridge: events are only emitted through [`UsageReporter`], so no log line of the
 //!   customer's can become a usage event;
-//! - its resource reads no `OTEL_*` variable, and its exporter overrides those that would
-//!   change where and how it sends, and drops the headers they add (see the `client`
-//!   module), so none of the customer's endpoints, headers or resource attributes reach us.
+//! - its resource reads no `OTEL_*` variable, and its exporter and batch processor override
+//!   those that would change where, how and when it sends, and drop the headers they add
+//!   (see the `client` module), so none of the customer's endpoints, headers, batching or
+//!   resource attributes reach us.
 //!
 //! Records are exported in batches by a task on mosaicod's Tokio runtime, through a
 //! bounded queue that drops records when full: an unreachable endpoint never slows a
 //! request down.
 
-// The integration tests' dependencies, unused by the unit tests.
+// Its test build also gets the integration tests' dependencies, which it doesn't use.
 #![cfg_attr(test, allow(unused_crate_dependencies))]
 
 mod client;
@@ -30,7 +31,10 @@ use opentelemetry::logs::{AnyValue, LogRecord, Logger, LoggerProvider, Severity}
 use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
-use opentelemetry_sdk::logs::{SdkLogger, SdkLoggerProvider};
+use opentelemetry_sdk::logs::{
+    BatchConfigBuilder, OTEL_BLRP_MAX_EXPORT_BATCH_SIZE_DEFAULT, OTEL_BLRP_MAX_QUEUE_SIZE_DEFAULT,
+    OTEL_BLRP_SCHEDULE_DELAY_DEFAULT, SdkLogger, SdkLoggerProvider,
+};
 use opentelemetry_sdk::runtime;
 
 /// The OTLP/HTTP URL usage reports are posted to.
@@ -93,9 +97,9 @@ impl Config {
 /// Sends usage events. Cheap to clone: clones share the same queue and exporter.
 ///
 /// Dropping the last clone sends what is still queued, then stops the export task. It
-/// blocks until that last export ends, at most 10 seconds when the endpoint doesn't
-/// answer. Drop it before the runtime, or what is still queued is lost, and never from a
-/// current-thread runtime, which the wait would block forever.
+/// blocks until those exports end, at most 10 seconds for each batch of 512 records when
+/// the endpoint doesn't answer. Drop it before the runtime, or what is still queued is
+/// lost, and never from a current-thread runtime, which the wait would block forever.
 #[derive(Clone)]
 pub struct UsageReporter {
     /// Holds the only references to the provider, which shuts down when the last one
@@ -123,8 +127,7 @@ impl UsageReporter {
             )?)
             .build()?;
 
-        // Built from scratch rather than with `Resource::builder()`, which would add
-        // `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` from the environment.
+        // Empty, so that it reads neither `OTEL_SERVICE_NAME` nor `OTEL_RESOURCE_ATTRIBUTES`.
         let resource = Resource::builder_empty()
             .with_attributes([
                 KeyValue::new("service.name", default::NAME),

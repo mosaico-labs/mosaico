@@ -238,9 +238,6 @@ pub fn params() -> &'static Params {
 
 /// The name mosaicod reports itself with: the product in its `User-Agent`, and the
 /// `service.name` of its usage reports.
-///
-/// Spelled out because only the binary's package has this name: every other crate's
-/// `CARGO_PKG_NAME` is its own, and a workspace can't share a package name.
 pub const NAME: &str = "mosaicod";
 
 /// Returns mosaicod version.

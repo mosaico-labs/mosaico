@@ -113,7 +113,7 @@ fn server(args: Server, json_format: bool) -> Result<()> {
         .instance_id;
 
     // Kept until the server stops: dropping it sends what is still queued, on `rt`, so `rt`
-    // must outlive it (don't move it into `start_and_wait`).
+    // must outlive it.
     let _usage = common::init_usage_reporting(&rt, &db, instance_id);
 
     let result = server.start_and_wait(&rt, instance_id, || {
@@ -129,7 +129,7 @@ fn server(args: Server, json_format: bool) -> Result<()> {
         }
     });
 
-    // Deregistered even when the server failed, rather than left to be reaped later as stale.
+    // Deregistered even when the server failed.
     if let Err(e) = rt.block_on(db::instance_registry_delete(
         &mut db.connection(),
         instance_id,

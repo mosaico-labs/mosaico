@@ -96,8 +96,6 @@ impl Server {
     /// which the caller registers beforehand and deregisters once this returns. While
     /// serving, a background heartbeat task tied to the server's shutdown notifier keeps it
     /// alive.
-    ///
-    /// This method startup a Tokio runtime to handle async operations.
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,

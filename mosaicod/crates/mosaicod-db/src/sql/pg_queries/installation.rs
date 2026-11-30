@@ -6,9 +6,8 @@ use crate::{Error, core::AsExec};
 
 /// Returns the installation ID, creating it if this database has none yet.
 ///
-/// The insert and the read are two statements, not one: when two processes start at once,
-/// the one whose insert loses the race reads the winner's row with a fresh snapshot, which a
-/// single statement couldn't see.
+/// The insert and the read are two statements: when two processes start at once, the one
+/// whose insert loses the race reads the winner's row with a fresh snapshot.
 pub async fn installation_get_or_create(exe: &mut impl AsExec) -> Result<types::Uuid, Error> {
     sqlx::query!(
         r#"
