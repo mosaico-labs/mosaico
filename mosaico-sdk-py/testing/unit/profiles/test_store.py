@@ -49,6 +49,15 @@ def test_default_handling(store):
     assert store.get_default().name == "a"
 
 
+def test_added_profile_becomes_default_when_there_is_none(store):
+    store.path.parent.mkdir()
+    store.path.write_text('[old]\nhost = "h"\ndefault = false\n')
+    assert store.get_default() is None
+
+    assert store.add(Profile(name="new", host="n")).default
+    assert store.get_default().name == "new"
+
+
 def test_reads_legacy_file_and_escapes_strings(store):
     store.path.parent.mkdir()
     store.path.write_text('[old]\nhost = "h"\nport = "7000"\nextra = "kept"\n')
@@ -93,14 +102,20 @@ def test_symlinked_config_stays_a_symlink(store, tmp_path):
     [
         "not [[ valid",
         '[a]\nhost = "a"\ndefault = true\n[b]\nhost = "b"\ndefault = true\n',
+        "[a]\nport = 7000\n",
     ],
-    ids=["invalid-toml", "two-defaults"],
+    ids=["invalid-toml", "two-defaults", "missing-host"],
 )
 def test_invalid_file_raises(store, content):
     store.path.parent.mkdir()
     store.path.write_text(content)
     with pytest.raises(ProfileConfigError):
         store.list()
+
+
+def test_host_is_required():
+    with pytest.raises(ValueError, match="host must not be empty"):
+        Profile(name="dev", host=" ")
 
 
 def test_writes_are_private_and_atomic(store, monkeypatch):

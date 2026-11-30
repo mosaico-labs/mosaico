@@ -3,7 +3,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import tomli_w
 
@@ -19,11 +19,20 @@ CONFIG_PATH_ENV = "MOSAICO_CONFIG_PATH"
 DEFAULT_CONFIG_PATH = Path.home() / ".mosaico" / "config.toml"
 
 
-def split_host_port(host: str) -> Tuple[str, Optional[int]]:
+def split_host_port(host: str) -> tuple[str, int | None]:
     """
-    Strip `http(s)://` and trailing `/` from `host` and split off an embedded
-    port (`"localhost:1234"`), or `None` if there is none. Raises `ValueError`
-    if the embedded port is not a number.
+    Strips `http(s)://` and the trailing `/` from `host` and splits off an
+    embedded port, as in `"localhost:1234"`.
+
+    Args:
+        host (str): The host, optionally with scheme and port.
+
+    Returns:
+        tuple[str, int | None]: The bare host and the embedded port, or `None` if
+            there is none.
+
+    Raises:
+        ValueError: If the embedded port is not a number.
     """
     h = host.strip().rstrip("/").replace("http://", "").replace("https://", "")
     if ":" in h:
@@ -34,11 +43,20 @@ def split_host_port(host: str) -> Tuple[str, Optional[int]]:
     return h, None
 
 
-def normalize_host_port(host: str, port: Optional[int] = None) -> Tuple[str, int]:
+def normalize_host_port(host: str, port: int | None = None) -> tuple[str, int]:
     """
-    Like `split_host_port`, but the port may also be given as `port`, and
-    `DEFAULT_PORT` is used when there is none. Raises `ValueError` if the port
-    is given twice.
+    Splits `host` like `split_host_port`, taking the port from `port` when it
+    is not embedded in `host`.
+
+    Args:
+        host (str): The host, optionally with scheme and port.
+        port (int | None): The port, if not embedded in `host`.
+
+    Returns:
+        tuple[str, int]: The bare host and the port, `DEFAULT_PORT` if none is given.
+
+    Raises:
+        ValueError: If the port is given twice or the embedded port is not a number.
     """
     h, embedded_port = split_host_port(host)
     if embedded_port is not None and port is not None:
@@ -50,11 +68,14 @@ def normalize_host_port(host: str, port: Optional[int] = None) -> Tuple[str, int
 
 @dataclass(frozen=True)
 class Profile:
-    """A named connection profile. `host` is normalized on creation."""
+    """
+    A named connection profile. `host` is required and normalized on creation:
+    `"https://example.com:1234/"` becomes host `"example.com"` and port `1234`.
+    """
 
     name: str
-    host: str = ""
-    port: Optional[int] = None
+    host: str
+    port: int | None = None
     api_key: str = field(default="", repr=False)
     tls: bool = False
     cert_path: str = ""
@@ -62,13 +83,15 @@ class Profile:
 
     def __post_init__(self) -> None:
         host, port = normalize_host_port(self.host, self.port)
+        if not host:
+            raise ValueError("host must not be empty")
         object.__setattr__(self, "host", host)
         object.__setattr__(self, "port", port)
         object.__setattr__(self, "api_key", self.api_key.strip())
         object.__setattr__(self, "cert_path", self.cert_path.strip())
 
     @classmethod
-    def _from_table(cls, name: str, table: Dict[str, Any]) -> "Profile":
+    def _from_table(cls, name: str, table: dict[str, Any]) -> "Profile":
         try:
             return cls(
                 name=name,
@@ -89,43 +112,83 @@ class ProfileStore:
     `$MOSAICO_CONFIG_PATH` or `~/.mosaico/config.toml`.
 
     Concurrent writers are not locked against each other. At most one
-    profile is the default: the first profile added becomes the default, and
-    removing the default promotes the first remaining profile. A file with more
-    than one default raises `ProfileConfigError`.
+    profile is the default: a profile added when there is no default becomes
+    the default, and removing the default promotes the first remaining profile.
+
+    Every method raises `ProfileConfigError` if the file cannot be read or
+    written, or if it has more than one default profile.
     """
 
-    def __init__(self, path: "str | os.PathLike[str] | None" = None):
+    def __init__(self, path: str | os.PathLike[str] | None = None):
+        """
+        Args:
+            path (str | os.PathLike[str] | None): The configuration file. Defaults
+                to `$MOSAICO_CONFIG_PATH`, then `~/.mosaico/config.toml`.
+        """
         self.path = Path(path or os.getenv(CONFIG_PATH_ENV) or DEFAULT_CONFIG_PATH)
 
-    def list(self) -> List[Profile]:
+    def list(self) -> list[Profile]:
+        """
+        Lists the profiles in the file.
+
+        Returns:
+            list[Profile]: All profiles, in file order.
+        """
         return [
             Profile._from_table(name, table) for name, table in self._load().items()
         ]
 
     def get(self, name: str) -> Profile:
+        """
+        Gets a profile by name.
+
+        Args:
+            name (str): The profile to get.
+
+        Returns:
+            Profile: The profile called `name`.
+
+        Raises:
+            ProfileNotFoundError: If no profile has this name.
+        """
         return Profile._from_table(name, self._require(self._load(), name))
 
-    def get_default(self) -> Optional[Profile]:
+    def get_default(self) -> Profile | None:
+        """
+        Gets the default profile.
+
+        Returns:
+            Profile | None: The default profile, or `None` if no profile is the default.
+        """
         return next((p for p in self.list() if p.default), None)
 
     def add(self, profile: Profile, *, overwrite: bool = False) -> Profile:
         """
-        Save `profile` and return it with its final `default` flag.
+        Saves `profile` in the file.
 
-        `overwrite` decides what happens when a profile with the same name
-        already exists: False raises `ProfileExistsError`, True replaces it.
+        The profile becomes the default when `profile.default` is True, when no
+        profile is the default yet, or when it overwrites the current default,
+        so the file is never left without a default. The other profiles then
+        lose the flag.
 
-        `profile.default` asks to make it the default. It also becomes the
-        default when it is the first profile, or when it overwrites the current
-        default, so editing the default never leaves the file without one.
-        The other profiles then lose the flag.
+        Args:
+            profile (Profile): The profile to save.
+            overwrite (bool): What to do when a profile with the same name exists:
+                False raises `ProfileExistsError`, True replaces it.
+
+        Returns:
+            Profile: The saved profile, with its final `default` flag.
+
+        Raises:
+            ProfileExistsError: If the profile exists and `overwrite` is False.
         """
         data = self._load()
         existing = data.get(profile.name)
         if existing is not None and not overwrite:
             raise ProfileExistsError(f"Profile '{profile.name}' already exists")
         replaces_default = existing is not None and existing.get("default", False)
-        is_default = profile.default or replaces_default or not data
+        has_default = any(table.get("default") for table in data.values())
+        is_default = profile.default or replaces_default or not has_default
         if is_default:
             for table in data.values():
                 table["default"] = False
@@ -141,8 +204,21 @@ class ProfileStore:
         self._save(data)
         return saved
 
-    def remove(self, name: str) -> Optional[Profile]:
-        """Remove a profile. Return the profile promoted to default, if any."""
+    def remove(self, name: str) -> Profile | None:
+        """
+        Removes a profile. If it was the default, the first remaining profile
+        becomes the default.
+
+        Args:
+            name (str): The profile to remove.
+
+        Returns:
+            Profile | None: The profile promoted to default, or `None` if the
+                default did not change.
+
+        Raises:
+            ProfileNotFoundError: If no profile has this name.
+        """
         data = self._load()
         was_default = self._require(data, name).get("default", False)
         del data[name]
@@ -155,6 +231,18 @@ class ProfileStore:
         return promoted
 
     def set_default(self, name: str) -> Profile:
+        """
+        Makes a profile the default one.
+
+        Args:
+            name (str): The profile to make the default.
+
+        Returns:
+            Profile: The new default profile.
+
+        Raises:
+            ProfileNotFoundError: If no profile has this name.
+        """
         data = self._load()
         self._require(data, name)
         for profile_name, table in data.items():
@@ -163,12 +251,35 @@ class ProfileStore:
         return Profile._from_table(name, data[name])
 
     @staticmethod
-    def _require(data: Dict[str, Dict[str, Any]], name: str) -> Dict[str, Any]:
+    def _require(data: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
+        """
+        Gets the table of a profile from the parsed file.
+
+        Args:
+            data (dict[str, dict[str, Any]]): The profile tables, keyed by name.
+            name (str): The profile to get.
+
+        Returns:
+            dict[str, Any]: The table of profile `name`.
+
+        Raises:
+            ProfileNotFoundError: If no profile has this name.
+        """
         if name not in data:
             raise ProfileNotFoundError(f"Profile '{name}' does not exist")
         return data[name]
 
-    def _load(self) -> Dict[str, Dict[str, Any]]:
+    def _load(self) -> dict[str, dict[str, Any]]:
+        """
+        Reads the file. A missing file means no profiles.
+
+        Returns:
+            dict[str, dict[str, Any]]: The profile tables, keyed by name.
+
+        Raises:
+            ProfileConfigError: If the file cannot be read or parsed, has
+                entries that are not tables, or has more than one default.
+        """
         try:
             with open(self.path, "rb") as f:
                 data = tomllib.load(f)
@@ -185,9 +296,21 @@ class ProfileStore:
             )
         return data
 
-    def _save(self, data: Dict[str, Dict[str, Any]]) -> None:
+    def _save(self, data: dict[str, dict[str, Any]]) -> None:
+        """
+        Writes the file atomically: writes a temporary file (mode 0600) next
+        to the real file, then renames it over the original. If the configured
+        path is a symlink, the file it points to is replaced and the symlink
+        is kept.
+
+        Args:
+            data (dict[str, dict[str, Any]]): The profile tables, keyed by name.
+
+        Raises:
+            ProfileConfigError: If the file cannot be written. The original
+                file is left unchanged.
+        """
         content = tomli_w.dumps(data)
-        # Write next to the real file, so a symlinked config stays a symlink.
         path = self.path.resolve()
         tmp = None
         try:
