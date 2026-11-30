@@ -45,3 +45,18 @@ def test_malformed_input_raises(monkeypatch, text):
 
     with pytest.raises(ValueError):
         read_handlers(None)
+
+
+def test_mcat_merges_ranges_of_the_same_topic():
+    from mosaicolabs_cli.commands.topic import _merge_ranges
+
+    merged = _merge_ranges(
+        [
+            Handler("seq/imu", 5, 10),
+            Handler("seq/imu", 1, 7),
+            Handler("seq/gps", 1, 2),
+            Handler("seq/gps", None, 3),
+        ]
+    )
+
+    assert merged == {"seq/imu": (1, 10), "seq/gps": (None, 3)}

@@ -153,7 +153,7 @@ mosaico topic mcat [OPTIONS] [HANDLER...]
 | `--from-index <N>` | 0-based index of the first message to emit. |
 | `--count <N>` | Number of messages to emit. Omit to stream everything from the starting index onward. |
 
-Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
+Handlers are read like in [`sequence stat`](#stat): as arguments, or from stdin as `csv` lines or `tsv` with a header row. Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
 
 #### Examples
 
@@ -163,10 +163,11 @@ Read the first 15 messages of a topic:
 mosaico topic mcat --from-index 0 --count 15 "my_sequence/imu,1700000000000000000,1700003600000000000"
 ```
 
-Chain a search straight into a read:
+Chain a search straight into a read, with either `csv` or `tsv` in between:
 
 ```bash
 mosaico topic ls --locator "/imu*" | mosaico topic mcat --count 15
+mosaico topic ls -o tsv --locator "/imu*" | mosaico topic mcat --count 15
 ```
 
 Extract a single field with `jq`:

@@ -284,6 +284,30 @@ class TestTopicMcat:
             assert "_topic" in payload
             assert "_ontology" in payload
 
+    def test_mcat_reads_tsv_from_ls(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        listed = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-o", "tsv", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert listed.exit_code == 0
+
+        result = cli_runner.invoke(
+            app,
+            ["topic", "mcat", "--count", "1"],
+            input=listed.stdout,
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        messages = [json.loads(line) for line in result.stdout.splitlines()]
+        assert messages
+        assert all(m["_topic"] for m in messages)
+
     def test_mcat_from_index(
         self,
         cli_runner: CliRunner,

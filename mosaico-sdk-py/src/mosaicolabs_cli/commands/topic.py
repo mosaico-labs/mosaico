@@ -1,14 +1,14 @@
 import base64
 import json
 import sys
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 import typer
 from typing_extensions import Annotated
 
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
-from mosaicolabs_cli.utils.handlers import read_handlers
+from mosaicolabs_cli.utils.handlers import Handler, read_handlers
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -218,13 +218,36 @@ def stat_topic(
         raise typer.Exit(code=1)
 
 
+def _merge_ranges(
+    handlers: List[Handler],
+) -> Dict[str, Tuple[Optional[int], Optional[int]]]:
+    """Merge the time ranges of handlers with the same locator.
+
+    A missing bound means the range is open on that side.
+    """
+    merged: Dict[str, Tuple[Optional[int], Optional[int]]] = {}
+    for item in handlers:
+        ts_min, ts_max = item.timestamp_ns_min, item.timestamp_ns_max
+        if item.locator in merged:
+            prev_min, prev_max = merged[item.locator]
+            ts_min = (
+                None if prev_min is None or ts_min is None else min(prev_min, ts_min)
+            )
+            ts_max = (
+                None if prev_max is None or ts_max is None else max(prev_max, ts_max)
+            )
+        merged[item.locator] = (ts_min, ts_max)
+    return merged
+
+
 @app.command(name="mcat")
 def mcat_topic(
     ctx: typer.Context,
     handlers: Annotated[
         Optional[List[str]],
         typer.Argument(
-            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read from stdin."
+            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read them from "
+            "stdin, as csv or as tsv with a header row."
         ),
     ] = None,
     fromIndex: Optional[int] = typer.Option(
@@ -246,39 +269,11 @@ def mcat_topic(
 
     profile: MosaicoProfile = ctx.obj
 
-    # Resolve topic handlers: args > stdin
-    if not handlers:
-        if sys.stdin.isatty():
-            error_console.print(
-                "[bold red]Error:[/bold red] No topic handlers provided. Pass as arguments or pipe via stdin."
-            )
-            raise typer.Exit(code=1)
-        handlers = [line.strip() for line in sys.stdin if line.strip()]
-
-    if not handlers:
-        error_console.print("[bold red]Error:[/bold red] No topic handlers received.")
+    try:
+        merged = _merge_ranges(read_handlers(handlers))
+    except ValueError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {e}")
         raise typer.Exit(code=1)
-
-    # Parse and merge handlers by locator (min ts_start, max ts_end)
-    merged: dict[str, list[int]] = {}
-    for raw in handlers:
-        parts = raw.split(",")
-        if len(parts) != 3:
-            error_console.print(
-                f"[bold red]Error:[/bold red] Invalid handler format '{raw}'. Expected 'name,tsmin,tsmax'."
-            )
-            continue
-        name, ts_min_str, ts_max_str = (
-            parts[0].strip(),
-            parts[1].strip(),
-            parts[2].strip(),
-        )
-        ts_min, ts_max = int(ts_min_str), int(ts_max_str)
-        if name in merged:
-            merged[name][0] = min(merged[name][0], ts_min)
-            merged[name][1] = max(merged[name][1], ts_max)
-        else:
-            merged[name] = [ts_min, ts_max]
 
     with MosaicoClient.connect(
         host=profile.host,
@@ -302,7 +297,9 @@ def mcat_topic(
 
             # Handler triplets are closed [min, max] (first and last sample),
             # while the streamer's end bound is exclusive.
-            streamer = handler.get_data_streamer(ts_min, ts_max + 1)
+            streamer = handler.get_data_streamer(
+                ts_min, None if ts_max is None else ts_max + 1
+            )
 
             msg_index = 0
             start = fromIndex or 0
