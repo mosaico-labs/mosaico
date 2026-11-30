@@ -2,7 +2,7 @@ import datetime
 import math
 import os
 import stat
-import sys
+import tomllib
 
 import pytest
 
@@ -13,11 +13,6 @@ from mosaicolabs.profiles import (
     ProfileNotFoundError,
     ProfileStore,
 )
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 
 @pytest.fixture

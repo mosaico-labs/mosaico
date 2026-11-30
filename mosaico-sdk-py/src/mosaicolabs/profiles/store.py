@@ -1,25 +1,20 @@
 import os
-import sys
 import tempfile
+import tomllib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import tomli_w
 
 from .errors import ProfileConfigError, ProfileExistsError, ProfileNotFoundError
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 DEFAULT_PORT = 6726
 CONFIG_PATH_ENV = "MOSAICO_CONFIG_PATH"
 DEFAULT_CONFIG_PATH = Path.home() / ".mosaico" / "config.toml"
 
 
-def split_host_port(host: str) -> tuple[str, int | None]:
+def split_host_port(host: str) -> Tuple[str, Optional[int]]:
     """
     Strips `http(s)://` and the trailing `/` from `host` and splits off an
     embedded port, as in `"localhost:1234"`.
@@ -28,7 +23,7 @@ def split_host_port(host: str) -> tuple[str, int | None]:
         host (str): The host, optionally with scheme and port.
 
     Returns:
-        tuple[str, int | None]: The bare host and the embedded port, or `None` if
+        Tuple[str, Optional[int]]: The bare host and the embedded port, or `None` if
             there is none.
 
     Raises:
@@ -43,17 +38,17 @@ def split_host_port(host: str) -> tuple[str, int | None]:
     return h, None
 
 
-def normalize_host_port(host: str, port: int | None = None) -> tuple[str, int]:
+def normalize_host_port(host: str, port: Optional[int] = None) -> Tuple[str, int]:
     """
     Splits `host` like `split_host_port`, taking the port from `port` when it
     is not embedded in `host`.
 
     Args:
         host (str): The host, optionally with scheme and port.
-        port (int | None): The port, if not embedded in `host`.
+        port (Optional[int]): The port, if not embedded in `host`.
 
     Returns:
-        tuple[str, int]: The bare host and the port, `DEFAULT_PORT` if none is given.
+        Tuple[str, int]: The bare host and the port, `DEFAULT_PORT` if none is given.
 
     Raises:
         ValueError: If the port is given twice or the embedded port is not a number.
@@ -75,7 +70,7 @@ class Profile:
 
     name: str
     host: str
-    port: int | None = None
+    port: Optional[int] = None
     api_key: str = field(default="", repr=False)
     tls: bool = False
     cert_path: str = ""
@@ -91,7 +86,7 @@ class Profile:
         object.__setattr__(self, "cert_path", self.cert_path.strip())
 
     @classmethod
-    def _from_table(cls, name: str, table: dict[str, Any]) -> "Profile":
+    def _from_table(cls, name: str, table: Dict[str, Any]) -> "Profile":
         try:
             return cls(
                 name=name,
@@ -119,20 +114,20 @@ class ProfileStore:
     written, or if it has more than one default profile.
     """
 
-    def __init__(self, path: str | os.PathLike[str] | None = None):
+    def __init__(self, path: Optional[Union[str, os.PathLike[str]]] = None):
         """
         Args:
-            path (str | os.PathLike[str] | None): The configuration file. Defaults
+            path (Optional[Union[str, os.PathLike[str]]]): The configuration file. Defaults
                 to `$MOSAICO_CONFIG_PATH`, then `~/.mosaico/config.toml`.
         """
         self.path = Path(path or os.getenv(CONFIG_PATH_ENV) or DEFAULT_CONFIG_PATH)
 
-    def list(self) -> list[Profile]:
+    def list(self) -> List[Profile]:
         """
         Lists the profiles in the file.
 
         Returns:
-            list[Profile]: All profiles, in file order.
+            List[Profile]: All profiles, in file order.
         """
         return [
             Profile._from_table(name, table) for name, table in self._load().items()
@@ -153,12 +148,12 @@ class ProfileStore:
         """
         return Profile._from_table(name, self._require(self._load(), name))
 
-    def get_default(self) -> Profile | None:
+    def get_default(self) -> Optional[Profile]:
         """
         Gets the default profile.
 
         Returns:
-            Profile | None: The default profile, or `None` if no profile is the default.
+            Optional[Profile]: The default profile, or `None` if no profile is the default.
         """
         return next((p for p in self.list() if p.default), None)
 
@@ -204,7 +199,7 @@ class ProfileStore:
         self._save(data)
         return saved
 
-    def remove(self, name: str) -> Profile | None:
+    def remove(self, name: str) -> Optional[Profile]:
         """
         Removes a profile. If it was the default, the first remaining profile
         becomes the default.
@@ -213,7 +208,7 @@ class ProfileStore:
             name (str): The profile to remove.
 
         Returns:
-            Profile | None: The profile promoted to default, or `None` if the
+            Optional[Profile]: The profile promoted to default, or `None` if the
                 default did not change.
 
         Raises:
@@ -251,16 +246,16 @@ class ProfileStore:
         return Profile._from_table(name, data[name])
 
     @staticmethod
-    def _require(data: dict[str, dict[str, Any]], name: str) -> dict[str, Any]:
+    def _require(data: Dict[str, Dict[str, Any]], name: str) -> Dict[str, Any]:
         """
         Gets the table of a profile from the parsed file.
 
         Args:
-            data (dict[str, dict[str, Any]]): The profile tables, keyed by name.
+            data (Dict[str, Dict[str, Any]]): The profile tables, keyed by name.
             name (str): The profile to get.
 
         Returns:
-            dict[str, Any]: The table of profile `name`.
+            Dict[str, Any]: The table of profile `name`.
 
         Raises:
             ProfileNotFoundError: If no profile has this name.
@@ -269,12 +264,12 @@ class ProfileStore:
             raise ProfileNotFoundError(f"Profile '{name}' does not exist")
         return data[name]
 
-    def _load(self) -> dict[str, dict[str, Any]]:
+    def _load(self) -> Dict[str, Dict[str, Any]]:
         """
         Reads the file. A missing file means no profiles.
 
         Returns:
-            dict[str, dict[str, Any]]: The profile tables, keyed by name.
+            Dict[str, Dict[str, Any]]: The profile tables, keyed by name.
 
         Raises:
             ProfileConfigError: If the file cannot be read or parsed, has
@@ -296,7 +291,7 @@ class ProfileStore:
             )
         return data
 
-    def _save(self, data: dict[str, dict[str, Any]]) -> None:
+    def _save(self, data: Dict[str, Dict[str, Any]]) -> None:
         """
         Writes the file atomically: writes a temporary file (mode 0600) next
         to the real file, then renames it over the original. If the configured
@@ -304,7 +299,7 @@ class ProfileStore:
         is kept.
 
         Args:
-            data (dict[str, dict[str, Any]]): The profile tables, keyed by name.
+            data (Dict[str, Dict[str, Any]]): The profile tables, keyed by name.
 
         Raises:
             ProfileConfigError: If the file cannot be written. The original
