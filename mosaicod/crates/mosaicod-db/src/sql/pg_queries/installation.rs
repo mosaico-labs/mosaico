@@ -40,10 +40,10 @@ mod tests {
         let first = installation_get_or_create(&mut db.connection())
             .await
             .unwrap();
-        let later = installation_get_or_create(&mut db.connection())
+        let last = installation_get_or_create(&mut db.connection())
             .await
             .unwrap();
 
-        assert_eq!(later, first);
+        assert_eq!(last, first);
     }
 }
