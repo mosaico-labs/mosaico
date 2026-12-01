@@ -12,7 +12,7 @@
 use std::net::IpAddr;
 use std::num::NonZero;
 
-use mosaicod_core::types::{LogFormat, LogLevel};
+use mosaicod_logging::{LogFormat, LogLevel};
 use serde::Deserialize;
 use url::Url;
 
@@ -131,9 +131,9 @@ pub struct UsageReportingConfig {
 }
 
 /// Deserializes a TOML string into any `T: FromStr`, via an intermediate `String` —
-/// used for `LogLevel`/`LogFormat`, which live in `mosaicod-core` and so can't implement
-/// `Deserialize` themselves without `mosaicod-core` taking on a `serde` dependency, and for
-/// `Url`, whose `serde` feature is off.
+/// used for `LogLevel`/`LogFormat`, which live in `mosaicod-logging` and
+/// so can't implement `Deserialize` themselves without `mosaicod-logging` taking on a
+/// `serde` dependency, and for `Url`, whose `serde` feature is off.
 /// Only called when the field is actually present — `#[serde(default)]` on the
 /// struct handles the "absent" case before this ever runs.
 fn deserialize_from_str<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>

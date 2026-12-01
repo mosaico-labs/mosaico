@@ -15,6 +15,7 @@ testing = []
 
 [dependencies]
 mosaicod-core = { workspace = true }
+mosaicod-logging = { workspace = true }
 etcetera = { workspace = true }
 serde = { workspace = true }
 serde-aux = { version = "4.7.0", default-features = false }

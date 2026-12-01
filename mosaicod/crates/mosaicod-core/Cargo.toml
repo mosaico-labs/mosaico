@@ -20,7 +20,4 @@ crc32fast = { workspace = true }
 subtle = { workspace = true }
 bytes = { workspace = true }
 ulid = { workspace = true }
-clap = { workspace = true }
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 
