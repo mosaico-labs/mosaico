@@ -56,7 +56,7 @@ class ULogAdapterBase(BridgeAdapterBase[OntologyT, dict]):
     ULog is columnar, so an adapter translates many rows at once: `translate_batch`
     receives a `RecordBatch` with the `timestamp_ns` column plus the raw ULog schema of
     the topic, and returns a `RecordBatch` with the Mosaico topic schema of
-    `__mosaico_ontology_type__`.
+    `__mosaico_ontology_type__`. `to_native_batch` is the way back, for the extraction.
     """
 
     __mosaico_ontology_type__: Type[OntologyT]
@@ -66,6 +66,11 @@ class ULogAdapterBase(BridgeAdapterBase[OntologyT, dict]):
     def translate_batch(cls, batch: pa.RecordBatch, **kwargs: Any) -> pa.RecordBatch:
         """Translates a batch of rows of the topic into the ontology schema."""
 
+    @classmethod
+    @abstractmethod
+    def to_native_batch(cls, batch: pa.RecordBatch, **kwargs: Any) -> pa.RecordBatch:
+        """Converts a batch of rows of the ontology back into the raw ULog schema."""
+
     # Required by BridgeAdapterBase: ULog rows are translated in batches
     @classmethod
     def translate(cls, msg, **kwargs) -> Message:
@@ -73,11 +78,11 @@ class ULogAdapterBase(BridgeAdapterBase[OntologyT, dict]):
             f"{cls.__name__}: ULog rows are translated with `translate_batch`."
         )
 
-    # Required by BridgeAdapterBase: writing `.ulg` files is not supported
+    # Required by BridgeAdapterBase: ULog rows are converted back in batches
     @classmethod
     def to_native(cls, mosaico_data, **kwargs) -> dict:
         raise NotImplementedError(
-            f"{cls.__name__}: Mosaico -> ULog is not supported yet."
+            f"{cls.__name__}: ULog rows are converted back with `to_native_batch`."
         )
 
     @classmethod
