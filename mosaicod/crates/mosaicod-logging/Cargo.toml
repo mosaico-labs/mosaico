@@ -11,9 +11,9 @@ name = "mosaicod_logging"
 
 [features]
 default = ["subscriber"]
-# The logger itself. Without it, the crate holds only the types of the logging
-# settings, so a crate that reads them, like `mosaicod-config`, doesn't pull in the
-# `tracing-subscriber` stack.
+# Enables the logger. When disabled, the crate only provides the `LogLevel` and
+# `LogFormat` types. This lets crates that only need these types, such as
+# `mosaicod-config`, avoid depending on `tracing-subscriber`.
 subscriber = ["dep:tracing", "dep:tracing-subscriber"]
 
 [dependencies]

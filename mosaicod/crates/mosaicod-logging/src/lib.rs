@@ -1,5 +1,8 @@
-//! The logs of mosaicod: the settings that pick which logs we keep and how we write
-//! them, and the logger that every `tracing` macro of the process goes through.
+//! Logging for mosaicod.
+//!
+//! This crate defines the logging settings, the level and the format. With the
+//! `subscriber` feature, it also provides the logger that receives every `tracing`
+//! event emitted by the process.
 
 mod level;
 #[cfg(feature = "subscriber")]

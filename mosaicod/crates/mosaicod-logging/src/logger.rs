@@ -2,18 +2,21 @@ use tracing_subscriber::prelude::*;
 
 use crate::{LogFormat, LogLevel};
 
-/// The prefix shared by the names of all mosaicod crates.
+/// The prefix that all mosaicod crate names start with.
 ///
-/// Logs from other crates, such as `tonic` or `sqlx`, are too noisy, so we only keep
-/// the logs whose target starts with this prefix.
+/// Dependencies such as `tonic` or `sqlx` produce too many logs, so we only keep logs
+/// whose target starts with this prefix.
 const MOSAICOD_TARGET: &str = "mosaico";
 
-/// Makes a logger with `format` and `level` the one used by every `tracing` macro of the
-/// process. When `RUST_LOG` is set, it replaces `level`.
+/// Sets up the global logger with the given format and level.
+///
+/// After this call, every `tracing` event in the process goes through this logger. If
+/// the `RUST_LOG` environment variable holds a valid filter, it is used instead of
+/// `level`.
 ///
 /// # Panics
 ///
-/// Panics when the process already has a global logger.
+/// Panics if a global logger has already been set.
 pub fn init_logger(format: LogFormat, level: LogLevel) {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new(level_directive(level)));
@@ -42,10 +45,10 @@ pub fn init_logger(format: LogFormat, level: LogLevel) {
     }
 }
 
-/// The filter directive that keeps the logs of mosaicod at `level`.
+/// Builds the filter that keeps mosaicod logs at `level` or above.
 ///
-/// [`LogLevel::Debug`] keeps the `trace` logs too: mosaicod has no separate trace
-/// level, so `debug` already means every log.
+/// mosaicod has no separate trace level, so [`LogLevel::Debug`] also includes `trace`
+/// logs.
 fn level_directive(level: LogLevel) -> String {
     let level = match level {
         LogLevel::Warning => "warn",
