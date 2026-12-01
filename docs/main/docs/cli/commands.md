@@ -1,7 +1,7 @@
 ---
 title: Commands
 sidebar_position: 1
-description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS/MCAP/LeRobot injection and ROS/MCAP extraction, and the SDK examples, with the handler format used to pipe results between them."
+description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS/MCAP/LeRobot injection and ROS/MCAP extraction, the SDK examples, and the doctor check of the configuration and connection, with the handler format used to pipe results between them."
 ---
 
 The `mosaico` command line tool gives you terminal access to the platform catalog: listing and inspecting sequences and topics, and streaming raw message data, without writing any Python.
@@ -413,6 +413,40 @@ See [Output](#output) for the options.
 | `path` | str | Absolute path of the executable. |
 
 If nothing is found, the command prints a hint on stderr. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
+
+## `mosaico doctor`
+
+Checks the configuration file, the active profile and the connection to the server, and prints one record per check. Run it first when a command cannot reach the server.
+
+```bash
+mosaico [--profile NAME] doctor [-o FORMAT] [--no-header]
+```
+
+See [Output](#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `check` | str | Name of the check: `config`, `profile` or `server`. |
+| `status` | str | Result of the check: `ok`, `warning` or `error`. |
+| `detail` | str | What the check found, and how to fix it if it failed. |
+
+The checks are:
+
+- `config`: the configuration file can be read, and other users cannot read it (a warning otherwise, since it may hold API keys). A missing file is fine when the server is set with environment variables.
+- `profile`: the profile resolves to a server, and its CA certificate exists. The detail says where the server comes from (the profile or `MOSAICO_DAEMON_URL`), whether TLS is on and whether an API key is set. The key itself is never printed.
+- `server`: the server answers, and which version of `mosaicod` it runs.
+
+```
+$ mosaico doctor
+check    status   detail
+config   warning  Other users can read the configuration file /home/user/.mosaico/config.toml, which may hold API keys. Run chmod 600 /home/user/.mosaico/config.toml.
+profile  ok       Profile prod connects to api.example.com:6726 with TLS. The API key is set.
+server   error    Cannot connect to api.example.com:6726: failed to connect to all addresses; last error: UNKNOWN: ipv4:203.0.113.10:6726: Failed to connect to remote host: Connection refused
+
+Some checks failed. See their detail.
+```
+
+The command exits with code 1 if a check fails. Warnings do not change the exit code. The `doctor` command does not check whether the API key is valid.
 
 ## Output
 

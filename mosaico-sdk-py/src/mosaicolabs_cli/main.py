@@ -4,6 +4,7 @@ import typer
 
 from mosaicolabs.profiles import ProfileError
 from mosaicolabs_cli.commands import (
+    doctor,
     examples,
     extension,
     extract,
@@ -55,6 +56,9 @@ def main_callback(
     """
     Resolve the Mosaico connection profile before any command runs.
     """
+    # doctor resolves the profile itself, so that it can report why it fails.
+    if ctx.invoked_subcommand == "doctor":
+        return
     try:
         ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
     except ProfileError as e:
@@ -62,6 +66,7 @@ def main_callback(
         raise typer.Exit(code=1)
 
 
+app.command(name="doctor", help=doctor.HELP)(doctor.doctor)
 app.add_typer(profile.app, name="profile", help="Manage connection profiles.")
 app.add_typer(sequence.app, name="sequence", help="Manage and list sequences.")
 app.add_typer(topic.app, name="topic", help="Manage and list topics.")
