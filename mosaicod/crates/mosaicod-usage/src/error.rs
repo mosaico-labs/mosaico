@@ -1,8 +1,12 @@
 use opentelemetry_otlp::ExporterBuildError;
 
+/// Why [`UsageReporter::new`](crate::UsageReporter::new) failed.
 #[derive(Debug)]
 pub enum Error {
+    /// The HTTP client couldn't be built.
     HttpClient(reqwest::Error),
+
+    /// The OpenTelemetry exporter couldn't be built.
     Exporter(ExporterBuildError),
 }
 

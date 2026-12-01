@@ -112,8 +112,9 @@ fn server(args: Server, json_format: bool) -> Result<()> {
         ))?
         .instance_id;
 
-    // Kept until the server stops: dropping it sends what is still queued, on `rt`, so `rt`
-    // must outlive it.
+    // Held until the function returns. Dropping it waits for a task on `rt` to send what is
+    // still queued, so it must drop before `rt`: locals drop in reverse order, and it is
+    // declared after `rt`.
     let _usage = common::init_usage_reporting(&rt, &db, instance_id);
 
     let result = server.start_and_wait(&rt, instance_id, || {
@@ -129,7 +130,8 @@ fn server(args: Server, json_format: bool) -> Result<()> {
         }
     });
 
-    // Deregistered even when the server failed.
+    // Deregistered even when the server failed, so that its row doesn't linger as stale
+    // until it expires.
     if let Err(e) = rt.block_on(db::instance_registry_delete(
         &mut db.connection(),
         instance_id,

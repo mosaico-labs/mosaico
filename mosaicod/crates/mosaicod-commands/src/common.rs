@@ -81,12 +81,15 @@ pub fn check_store_connectivity(
     Ok(())
 }
 
-/// Starts usage reporting and records this process's identity, unless it's turned off.
+/// Starts usage reporting, unless the user turned it off: mosaicod then sends Mosaico
+/// events about how it is used (see [`usage`]). The first one, sent right away, says that
+/// this process started, along with its installation and instance IDs.
 ///
 /// `instance_id` is this process's entry in the instance registry.
 ///
 /// Usage reporting never stops a command from starting: when it can't start, the command
-/// runs without it.
+/// runs without it. Keep the returned reporter until the command ends, and drop it before
+/// `rt`: dropping it waits for what is still queued to be sent on `rt`.
 pub fn init_usage_reporting(
     rt: &tokio::runtime::Runtime,
     db: &db::Database,
@@ -98,7 +101,7 @@ pub fn init_usage_reporting(
         return None;
     }
 
-    // Reporting goes on without it: the reports then carry an unknown installation ID.
+    // When the installation ID can't be read, reporting goes on with the nil UUID instead.
     let installation_id = rt
         .block_on(db::installation_get_or_create(&mut db.connection()))
         .ok();

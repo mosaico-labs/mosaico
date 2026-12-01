@@ -1,23 +1,30 @@
-//! Usage reporting: events that tell Mosaico how mosaicod is used, sent as OTLP log records
-//! to Mosaico's endpoint. Users turn it off with `MOSAICOD_USAGE_REPORTING_ENABLED=false`.
+//! Usage reporting: events that tell Mosaico how mosaicod is used, sent as
+//! [OpenTelemetry](https://opentelemetry.io/) log records over
+//! [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/) to Mosaico's endpoint. Users turn
+//! it off with `MOSAICOD_USAGE_REPORTING_ENABLED=false`, or with `enabled = false` under
+//! `[usage_reporting]` in the config file: the commands check it before creating a
+//! [`UsageReporter`].
 //!
-//! Every event is one log record, whose event name says its kind (`mosaicod.identity`, …).
-//! Every record carries the installation ID and the instance ID as resource attributes.
+//! Every event is one [log record](LogRecord), whose event name says its kind
+//! (`mosaicod.identity`, …). Every record carries the installation ID and the instance ID
+//! as attributes of its [resource](Resource).
 //!
-//! It is kept apart from any OpenTelemetry setup the customer runs, in both directions:
-//! - its logger provider is never installed as the global one, and there is no `tracing`
-//!   bridge: events are only emitted through [`UsageReporter`], so no log line of the
-//!   customer's can become a usage event;
-//! - its resource reads no `OTEL_*` variable, and its exporter and batch processor override
-//!   those that would change where, how and when it sends, and drop the headers they add
-//!   (see the `client` module), so none of the customer's endpoints, headers, batching or
-//!   resource attributes reach us.
+//! It is kept apart from the rest of mosaicod's logging and from any OpenTelemetry setup
+//! the customer runs:
+//! - only events emitted through [`UsageReporter`] are sent: its
+//!   [logger provider](SdkLoggerProvider) is never installed as the global one, and there
+//!   is no `tracing` bridge, so none of mosaicod's own log lines can become a usage event;
+//! - it doesn't follow the customer's `OTEL_*` variables, so none of their endpoints,
+//!   headers, batching or resource attributes reach us: the resource, the
+//!   [exporter](LogExporter) and the batch processor are built to ignore them, and the HTTP
+//!   client drops the headers those variables add (see the `client` module).
 //!
-//! Records are exported in batches by a task on mosaicod's Tokio runtime, through a
-//! bounded queue that drops records when full: an unreachable endpoint never slows a
-//! request down.
+//! Records go through a [batch processor](BatchLogProcessor), which queues them and exports
+//! them in batches from a task on mosaicod's Tokio runtime. The queue is bounded and drops
+//! records when full, so emitting an event never waits on the network: an unreachable
+//! endpoint can only delay shutdown (see [`UsageReporter`]).
 
-// Its test build also gets the integration tests' dependencies, which it doesn't use.
+// The unit-test build links the dev-dependencies too, which only the integration tests use.
 #![cfg_attr(test, allow(unused_crate_dependencies))]
 
 mod error;
@@ -50,10 +57,11 @@ const ENDPOINT: &str = if cfg!(debug_assertions) {
     "https://telemetry.mosaico.dev/v1/logs"
 };
 
-/// How long a single export may take, connection included.
+/// How long exporting one batch may take, retries and connections included.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The instrumentation scope of every usage record.
+/// The [instrumentation scope](opentelemetry::InstrumentationScope) of every usage record:
+/// the name of the component that emits them.
 const SCOPE: &str = "mosaicod.usage";
 
 /// Event name of the record sent once at startup.
@@ -127,7 +135,8 @@ impl UsageReporter {
             )?)
             .build()?;
 
-        // Empty, so that it reads neither `OTEL_SERVICE_NAME` nor `OTEL_RESOURCE_ATTRIBUTES`.
+        // Starts empty, without the default detectors, which read `OTEL_SERVICE_NAME` and
+        // `OTEL_RESOURCE_ATTRIBUTES`.
         let resource = Resource::builder_empty()
             .with_attributes([
                 KeyValue::new("service.name", default::NAME),

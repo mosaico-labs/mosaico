@@ -1,4 +1,6 @@
-//! The installation ID: one per database, sent with every usage report.
+//! The installation ID, sent with every usage report: it tells one installation from
+//! another, such as two clusters. It is stored in the database, so every mosaicod process
+//! connected to the same database shares it.
 
 use mosaicod_core::types;
 
@@ -6,8 +8,8 @@ use crate::{Error, core::AsExec};
 
 /// Returns the installation ID, creating it if the underlying database has none yet.
 ///
-/// The insert and the read are two statements: when two processes start at once, the one
-/// whose insert loses the race reads the winner's row with a fresh snapshot.
+/// The read is its own statement, so it sees rows committed after the insert started: when
+/// two processes start at once, the one whose insert does nothing reads the other's row.
 pub async fn installation_get_or_create(exe: &mut impl AsExec) -> Result<types::Uuid, Error> {
     sqlx::query!(
         r#"

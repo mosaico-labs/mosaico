@@ -92,10 +92,10 @@ impl Server {
     ///
     /// The `on_start` callback is called once the server has started.
     ///
-    /// `instance_id` is this process's entry in the instance registry (see `mosaicod ps`),
-    /// which the caller registers beforehand and deregisters once this returns. While
-    /// serving, a background heartbeat task tied to the server's shutdown notifier keeps it
-    /// alive.
+    /// `instance_id` is this process's entry in the instance registry (see `mosaicod ps`).
+    /// The caller registers it before calling this and deregisters it once this returns. In
+    /// between, a background task sends its heartbeats until the server shuts down, so that
+    /// the entry isn't purged as expired.
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,

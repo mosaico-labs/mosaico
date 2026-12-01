@@ -1,10 +1,12 @@
-//! The HTTP client the exporter sends through, which sends no header of the customer's.
+//! The HTTP client the OpenTelemetry exporter sends through, which leaves out the
+//! customer's headers.
 //!
-//! The stock exporter always adds the headers of `OTEL_EXPORTER_OTLP_HEADERS` and
-//! `OTEL_EXPORTER_OTLP_LOGS_HEADERS` to its requests: unlike its other settings, values set
-//! in code can't override them. A customer who sets them for their own collector, often
-//! with a vendor API key in them, would send that key to us along with the usage reports,
-//! so [`OwnHeadersOnly`] drops them.
+//! The OpenTelemetry exporter, [`LogExporter`](opentelemetry_otlp::LogExporter), adds the
+//! headers of `OTEL_EXPORTER_OTLP_LOGS_HEADERS` (or of `OTEL_EXPORTER_OTLP_HEADERS`, when
+//! that one is unset) to every request: unlike its other settings, values set in code can't
+//! override them. A customer who sets them for their own collector, often with a vendor API
+//! key in them, would send that key to us along with the usage reports, so
+//! [`OwnHeadersOnly`] drops them.
 
 use std::time::Duration;
 
@@ -14,8 +16,8 @@ use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE};
 use reqwest::{Client, Error};
 use tracing::debug;
 
-/// Sends each request with only the headers that describe its body, plus its own
-/// `User-Agent`.
+/// Sends each request with only the headers that describe its body (`Content-Type` and
+/// `Content-Encoding`), plus the `User-Agent` given to [`OwnHeadersOnly::new`].
 #[derive(Debug)]
 pub(crate) struct OwnHeadersOnly(Client);
 
@@ -57,7 +59,8 @@ impl HttpClient for OwnHeadersOnly {
             debug!("usage report not delivered: the endpoint answered {status}");
         }
 
-        // Its headers too: the exporter reads `Retry-After` to back off when throttled.
+        // Forward the status and the headers: the exporter reads `Retry-After` from them to
+        // back off when throttled.
         let headers = std::mem::take(response.headers_mut());
         let mut forwarded = Response::new(response.bytes().await?);
         *forwarded.status_mut() = status;
