@@ -2949,7 +2949,6 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "thiserror",
  "tokio",
  "tracing",
 ]

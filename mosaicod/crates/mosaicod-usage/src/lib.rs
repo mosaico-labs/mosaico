@@ -20,6 +20,9 @@
 // Its test build also gets the integration tests' dependencies, which it doesn't use.
 #![cfg_attr(test, allow(unused_crate_dependencies))]
 
+mod error;
+pub use error::Error;
+
 mod client;
 
 use std::time::{Duration, SystemTime};
@@ -59,15 +62,6 @@ const IDENTITY_EVENT: &str = "mosaicod.identity";
 /// The installation ID sent when the real one couldn't be read: the nil UUID, so the
 /// attribute is still a valid UUID.
 const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("unable to build the HTTP client: {0}")]
-    HttpClient(#[from] reqwest::Error),
-
-    #[error("unable to build the exporter: {0}")]
-    Exporter(#[from] opentelemetry_otlp::ExporterBuildError),
-}
 
 /// What [`UsageReporter::new`] needs.
 pub struct Config {
@@ -109,6 +103,12 @@ pub struct UsageReporter {
 
 impl UsageReporter {
     /// Starts the export task on `rt`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::HttpClient`] when the HTTP client can't be built, for example because
+    /// none of the system's root certificates can be parsed, and [`Error::Exporter`] when
+    /// `config.endpoint` isn't a valid URI.
     pub fn new(rt: &tokio::runtime::Handle, config: Config) -> Result<Self, Error> {
         let installation_id = config
             .installation_id
