@@ -106,23 +106,19 @@ cargo lint
 
 ### Dependency Checks
 
-The `dependencies` workflow checks the whole dependency tree, including the crates that other crates pull in, on every pull request and on `main`:
+The `dependencies` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on every pull request and on `main`. It checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't include these advisories.
 
-- [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) checks `Cargo.lock` against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't include these advisories.
-- [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) checks for banned and duplicate crates, licenses that `mosaicod/deny.toml` doesn't allow, and crates from sources other than crates.io.
+On a pull request a failure shows up as a failed check. On `main`, the audit opens or updates an issue for each advisory.
 
-On a pull request a failure shows up as a failed check. On `main`, `cargo audit` opens or updates an issue for each advisory, and a `cargo deny` failure opens the "Fix cargo-deny failures" issue, or adds the failed run to it as a comment while it is still open.
-
-To run the same checks locally:
+To run the same check locally:
 
 ```bash
-cargo install --locked cargo-audit cargo-deny
+cargo install --locked cargo-audit
 cd mosaicod
 cargo audit
-cargo deny check bans licenses sources
 ```
 
-If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/audit.toml`, with a comment that says what the fix is waiting for. The internal crates are never published (`publish = false` in `[workspace.package]`), so `cargo deny` accepts their path dependencies without a version (`allow-wildcard-paths`). A new crate inherits it with `publish.workspace = true`.
+If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/audit.toml`, with a comment that says what the fix is waiting for.
 
 ## Developing the Python SDK
 
