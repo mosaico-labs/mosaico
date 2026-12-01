@@ -80,6 +80,19 @@ def test_table_formats_values_and_does_not_truncate():
     assert f"2.0KiB{locator}" in output
 
 
+def test_style_colors_the_table_only(monkeypatch):
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    status = Field("status", "str", "Status.", style=lambda value: "green")
+    green = "\x1b[32m"
+
+    table, tsv = io.StringIO(), io.StringIO()
+    render([{"status": "ok"}], [status], OutputFormat.TABLE, stream=table)
+    render([{"status": "ok"}], [status], OutputFormat.TSV, stream=tsv)
+
+    assert f"{green}ok" in table.getvalue()
+    assert tsv.getvalue() == "status\nok\n"
+
+
 def test_empty_table_prints_nothing():
     stream = io.StringIO()
 
