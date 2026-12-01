@@ -4,7 +4,11 @@ import pytest
 
 from mosaicolabs.enum.serialization_format import SerializationFormat
 from mosaicolabs.models.core.message import Message
-from mosaicolabs.models.core.unmodeled import Unmodeled, make_unmodeled_ontology_class
+from mosaicolabs.models.core.unmodeled import (
+    Unmodeled,
+    _diff_against_struct,
+    make_unmodeled_ontology_class,
+)
 
 # Unmodeled ontology definition for local test usage
 UnmodeledAcceleration = make_unmodeled_ontology_class(
@@ -174,3 +178,106 @@ def test_unmodeled_class_creation_with_empty_schema():
     # Must be constructible with an empty payload, with no fields to mismatch against
     instance = EmptyOntology(raw_data={})
     assert instance.raw_data == {}
+
+
+# Schemas with structs inside lists, for the list-element checks below.
+_POINT = pa.struct([pa.field("pos", pa.struct([pa.field("x", pa.float64())]))])
+_POINTS_SCHEMA = pa.struct([pa.field("points", pa.list_(_POINT))])
+
+UnmodeledPointCloud = make_unmodeled_ontology_class(
+    "UnmodeledPointCloud",
+    "unmodeled_point_cloud",
+    SerializationFormat.Default,
+    _POINTS_SCHEMA,
+)
+
+
+def test_diff_reports_struct_mismatch_inside_list_element():
+    # The repro from #1319: 'pos' must be a nested object, got a float
+    errors = _diff_against_struct({"points": [{"pos": 1.0}]}, _POINTS_SCHEMA)
+    assert errors == [
+        "field 'points[0].pos' expected a nested object matching "
+        "'struct<x: double>', got float"
+    ]
+
+
+def test_diff_reports_the_index_of_each_bad_list_element():
+    payload = {"points": [{"pos": {"x": 1.0}}, {"pos": "0"}, {"pos": {"x": 2.0}}]}
+    errors = _diff_against_struct(payload, _POINTS_SCHEMA)
+    assert len(errors) == 1
+    assert errors[0].startswith("field 'points[1].pos' expected a nested object")
+
+
+def test_diff_reports_unknown_and_missing_fields_inside_list_elements():
+    point = pa.struct([pa.field("x", pa.float64(), nullable=False)])
+    schema = pa.struct([pa.field("points", pa.list_(point))])
+    errors = _diff_against_struct({"points": [{"y": 1.0}]}, schema)
+    assert errors == [
+        "missing required field 'points[0].x'",
+        "unknown field 'points[0].y' (not present in schema)",
+    ]
+
+
+def test_diff_reports_non_object_list_element():
+    errors = _diff_against_struct({"points": ["0"]}, _POINTS_SCHEMA)
+    assert errors == [
+        "field 'points[0]' expected a nested object matching "
+        "'struct<pos: struct<x: double>>', got str"
+    ]
+
+
+def test_diff_reports_non_list_value_for_a_list_of_structs():
+    errors = _diff_against_struct({"points": {"pos": {"x": 1.0}}}, _POINTS_SCHEMA)
+    assert len(errors) == 1
+    assert errors[0].startswith("field 'points' expected a list of")
+    assert errors[0].endswith("got dict")
+
+
+@pytest.mark.parametrize(
+    "list_type",
+    [pa.list_(_POINT), pa.large_list(_POINT), pa.list_(_POINT, 2)],
+    ids=["list", "large_list", "fixed_size_list"],
+)
+def test_diff_descends_into_every_list_kind(list_type):
+    schema = pa.struct([pa.field("points", list_type)])
+    errors = _diff_against_struct({"points": [{"pos": {"x": 1.0}}, {"pos": 3}]}, schema)
+    assert len(errors) == 1
+    assert errors[0].startswith("field 'points[1].pos'")
+
+
+def test_diff_descends_into_lists_of_lists():
+    schema = pa.struct([pa.field("grid", pa.list_(pa.list_(_POINT)))])
+    errors = _diff_against_struct(
+        {"grid": [[{"pos": {"x": 1.0}}], [{"pos": 2}]]}, schema
+    )
+    assert len(errors) == 1
+    assert errors[0].startswith("field 'grid[1][0].pos'")
+
+
+def test_diff_accepts_valid_lists_none_elements_and_scalar_lists():
+    schema = pa.struct(
+        [
+            pa.field("points", pa.list_(_POINT)),
+            pa.field("values", pa.list_(pa.float64())),
+        ]
+    )
+    payload = {
+        "points": [{"pos": {"x": 1.0}}, None, {"pos": None}],
+        "values": [1.0, 2.0],
+    }
+    assert _diff_against_struct(payload, schema) == []
+    assert _diff_against_struct({"points": None, "values": None}, schema) == []
+    assert _diff_against_struct({"points": [], "values": []}, schema) == []
+
+
+def test_unmodeled_list_element_mismatch_raises_with_path():
+    with pytest.raises(
+        pydantic.ValidationError,
+        match=r"field 'points\[0\]\.pos' expected a nested object",
+    ):
+        UnmodeledPointCloud(raw_data={"points": [{"pos": 1.0}]})
+
+
+def test_unmodeled_valid_list_of_structs_is_kept_unchanged():
+    raw_data = {"points": [{"pos": {"x": 1.0}}, {"pos": {"x": 2.0}}]}
+    assert UnmodeledPointCloud(raw_data=raw_data).raw_data == raw_data

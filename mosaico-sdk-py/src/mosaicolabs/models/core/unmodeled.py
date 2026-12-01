@@ -34,7 +34,7 @@ def _diff_against_struct(
     """
     Recursively compares a raw payload dict against a pyarrow StructType.
 
-    Walks `data` and `struct` in lockstep, following nested structs, and collects
+    Walks `data` and `struct` in lockstep, following nested structs and list elements, and collects
     every mismatch found along the way instead of stopping at the first one.
 
     Args:
@@ -46,8 +46,9 @@ def _diff_against_struct(
 
     Returns:
         List[str]: A list of human-readable mismatch descriptions - missing required
-            fields, unknown fields, and type mismatches on nested structs. Empty if
-            `data` fully matches `struct`.
+            fields, unknown fields, and type mismatches on nested structs, including
+            structs inside list elements (reported with their index, e.g.
+            `"points[0].pos"`). Empty if `data` fully matches `struct`.
     """
     errors: List[str] = []
     schema_fields = {field.name: field for field in struct}
@@ -62,18 +63,59 @@ def _diff_against_struct(
         errors.append(f"unknown field '{path}{name}' (not present in schema)")
 
     for name in sorted(provided_keys & schema_keys):
-        field = schema_fields[name]
-        value = data[name]
-        if value is None or not isinstance(field.type, pa.StructType):
-            continue
-        if not isinstance(value, dict):
-            errors.append(
-                f"field '{path}{name}' expected a nested object matching "
-                f"'{field.type}', got {type(value).__name__}"
-            )
-        else:
-            errors.extend(_diff_against_struct(value, field.type, f"{path}{name}."))
+        errors.extend(
+            _diff_value(data[name], schema_fields[name].type, f"{path}{name}")
+        )
 
+    return errors
+
+
+def _is_list_type(arrow_type: pa.DataType) -> bool:
+    return (
+        pa.types.is_list(arrow_type)
+        or pa.types.is_large_list(arrow_type)
+        or pa.types.is_fixed_size_list(arrow_type)
+    )
+
+
+def _has_nested_struct(arrow_type: pa.DataType) -> bool:
+    """Whether `arrow_type` is a struct, or a (nested) list whose elements are structs."""
+    while _is_list_type(arrow_type):
+        arrow_type = arrow_type.value_type
+    return isinstance(arrow_type, pa.StructType)
+
+
+def _diff_value(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
+    """
+    Compares one field value against its pyarrow type, descending into nested
+    structs and into the elements of lists that (directly or not) hold structs.
+
+    Args:
+        value (Any): The field value from the payload.
+        arrow_type (pa.DataType): The pyarrow type the value is expected to have.
+        label (str): The field path used in error messages, e.g. `"points[0].pos"`.
+
+    Returns:
+        List[str]: The mismatches found under this value. Scalar values, and lists
+            whose elements hold no struct, are not inspected.
+    """
+    if value is None or not _has_nested_struct(arrow_type):
+        return []
+    if isinstance(arrow_type, pa.StructType):
+        if not isinstance(value, dict):
+            return [
+                f"field '{label}' expected a nested object matching "
+                f"'{arrow_type}', got {type(value).__name__}"
+            ]
+        return _diff_against_struct(value, arrow_type, f"{label}.")
+    if not isinstance(value, (list, tuple)):
+        return [
+            f"field '{label}' expected a list of '{arrow_type.value_type}', "
+            f"got {type(value).__name__}"
+        ]
+    errors: List[str] = []
+    for index, item in enumerate(value):
+        errors.extend(_diff_value(item, arrow_type.value_type, f"{label}[{index}]"))
     return errors
 
 
