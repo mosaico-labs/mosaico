@@ -4,7 +4,6 @@ from google.protobuf import (
     any_pb2,
     descriptor_pb2,
     descriptor_pool,
-    duration_pb2,
 )
 from google.protobuf.message_factory import GetMessageClass
 from mcap.reader import DecodedMessageTuple
@@ -35,6 +34,7 @@ from ...config import (
     make_imu_mcap,
     make_variant_mcap,
 )
+from ...utils.generated.duration_pb2 import Entity, Scene
 
 
 def _decode(msg, msgtype: str) -> dict:
@@ -260,68 +260,9 @@ def test_rules_applied_to_nested_lists():
     )  # check that all elements have been casted to int from string
 
 
-def _make_scene_cls():
-    """Builds, in memory, a `t.Scene` message holding a `google.protobuf.Duration` as a
-    singular field, as a `oneof` member and inside a repeated nested message (the shape of
-    Foxglove's `SceneUpdate.entities[].lifetime`), so no `.proto` file needs to be compiled."""
-    field_proto = descriptor_pb2.FieldDescriptorProto
-    file_proto = descriptor_pb2.FileDescriptorProto(
-        name="scene_test.proto", package="t", syntax="proto3"
-    )
-    file_proto.dependency.append("google/protobuf/duration.proto")
-
-    entity = file_proto.message_type.add(name="Entity")
-    entity.field.add(
-        name="lifetime",
-        number=1,
-        type=field_proto.TYPE_MESSAGE,
-        label=field_proto.LABEL_OPTIONAL,
-        type_name=".google.protobuf.Duration",
-    )
-
-    scene = file_proto.message_type.add(name="Scene")
-    scene.oneof_decl.add(name="kind")
-    scene.field.add(
-        name="lifetime",
-        number=1,
-        type=field_proto.TYPE_MESSAGE,
-        label=field_proto.LABEL_OPTIONAL,
-        type_name=".google.protobuf.Duration",
-    )
-    scene.field.add(
-        name="entities",
-        number=2,
-        type=field_proto.TYPE_MESSAGE,
-        label=field_proto.LABEL_REPEATED,
-        type_name=".t.Entity",
-    )
-    scene.field.add(
-        name="burst",
-        number=3,
-        type=field_proto.TYPE_MESSAGE,
-        label=field_proto.LABEL_OPTIONAL,
-        type_name=".google.protobuf.Duration",
-        oneof_index=0,
-    )
-    scene.field.add(
-        name="label",
-        number=4,
-        type=field_proto.TYPE_STRING,
-        label=field_proto.LABEL_OPTIONAL,
-        oneof_index=0,
-    )
-
-    pool = descriptor_pool.DescriptorPool()
-    pool.AddSerializedFile(duration_pb2.DESCRIPTOR.serialized_pb)
-    pool.Add(file_proto)
-    return GetMessageClass(pool.FindMessageTypeByName("t.Scene"))
-
-
-SCENE_MSGTYPE = "t.Scene"
-SCENE_CLS = _make_scene_cls()
-ENTITY_CLS = GetMessageClass(
-    SCENE_CLS.DESCRIPTOR.fields_by_name["entities"].message_type
-)
+SCENE_MSGTYPE = "mosaicolabs.testing.mcap.Scene"
+SCENE_CLS = Scene
+ENTITY_CLS = Entity
 
 
 def test_duration_field_decodes_to_seconds_and_nanos():

@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package mosaicolabs.testing.mcap;
+
+import "google/protobuf/duration.proto";
+
+message Entity {
+  google.protobuf.Duration lifetime = 1;
+}
+
+// Holds a Duration as a singular field, as a oneof member and inside a repeated nested
+// message (the shape of Foxglove's SceneUpdate.entities[].lifetime).
+message Scene {
+  google.protobuf.Duration lifetime = 1;
+  repeated Entity entities = 2;
+  oneof kind {
+    google.protobuf.Duration burst = 3;
+    string label = 4;
+  }
+}

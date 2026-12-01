@@ -158,7 +158,7 @@ def _modify_duration_field(data: FieldContainer, key: FieldKey):
     the protobuf original schema `{"seconds": ..., "nanos": ...}` shape, so this function
     replaces the string at `key` with that dict, in place. A `None` value (an unset field
     already filled in by `_fill_absent_field`) is left untouched.
-    See here for more info: https://protobuf.dev/reference/protobuf/google.protobuf/#duration"""
+    See here for more info: https://protobuf.dev/reference/php/api-docs/Google/Protobuf/Duration.html"""
 
     _require_present(data, key)
 
