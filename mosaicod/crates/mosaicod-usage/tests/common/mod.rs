@@ -13,7 +13,7 @@ use prost::Message;
 
 /// Reports the identity event and returns the body of the one request the endpoint got.
 /// The request must also meet `when`, or the endpoint answers `404` and the test fails.
-pub fn report_identity(
+pub(crate) fn report_identity(
     installation_id: Option<types::Uuid>,
     instance_id: i32,
     when: impl FnOnce(When) -> When,
@@ -48,7 +48,7 @@ pub fn report_identity(
 }
 
 /// The attributes as `key → string value`, for the string-valued ones.
-pub fn strings(attributes: &[KeyValue]) -> HashMap<String, String> {
+pub(crate) fn strings(attributes: &[KeyValue]) -> HashMap<String, String> {
     attributes
         .iter()
         .filter_map(|kv| match kv.value.as_ref() {
