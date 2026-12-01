@@ -143,6 +143,10 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             )
         tstamp_grid = self._generate_grid(X=X)
         if len(tstamp_grid) == 0:
+            # No output tick in this chunk, but its samples are still the
+            # newest ones: carry them over so the next chunk does not fill
+            # from an older value.
+            self._update_last_values(X)
             return pd.DataFrame()
 
         dense_df = pd.DataFrame({self._timestamp_column: tstamp_grid})
@@ -197,6 +201,23 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             self._tick += len(grid)
 
         return grid
+
+    def _update_last_values(self, X: pd.DataFrame) -> None:
+        """
+        Records the last non-null sample of each column for the next chunk.
+
+        Columns with no non-null sample in this chunk keep their previous
+        carried value: an empty chunk or a chunk of only nulls must not
+        overwrite the cache with null.
+        """
+        for col in [c for c in X.columns if c != self._timestamp_column]:
+            samples = X[[self._timestamp_column, col]].dropna()
+            if samples.empty:
+                continue
+            self._last_values[col] = (
+                int(samples[self._timestamp_column].iloc[-1]),
+                samples[col].iloc[-1],
+            )
 
     def _prepare_data(
         self, col_name: str, samples: pd.DataFrame
