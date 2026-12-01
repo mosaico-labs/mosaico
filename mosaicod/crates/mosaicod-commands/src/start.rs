@@ -10,8 +10,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use mosaicod_config::{self as config, default};
-use mosaicod_core as core;
-use mosaicod_core::error::PublicResult as Result;
+use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_logging as logging;
 use tracing::debug;
 
