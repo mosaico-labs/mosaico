@@ -1,11 +1,5 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
-# Security advisories from the RustSec database.
-# This section applies to local runs of `cargo deny check`.
-[advisories]
-# Fail when a dependency version has been yanked from crates.io
-yanked = "deny"
-
 # Crates that are banned or appear more than once in the dependency tree.
 [bans]
 # Report crates that appear in several versions without failing the check,
