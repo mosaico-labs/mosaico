@@ -45,6 +45,7 @@ runs:
             // The CLI is part of the Python SDK
             'cli': ['sdk', 'python'],
             'deps': ['dependencies'],
+            'docker': ['docker'],
             'docs': ['documentation'],
           }
 
