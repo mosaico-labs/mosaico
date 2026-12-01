@@ -50,7 +50,7 @@ services:
     image: otel/opentelemetry-collector:0.165.0
     container_name: otel-collector
     ports:
-      - "127.0.0.1:4318:4318"  # OTLP/HTTP, where debug builds of mosaicod send usage reports
+      - "127.0.0.1:4318:4318"  # Default OTLP/HTTP port
     volumes:
       - ./otel-collector.yml:/etc/otelcol/config.yaml:ro
 
