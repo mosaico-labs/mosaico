@@ -11,17 +11,18 @@ use std::time::Duration;
 use async_trait::async_trait;
 use opentelemetry_http::{Bytes, HttpClient, HttpError, Request, Response};
 use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE};
+use reqwest::{Client, Error};
 use tracing::debug;
 
 /// Sends each request with only the headers that describe its body, plus its own
 /// `User-Agent`.
 #[derive(Debug)]
-pub(crate) struct OwnHeadersOnly(reqwest::Client);
+pub(crate) struct OwnHeadersOnly(Client);
 
 impl OwnHeadersOnly {
     /// `timeout` bounds each request, connection included.
-    pub(crate) fn new(user_agent: &str, timeout: Duration) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder()
+    pub(crate) fn new(user_agent: &str, timeout: Duration) -> Result<Self, Error> {
+        let client = Client::builder()
             .user_agent(user_agent)
             .timeout(timeout)
             .build()?;
