@@ -346,7 +346,8 @@ def mcat_topic(
                     break
 
 
-def _parse_topic_locator(raw: str) -> Optional[str]:
+def _parse_topic_locator(raw: str) -> Optional[tuple[str, str]]:
+    """Parse 'SEQUENCE/TOPIC' into (sequence, '/topic'), or None if invalid."""
     from mosaicolabs.helpers.helpers import unpack_topic_full_path
 
     unpacked = unpack_topic_full_path(raw)
@@ -355,23 +356,19 @@ def _parse_topic_locator(raw: str) -> Optional[str]:
     sequence_name, topic_name = unpacked
     if not sequence_name or topic_name == "/":
         return None
-    return f"{sequence_name}{topic_name}"
-
-
-def _split_topic_locator(locator: str) -> tuple[str, str]:
-    sequence_name, topic_name = locator.split("/", 1)
-    return sequence_name, "/" + topic_name
+    return sequence_name, topic_name
 
 
 _TOPIC_TARGET = NotificationTarget(
     kind="topic",
     parse_locator=_parse_topic_locator,
     list_notifications=lambda client, locator: client.list_topic_notifications(
-        *_split_topic_locator(locator)
+        *locator
     ),
     clear_notifications=lambda client, locator: client.clear_topic_notifications(
-        *_split_topic_locator(locator)
+        *locator
     ),
+    format_locator=lambda locator: "".join(locator),
 )
 
 notification_app = typer.Typer(no_args_is_help=True)

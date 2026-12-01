@@ -3,7 +3,7 @@
 import csv
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Hashable, List, Optional
 
 import typer
 from rich.table import Table
@@ -23,16 +23,19 @@ class NotificationTarget:
     kind: str
     """Singular resource name used in messages, e.g. 'sequence' or 'topic'."""
 
-    parse_locator: Callable[[str], Optional[str]]
-    """Normalizes a locator, returning None if it is invalid."""
+    parse_locator: Callable[[str], Optional[Hashable]]
+    """Parses a locator into the key passed to the client calls, or None if invalid."""
 
-    list_notifications: Callable[["MosaicoClient", str], List["Notification"]]
-    clear_notifications: Callable[["MosaicoClient", str], None]
+    list_notifications: Callable[["MosaicoClient", Any], List["Notification"]]
+    clear_notifications: Callable[["MosaicoClient", Any], None]
+
+    format_locator: Callable[[Any], str] = str
+    """Turns a parsed locator back into its display form."""
 
 
 def resolve_locators(
     locators: Optional[List[str]], target: NotificationTarget
-) -> tuple[List[str], bool]:
+) -> tuple[List[Any], bool]:
     """
     Resolve locators from the arguments, falling back to stdin.
 
@@ -53,7 +56,7 @@ def resolve_locators(
         locators = [line.strip() for line in sys.stdin if line.strip()]
         from_stdin = True
 
-    resolved: List[str] = []
+    resolved: List[Any] = []
     for raw in locators:
         name = raw.split(",", 1)[0].strip()
         locator = target.parse_locator(name)
@@ -105,19 +108,20 @@ def list_notifications(
     try:
         with _connect(profile) as client:
             for locator in resolved:
+                name = target.format_locator(locator)
                 try:
                     notifications = target.list_notifications(client, locator)
                 except Exception as e:
                     error_console.print(
                         f"[bold red]Error:[/bold red] Could not list notifications "
-                        f"for {target.kind} '{locator}': {e}"
+                        f"for {target.kind} '{name}': {e}"
                     )
                     failed = True
                     continue
                 for n in notifications:
                     rows.append(
                         (
-                            locator,
+                            name,
                             n.type.value,
                             n.created_datetime.isoformat(),
                             n.message,
@@ -174,7 +178,7 @@ def purge_notifications(
                 "is no terminal to confirm on. Use --force to purge without confirmation."
             )
             raise typer.Exit(code=1)
-        listed = "\n".join(f"  {locator}" for locator in resolved)
+        listed = "\n".join(f"  {target.format_locator(loc)}" for loc in resolved)
         confirm = typer.confirm(
             f"Purge all notifications of {len(resolved)} {target.kind}(s)?\n{listed}\n"
         )
@@ -185,18 +189,19 @@ def purge_notifications(
     failed = False
     with _connect(profile) as client:
         for locator in resolved:
+            name = target.format_locator(locator)
             try:
                 target.clear_notifications(client, locator)
             except Exception as e:
                 error_console.print(
                     f"[bold red]Error:[/bold red] Could not purge notifications "
-                    f"for {target.kind} '{locator}': {e}"
+                    f"for {target.kind} '{name}': {e}"
                 )
                 failed = True
                 continue
             console.print(
                 f"[bold green]Purged:[/bold green] notifications of {target.kind} "
-                f"[yellow]'{locator}'[/yellow]"
+                f"[yellow]'{name}'[/yellow]"
             )
 
     if failed:
