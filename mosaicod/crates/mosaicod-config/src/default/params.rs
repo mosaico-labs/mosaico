@@ -5,6 +5,7 @@ use std::num::NonZero;
 
 use mosaicod_core::error;
 use mosaicod_core::types::{LogFormat, LogLevel};
+use url::Url;
 
 use crate::param::{Hidden, Param};
 
@@ -227,8 +228,36 @@ impl Params {
             ))?;
         }
 
+        // The URL is printed at startup and logged, so it must never hold a secret.
+        // The error doesn't echo the URL for the same reason.
+        if has_credentials(&self.db_url.value) {
+            Err(error::Error::invalid_configuration(
+                self.db_url.env.clone(),
+                "must not contain credentials, use `MOSAICOD_DB_USER` and \
+                 `MOSAICOD_DB_PASSWORD` instead"
+                    .to_owned(),
+            ))?;
+        }
+
         Ok(())
     }
+}
+
+/// Whether `url` holds a user or a password, either before the host
+/// (`postgresql://user:secret@host/db`) or as a `user` or `password` query parameter.
+///
+/// A URL that doesn't parse is accepted here: the commands that connect to the database
+/// reject it without printing it.
+fn has_credentials(url: &str) -> bool {
+    let Ok(url) = Url::parse(url) else {
+        return false;
+    };
+
+    !url.username().is_empty()
+        || url.password().is_some()
+        || url
+            .query_pairs()
+            .any(|(key, _)| key == "user" || key == "password")
 }
 
 /// mosaicod's own parameters, built by [`super::DefaultConfig`].
@@ -367,5 +396,47 @@ mod tests {
         params.grpc_target_encode_message_size = param(GRPC_MSG_MAX_SIZE_BYTES);
 
         assert!(params.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_accepts_db_url_without_credentials() {
+        let mut params = valid_params();
+
+        for url in [
+            "",
+            "postgresql://host:5432/db",
+            "postgresql://host:5432/db?sslmode=require&application_name=mosaicod",
+        ] {
+            params.db_url = param(url.to_owned());
+            assert!(params.validate().is_ok(), "{url} should be accepted");
+        }
+    }
+
+    #[test]
+    fn validate_rejects_db_url_with_credentials() {
+        let mut params = valid_params();
+
+        for url in [
+            "postgresql://user:secret@host:5432/db",
+            "postgresql://user@host:5432/db",
+            "postgresql://:secret@host:5432/db",
+            "postgresql://host:5432/db?user=user",
+            "postgresql://host:5432/db?sslmode=require&password=secret",
+        ] {
+            params.db_url = param(url.to_owned());
+
+            let err = params.validate().unwrap_err();
+            assert!(matches!(err.kind(), ErrorKind::InvalidConfiguration(_)));
+        }
+    }
+
+    #[test]
+    fn db_url_error_does_not_leak_credentials() {
+        let mut params = valid_params();
+        params.db_url = param("postgresql://user:secret@host:5432/db".to_owned());
+
+        let msg = params.validate().unwrap_err().to_string();
+        assert!(!msg.contains("secret"), "{msg}");
+        assert!(!msg.contains("user:"), "{msg}");
     }
 }

@@ -456,4 +456,21 @@ mod tests {
 
         assert!(p.usage_reporting_enabled.value);
     }
+
+    #[test]
+    fn db_url_with_credentials_is_rejected() {
+        let config_file = ConfigFile {
+            database: DatabaseConfig {
+                url: Some("postgresql://user:secret@host:5432/db".to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let err = build_params(&Env::ignored(), &config_file, false).unwrap_err();
+
+        let msg = err.to_string();
+        assert!(msg.contains("MOSAICOD_DB_URL"), "{msg}");
+        assert!(!msg.contains("secret"), "{msg}");
+    }
 }
