@@ -55,6 +55,15 @@ class TestMainCallback:
         result = runner.invoke(app, ["profile", "ls"])
         assert result.exit_code == 0
 
+    def test_unknown_profile_is_reported_on_stderr(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(tmp_path / "empty.toml"))
+
+        result = runner.invoke(app, ["--profile", "ghost", "profile", "ls"])
+
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert "Profile 'ghost' does not exist" in result.stderr
+
 
 class TestSubcommandHelp:
     @pytest.mark.parametrize(

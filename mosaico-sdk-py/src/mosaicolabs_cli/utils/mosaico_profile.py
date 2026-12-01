@@ -4,13 +4,10 @@ import os
 from typing import Any, Dict, Optional
 
 from mosaicolabs.profiles import (
-    ProfileError,
-    ProfileNotFoundError,
     ProfileStore,
     normalize_host_port,
     split_host_port,
 )
-from mosaicolabs_cli.utils.config import console, error_console
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT, MosaicoEnv
 
 
@@ -49,6 +46,18 @@ class MosaicoProfile:
     def resolve(cls, profile_name: Optional[str] = None) -> "MosaicoProfile":
         """
         Resolve a MosaicoProfile applying the full precedence chain.
+
+        Args:
+            profile_name (Optional[str]): The profile to use. Defaults to the
+                default profile of the configuration file.
+
+        Returns:
+            MosaicoProfile: The resolved profile. Its host is empty when
+                neither the environment nor a profile sets one.
+
+        Raises:
+            ProfileNotFoundError: If `profile_name` is not in the configuration file.
+            ProfileError: If the configuration file cannot be read.
         """
         env_host = os.getenv(MosaicoEnv.DAEMON_URL)
         env_api_key = os.getenv(MosaicoEnv.API_KEY)
@@ -56,19 +65,10 @@ class MosaicoProfile:
         env_cert_path = os.getenv(MosaicoEnv.CERT_PATH)
 
         store = ProfileStore()
-        try:
-            if profile_name:
-                profile = store.get(profile_name)
-            else:
-                profile = store.get_default()
-        except ProfileNotFoundError:
-            console.print(
-                f"[bold red]Error:[/bold red] Profile '{profile_name}' not found in configuration."
-            )
-            raise SystemExit(1)
-        except ProfileError as e:
-            error_console.print(f"[bold red]Error:[/bold red] {e}")
-            raise SystemExit(1)
+        if profile_name:
+            profile = store.get(profile_name)
+        else:
+            profile = store.get_default()
 
         if env_tls is not None:
             tls = env_tls.lower() in ("1", "true", "yes")

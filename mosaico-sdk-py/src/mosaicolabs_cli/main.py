@@ -2,6 +2,7 @@ from typing import Optional
 
 import typer
 
+from mosaicolabs.profiles import ProfileError
 from mosaicolabs_cli.commands import (
     examples,
     extension,
@@ -12,6 +13,7 @@ from mosaicolabs_cli.commands import (
     topic,
 )
 from mosaicolabs_cli.commands.extension import MosaicoRouter
+from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.env import MosaicoEnv
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 
@@ -53,7 +55,11 @@ def main_callback(
     """
     Resolve the Mosaico connection profile before any command runs.
     """
-    ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
+    try:
+        ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
+    except ProfileError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        raise typer.Exit(code=1)
 
 
 app.add_typer(profile.app, name="profile", help="Manage connection profiles.")

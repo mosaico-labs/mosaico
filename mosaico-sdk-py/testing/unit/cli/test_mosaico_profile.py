@@ -1,5 +1,6 @@
 import pytest
 
+from mosaicolabs.profiles import ProfileNotFoundError
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 
 
@@ -198,7 +199,7 @@ class TestResolve:
         monkeypatch.delenv("MOSAICO_TLS", raising=False)
         monkeypatch.delenv("MOSAICO_CERT_PATH", raising=False)
 
-        with pytest.raises(SystemExit):
+        with pytest.raises(ProfileNotFoundError):
             MosaicoProfile.resolve(profile_name="ghost")
 
     def test_resolve_no_config_no_env_returns_empty(self, monkeypatch, tmp_path):
