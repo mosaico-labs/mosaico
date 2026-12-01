@@ -26,7 +26,7 @@ size accepted by the server.
 """
 
 import io
-from itertools import dropwhile, takewhile
+from itertools import dropwhile, islice, takewhile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple, Type
 
@@ -446,13 +446,19 @@ class LeRobotReader:
     def cameras_column_names(self) -> List[str]:
         """
         Returns the names of the selected camera columns (the features of type `image`, then those
-        of type `video`, restricted to `column_names`), as accepted by
-        `iter_image_by_name_batches`.
+        of type `video`, restricted to `column_names`): the image columns are read by
+        `iter_image_by_name_batches`, the video columns (see `video_column_names`) by
+        `iter_video_by_name_batches`.
 
         Returns:
             List[str]: The image and video column names (e.g. `observation.images.front`).
         """
         return [*self._image_column_names, *self._video_column_names]
+
+    @property
+    def video_column_names(self) -> List[str]:
+        """The names of the selected video columns, as accepted by `iter_video_by_name_batches`."""
+        return self._video_column_names
 
     @property
     def timeseries_column_names(self) -> List[str]:
@@ -636,12 +642,94 @@ class LeRobotReader:
                 self.image_ontology,
             )
 
+    def iter_video_by_name_batches(
+        self, episode_index: int, video_column_name: str
+    ) -> Iterator[LeRobotBatch]:
+        """
+        Reads the frames of a video camera in an episode, as the batches pushed to its topic.
+
+        The batches are those of `iter_image_by_name_batches`, with one `png` image per frame:
+        the frames are decoded from the video file of the episode (see
+        `LeRobotDatasetMeta.get_video_file`), between its `from_timestamp` and `to_timestamp`, and
+        matched in order to the `timestamp` rows of the episode in the data file.
+
+        Args:
+            episode_index (int): The episode index.
+            video_column_name (str): The video column to read (see `cameras_column_names`).
+
+        Yields:
+            LeRobotBatch: The camera topic name (from `video_column_name`), the
+                `timestamp_ns` column and the image rows.
+
+        Raises:
+            ValueError: If `video_column_name` is not a selected video column, the episode is not
+                defined in `meta/episodes` or has no video of `video_column_name`, its number of
+                rows in the data files differs from its `length`, or a single row exceeds
+                `max_batch_size_bytes`.
+        """
+        if video_column_name not in self._video_column_names:
+            raise ValueError(
+                f"Requested video column name {video_column_name} is not contained among batch "
+                f"columns. Available video column names are: {self._video_column_names}"
+            )
+
+        # The wire schema: the `timestamp_ns` envelope column, then the image struct fields
+        ts_image_schema: pa.Schema = Message._get_schema(CompressedImage)
+
+        path = self._meta.get_video_file(episode_index, video_column_name)
+        video = self._meta.episodes_map[episode_index].videos[video_column_name]
+        frames = iter(VideoDecoder(video.from_timestamp, video.to_timestamp, path))
+
+        msco_topic_name = self.get_msco_topic_name(video_column_name)
+
+        # The rows left over by the previous batch, sent together with the next rows
+        pending_rb: Optional[pa.RecordBatch] = None
+
+        for batch in self._iter_episode_batches(
+            episode_index, [_TIMESTAMP_COLUMN_NAME], IMAGE_BATCH_SIZE
+        ):
+            timestamp_array = _to_timestamp_ns(batch.column(_TIMESTAMP_COLUMN_NAME))
+            # One decoded frame per row of the episode
+            rows = list(islice(frames, batch.num_rows))
+
+            merged_rb = pa.RecordBatch.from_arrays(
+                [
+                    timestamp_array,
+                    pa.nulls(len(rows), ts_image_schema.field("header").type),
+                    pa.array([data for data, _ in rows], pa.binary()),
+                    pa.array([fmt for _, fmt in rows], pa.string()),
+                ],
+                schema=ts_image_schema,
+            )
+
+            if pending_rb is not None:
+                # Copies the rows: only when the episode is read in more than one batch
+                merged_rb = pa.concat_batches([pending_rb, merged_rb])
+
+            full_rbs, pending_rb = _fit_batch(merged_rb, self._max_batch_size_bytes)
+            for rb in full_rbs:
+                yield _to_lerobot_batch(
+                    msco_topic_name or "?",
+                    [video_column_name],
+                    rb,
+                    self.image_ontology,
+                )
+
+        if pending_rb is not None:
+            yield _to_lerobot_batch(
+                msco_topic_name or "?",
+                [video_column_name],
+                pending_rb,
+                self.image_ontology,
+            )
+
     def iter_image_batches(self, episode_index: int) -> Iterator[LeRobotBatch]:
         """
         Reads the images of every camera in an episode, as the batches pushed to their topics.
 
         The cameras are read one after the other, in the order of `cameras_column_names`, and
-        each batch holds the topic name of its camera (see `iter_image_by_name_batches`).
+        each batch holds the topic name of its camera (see `iter_image_by_name_batches` and
+        `iter_video_by_name_batches`).
 
         Args:
             episode_index (int): The episode index.
@@ -655,4 +743,11 @@ class LeRobotReader:
                 `max_batch_size_bytes`.
         """
         for camera_col_name in self.cameras_column_names:
-            yield from self.iter_image_by_name_batches(episode_index, camera_col_name)
+            if camera_col_name in self._video_column_names:
+                yield from self.iter_video_by_name_batches(
+                    episode_index, camera_col_name
+                )
+            else:
+                yield from self.iter_image_by_name_batches(
+                    episode_index, camera_col_name
+                )

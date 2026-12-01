@@ -558,7 +558,7 @@ def test_video_batches_hold_one_image_per_frame_of_the_episode(
     frames = episode_frames(episode_index)
 
     batch = _wire_batch(
-        list(video_reader.iter_image_by_name_batches(episode_index, VIDEO_COLUMN_NAME))
+        list(video_reader.iter_video_by_name_batches(episode_index, VIDEO_COLUMN_NAME))
     )
 
     assert batch.column("timestamp_ns").to_pylist() == [
@@ -580,14 +580,14 @@ def test_video_batches_split_by_max_batch_size_hold_every_frame(
     root = lerobot_dataset_factory(with_video=True)
     whole = _wire_batch(
         list(
-            LeRobotReader(root, MAX_BATCH_SIZE_BYTES).iter_image_by_name_batches(
+            LeRobotReader(root, MAX_BATCH_SIZE_BYTES).iter_video_by_name_batches(
                 1, VIDEO_COLUMN_NAME
             )
         )
     )
 
     batches = list(
-        LeRobotReader(root, _batch_size(whole, 0, 2)).iter_image_by_name_batches(
+        LeRobotReader(root, _batch_size(whole, 0, 2)).iter_video_by_name_batches(
             1, VIDEO_COLUMN_NAME
         )
     )
