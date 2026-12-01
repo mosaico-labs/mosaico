@@ -104,6 +104,22 @@ cd mosaicod
 cargo lint
 ```
 
+### Dependency Checks
+
+The `cargo-deny` workflow runs [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) on every pull request and on `main`. It checks the whole dependency tree, including the crates that other crates pull in, for banned and duplicate crates, licenses that `mosaicod/deny.toml` doesn't allow, and crates from sources other than crates.io.
+
+On a pull request a failure shows up as a failed check. On `main`, a failure opens the "Fix cargo-deny failures" issue, or adds the failed run to it as a comment while it is still open.
+
+To run the same check locally:
+
+```bash
+cargo install --locked cargo-deny
+cd mosaicod
+cargo deny check bans licenses sources
+```
+
+The internal crates are never published (`publish = false` in `[workspace.package]`), so `cargo deny` accepts their path dependencies without a version (`allow-wildcard-paths`). A new crate inherits it with `publish.workspace = true`.
+
 ## Developing the Python SDK
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer, then set up the SDK with Python 3.11 or newer:
