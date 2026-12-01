@@ -1,7 +1,11 @@
 name: Contributors
 
+# `pull_request_target` runs without waiting for a maintainer to approve the
+# workflows of a first-time contributor. It is safe because this workflow never
+# runs code from the PR: it only reads the PR payload and CONTRIBUTORS.md from
+# the target branch
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
