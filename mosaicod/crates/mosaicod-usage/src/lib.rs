@@ -152,7 +152,7 @@ impl UsageReporter {
             // Building the processor spawns its export task with `tokio::spawn`, which only
             // works on a thread that has entered a runtime: this one enters `rt` until the
             // block ends.
-            let _rt = rt.enter();
+            let _guard = rt.enter();
             BatchLogProcessor::builder(exporter, runtime::Tokio)
                 .with_batch_config(batch_config)
                 .build()
