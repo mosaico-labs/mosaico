@@ -85,6 +85,10 @@ class Field:
             table only: with `format_bytes`, `2048` is shown as `2.0 KiB`.
             Without it, the table shows the raw value (`2048`), as the other
             formats always do.
+        style (Optional[Callable[[Any], Optional[str]]]): Gives the color of
+            the value in the table, as a rich style such as `green`, or `None`
+            to leave it uncolored. The other formats are never colored, and
+            neither is a table written to a pipe or with `NO_COLOR` set.
     """
 
     name: str
@@ -92,6 +96,7 @@ class Field:
     description: str
     unit: Optional[str] = None
     human: Optional[Callable[[Any], str]] = None
+    style: Optional[Callable[[Any], Optional[str]]] = None
 
 
 def resolve_output(output: Optional[OutputFormat]) -> OutputFormat:
@@ -250,9 +255,11 @@ def _write_table(
         for field in fields:
             value = record[field.name]
             if value is not None and field.human is not None:
-                cells.append(Text(field.human(value)))
+                text = field.human(value)
             else:
-                cells.append(Text(_plain(value)))
+                text = _plain(value)
+            style = field.style(value) if field.style is not None else None
+            cells.append(Text(text, style=style or ""))
         table.add_row(*cells)
     # An empty table is noise: the command reports the empty result on stderr.
     if table.row_count:
