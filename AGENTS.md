@@ -56,8 +56,8 @@ Process:
 
 These are the points maintainers raise most often in review.
 
-- **Comments explain why, briefly.** No references to issues, PRs or discussions in code comments, no TODOs (open an issue instead), no commented-out code, no comments that only make sense in the context of the current PR.
-- **Docs and docstrings stay generic and user-facing.** Don't expose internal details (the database, a specific cloud provider) in user-facing text. Docstrings say what a function takes, returns and raises.
+- **Few comments, and only self-contained ones.** Comment only when the why isn't obvious from the code, and keep it short. No references to issues, PRs or discussions, no TODOs (open an issue instead), no commented-out code, nothing that only makes sense in the context of the current PR.
+- **Docs are written for people to understand.** Docs, docstrings and comments must help a reader who doesn't know the code: use plain, complete sentences and spell out terms, never cryptic shorthand. Docs and docstrings stay generic and user-facing: don't expose internal details (the database, a specific cloud provider) in user-facing text. Docstrings say what a function takes, returns and raises.
 - **Every new branch, error path and fixed bug gets a test.** Reuse the existing fixtures and fakes instead of writing new ones. Prefer tests against a real daemon over mocking private internals. Don't commit third-party binary test data.
 - **Fail loudly.** Raise instead of silently falling back, warn when renaming or dropping something, never log secrets (API keys, hook URLs). Write to a temporary file or folder and rename on success. A partial success returns a partial status and a non-zero exit code.
 - **Reuse before adding.** Move duplicated helpers to the shared module, respect the layering of crates and packages, use a library's public API rather than its private fields.
