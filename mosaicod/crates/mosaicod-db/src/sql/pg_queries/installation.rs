@@ -4,7 +4,7 @@ use mosaicod_core::types;
 
 use crate::{Error, core::AsExec};
 
-/// Returns the installation ID, creating it if this database has none yet.
+/// Returns the installation ID, creating it if the underlying database has none yet.
 ///
 /// The insert and the read are two statements: when two processes start at once, the one
 /// whose insert loses the race reads the winner's row with a fresh snapshot.
