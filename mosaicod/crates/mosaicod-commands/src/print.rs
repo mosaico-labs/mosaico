@@ -16,8 +16,8 @@ fn format_addr(is_loopback: bool, msg: String) {
 }
 
 /// Enable or disable colors based on the log format.
-pub fn set_colors(format: types::LogFormat) {
-    if matches!(format, types::LogFormat::Plain) {
+pub fn set_colors(format: mosaicod_logging::LogFormat) {
+    if matches!(format, mosaicod_logging::LogFormat::Plain) {
         colored::control::set_override(false);
     }
 }

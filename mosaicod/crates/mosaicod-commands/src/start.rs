@@ -11,7 +11,7 @@ use std::process::ExitCode;
 use clap::Args;
 use mosaicod_config::{self as config, default};
 use mosaicod_core::error::PublicResult as Result;
-use mosaicod_core::types;
+use mosaicod_logging as logging;
 use tracing::debug;
 
 use crate::{common, print};
@@ -27,11 +27,11 @@ pub struct GlobalArgs {
 
     /// Set the log output format. Defaults to MOSAICOD_LOG_FORMAT, then `pretty`.
     #[arg(long, global = true)]
-    pub log_format: Option<types::LogFormat>,
+    pub log_format: Option<logging::LogFormat>,
 
     /// Set the log level. Defaults to MOSAICOD_LOG_LEVEL, then `warning`.
     #[arg(long, global = true)]
-    pub log_level: Option<types::LogLevel>,
+    pub log_level: Option<logging::LogLevel>,
 }
 
 /// What the global flags resolved to, for the command being run.
@@ -82,11 +82,11 @@ fn init(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<Context> {
     let log_level = args.log_level.unwrap_or(params.log_level.value);
 
     print::set_colors(log_format);
-    types::init_logger(log_format, log_level);
+    logging::init_logger(log_format, log_level);
 
     debug!("{:#?}", params);
 
     Ok(Context {
-        is_json_output: matches!(log_format, types::LogFormat::Json),
+        is_json_output: matches!(log_format, logging::LogFormat::Json),
     })
 }

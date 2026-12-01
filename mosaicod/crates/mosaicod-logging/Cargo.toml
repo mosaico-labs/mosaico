@@ -1,0 +1,22 @@
+[package]
+name = "mosaicod-logging"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lib]
+name = "mosaicod_logging"
+
+[features]
+default = ["subscriber"]
+# The logger itself. Without it, the crate holds only the types of the logging
+# settings, so a crate that reads them, like `mosaicod-config`, doesn't pull in the
+# `tracing-subscriber` stack.
+subscriber = ["dep:tracing", "dep:tracing-subscriber"]
+
+[dependencies]
+clap = { workspace = true }
+tracing = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }

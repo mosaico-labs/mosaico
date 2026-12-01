@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::num::NonZero;
 
 use mosaicod_core::error;
-use mosaicod_core::types::{LogFormat, LogLevel};
+use mosaicod_logging::{LogFormat, LogLevel};
 
 use crate::param::{Hidden, Param};
 
@@ -136,7 +136,7 @@ pub struct Params {
     pub parquet_in_memory_encoding_buffer_size: Param<usize>,
 
     /// Log verbosity level. Note: if `RUST_LOG` is set, it takes priority over this
-    /// (see [`mosaicod_core::types::init_logger`]).
+    /// (see `mosaicod_logging::init_logger`).
     pub log_level: Param<LogLevel>,
 
     /// Log output format.

@@ -55,7 +55,7 @@ impl Execute for Commands {
 mod tests {
     use std::num::NonZero;
 
-    use mosaicod_core::types;
+    use mosaicod_commands::logging::{LogFormat, LogLevel};
 
     use super::*;
 
@@ -94,11 +94,8 @@ mod tests {
             cli.global.config,
             Some(std::path::PathBuf::from("/tmp/mosaicod.toml"))
         );
-        assert!(matches!(
-            cli.global.log_format,
-            Some(types::LogFormat::Json)
-        ));
-        assert!(matches!(cli.global.log_level, Some(types::LogLevel::Debug)));
+        assert!(matches!(cli.global.log_format, Some(LogFormat::Json)));
+        assert!(matches!(cli.global.log_level, Some(LogLevel::Debug)));
     }
 
     #[test]

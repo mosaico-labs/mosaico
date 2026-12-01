@@ -278,7 +278,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
     use std::num::NonZero;
 
-    use mosaicod_core::types::{LogFormat, LogLevel};
+    use mosaicod_logging::{LogFormat, LogLevel};
 
     use super::*;
 
