@@ -158,8 +158,8 @@ class LeRobotDatasetMeta:
             Path: The path of the video file, under `root`.
 
         Raises:
-            ValueError: If the episode is not defined in `meta/episodes`, or has no video of
-                `video_key`.
+            ValueError: If the episode is not defined in `meta/episodes`, has no video of
+                `video_key`, or the dataset has no `video_path` template.
         """
         episode = self.episodes_map.get(episode_index)
         if episode is None:

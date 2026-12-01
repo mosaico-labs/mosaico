@@ -231,8 +231,15 @@ def _to_lerobot_batch(
 
 class VideoDecoder:
     """
-    # TODO -> reads the video in video_path from ts to ts and returns an iterator of struct Dict like this {"bytes"; "path"} since there will be no path I need to fake it like frames-NNNNNN.png
-    I decode the video with av, but I need a way to bypass reading the full video if I'm at the end because it would take too long
+    Decodes the frames of an episode from its video file, as `png` images: the file is sought to
+    the keyframe before `from_ts` and decoded until `to_ts`. The rest of the file, which can hold
+    other episodes too, is not decoded.
+
+    Args:
+        from_ts (float): The time of the first frame of the episode in the video file, in seconds.
+        to_ts (float): The time of the end of the episode in the video file, in seconds.
+        video_path (str | Path): The path of the video file (see
+            `LeRobotDatasetMeta.get_video_file`).
     """
 
     def __init__(self, from_ts: float, to_ts: float, video_path: str | Path):

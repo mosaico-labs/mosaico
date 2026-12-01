@@ -106,6 +106,8 @@ class LeRobotEpisode:
 
         Raises:
             ValueError: If a required column is missing.
+            TypeError: If the `videos/<feature>/<field>` columns of a video feature miss a field
+                of `LeRobotEpisodeVideo`, or hold an unknown one.
         """
         missing = [col for col in cls._REQUIRED_COLUMNS if col not in row]
         if missing:
