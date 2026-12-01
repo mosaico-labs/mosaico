@@ -1,5 +1,11 @@
+import pyarrow as pa
 import pytest
-from google.protobuf import any_pb2, descriptor_pb2, descriptor_pool
+from google.protobuf import (
+    any_pb2,
+    descriptor_pb2,
+    descriptor_pool,
+    duration_pb2,
+)
 from google.protobuf.message_factory import GetMessageClass
 from mcap.reader import DecodedMessageTuple
 from mcap.records import Channel, Message, Schema
@@ -12,7 +18,11 @@ from mosaicolabs.bridges.mcap.decoders.protobuf.protobuf_decoder import (
 from mosaicolabs.bridges.mcap.decoders.protobuf.rules_matcher import (
     _coerce_byte_field,
     _coerce_int64_field,
+    _modify_duration_field,
     _modify_timestamp_field,
+)
+from mosaicolabs.bridges.protocols.mcap.converters.protobuf_converter import (
+    ProtobufSchemaConverter,
 )
 
 from ...config import (
@@ -153,7 +163,13 @@ def test_set_bytes_members_decode_to_original_bytes():
 
 
 @pytest.mark.parametrize(
-    "callback", [_coerce_int64_field, _modify_timestamp_field, _coerce_byte_field]
+    "callback",
+    [
+        _coerce_int64_field,
+        _modify_timestamp_field,
+        _modify_duration_field,
+        _coerce_byte_field,
+    ],
 )
 def test_transforming_callbacks_leave_none_untouched(callback):
     """A field already filled with `None` (e.g. an unset `oneof` member) has nothing to
@@ -242,3 +258,132 @@ def test_rules_applied_to_nested_lists():
             for cov in reading["axis_value_covariance"]
         ]
     )  # check that all elements have been casted to int from string
+
+
+def _make_scene_cls():
+    """Builds, in memory, a `t.Scene` message holding a `google.protobuf.Duration` as a
+    singular field, as a `oneof` member and inside a repeated nested message (the shape of
+    Foxglove's `SceneUpdate.entities[].lifetime`), so no `.proto` file needs to be compiled."""
+    field_proto = descriptor_pb2.FieldDescriptorProto
+    file_proto = descriptor_pb2.FileDescriptorProto(
+        name="scene_test.proto", package="t", syntax="proto3"
+    )
+    file_proto.dependency.append("google/protobuf/duration.proto")
+
+    entity = file_proto.message_type.add(name="Entity")
+    entity.field.add(
+        name="lifetime",
+        number=1,
+        type=field_proto.TYPE_MESSAGE,
+        label=field_proto.LABEL_OPTIONAL,
+        type_name=".google.protobuf.Duration",
+    )
+
+    scene = file_proto.message_type.add(name="Scene")
+    scene.oneof_decl.add(name="kind")
+    scene.field.add(
+        name="lifetime",
+        number=1,
+        type=field_proto.TYPE_MESSAGE,
+        label=field_proto.LABEL_OPTIONAL,
+        type_name=".google.protobuf.Duration",
+    )
+    scene.field.add(
+        name="entities",
+        number=2,
+        type=field_proto.TYPE_MESSAGE,
+        label=field_proto.LABEL_REPEATED,
+        type_name=".t.Entity",
+    )
+    scene.field.add(
+        name="burst",
+        number=3,
+        type=field_proto.TYPE_MESSAGE,
+        label=field_proto.LABEL_OPTIONAL,
+        type_name=".google.protobuf.Duration",
+        oneof_index=0,
+    )
+    scene.field.add(
+        name="label",
+        number=4,
+        type=field_proto.TYPE_STRING,
+        label=field_proto.LABEL_OPTIONAL,
+        oneof_index=0,
+    )
+
+    pool = descriptor_pool.DescriptorPool()
+    pool.AddSerializedFile(duration_pb2.DESCRIPTOR.serialized_pb)
+    pool.Add(file_proto)
+    return GetMessageClass(pool.FindMessageTypeByName("t.Scene"))
+
+
+SCENE_MSGTYPE = "t.Scene"
+SCENE_CLS = _make_scene_cls()
+ENTITY_CLS = GetMessageClass(
+    SCENE_CLS.DESCRIPTOR.fields_by_name["entities"].message_type
+)
+
+
+def test_duration_field_decodes_to_seconds_and_nanos():
+    """`MessageToDict` renders a `Duration` as a string such as "1.500s", but its Arrow struct
+    column expects `{"seconds", "nanos"}`: the decoder must convert it."""
+    msg = SCENE_CLS(lifetime={"seconds": 1, "nanos": 500_000_000})
+
+    result = _decode(msg, SCENE_MSGTYPE)
+
+    assert result["lifetime"] == {"seconds": 1, "nanos": 500_000_000}
+
+
+def test_negative_duration_keeps_sign():
+    msg = SCENE_CLS(lifetime={"seconds": -1, "nanos": -500_000_000})
+
+    result = _decode(msg, SCENE_MSGTYPE)
+
+    assert result["lifetime"] == {"seconds": -1, "nanos": -500_000_000}
+
+
+def test_unset_duration_decodes_to_none():
+    result = _decode(SCENE_CLS(), SCENE_MSGTYPE)
+
+    assert result["lifetime"] is None
+
+
+def test_duration_in_repeated_nested_message():
+    """Regression test: a `Duration` inside the elements of a repeated message (Foxglove's
+    `SceneUpdate.entities[].lifetime`) is converted per element, unset ones stay `None`."""
+    msg = SCENE_CLS(
+        entities=[
+            ENTITY_CLS(lifetime={"nanos": 200_000_000}),
+            ENTITY_CLS(),
+        ]
+    )
+
+    result = _decode(msg, SCENE_MSGTYPE)
+
+    assert result["entities"][0]["lifetime"] == {"seconds": 0, "nanos": 200_000_000}
+    assert result["entities"][1]["lifetime"] is None
+
+
+def test_duration_in_oneof():
+    set_result = _decode(SCENE_CLS(burst={"seconds": 2}), SCENE_MSGTYPE)
+    unset_result = _decode(SCENE_CLS(label="x"), SCENE_MSGTYPE)
+
+    assert set_result["burst"] == {"seconds": 2, "nanos": 0}
+    assert unset_result["burst"] is None
+
+
+def test_decoded_duration_message_builds_arrow_array():
+    """The decoded dict must match the Arrow struct the schema converter derives, i.e. what
+    the topic writer later feeds to pyarrow."""
+    msg = SCENE_CLS(
+        lifetime={"seconds": 1},
+        entities=[ENTITY_CLS(lifetime={"nanos": 1})],
+    )
+    result = _decode(msg, SCENE_MSGTYPE)
+    arrow_type = ProtobufSchemaConverter.convert_protobuf(
+        build_file_descriptor_set(type(msg)).SerializeToString(), SCENE_MSGTYPE
+    )
+
+    array = pa.array([result], type=arrow_type)
+
+    assert array.to_pylist()[0]["entities"][0]["lifetime"] == {"seconds": 0, "nanos": 1}

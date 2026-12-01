@@ -2,6 +2,7 @@ import base64
 from typing import Dict, List
 
 from google.protobuf.descriptor import Descriptor, FieldDescriptor
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
 
 from ..rule import (
@@ -45,6 +46,15 @@ def is_field_timestamp(field: FieldDescriptor) -> bool:
     """Whether `field` is a `google.protobuf.Timestamp` message field."""
 
     return bool(field.message_type and field.message_type.name == "Timestamp")
+
+
+def is_field_duration(field: FieldDescriptor) -> bool:
+    """Whether `field` is a `google.protobuf.Duration` message field."""
+
+    return bool(
+        field.message_type
+        and field.message_type.full_name == "google.protobuf.Duration"
+    )
 
 
 def is_field_oneof(field: FieldDescriptor) -> bool:
@@ -141,6 +151,26 @@ def _modify_timestamp_field(data: FieldContainer, key: FieldKey):
     data[key] = {"seconds": ts.seconds, "nanos": ts.nanos}
 
 
+def _modify_duration_field(data: FieldContainer, key: FieldKey):
+    """
+    `MessageToDict` encodes `google.protobuf.Duration` as a decimal string of seconds with an
+    `s` suffix ("{seconds}[.{frac_sec}]s", e.g. "0.200s" or "-1.5s"). PyArrow instead expects
+    the protobuf original schema `{"seconds": ..., "nanos": ...}` shape, so this function
+    replaces the string at `key` with that dict, in place. A `None` value (an unset field
+    already filled in by `_fill_absent_field`) is left untouched.
+    See here for more info: https://protobuf.dev/reference/protobuf/google.protobuf/#duration"""
+
+    _require_present(data, key)
+
+    if data[key] is None:
+        return
+
+    duration = Duration()
+    duration.FromJsonString(data[key])
+
+    data[key] = {"seconds": duration.seconds, "nanos": duration.nanos}
+
+
 def _fill_absent_field(data: FieldContainer, key: FieldKey) -> None:
     """`MessageToDict` omits a field entirely whenever it has explicit presence and is unset:
     this covers both `oneof` members (PyArrow's schema declares every member of the group as
@@ -181,6 +211,7 @@ class ProtobufRulesMatcher:
     PROTOBUF_RULES: List[Rule[FieldDescriptor]] = [
         Rule(is_field_int64, _coerce_int64_field),
         Rule(is_field_timestamp, _modify_timestamp_field),
+        Rule(is_field_duration, _modify_duration_field),
         Rule(is_field_bytes, _coerce_byte_field),
         Rule(is_field_oneof, _fill_absent_field),
         Rule(is_field_singular_message, _fill_absent_field),
@@ -260,6 +291,7 @@ class ProtobufRulesMatcher:
         if (
             is_field_nested(field)
             and not is_field_timestamp(field)  # do NOT unpack Timestamps types
+            and not is_field_duration(field)  # do NOT unpack Duration types
             # do NOT unpack Any types: the decoder keeps `value` as the packed message's raw
             # bytes, which a nested `_coerce_byte_field` would corrupt by base64-decoding them
             and not is_field_any(field)
