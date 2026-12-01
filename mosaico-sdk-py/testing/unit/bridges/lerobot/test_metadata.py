@@ -14,6 +14,7 @@ from mosaicolabs.bridges.lerobot.metadata import (
     LeRobotEpisode,
     LeRobotInfo,
 )
+from mosaicolabs.bridges.lerobot.metadata.episode import LeRobotEpisodeVideo
 from mosaicolabs.bridges.lerobot.schema_metadata import LeRobotSchemaMetadata
 
 from .config import (
@@ -45,7 +46,10 @@ def _episode_row() -> Dict[str, Any]:
         "stats/observation.state/mean": [0.5, 1.5],
         "stats/observation.state/count": [10],
         "stats/action/max": [1.0, 2.0],
+        "videos/observation.images.side/chunk_index": 0,
         "videos/observation.images.side/file_index": 4,
+        "videos/observation.images.side/from_timestamp": 2.0,
+        "videos/observation.images.side/to_timestamp": 3.0,
     }
 
 
@@ -213,12 +217,16 @@ def test_episode_from_row():
         "observation.state": {"mean": [0.5, 1.5], "count": [10]},
         "action": {"max": [1.0, 2.0]},
     }
+    assert episode.videos == {
+        "observation.images.side": LeRobotEpisodeVideo(
+            chunk_index=0, file_index=4, from_timestamp=2.0, to_timestamp=3.0
+        )
+    }
 
 
 def test_episode_to_row():
     episode = LeRobotEpisode.from_row(_episode_row())
 
-    # The `videos/...` column of the row is not read: video features are not supported yet
     assert episode.to_row() == {
         "episode_index": 3,
         "tasks": ["Pick up the cube"],
@@ -232,6 +240,10 @@ def test_episode_to_row():
         "stats/observation.state/mean": [0.5, 1.5],
         "stats/observation.state/count": [10],
         "stats/action/max": [1.0, 2.0],
+        "videos/observation.images.side/chunk_index": 0,
+        "videos/observation.images.side/file_index": 4,
+        "videos/observation.images.side/from_timestamp": 2.0,
+        "videos/observation.images.side/to_timestamp": 3.0,
     }
 
 
@@ -239,10 +251,7 @@ def test_episode_to_row_is_the_opposite_of_from_row():
     row = _episode_row()
     episode = LeRobotEpisode.from_row(row)
 
-    # The `videos/...` column of the row is not read: video features are not supported yet
-    assert episode.to_row() == {
-        col: value for col, value in row.items() if not col.startswith("videos/")
-    }
+    assert episode.to_row() == row
     assert LeRobotEpisode.from_row(episode.to_row()) == episode
 
 
@@ -254,14 +263,24 @@ def test_episode_requires_its_columns():
         LeRobotEpisode.from_row(row)
 
 
-def test_episode_drop_features_removes_their_stats():
+def test_episode_video_requires_its_fields():
+    row = _episode_row()
+    del row["videos/observation.images.side/from_timestamp"]
+
+    with pytest.raises(TypeError, match="from_timestamp"):
+        LeRobotEpisode.from_row(row)
+
+
+def test_episode_drop_features_removes_their_stats_and_videos():
     episode = LeRobotEpisode.from_row(_episode_row())
 
-    dropped = episode.drop_features(["action", "unknown"])
+    dropped = episode.drop_features(["action", "observation.images.side", "unknown"])
 
     assert set(dropped.stats) == {"observation.state"}
+    assert dropped.videos == {}
     # The episode itself is left unchanged
     assert set(episode.stats) == {"observation.state", "action"}
+    assert set(episode.videos) == {"observation.images.side"}
 
 
 # --- LeRobotInfo ---
