@@ -26,6 +26,7 @@ from .config import (
     INDEX_COLUMN_NAMES,
     STATE_COLUMN_NAME,
     TASK,
+    VIDEO_COLUMN_NAME,
     action_value,
     state_value,
 )
@@ -408,6 +409,48 @@ def test_load(lerobot_dataset):
     assert [e.data_file_index for e in meta.episodes_map.values()] == [0, 0, 1]
     # `meta/tasks.parquet` is indexed by task, in task index order
     assert meta.tasks == [TASK]
+
+
+def test_get_video_file(lerobot_dataset_factory):
+    root = lerobot_dataset_factory(with_video=True)
+    meta = LeRobotDatasetMeta.load(root)
+
+    # Episodes 0 and 1 are in the first video file, episode 2 in the second one
+    paths = [meta.get_video_file(i, VIDEO_COLUMN_NAME) for i in meta.episode_indexes]
+    assert paths == [
+        root / f"videos/{VIDEO_COLUMN_NAME}/chunk-000/file-{f:03d}.mp4"
+        for f in (0, 0, 1)
+    ]
+    assert all(path.is_file() for path in paths)
+
+    with pytest.raises(ValueError, match="is not defined"):
+        meta.get_video_file(99, VIDEO_COLUMN_NAME)
+    with pytest.raises(ValueError, match="has no video"):
+        meta.get_video_file(0, "observation.images.unknown")
+
+
+def test_get_video_file_requires_a_video_path(lerobot_dataset):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    episode = meta.episodes_map[0]
+    meta = replace(
+        meta,
+        episodes_map={
+            0: replace(
+                episode,
+                videos={
+                    VIDEO_COLUMN_NAME: LeRobotEpisodeVideo(
+                        chunk_index=0,
+                        file_index=0,
+                        from_timestamp=0.0,
+                        to_timestamp=1.0,
+                    )
+                },
+            )
+        },
+    )
+
+    with pytest.raises(ValueError, match="no 'video_path' template"):
+        meta.get_video_file(0, VIDEO_COLUMN_NAME)
 
 
 # --- LeRobotDatasetMeta.from_data ---

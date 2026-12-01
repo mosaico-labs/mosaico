@@ -143,6 +143,40 @@ class LeRobotDatasetMeta:
             self.root, episode.data_chunk_index, episode.data_file_index
         )
 
+    def get_video_file(self, episode_index: int, video_key: str) -> Path:
+        """
+        Returns the path of the video file holding a camera of an episode, as LeRobot finds it:
+        the `video_path` template of `meta/info.json` filled with `video_key` and the
+        `videos/<video_key>/chunk_index` and `file_index` of the episode. The file can hold other
+        episodes too.
+
+        Args:
+            episode_index (int): The episode index.
+            video_key (str): The video feature (e.g. `observation.images.front`).
+
+        Returns:
+            Path: The path of the video file, under `root`.
+
+        Raises:
+            ValueError: If the episode is not defined in `meta/episodes`, or has no video of
+                `video_key`.
+        """
+        episode = self.episodes_map.get(episode_index)
+        if episode is None:
+            raise ValueError(
+                f"Episode {episode_index} is not defined in '{_META_DIR}/{_EPISODES_DIR}'"
+            )
+
+        video = episode.videos.get(video_key)
+        if video is None:
+            raise ValueError(
+                f"Episode {episode_index} has no video of '{video_key}' in '{_META_DIR}/{_EPISODES_DIR}'"
+            )
+
+        return self.info.get_path_to_video(
+            self.root, video_key, video.chunk_index, video.file_index
+        )
+
     def read_schema(self) -> pa.Schema:
         """
         Reads the `pyarrow` schema of the data files from the footer of the data file of the
