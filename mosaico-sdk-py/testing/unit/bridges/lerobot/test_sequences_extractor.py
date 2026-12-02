@@ -1,7 +1,9 @@
+from contextlib import nullcontext
 from typing import List, cast
 
 import pytest
 
+from mosaicolabs.bridges.lerobot import sequences_extractor
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta, LeRobotInfo
 from mosaicolabs.bridges.lerobot.mosaico_loader import (
     LeRobotEpisodeStreamer,
@@ -22,10 +24,22 @@ from testing.unit.bridges.lerobot.test_writer import (
 )
 
 
-def _run_script(monkeypatch, tmp_path, status: ExtractionStatus) -> None:
-    """Runs the script with `LeRobotSequencesExtractor.run` stubbed to return `status`."""
-    monkeypatch.setattr(LeRobotSequencesExtractor, "run", lambda self: status)
-    lerobot_sequences_extractor(["seq_a", "--lerobot-path", str(tmp_path / "out")])
+def _run_script(
+    monkeypatch, tmp_path, status: ExtractionStatus, *args: str
+) -> List[LeRobotExtractorConfig]:
+    """Runs the script with `LeRobotSequencesExtractor.run` stubbed to return `status`, and
+    returns the config it was run with."""
+    configs: List[LeRobotExtractorConfig] = []
+
+    def run(self):
+        configs.append(self._cfg)
+        return status
+
+    monkeypatch.setattr(LeRobotSequencesExtractor, "run", run)
+    lerobot_sequences_extractor(
+        ["seq_a", "--lerobot-path", str(tmp_path / "out"), *args]
+    )
+    return configs
 
 
 def test_partial_extraction_exits_non_zero(monkeypatch, tmp_path):
@@ -37,6 +51,30 @@ def test_partial_extraction_exits_non_zero(monkeypatch, tmp_path):
 
 def test_completed_extraction_does_not_exit(monkeypatch, tmp_path):
     _run_script(monkeypatch, tmp_path, ExtractionStatus.COMPLETED)
+
+
+def test_script_limits_of_the_data_files(monkeypatch, tmp_path):
+    (default,) = _run_script(monkeypatch, tmp_path, ExtractionStatus.COMPLETED)
+    (given,) = _run_script(
+        monkeypatch,
+        tmp_path,
+        ExtractionStatus.COMPLETED,
+        "--chunks-size",
+        "7",
+        "--data-files-size-in-mb",
+        "3",
+    )
+
+    assert (default.chunks_size, default.data_files_size_in_mb) == (1000, 100)
+    assert (given.chunks_size, given.data_files_size_in_mb) == (7, 3)
+
+
+@pytest.mark.parametrize("flag", ["--chunks-size", "--data-files-size-in-mb"])
+def test_script_rejects_a_limit_that_is_not_positive(monkeypatch, tmp_path, flag):
+    with pytest.raises(SystemExit) as exc_info:
+        _run_script(monkeypatch, tmp_path, ExtractionStatus.COMPLETED, flag, "0")
+
+    assert exc_info.value.code == 2
 
 
 # --- _write_dataset ---
@@ -62,11 +100,12 @@ class _NoUi:
         return lambda *args, **kwargs: None
 
 
-def test_write_dataset_stores_the_data_file_of_each_episode(tmp_path):
+def test_write_dataset_stores_the_data_file_of_each_episode(tmp_path, monkeypatch):
     """The `data/chunk_index` and `data/file_index` of `meta/episodes` are those of the data
-    file each episode was written to: with a limit of 0 MB, every episode after the first
+    file each episode was written to: with a limit of 1 byte, every episode after the first
     one starts a new data file, and a new chunk after `chunks_size` files."""
-    info = _info(chunks_size=2, data_files_size_in_mb=0)
+    monkeypatch.setattr("mosaicolabs.bridges.lerobot.writer._BYTES_PER_MB", 1)
+    info = _info(chunks_size=2, data_files_size_in_mb=1)
     loader = _FakeLoader(info, _streamers([3, 2, 4]))
     extractor = LeRobotSequencesExtractor(
         LeRobotExtractorConfig(saving_path=tmp_path, sequence_names=[])
@@ -93,27 +132,14 @@ def test_write_dataset_stores_the_data_file_of_each_episode(tmp_path):
         assert set(_episode_indexes(data_path)) == {episode.episode_index}
 
 
-@pytest.mark.parametrize(
-    "source, config, expected",
-    [
-        ((None, None), (None, None), (1000, 100)),  # LeRobot's defaults
-        ((2, 50), (None, None), (2, 50)),  # From the source dataset
-        ((2, 50), (5, 70), (5, 70)),  # From the config
-    ],
-    ids=["defaults", "source", "config"],
-)
-def test_write_dataset_limits_of_the_data_files(tmp_path, source, config, expected):
-    """`chunks_size` and `data_files_size_in_mb` come from the config, else from the source
-    dataset, else from LeRobot's defaults, and are written to `meta/info.json`."""
-    info = _info(chunks_size=source[0], data_files_size_in_mb=source[1])
-    loader = _FakeLoader(info, _streamers([3, 2]))
+def test_write_dataset_writes_the_limits_of_the_data_files(tmp_path):
+    """The `chunks_size` and `data_files_size_in_mb` of the loader `info` are written to
+    `meta/info.json`."""
+    loader = _FakeLoader(
+        _info(chunks_size=2, data_files_size_in_mb=50), _streamers([3])
+    )
     extractor = LeRobotSequencesExtractor(
-        LeRobotExtractorConfig(
-            saving_path=tmp_path,
-            sequence_names=[],
-            chunks_size=config[0],
-            data_files_size_in_mb=config[1],
-        )
+        LeRobotExtractorConfig(saving_path=tmp_path, sequence_names=[])
     )
 
     extractor._write_dataset(
@@ -123,10 +149,56 @@ def test_write_dataset_limits_of_the_data_files(tmp_path, source, config, expect
     )
 
     meta = LeRobotDatasetMeta.load(tmp_path)
-    assert (meta.info.chunks_size, meta.info.data_files_size_in_mb) == expected
+    assert (meta.info.chunks_size, meta.info.data_files_size_in_mb) == (2, 50)
+
+
+class _StopRun(Exception):
+    """Stops `run` once the loader is created."""
+
+
+@pytest.mark.parametrize(
+    "limits, expected",
+    [({}, (1000, 100)), ({"chunks_size": 7, "data_files_size_in_mb": 3}, (7, 3))],
+    ids=["defaults", "config"],
+)
+def test_run_gives_the_limits_of_the_config_to_the_loader(
+    monkeypatch, tmp_path, limits, expected
+):
+    """The limits of the config, LeRobot's defaults if not set, are given to the loader, which
+    writes them to the `info` of the exported dataset."""
+    loader_kwargs = {}
+
+    def fake_loader(client, sequence_names, **kwargs):
+        loader_kwargs.update(kwargs)
+        raise _StopRun
+
+    monkeypatch.setattr(sequences_extractor, "MosaicoToLeRobotLoader", fake_loader)
+    monkeypatch.setattr(
+        sequences_extractor.MosaicoClient, "connect", lambda **kwargs: nullcontext()
+    )
+    extractor = LeRobotSequencesExtractor(
+        LeRobotExtractorConfig(saving_path=tmp_path, sequence_names=["seq_a"], **limits)
+    )
+
+    with pytest.raises(_StopRun):
+        extractor.run()
+
+    assert (
+        loader_kwargs["chunks_size"],
+        loader_kwargs["data_files_size_in_mb"],
+    ) == expected
 
 
 @pytest.mark.parametrize("name", ["chunks_size", "data_files_size_in_mb"])
 def test_config_rejects_a_limit_that_is_not_positive(tmp_path, name):
     with pytest.raises(ValueError, match=f"`{name}` must be greater than 0"):
         LeRobotExtractorConfig(saving_path=tmp_path, sequence_names=[], **{name: 0})
+
+
+@pytest.mark.parametrize("name", ["chunks_size", "data_files_size_in_mb"])
+def test_loader_rejects_a_limit_that_is_not_positive(name):
+    """Checked when the loader is created, before any sequence is fetched."""
+    with pytest.raises(ValueError, match=f"`{name}` must be greater than 0"):
+        MosaicoToLeRobotLoader(
+            cast(sequences_extractor.MosaicoClient, None), [], **{name: 0}
+        )

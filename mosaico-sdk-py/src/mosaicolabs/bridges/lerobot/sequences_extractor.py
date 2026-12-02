@@ -44,13 +44,14 @@ from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 from .loader import LeRobotLoader
 from .metadata import LeRobotDatasetMeta, LeRobotEpisode, LeRobotInfo
 from .metadata.stats import compute_episode_stats
-from .mosaico_loader import MosaicoToLeRobotLoader
-from .ui_lerobot import LeRobotProgressManager
-from .writer import (
+from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
-    LeRobotWriter,
+    MosaicoToLeRobotLoader,
+    _check_data_files_limit,
 )
+from .ui_lerobot import LeRobotProgressManager
+from .writer import LeRobotWriter
 
 # Set the hierarchical logger
 logger = get_logger(__name__)
@@ -78,12 +79,10 @@ class LeRobotExtractorConfig:
             `tls_cert_path` is provided. Defaults to False.
         overwrite (bool): If True, replace the dataset folder if it already exists. Defaults to
             False.
-        chunks_size (Optional[int]): The maximum number of data files of each `chunk-XXX`
-            folder. Defaults to None: the one of the source dataset, or LeRobot's default
-            (1000) if it has none.
-        data_files_size_in_mb (Optional[int]): The size, in MB, beyond which a new data file
-            is started. Defaults to None: the one of the source dataset, or LeRobot's default
-            (100) if it has none.
+        chunks_size (int): The maximum number of data files of each `chunk-XXX` folder.
+            Defaults to LeRobot's default, `1000`.
+        data_files_size_in_mb (int): The size, in MB, beyond which a new data file is started
+            (approximate, see `LeRobotWriter`). Defaults to LeRobot's default, `100`.
     """
 
     saving_path: Path
@@ -116,23 +115,19 @@ class LeRobotExtractorConfig:
     overwrite: bool = False
     """If True, replace the dataset folder if it already exists."""
 
-    chunks_size: Optional[int] = None
-    """The maximum number of data files of each `chunk-XXX` folder, or None for the one of the
-    source dataset (LeRobot's default if it has none)."""
+    chunks_size: int = _DEFAULT_CHUNKS_SIZE
+    """The maximum number of data files of each `chunk-XXX` folder."""
 
-    data_files_size_in_mb: Optional[int] = None
-    """The size, in MB, beyond which a new data file is started, or None for the one of the
-    source dataset (LeRobot's default if it has none)."""
+    data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB
+    """The size, in MB, beyond which a new data file is started (approximate)."""
 
     def __post_init__(self):
         """
         Raises:
-            ValueError: If `chunks_size` or `data_files_size_in_mb` is not a positive integer.
+            ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
         """
-        for name in ("chunks_size", "data_files_size_in_mb"):
-            value = getattr(self, name)
-            if value is not None and value <= 0:
-                raise ValueError(f"`{name}` must be greater than 0, got {value}.")
+        _check_data_files_limit("chunks_size", self.chunks_size)
+        _check_data_files_limit("data_files_size_in_mb", self.data_files_size_in_mb)
 
 
 # --- Main Extractor Class ---
@@ -152,11 +147,6 @@ class ExtractionStatus(Enum):
     PARTIAL = "partial"
     """Only part of the sequences was exported: the others were dropped (see
     `LeRobotSequencesExtractor.dropped_sequences`)."""
-
-
-def _first_set(*values: Optional[int]) -> int:
-    """Returns the first of `values` that is not None: the last one must be set."""
-    return next(value for value in values if value is not None)
 
 
 def _close_tmp_folder(tmp_path: Path, saving_path: Path, save: bool) -> None:
@@ -278,19 +268,8 @@ class LeRobotSequencesExtractor:
             ValueError: If an episode cannot be written (see `LeRobotWriter.write_episode`).
             KeyError: If a topic of an episode is missing (see `LeRobotWriter.write_episode`).
         """
-        # The limits of the data files: from the config, else from the source dataset, else
-        # LeRobot's defaults. They are also written to `meta/info.json`.
-        info = replace(
-            loader.info,
-            chunks_size=_first_set(
-                self._cfg.chunks_size, loader.info.chunks_size, _DEFAULT_CHUNKS_SIZE
-            ),
-            data_files_size_in_mb=_first_set(
-                self._cfg.data_files_size_in_mb,
-                loader.info.data_files_size_in_mb,
-                _DEFAULT_DATA_FILES_SIZE_IN_MB,
-            ),
-        )
+        # With the limits of the data files of the config (see `MosaicoToLeRobotLoader`)
+        info = loader.info
         tasks = loader.tasks
         # The episodes as written: with the data file of each one
         written_episodes: List[LeRobotEpisode] = []
@@ -430,7 +409,12 @@ class LeRobotSequencesExtractor:
             enable_tls=self._cfg.enable_tls,
             tls_cert_path=self._cfg.tls_cert_path,
         ) as mclient:
-            with MosaicoToLeRobotLoader(mclient, self._cfg.sequence_names) as loader:
+            with MosaicoToLeRobotLoader(
+                mclient,
+                self._cfg.sequence_names,
+                chunks_size=self._cfg.chunks_size,
+                data_files_size_in_mb=self._cfg.data_files_size_in_mb,
+            ) as loader:
                 saving_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp_path = Path(
                     tempfile.mkdtemp(
@@ -473,6 +457,19 @@ class LeRobotSequencesExtractor:
 
 
 # --- CLI Entry Point ---
+
+
+def _positive_int(value: str) -> int:
+    """
+    Parses a command-line value that must be an integer greater than 0.
+
+    Raises:
+        argparse.ArgumentTypeError: If the value is not an integer greater than 0.
+    """
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0, got {number}")
+    return number
 
 
 def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
@@ -543,6 +540,26 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         help="Replace the LeRobot dataset folder if it already exists",
     )
     parser.add_argument(
+        "--chunks-size",
+        type=_positive_int,
+        default=_DEFAULT_CHUNKS_SIZE,
+        metavar="N",
+        help=(
+            "Maximum number of data files of each chunk-XXX folder "
+            f"(Default: {_DEFAULT_CHUNKS_SIZE})"
+        ),
+    )
+    parser.add_argument(
+        "--data-files-size-in-mb",
+        type=_positive_int,
+        default=_DEFAULT_DATA_FILES_SIZE_IN_MB,
+        metavar="MB",
+        help=(
+            "Approximate size, in MB, beyond which a new data file is started "
+            f"(Default: {_DEFAULT_DATA_FILES_SIZE_IN_MB})"
+        ),
+    )
+    parser.add_argument(
         "--log",
         "-l",
         type=str.upper,  # Automatically converts input (e.g., 'debug') to uppercase
@@ -564,6 +581,8 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         tls_cert_path=args.tls_cert,
         enable_tls=args.enable_tls,
         overwrite=args.overwrite,
+        chunks_size=args.chunks_size,
+        data_files_size_in_mb=args.data_files_size_in_mb,
     )
 
     # --- Execution ---

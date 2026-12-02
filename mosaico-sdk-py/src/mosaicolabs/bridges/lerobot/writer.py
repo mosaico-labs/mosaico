@@ -20,7 +20,12 @@ from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotInfo
-from .mosaico_loader import LeRobotEpisodeStreamer
+from .mosaico_loader import (
+    _DEFAULT_CHUNKS_SIZE,
+    _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    LeRobotEpisodeStreamer,
+    _check_data_files_limit,
+)
 from .reader import (
     _NESTED_NAME_SEP,
     _NOT_FOUND,
@@ -42,16 +47,11 @@ _ROW_GROUP_MAX_BYTES = 64 * 1024 * 1024
 """The size of the rows buffered before they are written as one row group of a data file: it
 bounds the memory held while writing an episode, whatever its length."""
 
+_BYTES_PER_MB = 1024**2
+"""The bytes of a MB, as LeRobot counts them for `data_files_size_in_mb`."""
+
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
-
-_DEFAULT_CHUNKS_SIZE = 1000
-"""The maximum number of files of a `chunk-XXX` folder when `info` has no `chunks_size`, as
-in LeRobot."""
-
-_DEFAULT_DATA_FILES_SIZE_IN_MB = 100
-"""The size, in MB, beyond which a new data file is started when `info` has no
-`data_files_size_in_mb`, as in LeRobot."""
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -210,14 +210,14 @@ class LeRobotWriter:
     The schema of the files is built from the features of the dataset (see `schema`), before
     any episode is written. The episodes are written one after the other to the current data
     file, and a new data file is started before an episode that would make the current one
-    exceed `data_files_size_in_mb`, as LeRobot does (see `_start_episode`). An episode is never
-    split across two data files.
+    exceed `data_files_size_in_mb`, as LeRobot does (see `_get_or_create_writer`). An episode is
+    never split across two data files.
 
     A data file is written to a temporary file next to it (see `_tmp_path`), renamed to the
     data file once it is complete: when the next episode goes to another data file, or when
     the writer is closed with no error. A failed episode stops the export: when the `with`
-    block exits on an error, the data files are deleted, the complete ones too, and no data
-    file is left.
+    block exits on an error, the data files are deleted, the complete ones too, with the
+    folders created for them, and no data file is left.
 
     ```python
     with LeRobotWriter(info, root, tasks) as writer:
@@ -238,8 +238,12 @@ class LeRobotWriter:
 
         Raises:
             ValueError: If a feature has an unsupported `dtype` or `shape` (see
-                `LeRobotSchemaConverter.to_lerobot_pyarrow`).
+                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size` or
+                `data_files_size_in_mb` is not greater than 0.
         """
+        _check_data_files_limit("chunks_size", info.chunks_size)
+        _check_data_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+
         self._info = info
         """The `info` of the exported dataset, giving the paths of its data files."""
         self._root = root
@@ -250,14 +254,10 @@ class LeRobotWriter:
         """The tasks of the exported dataset, in task index order."""
         self._schema = LeRobotSchemaConverter.to_lerobot_pyarrow(self._features)
         """The schema of the data parquet file, a field per feature of `_features`."""
-        self._chunks_size = (
-            _DEFAULT_CHUNKS_SIZE if info.chunks_size is None else info.chunks_size
-        )
+        self._chunks_size = info.chunks_size or _DEFAULT_CHUNKS_SIZE
         """The maximum number of data files of a chunk."""
         self._data_files_size_in_mb = (
-            _DEFAULT_DATA_FILES_SIZE_IN_MB
-            if info.data_files_size_in_mb is None
-            else info.data_files_size_in_mb
+            info.data_files_size_in_mb or _DEFAULT_DATA_FILES_SIZE_IN_MB
         )
         """The size, in MB, beyond which a new data file is started."""
         self._current_index: int = 0
@@ -270,10 +270,14 @@ class LeRobotWriter:
         """The number of rows written to the current data file."""
         self._saved_paths: List[Path] = []
         """The data files complete and renamed (see `_close_file`)."""
+        self._created_folders: List[Path] = []
+        """The folders created for the data files under `root` (e.g. `data/chunk-001`),
+        removed if the data files are deleted and they end up empty (see `close`)."""
 
     def _data_path(self) -> Path:
         """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
-        return self._info.get_path_to_data(self._root, *self._file_index)
+        chunk_index, file_index = self._file_index
+        return self._info.get_path_to_data(self._root, chunk_index, file_index)
 
     def _close_file(self, save: bool) -> None:
         """
@@ -298,13 +302,17 @@ class LeRobotWriter:
         else:
             _tmp_path(data_path).unlink(missing_ok=True)
 
-    def _start_episode(self, length: int) -> pq.ParquetWriter:
+    def _get_or_create_writer(self, length: int) -> pq.ParquetWriter:
         """
         Returns the writer of the data file of the next episode, as LeRobot chooses it: the
         current data file, unless its size, plus the average size of its rows times `length`,
         would reach `data_files_size_in_mb`. The current data file is then closed and the next
         one is started (see `_next_file_index`). The first data file holds at least the first
         episode, whatever its size.
+
+        As in LeRobot, the limit is approximate: the size of the current data file is read
+        while it is still open, before its footer is written, and the next episode is estimated
+        from the average size of its rows, so a data file can end up above the limit.
 
         Args:
             length (int): The number of rows of the next episode.
@@ -314,7 +322,7 @@ class LeRobotWriter:
                 temporary file (see `_tmp_path`).
         """
         if self._file_writer is not None and self._file_rows > 0:
-            size_in_mb = _tmp_path(self._data_path()).stat().st_size / 1024**2
+            size_in_mb = _tmp_path(self._data_path()).stat().st_size / _BYTES_PER_MB
             size_per_row = size_in_mb / self._file_rows
 
             if size_in_mb + size_per_row * length >= self._data_files_size_in_mb:
@@ -325,10 +333,26 @@ class LeRobotWriter:
 
         if self._file_writer is None:
             data_path = self._data_path()
-            data_path.parent.mkdir(parents=True, exist_ok=True)
+            self._create_folder(data_path.parent)
             self._file_writer = pq.ParquetWriter(_tmp_path(data_path), self._schema)
 
         return self._file_writer
+
+    def _create_folder(self, folder: Path) -> None:
+        """
+        Creates the folder of a data file, with its missing parents, and keeps the ones created
+        under `root` in `_created_folders`.
+
+        Args:
+            folder (Path): The folder of the data file.
+        """
+        missing = [
+            path
+            for path in [folder, *folder.parents]
+            if self._root in path.parents and not path.exists()
+        ]
+        folder.mkdir(parents=True, exist_ok=True)
+        self._created_folders.extend(missing)
 
     def _to_lerobot_rb(
         self,
@@ -439,7 +463,7 @@ class LeRobotWriter:
     ) -> LeRobotEpisode:
         """
         Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
-        `_start_episode`).
+        `_get_or_create_writer`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
@@ -466,7 +490,7 @@ class LeRobotWriter:
         """
         episode = streamer.episode_metadata
 
-        file_writer = self._start_episode(episode.length)
+        file_writer = self._get_or_create_writer(episode.length)
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []
@@ -513,7 +537,8 @@ class LeRobotWriter:
 
         Args:
             save_files (bool): Whether to keep the data files, or to delete them, the complete
-                ones too (after a failed episode: the dataset would be incomplete).
+                ones too (after a failed episode: the dataset would be incomplete). The folders
+                created for them are then removed too, if they end up empty.
         """
         self._close_file(save=save_files)
 
@@ -521,7 +546,15 @@ class LeRobotWriter:
             for data_path in self._saved_paths:
                 data_path.unlink(missing_ok=True)
 
+            # The deepest folders first: a parent is empty only once its children are removed
+            for folder in sorted(
+                self._created_folders, key=lambda path: len(path.parts), reverse=True
+            ):
+                if folder.is_dir() and not any(folder.iterdir()):
+                    folder.rmdir()
+
         self._saved_paths.clear()
+        self._created_folders.clear()
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""

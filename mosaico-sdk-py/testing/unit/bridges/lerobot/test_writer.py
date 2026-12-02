@@ -339,6 +339,13 @@ def test_write_episode_failing_leaves_no_data_file(tmp_path, monkeypatch):
 # --- Data files ---
 
 
+@pytest.fixture
+def mb_is_one_byte(monkeypatch):
+    """A MB counts as one byte: with a limit of 1 MB, every episode after the first one makes
+    the data file reach the limit and starts a new one."""
+    monkeypatch.setattr("mosaicolabs.bridges.lerobot.writer._BYTES_PER_MB", 1)
+
+
 @pytest.mark.parametrize(
     "chunk_index, file_index, chunks_size, expected",
     [
@@ -388,12 +395,12 @@ def test_write_episode_keeps_the_episodes_in_one_file_below_the_size_limit(tmp_p
     assert not _data_file(tmp_path, 0, 1).exists()
 
 
-def test_write_episode_starts_a_new_file_at_the_size_limit(tmp_path):
-    """With a limit of 0 MB, every episode after the first one reaches it and starts a new
+def test_write_episode_starts_a_new_file_at_the_size_limit(tmp_path, mb_is_one_byte):
+    """With a limit of 1 byte, every episode after the first one reaches it and starts a new
     data file, and a new chunk once the chunk holds `chunks_size` files. Each data file is
     renamed as soon as the next episode goes to another one."""
     with LeRobotWriter(
-        _info(chunks_size=2, data_files_size_in_mb=0), tmp_path, TASKS
+        _info(chunks_size=2, data_files_size_in_mb=1), tmp_path, TASKS
     ) as writer:
         first, *others = _streamers([3, 2, 4])
         episodes = [writer.write_episode(first, None)]
@@ -416,11 +423,11 @@ def test_write_episode_starts_a_new_file_at_the_size_limit(tmp_path):
     assert not list(tmp_path.rglob(f"*{_TMP_SUFFIX}"))
 
 
-def test_write_episode_returns_the_episode_with_its_data_file(tmp_path):
+def test_write_episode_returns_the_episode_with_its_data_file(tmp_path, mb_is_one_byte):
     """The episode of the streamer, shared with the loader, is left unchanged."""
     first, second = _streamers([3, 2])
 
-    with LeRobotWriter(_info(data_files_size_in_mb=0), tmp_path, TASKS) as writer:
+    with LeRobotWriter(_info(data_files_size_in_mb=1), tmp_path, TASKS) as writer:
         writer.write_episode(first, None)
         episode = writer.write_episode(second, None)
 
@@ -429,18 +436,62 @@ def test_write_episode_returns_the_episode_with_its_data_file(tmp_path):
     assert second.episode_metadata.data_file_index == 0
 
 
-def test_write_episode_failing_deletes_the_complete_data_files_too(tmp_path):
-    """An episode failing after a new data file was started: the complete data file of the
-    previous episodes is deleted too, and no data file is left."""
-    first, second = _streamers([3, 2])
-    failing = _FailingStreamer(second, _data_file(tmp_path, 0, 1))
+def test_write_episode_failing_deletes_the_complete_data_files_too(
+    tmp_path, mb_is_one_byte
+):
+    """An episode failing in a new chunk: the complete data files of the previous episodes are
+    deleted too, with the folders created for them, and no data file nor empty folder is
+    left. A folder that existed before is kept."""
+    (tmp_path / "meta").mkdir()
+    first, second, third = _streamers([3, 2, 4])
+    failing = _FailingStreamer(third, _data_file(tmp_path, 1, 0))
 
     with pytest.raises(RuntimeError, match="Injected failure"):
-        with LeRobotWriter(_info(data_files_size_in_mb=0), tmp_path, TASKS) as writer:
+        with LeRobotWriter(
+            _info(chunks_size=2, data_files_size_in_mb=1), tmp_path, TASKS
+        ) as writer:
             writer.write_episode(first, None)
+            writer.write_episode(second, None)
             writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
 
+    assert failing.tmp_file_written
+    assert sorted(tmp_path.iterdir()) == [tmp_path / "meta"]
+
+
+def test_close_keeps_a_data_folder_that_is_not_empty(tmp_path, mb_is_one_byte):
+    """Only the folders left empty are removed: a file the writer did not write is kept, with
+    its folder."""
+    first, second = _streamers([3, 2])
+    other_file = tmp_path / "data" / "chunk-000" / "notes.txt"
+
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        with LeRobotWriter(_info(data_files_size_in_mb=1), tmp_path, TASKS) as writer:
+            writer.write_episode(first, None)
+            other_file.write_text("not a data file")
+            raise RuntimeError("Injected failure")
+
     assert not list(tmp_path.rglob("*.parquet*"))
+    assert sorted(p for p in tmp_path.rglob("*")) == [
+        tmp_path / "data",
+        tmp_path / "data" / "chunk-000",
+        other_file,
+    ]
+
+
+def test_writer_defaults_to_lerobot_limits(tmp_path):
+    """An `info` without limits gets LeRobot's defaults."""
+    writer = LeRobotWriter(_info(), tmp_path, TASKS)
+
+    assert (writer._chunks_size, writer._data_files_size_in_mb) == (1000, 100)
+
+
+@pytest.mark.parametrize("name", ["chunks_size", "data_files_size_in_mb"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_writer_rejects_a_limit_that_is_not_positive(tmp_path, name, value):
+    """A limit of the `info`, from the source dataset or the config, must be greater than 0:
+    with `chunks_size=0`, a new chunk would never be started."""
+    with pytest.raises(ValueError, match=f"`{name}` must be greater than 0"):
+        LeRobotWriter(_info(**{name: value}), tmp_path, TASKS)
 
 
 def test_write_episode_measures_the_data_file_while_it_is_written(tmp_path):

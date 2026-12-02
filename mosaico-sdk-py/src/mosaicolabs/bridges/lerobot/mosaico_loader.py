@@ -7,6 +7,7 @@ resolves the metadata of the exported dataset from the `_lerobot_` metadata of t
 (see `LeRobotSchemaMetadata`), merging their episodes with a `LeRobotDatasetBuilder`.
 """
 
+from dataclasses import replace
 from typing import Dict, Iterator, List, Optional, Tuple
 
 import pyarrow as pa
@@ -27,6 +28,27 @@ logger = get_logger(__name__)
 
 _TIMESTAMP_NS_COLUMN_NAME = "timestamp_ns"
 """The column of the timestamp of the messages, in every topic."""
+
+_DEFAULT_CHUNKS_SIZE = 1000
+"""LeRobot's default maximum number of data files of a `chunk-XXX` folder."""
+
+_DEFAULT_DATA_FILES_SIZE_IN_MB = 100
+"""LeRobot's default size, in MB, beyond which a new data file is started."""
+
+
+def _check_data_files_limit(name: str, value: Optional[int]) -> None:
+    """
+    Checks a limit of the data files (`chunks_size` or `data_files_size_in_mb`).
+
+    Args:
+        name (str): The name of the limit, for the error message.
+        value (Optional[int]): The limit, or `None` if it is not set.
+
+    Raises:
+        ValueError: If the limit is set and is not greater than 0.
+    """
+    if value is not None and value <= 0:
+        raise ValueError(f"`{name}` must be greater than 0, got {value}.")
 
 
 def _unpack_sequence(
@@ -119,14 +141,21 @@ class MosaicoToLeRobotLoader(BaseLoader):
     `_lerobot_` metadata, with its `length` counted from the rows of the sequence in Mosaico,
     and merged with the previous ones by a `LeRobotDatasetBuilder`. The
     metadata of the exported dataset is exposed by `info`, `episodes`, `tasks` and
-    `episode_index_by_sequence`.
+    `episode_index_by_sequence`. The `chunks_size` and `data_files_size_in_mb` of the
+    exported dataset are those given to the loader, not those of the source datasets.
 
     Its topics (in the `BaseLoader` sense) are the topics of the first accepted sequence. The
     handlers of the accepted sequences stay open until `close` is called (or the `with` block
     exits): after that, the loader cannot be used anymore.
     """
 
-    def __init__(self, m_client: MosaicoClient, sequence_names: List[str]):
+    def __init__(
+        self,
+        m_client: MosaicoClient,
+        sequence_names: List[str],
+        chunks_size: int = _DEFAULT_CHUNKS_SIZE,
+        data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    ):
         """
         Initializes the loader against Mosaico sequences.
 
@@ -137,7 +166,17 @@ class MosaicoToLeRobotLoader(BaseLoader):
             m_client (MosaicoClient): An open connection to the Mosaico server.
             sequence_names (List[str]): The sequences to export, one episode each, in episode
                 order.
+            chunks_size (int): The maximum number of data files of each `chunk-XXX` folder
+                of the exported dataset. Defaults to LeRobot's default (1000).
+            data_files_size_in_mb (int): The size, in MB, beyond which a new data file of
+                the exported dataset is started. Defaults to LeRobot's default (100).
+
+        Raises:
+            ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
         """
+        _check_data_files_limit("chunks_size", chunks_size)
+        _check_data_files_limit("data_files_size_in_mb", data_files_size_in_mb)
+
         super().__init__(container_type=list)
 
         self._client = m_client
@@ -145,6 +184,12 @@ class MosaicoToLeRobotLoader(BaseLoader):
 
         self._sequence_names = sequence_names
         """The sequences to export, one episode each, in episode order."""
+
+        self._chunks_size = chunks_size
+        """The maximum number of data files of each `chunk-XXX` folder."""
+
+        self._data_files_size_in_mb = data_files_size_in_mb
+        """The size, in MB, beyond which a new data file is started."""
 
         self._seq_handlers: Optional[List[SequenceHandler]] = None
         """The handlers of the accepted sequences, in episode order: `None` until resolved by
@@ -319,6 +364,12 @@ class MosaicoToLeRobotLoader(BaseLoader):
 
                 try:
                     info, ep_tasks = _unpack_sequence(seq_handler)
+                    # The limits of the exported dataset, not those of the source dataset
+                    info = replace(
+                        info,
+                        chunks_size=self._chunks_size,
+                        data_files_size_in_mb=self._data_files_size_in_mb,
+                    )
                     # Before any stream is opened: a missing topic would fail the export
                     # halfway, when its episode is written
                     _check_topics(seq_handler, info)
