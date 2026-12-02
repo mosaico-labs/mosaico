@@ -17,6 +17,7 @@ mosaicod-marshal = { workspace = true }
 
 bytes = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }
