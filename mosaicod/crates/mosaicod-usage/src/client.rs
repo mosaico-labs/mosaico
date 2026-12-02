@@ -24,6 +24,10 @@ pub(crate) struct OwnHeadersOnly(Client);
 impl OwnHeadersOnly {
     /// `timeout` bounds each request, connection included.
     pub(crate) fn new(user_agent: &str, timeout: Duration) -> Result<Self, Error> {
+        // reqwest is built without a bundled crypto provider, so we install ring as the process
+        // default. An error only means that a provider is already installed.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
         let client = Client::builder()
             .user_agent(user_agent)
             .timeout(timeout)

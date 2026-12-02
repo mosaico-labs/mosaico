@@ -19,6 +19,7 @@ opentelemetry_sdk = { workspace = true, features = ["experimental_logs_batch_log
 opentelemetry-http = { workspace = true }
 opentelemetry-otlp = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 
