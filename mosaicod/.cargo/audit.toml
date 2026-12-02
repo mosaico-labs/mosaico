@@ -6,5 +6,6 @@ ignore = [
     # libsqlite3-sys is in Cargo.lock only through the optional SQLite driver of sqlx
     # (sqlx-sqlite). Cargo locks it although only the `postgres` feature is enabled, so it is
     # never compiled (`cargo tree -i libsqlite3-sys` is empty).
+    # Fixed in libsqlite3-sys 0.39.0: remove this ignore once Cargo.lock has that version.
     "RUSTSEC-2026-0459",
 ]

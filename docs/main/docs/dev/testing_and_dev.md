@@ -106,7 +106,9 @@ cargo lint
 
 ### Dependency Checks
 
-The `dependencies` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on `main` every Wednesday at 01:00 UTC, and it can be started manually. It checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't include these advisories.
+The `dependencies` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on `main` every Wednesday at 01:00 UTC. It can also be started manually.
+
+The workflow checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't cover all of these advisories.
 
 On `main`, the audit opens or updates an issue for each advisory, and also for warnings such as unmaintained or yanked crates, which don't fail the run. It closes open issues whose title starts with `RUSTSEC-` or `Crate ` once they no longer match a result, so don't use these prefixes for other issues.
 
