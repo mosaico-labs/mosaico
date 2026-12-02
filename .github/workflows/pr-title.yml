@@ -41,7 +41,7 @@ jobs:
             docs
             mosaicod
             sdk-py
-            sdk-rust
+            sdk-rs
           requireScope: false
           subjectPattern: ^(?![A-Z]).+(?<!\.)$
           subjectPatternError: |
