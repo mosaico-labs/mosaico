@@ -29,7 +29,10 @@ from .serializable import Serializable
 
 
 def _diff_against_struct(
-    data: Dict[str, Any], struct: pa.StructType, path: str = ""
+    data: Dict[str, Any],
+    struct: pa.StructType,
+    path: str = "",
+    check_keys: bool = True,
 ) -> List[str]:
     """
     Recursively compares a raw payload dict against a pyarrow StructType.
@@ -43,28 +46,35 @@ def _diff_against_struct(
         path (str): The dotted field path accumulated so far, used to qualify nested
             field names in the returned error messages (e.g. `"gyro.x"`).
             Callers should omit this; it's populated internally during recursion.
+        check_keys (bool): Whether to report missing required and unknown fields.
+            Off inside list elements, where only shape mismatches are reported (see
+            `_diff_value`). Callers should omit this.
 
     Returns:
         List[str]: A list of human-readable mismatch descriptions - missing required
             fields, unknown fields, and type mismatches on nested structs, including
-            structs inside list elements (reported with their index, e.g.
-            `"points[0].pos"`). Empty if `data` fully matches `struct`.
+            a non-object where a struct is expected inside a list element (reported
+            with its index, e.g. `"points[0].pos"`). Empty if `data` fully matches
+            `struct`.
     """
     errors: List[str] = []
     schema_fields = {field.name: field for field in struct}
     provided_keys = set(data.keys())
     schema_keys = set(schema_fields.keys())
 
-    for name in sorted(schema_keys - provided_keys):
-        if not schema_fields[name].nullable:
-            errors.append(f"missing required field '{path}{name}'")
+    if check_keys:
+        for name in sorted(schema_keys - provided_keys):
+            if not schema_fields[name].nullable:
+                errors.append(f"missing required field '{path}{name}'")
 
-    for name in sorted(provided_keys - schema_keys):
-        errors.append(f"unknown field '{path}{name}' (not present in schema)")
+        for name in sorted(provided_keys - schema_keys):
+            errors.append(f"unknown field '{path}{name}' (not present in schema)")
 
     for name in sorted(provided_keys & schema_keys):
         errors.extend(
-            _diff_value(data[name], schema_fields[name].type, f"{path}{name}")
+            _diff_value(
+                data[name], schema_fields[name].type, f"{path}{name}", check_keys
+            )
         )
 
     return errors
@@ -85,15 +95,26 @@ def _has_nested_struct(arrow_type: pa.DataType) -> bool:
     return isinstance(arrow_type, pa.StructType)
 
 
-def _diff_value(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
+def _diff_value(
+    value: Any, arrow_type: pa.DataType, label: str, check_keys: bool = True
+) -> List[str]:
     """
     Compares one field value against its pyarrow type, descending into nested
     structs and into the elements of lists that (directly or not) hold structs.
+
+    Inside list elements only shape mismatches are reported: a non-object where a
+    struct is expected, or a non-list where a list is expected, which pyarrow
+    rejects later without naming the field. Extra or missing keys there are not
+    reported: pyarrow drops an extra key and fills a missing one with null, and
+    adapters (e.g. the MCAP one) can produce elements with keys the derived schema
+    does not list.
 
     Args:
         value (Any): The field value from the payload.
         arrow_type (pa.DataType): The pyarrow type the value is expected to have.
         label (str): The field path used in error messages, e.g. `"points[0].pos"`.
+        check_keys (bool): Whether structs under this value report missing and
+            unknown keys (see `_diff_against_struct`).
 
     Returns:
         List[str]: The mismatches found under this value. Scalar values, and lists
@@ -107,15 +128,19 @@ def _diff_value(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
                 f"field '{label}' expected a nested object matching "
                 f"'{arrow_type}', got {type(value).__name__}"
             ]
-        return _diff_against_struct(value, arrow_type, f"{label}.")
-    if not isinstance(value, (list, tuple)):
+        return _diff_against_struct(value, arrow_type, f"{label}.", check_keys)
+    if isinstance(value, (str, bytes, dict)) or not hasattr(value, "__iter__"):
         return [
             f"field '{label}' expected a list of '{arrow_type.value_type}', "
             f"got {type(value).__name__}"
         ]
     errors: List[str] = []
     for index, item in enumerate(value):
-        errors.extend(_diff_value(item, arrow_type.value_type, f"{label}[{index}]"))
+        errors.extend(
+            _diff_value(
+                item, arrow_type.value_type, f"{label}[{index}]", check_keys=False
+            )
+        )
     return errors
 
 
