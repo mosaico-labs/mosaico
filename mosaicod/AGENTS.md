@@ -4,7 +4,7 @@ Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to
 
 ## Commands
 
-Run from `mosaicod/`. These are the checks CI runs (`.github/workflows/mosaicod-ci.yml`), so run all of them before opening a PR:
+Run from `mosaicod/`. These are the checks CI runs (`.github/workflows/mosaicod-ci.yml` and `cargo-deny.yml`), so run all of them before opening a PR:
 
 ```bash
 cargo +nightly fmt -- --check
@@ -12,8 +12,10 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy -p mosaicod-build --all-targets -- -D warnings -W clippy::pedantic
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 ../scripts/tests --mosaicod
+cargo deny --all-features --locked check bans licenses sources
 ```
 
+- `cargo deny` is installed with `cargo install --locked cargo-deny`.
 - Format with `cargo +nightly fmt`. `rustfmt.toml` uses `group_imports = "StdExternalCrate"`, which stable rustfmt ignores.
 - The `cargo lint` alias (`.cargo/config.toml`) is a subset of the CI checks, not a replacement.
 - `cargo doc` fails on any rustdoc warning, private items included, so intra-doc links must resolve.
@@ -69,6 +71,8 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 ## Dependencies
 
 - Declare every dependency in `[workspace.dependencies]` with `default-features = false`, then use `{ workspace = true }` in the crate and enable features there.
+- A new crate sets `publish.workspace = true`, otherwise `cargo deny` rejects its path dependencies without a version.
+- A dependency's license must be in the `allow` list of `deny.toml`.
 - `-Wunused-crate-dependencies` is on and clippy runs with `-D warnings`, so an unused dependency fails CI. Remove it from the crate's `Cargo.toml`.
 - Integration test files in `tests/tests/` need `#![allow(unused_crate_dependencies)]` at the top, like the existing ones.
 

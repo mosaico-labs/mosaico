@@ -106,7 +106,7 @@ cargo lint
 
 ### Dependency Checks
 
-The `cargo-deny` workflow runs [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) on every pull request. It checks the whole dependency tree, including the crates that other crates pull in, for banned and duplicate crates, licenses that `mosaicod/deny.toml` doesn't allow, and crates from sources other than crates.io.
+The `cargo-deny` workflow runs [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) on every pull request. It checks the whole dependency tree, including the crates that other crates pull in, and fails on `*` version requirements, licenses that `mosaicod/deny.toml` doesn't allow, and crates from sources other than crates.io. Crates that appear in several versions are only reported.
 
 A failure shows up as a failed check on the pull request.
 
