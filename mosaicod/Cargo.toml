@@ -32,6 +32,7 @@ mosaicod-os = { path = "crates/mosaicod-os" }
 mosaicod-proto = { path = "crates/mosaicod-proto" }
 mosaicod-store = { path = "crates/mosaicod-store" }
 mosaicod-task = { path = "crates/mosaicod-task" }
+mosaicod-usage = { path = "crates/mosaicod-usage" }
 
 # Arrow stack dependencies
 arrow = { version = "60.2.0", default-features = false, features = ["prettyprint", "ipc_compression"] }
@@ -87,6 +88,14 @@ regex = { version = "1.12.4", default-features = false, features = ["perf", "uni
 # The same reqwest as `object_store`'s HTTP client. `rustls-no-provider` enables TLS there too, without
 # pulling in aws-lc-rs: whoever builds a client installs ring as the rustls provider first.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+
+# Usage reporting (mosaicod-usage)
+opentelemetry = { version = "0.33.1", default-features = false, features = ["logs"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["logs"] }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "logs"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["http-proto", "logs"] }
+opentelemetry-http = { version = "0.33.1", default-features = false }
+async-trait = { version = "0.1.92", default-features = false }
 
 # Protobuf schema codegen (mosaicod-proto)
 prost = "0.14"
