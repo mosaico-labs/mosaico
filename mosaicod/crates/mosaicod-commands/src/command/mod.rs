@@ -16,6 +16,9 @@ pub use ps::*;
 mod hook;
 pub use hook::*;
 
+mod migrate;
+pub use migrate::*;
+
 mod service_commands;
 pub use service_commands::*;
 

@@ -1,6 +1,6 @@
 use std::{net::IpAddr, time::Instant};
 
-use colored::Colorize;
+use colored::{ColoredString, Colorize};
 use mosaicod_core::{error::PublicError, types};
 use mosaicod_db as db;
 use mosaicod_store as store;
@@ -318,4 +318,66 @@ pub fn print_cleanup_status(
             );
         }
     }
+}
+
+/// A value printed as a row of a table, see [`print_table`].
+pub trait TableRow {
+    /// The column headers, one for each cell of [`TableRow::cells`].
+    fn headers() -> &'static [&'static str];
+
+    /// The cells of the row, already colored.
+    fn cells(&self) -> Vec<ColoredString>;
+}
+
+/// Prints `rows` as a table.
+pub fn print_table<T: TableRow>(rows: &[T], empty: &str) {
+    let headers = T::headers();
+    let cells: Vec<Vec<ColoredString>> = rows.iter().map(TableRow::cells).collect();
+
+    // `ColoredString` derefs to its text without the color codes, so `len` is the width
+    // the cell takes on the terminal.
+    let widths: Vec<usize> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, header)| {
+            cells
+                .iter()
+                .map(|row| row[i].chars().count())
+                .chain(std::iter::once(header.chars().count()))
+                .max()
+                .unwrap_or_default()
+        })
+        .collect();
+
+    let header: Vec<ColoredString> = headers.iter().map(|h| h.bold()).collect();
+    print_row(&header, &widths);
+
+    if cells.is_empty() {
+        println!("{}", empty.dimmed());
+        return;
+    }
+
+    for row in &cells {
+        print_row(row, &widths);
+    }
+}
+
+fn print_row(cells: &[ColoredString], widths: &[usize]) {
+    let last = cells.len().saturating_sub(1);
+    let line: String = cells
+        .iter()
+        .zip(widths)
+        .enumerate()
+        .map(|(i, (cell, width))| {
+            // No padding after the last column, to avoid trailing spaces.
+            let pad = if i == last {
+                0
+            } else {
+                width - cell.chars().count() + 2
+            };
+            format!("{cell}{}", " ".repeat(pad))
+        })
+        .collect();
+
+    println!("{line}");
 }

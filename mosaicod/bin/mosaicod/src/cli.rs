@@ -234,6 +234,26 @@ mod tests {
     }
 
     #[test]
+    fn migrate_subcommands() {
+        let cli = parse(&["migrate", "apply"]);
+        assert!(matches!(
+            cli.cmd,
+            Commands::Utility(UtilityCommands::Migrate(command::Migrate::Apply))
+        ));
+
+        let cli = parse(&["migrate", "status"]);
+        assert!(matches!(
+            cli.cmd,
+            Commands::Utility(UtilityCommands::Migrate(command::Migrate::Status))
+        ));
+    }
+
+    #[test]
+    fn migrate_requires_a_subcommand() {
+        assert!(Cli::try_parse_from(["mosaicod", "migrate"]).is_err());
+    }
+
+    #[test]
     fn ps_is_offered_next_to_the_service_commands() {
         let cli = parse(&["ps"]);
 

@@ -14,6 +14,13 @@ pub enum Error {
     /// An error occurred during database schema migration.
     MigrationError(sqlx::migrate::MigrateError),
 
+    /// A migration failed while being applied.
+    MigrationExecution {
+        version: i64,
+        description: String,
+        source: sqlx::Error,
+    },
+
     /// An error occurred during serialization or deserialization of data,
     /// typically to or from JSON in the database.
     SerializationError(serde_json::Error),
@@ -44,6 +51,9 @@ impl std::fmt::Display for Error {
             Self::AlreadyExists => write!(f, "already exists"),
             Self::ForeignKeyViolation => write!(f, "foreign key violation"),
             Self::MigrationError(_) => write!(f, "migration error"),
+            Self::MigrationExecution {
+                version, source, ..
+            } => write!(f, "migration {version} failed: {source}"),
             Self::SerializationError(_) => write!(f, "serialization error"),
             Self::BadData(msg) => write!(f, "bad data: {0}", msg),
             Self::UnknownNotificationType(_) => write!(f, "unknown notification type"),
@@ -60,6 +70,7 @@ impl std::error::Error for Error {
         match self {
             Self::BackendError(err) => Some(err),
             Self::MigrationError(err) => Some(err),
+            Self::MigrationExecution { source, .. } => Some(source),
             Self::SerializationError(err) => Some(err),
             Self::QueryError(err) => Some(err),
 
@@ -110,6 +121,7 @@ impl core::error::PublicError for Error {
             Self::NotFound => core::Error::not_found(String::new()),
             Self::AlreadyExists => core::Error::already_exists(String::new()),
             Self::QueryError(e) => e.error(),
+            Self::MigrationExecution { .. } => core::Error::internal(Some(self.to_string())),
             _ => core::Error::internal(Some("database failure".to_owned())),
         }
     }

@@ -62,6 +62,8 @@ where
             ErrorKind::UnsupportedTime(_) => Code::InvalidArgument,
             ErrorKind::InvalidFingerprint(_) => Code::InvalidArgument,
             ErrorKind::LocatorKindMismatch(_, _) => Code::InvalidArgument,
+            ErrorKind::MigrationsPending(_) => Code::FailedPrecondition,
+            ErrorKind::MigrationsOutOfSync(_) => Code::FailedPrecondition,
         }
     }
 

@@ -191,6 +191,14 @@ The server supports S3-compatible object storage by default but can be configure
 
 Mosaico requires a connection to a running **PostgreSQL** instance, which is defined via the `MOSAICOD_DB_URL`, `MOSAICOD_DB_USER`, and `MOSAICOD_DB_PASSWORD` [environment variables](env.md#dbms).
 
+Before the first start, and after every upgrade, apply the database migrations:
+
+```sh
+mosaicod migrate apply
+```
+
+`mosaicod` doesn't apply them on startup, and refuses to start while migrations are pending. See [`mosaicod migrate`](cli.md#mosaicod-migrate).
+
 ### Remote Storage Configuration
 
 For production deployments, `mosaicod` should be configured to use an S3-compatible object store (such as AWS S3, Google Cloud Storage, Hetzner Object Store, etc) for durable, long-term storage. This is configured setting the proper [environment variables](env/#store) for your object store provider.
