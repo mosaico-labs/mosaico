@@ -1,0 +1,49 @@
+name: PR Labels
+
+# Updates the labels of PRs from forks once `PR Title` succeeds. On
+# `pull_request` they get a read-only token, while this workflow runs from the
+# default branch with a write token. PRs from this repository are labelled by
+# `PR Title` itself
+on:
+  workflow_run:
+    # Must match the `name` of `pr-title.yml`
+    workflows: [PR Title]
+    types: [completed]
+
+jobs:
+  update-labels:
+    name: "Update labels"
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # to download the artifact of `PR Title`
+      pull-requests: write # to add and remove labels
+    steps:
+      - name: Download the event of the PR Title run
+        uses: actions/download-artifact@v8
+        with:
+          name: event
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Read the PR number and the old title
+        uses: actions/github-script@v9
+        id: pr
+        with:
+          script: |
+            // The event of the `PR Title` run
+            const fs = require('fs')
+            const event = JSON.parse(fs.readFileSync('event.json', 'utf8'))
+            core.setOutput('number', String(event.pull_request?.number))
+            // Set only when the title is edited
+            const oldTitle = event.changes?.title?.from
+            core.setOutput('old-title', typeof oldTitle === 'string' ? oldTitle : '')
+
+      - name: Update the labels
+        uses: mosaico-labs/mosaico/.github/actions/pr-labels@main
+        with:
+          number: ${{ steps.pr.outputs.number }}
+          head-sha: ${{ github.event.workflow_run.head_sha }}
+          old-title: ${{ steps.pr.outputs.old-title }}
