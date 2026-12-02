@@ -23,7 +23,7 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .episode import LeRobotEpisode
+from .episode import LeRobotEpisode, LeRobotEpisodeVideo
 from .feature import LeRobotFeature
 from .info import LeRobotInfo
 from .stats import LeRobotStats
@@ -143,23 +143,24 @@ class LeRobotDatasetMeta:
             self.root, episode.data_chunk_index, episode.data_file_index
         )
 
-    def get_video_file(self, episode_index: int, video_key: str) -> Path:
+    def get_episode_video(
+        self, episode_index: int, feature_key: str
+    ) -> LeRobotEpisodeVideo:
         """
-        Returns the path of the video file holding a camera of an episode, as LeRobot finds it:
-        the `video_path` template of `meta/info.json` filled with `video_key` and the
-        `videos/<video_key>/chunk_index` and `file_index` of the episode. The file can hold other
-        episodes too.
+        Returns the video metadata of an episode for a video feature: the `videos/<feature_key>/...`
+        columns of its row in `meta/episodes`.
 
         Args:
             episode_index (int): The episode index.
-            video_key (str): The video feature (e.g. `observation.images.front`).
+            feature_key (str): The video feature (e.g. `observation.images.front`).
 
         Returns:
-            Path: The path of the video file, under `root`.
+            LeRobotEpisodeVideo: The video metadata of the episode.
 
         Raises:
-            ValueError: If the episode is not defined in `meta/episodes`, has no video of
-                `video_key`, or the dataset has no `video_path` template.
+            ValueError: If the episode is not defined in `meta/episodes`, `feature_key` is not a
+                feature of the dataset or not a video feature, or the episode has no video of
+                `feature_key`.
         """
         episode = self.episodes_map.get(episode_index)
         if episode is None:
@@ -167,14 +168,46 @@ class LeRobotDatasetMeta:
                 f"Episode {episode_index} is not defined in '{_META_DIR}/{_EPISODES_DIR}'"
             )
 
-        video = episode.videos.get(video_key)
-        if video is None:
+        found_feature = next((f for f in self.features if f.key == feature_key), None)
+
+        if found_feature is None:
             raise ValueError(
-                f"Episode {episode_index} has no video of '{video_key}' in '{_META_DIR}/{_EPISODES_DIR}'"
+                f"The dataset has no feature '{feature_key}' in '{_META_DIR}/{_INFO_FILE}'"
             )
 
+        if not found_feature.is_video():
+            raise ValueError(
+                f"Feature '{feature_key}' is not a video feature: its dtype is '{found_feature.dtype}'"
+            )
+
+        video = episode.videos.get(feature_key)
+        if video is None:
+            raise ValueError(
+                f"Episode {episode_index} has no video of '{feature_key}' in '{_META_DIR}/{_EPISODES_DIR}'"
+            )
+
+        return video
+
+    def get_video_file(self, episode_index: int, feature_key: str) -> Path:
+        """
+        Returns the path of the video file holding a camera of an episode, as LeRobot finds it:
+        the `video_path` template of `meta/info.json` filled with `feature_key` and the
+        `videos/<feature_key>/chunk_index` and `file_index` of the episode. The file can hold other
+        episodes too.
+
+        Args:
+            episode_index (int): The episode index.
+            feature_key (str): The video feature (e.g. `observation.images.front`).
+
+        Returns:
+            Path: The path of the video file, under `root`.
+
+        Raises:
+            ValueError: If `get_episode_video` fails, or the dataset has no `video_path` template.
+        """
+        video = self.get_episode_video(episode_index, feature_key)
         return self.info.get_path_to_video(
-            self.root, video_key, video.chunk_index, video.file_index
+            self.root, feature_key, video.chunk_index, video.file_index
         )
 
     def read_schema(self) -> pa.Schema:

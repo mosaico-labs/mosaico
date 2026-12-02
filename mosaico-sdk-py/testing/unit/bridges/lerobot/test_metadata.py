@@ -268,7 +268,7 @@ def test_episode_video_requires_its_fields():
     row = _episode_row()
     del row["videos/observation.images.side/from_timestamp"]
 
-    with pytest.raises(TypeError, match="from_timestamp"):
+    with pytest.raises(ValueError, match="from_timestamp"):
         LeRobotEpisode.from_row(row)
 
 
@@ -422,32 +422,26 @@ def test_get_video_file(lerobot_dataset_factory):
         for f in (0, 0, 1)
     ]
     assert all(path.is_file() for path in paths)
+    assert (
+        meta.get_episode_video(0, VIDEO_COLUMN_NAME)
+        == meta.episodes_map[0].videos[VIDEO_COLUMN_NAME]
+    )
 
     with pytest.raises(ValueError, match="is not defined"):
         meta.get_video_file(99, VIDEO_COLUMN_NAME)
-    with pytest.raises(ValueError, match="has no video"):
+    with pytest.raises(ValueError, match="has no feature"):
         meta.get_video_file(0, "observation.images.unknown")
+    with pytest.raises(ValueError, match="is not a video feature"):
+        meta.get_video_file(0, ACTION_COLUMN_NAME)
+
+    no_video = replace(meta, episodes_map={0: replace(meta.episodes_map[0], videos={})})
+    with pytest.raises(ValueError, match="has no video"):
+        no_video.get_video_file(0, VIDEO_COLUMN_NAME)
 
 
-def test_get_video_file_requires_a_video_path(lerobot_dataset):
-    meta = LeRobotDatasetMeta.load(lerobot_dataset)
-    episode = meta.episodes_map[0]
-    meta = replace(
-        meta,
-        episodes_map={
-            0: replace(
-                episode,
-                videos={
-                    VIDEO_COLUMN_NAME: LeRobotEpisodeVideo(
-                        chunk_index=0,
-                        file_index=0,
-                        from_timestamp=0.0,
-                        to_timestamp=1.0,
-                    )
-                },
-            )
-        },
-    )
+def test_get_video_file_requires_a_video_path(lerobot_dataset_factory):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset_factory(with_video=True))
+    meta = replace(meta, info=replace(meta.info, video_path=None))
 
     with pytest.raises(ValueError, match="no 'video_path' template"):
         meta.get_video_file(0, VIDEO_COLUMN_NAME)

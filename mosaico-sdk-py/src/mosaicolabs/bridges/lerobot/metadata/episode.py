@@ -13,8 +13,11 @@ _VIDEOS_COLUMN_PREFIX = "videos/"
 @dataclass(frozen=True)
 class LeRobotEpisodeVideo:
     """
-    The location of an episode in the video file of a video feature (the
-    `videos/<feature>/<field>` columns of its row).
+    The video metadata of an episode for one video feature: which `.mp4` file holds its
+    frames (`chunk_index`, `file_index`) and which time range of that file is the episode
+    (`from_timestamp` to `to_timestamp`). One video file can hold several episodes back to back.
+
+    Read from the `videos/<feature>/<field>` columns of the episode row in `meta/episodes`.
     """
 
     chunk_index: int
@@ -28,6 +31,37 @@ class LeRobotEpisodeVideo:
 
     to_timestamp: float
     """The time of the end of the episode in the video file, in seconds."""
+
+    @classmethod
+    def from_dict(cls, key: str, video: Dict[str, Any]) -> "LeRobotEpisodeVideo":
+        """
+        Creates a `LeRobotEpisodeVideo` from the `videos/<key>/<field>` columns of an episode row.
+
+        Args:
+            key (str): The video feature (e.g. `observation.images.front`).
+            video (Dict[str, Any]): Its columns, keyed by field (`chunk_index`, `file_index`,
+                `from_timestamp`, `to_timestamp`).
+
+        Returns:
+            LeRobotEpisodeVideo: The parsed video metadata.
+
+        Raises:
+            ValueError: If a field is missing.
+        """
+        missing = [
+            name
+            for name in ("chunk_index", "file_index", "from_timestamp", "to_timestamp")
+            if name not in video
+        ]
+        if missing:
+            raise ValueError(f"Video '{key}' has no {missing} in 'meta/episodes'.")
+
+        return cls(
+            chunk_index=video["chunk_index"],
+            file_index=video["file_index"],
+            from_timestamp=video["from_timestamp"],
+            to_timestamp=video["to_timestamp"],
+        )
 
 
 @dataclass(frozen=True)
@@ -105,9 +139,8 @@ class LeRobotEpisode:
             LeRobotEpisode: The parsed episode.
 
         Raises:
-            ValueError: If a required column is missing.
-            TypeError: If the `videos/<feature>/<field>` columns of a video feature miss a field
-                of `LeRobotEpisodeVideo`, or hold an unknown one.
+            ValueError: If a required column is missing, or the `videos/<feature>/<field>`
+                columns of a video feature miss a field (see `LeRobotEpisodeVideo.from_dict`).
         """
         missing = [col for col in cls._REQUIRED_COLUMNS if col not in row]
         if missing:
@@ -128,23 +161,20 @@ class LeRobotEpisode:
         )
 
         stats: Dict[str, Dict[str, Any]] = {}
-        for col, value in row.items():
-            if col.startswith(_STATS_COLUMN_PREFIX):
-                # Feature names contain '.', not '/': the stat name is the last component
-                feature, _, stat = col[len(_STATS_COLUMN_PREFIX) :].rpartition("/")
-                stats.setdefault(feature, {})[stat] = value
-
         videos: Dict[str, Dict[str, Any]] = {}
         for col, value in row.items():
-            if col.startswith(_VIDEOS_COLUMN_PREFIX):
-                # Feature names contain '.', not '/': the field name is the last component
+            # Feature names contain '.', not '/': the stat or field name is the last component
+            if col.startswith(_STATS_COLUMN_PREFIX):
+                feature, _, stat = col[len(_STATS_COLUMN_PREFIX) :].rpartition("/")
+                stats.setdefault(feature, {})[stat] = value
+            elif col.startswith(_VIDEOS_COLUMN_PREFIX):
                 feature, _, name = col[len(_VIDEOS_COLUMN_PREFIX) :].rpartition("/")
                 videos.setdefault(feature, {})[name] = value
 
         return cls(
             stats=stats,
             videos={
-                feature: LeRobotEpisodeVideo(**video)
+                feature: LeRobotEpisodeVideo.from_dict(feature, video)
                 for feature, video in videos.items()
             },
             **fields,
