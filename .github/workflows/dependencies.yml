@@ -2,21 +2,17 @@ name: dependencies
 
 # Checks mosaicod's whole dependency tree, including the crates other crates pull in,
 # with `cargo audit` for RustSec advisories (GitHub's Dependabot alerts don't include them).
-# It runs on every PR, not only on Cargo changes, because new advisories are
+# It runs on a weekly schedule rather than on code changes, because new advisories are
 # published against an unchanged Cargo.lock.
 on:
-  push:
-    branches: ["main"]
-  pull_request:
-    branches: ["main"]
+  schedule:
+    # Every Wednesday at 01:00 UTC
+    - cron: "0 1 * * 3"
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
-
-permissions:
-  contents: read
 
 jobs:
   dependencies:
@@ -24,7 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # On main, the audit action opens or updates an issue for each advisory it finds
+      # On main, the audit action opens or updates an issue for each advisory it finds.
+      # Scheduled runs always run on main.
       issues: write
     steps:
       - uses: actions/checkout@v7
