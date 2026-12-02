@@ -49,13 +49,13 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or 
 
 ```bash
 cd mosaico-sdk-py
-uv sync --locked --extra cli
-uv run --locked --extra cli pre-commit install
+uv sync --locked
+uv run --locked pre-commit install
 cd ..
 ./scripts/tests --sdk-python
 ```
 
-The SDK supports Python 3.11 or newer. uv creates the local `.venv`, installs the SDK in editable mode, and includes development tools. Keep `--extra cli` on SDK runs so the optional CLI dependencies remain installed. Commit changes to `pyproject.toml` and `uv.lock` together. See the [development guide](docs/main/docs/dev/testing_and_dev.md) for dependency updates and documentation builds.
+The SDK supports Python 3.11 or newer. uv creates the local `.venv`, installs the SDK in editable mode, and includes development tools. Commit changes to `pyproject.toml` and `uv.lock` together. See the [development guide](docs/main/docs/dev/testing_and_dev.md) for dependency updates and documentation builds.
 
 ## Commit messages (Conventional Commits)
 

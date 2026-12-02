@@ -326,7 +326,7 @@ A topic whose `_mcap_` block is missing one of the schema or channel fields, or 
 
 #### CLI Usage
 
-MCAP files can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs[cli]"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject mcap --help`.
+MCAP files can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject mcap --help`.
 
 ```bash
 # Basic Usage

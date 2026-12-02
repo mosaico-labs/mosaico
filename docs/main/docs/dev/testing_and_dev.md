@@ -110,12 +110,12 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or 
 
 ```bash
 cd mosaico-sdk-py
-uv sync --locked --extra cli
-uv run --locked --extra cli pre-commit install
-uv run --locked --extra cli mosaico --help
+uv sync --locked
+uv run --locked pre-commit install
+uv run --locked mosaico --help
 ```
 
-uv creates a local `.venv` and installs the SDK, CLI extra, and development tools from `uv.lock`. Include `--extra cli` when running SDK commands so synchronization keeps the optional CLI dependencies installed. An existing Poetry environment can be replaced by running the same sync command; Poetry is no longer required.
+uv creates a local `.venv` and installs the SDK, the `mosaico` CLI, and development tools from `uv.lock`. An existing Poetry environment can be replaced by running the same sync command; Poetry is no longer required.
 
 Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Build distributable packages with `uv build` from the SDK directory.
 

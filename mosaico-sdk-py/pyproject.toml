@@ -35,12 +35,12 @@ dependencies = [
     "protobuf>=5.27.0; python_version >= '3.14'",
     # mosaicolabs.profiles writes TOML; tomllib only reads
     "tomli-w>=1.0.0,<2.0.0",
+    "typer>=0.25.1,<0.30.0",
 ]
 
 [project.optional-dependencies]
-cli = [
-    "typer>=0.25.1,<0.30.0",
-]
+# Empty: the CLI ships with the base install. Kept so `mosaicolabs[cli]` still resolves.
+cli = []
 
 [dependency-groups]
 dev = [
