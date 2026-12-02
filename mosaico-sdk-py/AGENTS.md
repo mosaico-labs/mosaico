@@ -80,7 +80,9 @@ def connect(cls, host: str, port: int) -> "MosaicoClient":
 - Logging: `logger = get_logger(__name__)` from `mosaicolabs.logging_config`. No `print` in the SDK. The CLI prints with rich, and warnings and errors go to stderr.
 - Errors: a module-level exception hierarchy when callers need to tell errors apart (see `profiles/errors.py`), built-ins otherwise. Chain with `raise ... from e`.
 - Value objects are `@dataclass` (often frozen). Ontology and wire models subclass `Serializable`.
-- Private helpers start with `_`. Internal modules go in `internal/` subpackages. Constants are `UPPER_CASE`.
+- Private helpers start with `_`.
+- Internal modules go in `internal/` subpackages.
+- Constants are `UPPER_CASE`.
 - CLI flags use dashes, not underscores. Reuse the shared argument types in `mosaicolabs_cli` (`InputFileArg`, `InputDirArg`, ...) instead of redefining them. CLI output must stay machine-parseable.
 
 ## Pitfalls
