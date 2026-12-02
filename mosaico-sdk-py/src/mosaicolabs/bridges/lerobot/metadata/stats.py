@@ -7,9 +7,11 @@ held by a `LeRobotStats`.
 """
 
 import io
+import itertools
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 import pyarrow as pa
@@ -36,13 +38,26 @@ _IMAGE_DOWNSAMPLE_THRESHOLD = 300
 _STATS_QUANTILES = {"q01": 0.01, "q10": 0.10, "q50": 0.50, "q90": 0.90, "q99": 0.99}
 """The quantiles of the stats, by name (`DEFAULT_QUANTILES` in LeRobot)."""
 
+_QUANTILE_BINS = 5000
+"""The number of bins of the histogram the quantiles are estimated from (`num_quantile_bins` of
+`RunningQuantileStats` in LeRobot)."""
+
+_QUANTILE_RANGE_PADDING = 1e-10
+"""How far the histogram of the quantiles extends below the min and above the max, as in
+LeRobot."""
+
+_IMAGE_BATCH_SIZE = 32
+"""The number of images read and decoded at a time, for the stats."""
+
 
 def _is_quantile(name: str) -> bool:
     """Whether a stat is one of the quantiles LeRobot computes (`_STATS_QUANTILES`)."""
     return name in _STATS_QUANTILES
 
 
-def _decode_image(column: pa.ChunkedArray, is_depth_map: bool) -> np.ndarray:
+def _decode_image(
+    column: Union[pa.Array, pa.ChunkedArray], is_depth_map: bool
+) -> np.ndarray:
     """
     Decodes the images of a column into the values their stats are computed over: a row per
     pixel of every image, and a column per channel.
@@ -53,8 +68,8 @@ def _decode_image(column: pa.ChunkedArray, is_depth_map: bool) -> np.ndarray:
     that side.
 
     Args:
-        column (pa.ChunkedArray): The images, at least one and none null: structs whose
-            `bytes` field holds the content of the image file (e.g. PNG).
+        column (Union[pa.Array, pa.ChunkedArray]): The images, at least one and none null:
+            structs whose `bytes` field holds the content of the image file (e.g. PNG).
         is_depth_map (bool): Whether the feature of the images is flagged as a depth map (see
             `LeRobotFeature.is_depth_map`).
 
@@ -146,37 +161,349 @@ def _to_matrix(feature: LeRobotFeature, column: pa.ChunkedArray) -> np.ndarray:
     return column.to_numpy().reshape(-1, width)
 
 
+def _quantile_edges(minimum: float, maximum: float) -> Optional[np.ndarray]:
+    """
+    Returns the edges of the histogram the quantiles of a column are estimated from, as
+    LeRobot lays them out: `_QUANTILE_BINS` bins of the same width, from just below the min
+    to just above the max.
+
+    Args:
+        minimum (float): The min of the column.
+        maximum (float): The max of the column.
+
+    Returns:
+        Optional[np.ndarray]: The edges, of shape `(_QUANTILE_BINS + 1,)`, or None if the min
+            or the max is not finite (NaN or infinite): the bins cannot be laid out, and the
+            quantiles of the column are NaN.
+    """
+    if not (np.isfinite(minimum) and np.isfinite(maximum)):
+        return None
+
+    return np.linspace(
+        minimum - _QUANTILE_RANGE_PADDING,
+        maximum + _QUANTILE_RANGE_PADDING,
+        _QUANTILE_BINS + 1,
+    )
+
+
+def _histogram_quantile(
+    histogram: np.ndarray, edges: np.ndarray, target: float
+) -> float:
+    """
+    Estimates a quantile from a histogram, as LeRobot does (`_compute_single_quantile` of
+    `RunningQuantileStats`). The quantile is in the first bin where the cumulative count
+    reaches `target`: between the edges of that bin, in proportion to the part of its count
+    that is needed. If that bin is the first one, the quantile is its left edge.
+
+    Args:
+        histogram (np.ndarray): The count of values in each bin, of shape `(_QUANTILE_BINS,)`.
+        edges (np.ndarray): The edges of the bins, of shape `(_QUANTILE_BINS + 1,)`.
+        target (float): `q * n`, for the quantile `q` (at most 1) of `n` values.
+
+    Returns:
+        float: The quantile.
+
+    Examples:
+        The q50 of `[0, 1, 1, 2, 7]`, with bins of width `w` (about 7 / 5000) from just below
+        0: the count reaches 2.5 in the bin of the two 1s (bin 714), after 1 value. 1.5 of
+        its 2 values are needed.
+
+        ```
+        cumulative count   1, 1, ..., 1, 3, 3, ...   (3 from bin 714)
+        quantile           left edge of bin 714 + 0.75 * w   = 714.75 * w = about 1.0007
+        ```
+    """
+    cumulative = np.cumsum(histogram)
+    index = int(np.searchsorted(cumulative, target))
+    if index == 0:
+        return float(edges[0])
+
+    count_before = cumulative[index - 1]
+    fraction = (target - count_before) / (cumulative[index] - count_before)
+    return float(edges[index] + fraction * (edges[index + 1] - edges[index]))
+
+
+def _estimate_quantiles(
+    histograms: List[Optional[np.ndarray]],
+    edges: List[Optional[np.ndarray]],
+    count: int,
+    mean: np.ndarray,
+) -> Dict[str, np.ndarray]:
+    """
+    Estimates the quantiles of `_STATS_QUANTILES` of each column from its histogram (see
+    `_histogram_quantile`). As in LeRobot, with fewer than 2 values every quantile is the mean.
+
+    Args:
+        histograms (List[Optional[np.ndarray]]): The histogram of each column, None for a
+            column without edges.
+        edges (List[Optional[np.ndarray]]): The edges of the bins of each column (see
+            `_quantile_edges`).
+        count (int): The number of values of each column.
+        mean (np.ndarray): The mean of each column, of shape `(columns,)`.
+
+    Returns:
+        Dict[str, np.ndarray]: Each quantile, by name, of shape `(columns,)`, NaN for a column
+            without edges.
+    """
+    if count < 2:
+        return {name: mean.copy() for name in _STATS_QUANTILES}
+
+    return {
+        name: np.array(
+            [
+                np.nan
+                if column_edges is None
+                else _histogram_quantile(histogram, column_edges, q * count)
+                for histogram, column_edges in zip(histograms, edges)
+            ]
+        )
+        for name, q in _STATS_QUANTILES.items()
+    }
+
+
 def _compute_stats(values: np.ndarray, shape: Tuple[int, ...]) -> Dict[str, np.ndarray]:
     """
     Computes the stats of a matrix, per column: min, max, mean, std (divided by n) and the
-    quantiles of `_STATS_QUANTILES`, in `float64`. The quantiles are exact, unlike LeRobot,
-    which estimates them with a histogram: the first value where the count reaches `q * n`
-    (`inverted_cdf`), without interpolating between two values.
+    quantiles of `_STATS_QUANTILES`, in `float64`. The quantiles are estimated from a
+    histogram, as LeRobot does (see `_histogram_quantile`).
 
     Args:
         values (np.ndarray): The matrix, of shape `(rows, columns)`, with at least one row
-            (see `_to_matrix` and `_decode_image`).
+            (see `_to_matrix`).
         shape (Tuple[int, ...]): The shape each stat is reshaped to, from `(columns,)`: e.g.
-            `(-1,)` for a timeseries, `(-1, 1, 1)` for an image (see
-            `LeRobotStats.from_column`).
+            `(-1,)` for a timeseries.
 
     Returns:
         Dict[str, np.ndarray]: Each stat, of shape `shape`.
     """
     values = values.astype(np.float64, copy=False)
-    quantiles = np.quantile(
-        values, list(_STATS_QUANTILES.values()), axis=0, method="inverted_cdf"
-    )
-    return {
-        "min": values.min(axis=0).reshape(shape),
-        "max": values.max(axis=0).reshape(shape),
-        "mean": values.mean(axis=0).reshape(shape),
-        "std": values.std(axis=0).reshape(shape),
-        **{
-            q_name: value.reshape(shape)
-            for q_name, value in zip(_STATS_QUANTILES, quantiles)
-        },
+    minimum, maximum, mean = values.min(axis=0), values.max(axis=0), values.mean(axis=0)
+
+    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    histograms = [
+        None if column_edges is None else np.histogram(column, bins=column_edges)[0]
+        for column, column_edges in zip(values.T, edges)
+    ]
+
+    stats = {
+        "min": minimum,
+        "max": maximum,
+        "mean": mean,
+        "std": values.std(axis=0),
+        **_estimate_quantiles(histograms, edges, len(values), mean),
     }
+    return {name: value.reshape(shape) for name, value in stats.items()}
+
+
+def _check_pixels(pixels: np.ndarray, first: np.ndarray) -> None:
+    """
+    Checks that the pixels of a batch of images are like those of the first batch: of the same
+    dtype, with the same number of channels.
+
+    Args:
+        pixels (np.ndarray): The pixels of the batch, of shape `(pixels, channels)`.
+        first (np.ndarray): The pixels of the first batch.
+
+    Raises:
+        ValueError: If the pixels are of another dtype, or have another number of channels.
+    """
+    if pixels.dtype != first.dtype or pixels.shape[1] != first.shape[1]:
+        raise ValueError(
+            "The images of the feature are not all alike: some have "
+            f"{first.shape[1]} channels of {first.dtype}, others {pixels.shape[1]} channels "
+            f"of {pixels.dtype}."
+        )
+
+
+def _is_counted(dtype: np.dtype) -> bool:
+    """
+    Whether the stats of pixels of `dtype` are computed from a count per value (see
+    `_image_stats_from_counts`): unsigned integers of at most 16 bits, such as RGB images and
+    16-bit depth maps, whose values are few.
+    """
+    return bool(np.issubdtype(dtype, np.unsignedinteger)) and dtype.itemsize <= 2
+
+
+def _image_stats_from_counts(
+    batches: Iterable[np.ndarray], first: np.ndarray
+) -> Dict[str, np.ndarray]:
+    """
+    Computes the stats of the pixels of images, per channel, in a single pass: each channel
+    keeps a count per value (256 for 8 bits), whatever the number of images, and every stat
+    is computed from the counts.
+
+    The histogram of the quantiles is rebuilt from the counts, each value falling into the
+    bin it would fall into on its own, so the quantiles are those LeRobot estimates over all
+    the pixels at once.
+
+    Args:
+        batches (Iterable[np.ndarray]): The pixels of the images, a batch at a time, the
+            first one included, each of shape `(pixels, channels)` (see `_decode_image`).
+        first (np.ndarray): The pixels of the first batch, unsigned integers (see
+            `_is_counted`).
+
+    Returns:
+        Dict[str, np.ndarray]: Each stat, of shape `(channels,)`.
+
+    Raises:
+        ValueError: If the images are not all alike (see `_check_pixels`).
+    """
+    num_values = np.iinfo(first.dtype).max + 1
+    counts = np.zeros((first.shape[1], num_values), dtype=np.int64)
+    for pixels in batches:
+        _check_pixels(pixels, first)
+        for channel, channel_pixels in enumerate(pixels.T):
+            counts[channel] += np.bincount(channel_pixels, minlength=num_values)
+
+    count = int(counts[0].sum())
+    values = np.arange(num_values, dtype=np.float64)
+    is_present = counts > 0
+
+    minimum = values[np.argmax(is_present, axis=1)]
+    maximum = values[num_values - 1 - np.argmax(is_present[:, ::-1], axis=1)]
+    mean = counts @ values / count
+    # As LeRobot: the variance is the mean of the squares minus the square of the mean
+    variance = counts @ values**2 / count - mean**2
+
+    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    histograms = [
+        np.histogram(
+            values[present], bins=channel_edges, weights=channel_counts[present]
+        )[0]
+        for channel_counts, present, channel_edges in zip(counts, is_present, edges)
+    ]
+
+    return {
+        "min": minimum,
+        "max": maximum,
+        "mean": mean,
+        "std": np.sqrt(np.maximum(variance, 0)),
+        **_estimate_quantiles(histograms, edges, count, mean),
+    }
+
+
+def _image_stats_in_two_passes(
+    first_pass: Iterable[np.ndarray],
+    read_pixels: Callable[[], Iterable[np.ndarray]],
+    first: np.ndarray,
+) -> Dict[str, np.ndarray]:
+    """
+    Computes the stats of the pixels of images, per channel, in two passes over the images,
+    for pixels that cannot be counted per value (e.g. `float32` depth maps): the first for
+    the min, max, mean and std, the second for the histogram of the quantiles, whose bins
+    then are known. Only a batch of images is in memory at a time.
+
+    Args:
+        first_pass (Iterable[np.ndarray]): The pixels of the images, a batch at a time, the
+            first one included, each of shape `(pixels, channels)` (see `_decode_image`).
+        read_pixels (Callable[[], Iterable[np.ndarray]]): Reads the pixels of the images again,
+            for the second pass.
+        first (np.ndarray): The pixels of the first batch.
+
+    Returns:
+        Dict[str, np.ndarray]: Each stat, of shape `(channels,)`.
+
+    Raises:
+        ValueError: If the images are not all alike (see `_check_pixels`).
+    """
+    channels = first.shape[1]
+    minimum = np.full(channels, np.inf)
+    maximum = np.full(channels, -np.inf)
+    total = np.zeros(channels)
+    total_of_squares = np.zeros(channels)
+    count = 0
+    for pixels in first_pass:
+        _check_pixels(pixels, first)
+        values = pixels.astype(np.float64)
+        minimum = np.minimum(minimum, values.min(axis=0))
+        maximum = np.maximum(maximum, values.max(axis=0))
+        total += values.sum(axis=0)
+        total_of_squares += (values**2).sum(axis=0)
+        count += len(values)
+
+    mean = total / count
+    # As LeRobot: the variance is the mean of the squares minus the square of the mean
+    variance = total_of_squares / count - mean**2
+
+    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    histograms: List[Optional[np.ndarray]] = [
+        None if channel_edges is None else np.zeros(_QUANTILE_BINS, dtype=np.int64)
+        for channel_edges in edges
+    ]
+    for pixels in read_pixels():
+        for histogram, channel_pixels, channel_edges in zip(
+            histograms, pixels.T, edges
+        ):
+            if histogram is not None:
+                histogram += np.histogram(
+                    channel_pixels.astype(np.float64), bins=channel_edges
+                )[0]
+
+    return {
+        "min": minimum,
+        "max": maximum,
+        "mean": mean,
+        "std": np.sqrt(np.maximum(variance, 0)),
+        **_estimate_quantiles(histograms, edges, count, mean),
+    }
+
+
+def _compute_image_stats(
+    read_pixels: Callable[[], Iterable[np.ndarray]],
+) -> Optional[Dict[str, np.ndarray]]:
+    """
+    Computes the stats of the pixels of images, per channel, as LeRobot does over all the
+    pixels at once, but reading the images a batch at a time: from a count per value for
+    unsigned integers (see `_image_stats_from_counts`), else in two passes (see
+    `_image_stats_in_two_passes`).
+
+    Args:
+        read_pixels (Callable[[], Iterable[np.ndarray]]): Reads the pixels of the images, a
+            batch at a time, each of shape `(pixels, channels)` (see `_decode_image`). It is
+            called once for unsigned integers, twice otherwise.
+
+    Returns:
+        Optional[Dict[str, np.ndarray]]: Each stat, of shape `(channels, 1, 1)`, or None if
+            there is no image.
+
+    Raises:
+        ValueError: If the images are not all alike (see `_check_pixels`).
+    """
+    batches = iter(read_pixels())
+    first = next(batches, None)
+    if first is None:
+        return None
+
+    first_pass = itertools.chain([first], batches)
+    if _is_counted(first.dtype):
+        stats = _image_stats_from_counts(first_pass, first)
+    else:
+        stats = _image_stats_in_two_passes(first_pass, read_pixels, first)
+
+    return {name: value.reshape(-1, 1, 1) for name, value in stats.items()}
+
+
+def _decode_images(
+    read_images: Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]],
+    is_depth_map: bool,
+) -> Iterator[np.ndarray]:
+    """
+    Decodes images a batch at a time (see `_decode_image`), leaving out the null ones (the
+    frames without an image).
+
+    Args:
+        read_images (Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]]): Reads the
+            images, a batch at a time.
+        is_depth_map (bool): Whether the feature of the images is flagged as a depth map.
+
+    Returns:
+        Iterator[np.ndarray]: The pixels of each batch with an image, of shape
+            `(pixels, channels)`.
+    """
+    for column in read_images():
+        column = column.drop_null()
+        if len(column) > 0:
+            yield _decode_image(column, is_depth_map)
 
 
 @dataclass(frozen=True, eq=False)
@@ -251,39 +578,63 @@ class LeRobotStats:
         cls, feature: LeRobotFeature, column: pa.ChunkedArray, count: int
     ) -> "LeRobotStats":
         """
-        Computes the stats of a feature from its column in an episode, as LeRobot does:
-
-        - a timeseries: over every frame, a value per element of the last axis of the
-          feature (see `_to_matrix`), of shape `(shape[-1],)`;
-        - an image: over every pixel of the sampled images, a value per channel (see
-          `_decode_image`), of shape `(channels, 1, 1)`, as LeRobot stores them.
-
-        For images (except depth maps) the stats are then divided by 255, into `[0, 1]`,
-        as LeRobot does.
+        Computes the stats of a timeseries feature from its column in an episode, as LeRobot
+        does: over every frame, a value per element of the last axis of the feature (see
+        `_to_matrix`), of shape `(shape[-1],)`.
 
         Args:
-            feature (LeRobotFeature): The feature of the column, a timeseries or an image (not
-                a video, nor a `string` or `language`).
-            column (pa.ChunkedArray): The column of the feature in the episode, with at least
-                one value and none null: a value per frame for a timeseries, the sampled
-                images for an image.
-            count (int): The number of frames of the episode: for an image all of them, not
-                only the sampled ones, as LeRobot counts them.
+            feature (LeRobotFeature): The feature of the column, a timeseries (not an image,
+                a video, a `string` or a `language`).
+            column (pa.ChunkedArray): The column of the feature in the episode, a value per
+                frame, with at least one value and none null.
+            count (int): The number of frames of the episode.
 
         Returns:
             LeRobotStats: The stats of the feature in the episode.
         """
-        if feature.is_image():
-            values = _decode_image(column, feature.is_depth_map())
-            shape = (-1, 1, 1)
-        else:
-            values = _to_matrix(feature, column)
-            shape = (-1,)
+        stats = _compute_stats(_to_matrix(feature, column), (-1,))
+        return cls.from_dict({**stats, "count": count})
 
-        stats = _compute_stats(values, shape)
+    @classmethod
+    def from_images(
+        cls,
+        feature: LeRobotFeature,
+        read_images: Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]],
+        count: int,
+    ) -> Optional["LeRobotStats"]:
+        """
+        Computes the stats of an image feature from its sampled images in an episode, as
+        LeRobot does: over every pixel of the images, a value per channel (see
+        `_decode_image`), of shape `(channels, 1, 1)`, as LeRobot stores them. Except for
+        depth maps, the stats are then divided by 255, into `[0, 1]`, as LeRobot does.
+
+        The images are read a batch at a time, so the memory used does not grow with the
+        number of images (see `_compute_image_stats`).
+
+        Args:
+            feature (LeRobotFeature): The feature of the images (not a video).
+            read_images (Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]]): Reads the
+                sampled images of the feature in the episode, a batch at a time, a null value
+                for a frame without an image. It is called once for 8-bit and 16-bit
+                images, twice for the others (e.g. `float32` depth maps).
+            count (int): The number of frames of the episode: all of them, not only the
+                sampled ones, as LeRobot counts them.
+
+        Returns:
+            Optional[LeRobotStats]: The stats of the feature in the episode, or None if no
+                sampled frame has an image.
+
+        Raises:
+            ValueError: If the images do not all have the same dtype and number of channels.
+        """
+        stats = _compute_image_stats(
+            partial(_decode_images, read_images, feature.is_depth_map())
+        )
+        if stats is None:
+            return None
 
         # As LeRobot: the stats of the pixels are divided by 255
-        if feature.is_image() and not feature.is_depth_map():
+        if not feature.is_depth_map():
             stats = {name: value / 255.0 for name, value in stats.items()}
 
         return cls.from_dict({**stats, "count": count})
@@ -423,6 +774,27 @@ def _sample_indices(length: int) -> pa.Array:
     return pa.array(np.round(np.linspace(0, length - 1, num_samples)).astype(np.int64))
 
 
+def _read_images(
+    data_file: ds.Dataset, key: str, rows: ds.Expression
+) -> Iterator[pa.Array]:
+    """
+    Reads the images of a feature in a data file, `_IMAGE_BATCH_SIZE` rows at most at a time.
+
+    Args:
+        data_file (ds.Dataset): The data file.
+        key (str): The column of the feature.
+        rows (ds.Expression): The rows to read (e.g. the sampled frames of an episode).
+
+    Returns:
+        Iterator[pa.Array]: The images of each batch of rows, a null value for a frame
+            without an image.
+    """
+    for batch in data_file.to_batches(
+        columns=[key], filter=rows, batch_size=_IMAGE_BATCH_SIZE
+    ):
+        yield batch.column(key)
+
+
 # ----- Public API functions
 
 
@@ -471,25 +843,24 @@ def compute_episode_stats(
 
     stats: Dict[str, Dict[str, Any]] = {}
     for feature in features:
-        # Images are read on the sampled frames only
-        filters = is_sampled if feature.is_image() else is_considered_episode
-
-        # Loading in memory only the requested feature and with the correct filters
-        rows = data_file.to_table(
-            columns=[feature.key],
-            filter=filters,
-        )
-
-        column = rows.column(feature.key)
-
         if feature.is_image():
-            column = column.drop_null()
-            if len(column) == 0:
+            # Images are read on the sampled frames only, a batch at a time
+            feature_stats = LeRobotStats.from_images(
+                feature,
+                partial(_read_images, data_file, feature.key, is_sampled),
+                num_frames,
+            )
+            if feature_stats is None:
                 # No sampled frame has an image (a frame without one is null): no stats
                 continue
+        else:
+            rows = data_file.to_table(
+                columns=[feature.key], filter=is_considered_episode
+            )
+            feature_stats = LeRobotStats.from_column(
+                feature, rows.column(feature.key), num_frames
+            )
 
-        stats[feature.key] = LeRobotStats.from_column(
-            feature, column, num_frames
-        ).to_dict()
+        stats[feature.key] = feature_stats.to_dict()
 
     return stats
