@@ -10,6 +10,8 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
+      - "mosaico-sdk-py/**.md"
+      - "!mosaico-sdk-py/AGENTS.md"
   pull_request:
     branches: ["main"]
     paths:
@@ -18,6 +20,8 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
+      - "mosaico-sdk-py/**.md"
+      - "!mosaico-sdk-py/AGENTS.md"
   workflow_dispatch:
   workflow_call:
 
