@@ -2,8 +2,6 @@
 
 Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to `mosaicod/`.
 
-Edition 2024, MSRV `rust-version = "1.94"` (keep it in sync with the `rust:1.94` image in `docker/dockerfiles/Dockerfile.mosaicod`, and explain a bump in the PR).
-
 ## Commands
 
 Run from `mosaicod/`. These are the checks CI runs (`.github/workflows/mosaicod-ci.yml`), so run all of them before opening a PR:
