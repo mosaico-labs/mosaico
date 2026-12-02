@@ -29,6 +29,7 @@ from .config import (
     DATA_SCHEMA,
     EPISODE_LENGTHS,
     EPISODES_PATH,
+    FPS,
     IMAGE_HEIGHT,
     IMAGE_WIDTH,
     POSITION_COLUMN_NAMES,
@@ -594,6 +595,53 @@ def test_video_batches_split_by_max_batch_size_hold_every_frame(
 
     assert len(batches) > 1
     assert _wire_batch(batches).equals(whole)
+
+
+def test_reader_video_column_not_selected_is_not_a_camera(lerobot_dataset_factory):
+    reader = LeRobotReader(
+        lerobot_dataset_factory(with_video=True),
+        MAX_BATCH_SIZE_BYTES,
+        column_names=[CAMERA_COLUMN_NAMES[0]],
+    )
+
+    assert reader.cameras_column_names == [CAMERA_COLUMN_NAMES[0]]
+    assert reader.get_msco_topic_name(VIDEO_COLUMN_NAME) is None
+    with pytest.raises(ValueError, match="is not contained"):
+        list(reader.iter_video_by_name_batches(0, VIDEO_COLUMN_NAME))
+
+
+@pytest.mark.parametrize(
+    ("from_shift", "to_shift", "side"),
+    [
+        (0, -1, "shorter"),  # the video ends one frame early
+        (-1, 0, "longer"),  # the video starts one frame early, in episode 0
+    ],
+)
+def test_video_batches_whose_frames_differ_from_the_rows_raise(
+    lerobot_dataset_factory, from_shift, to_shift, side
+):
+    """Episode 1 is in the middle of its video file, between episodes 0 and 2."""
+    root = lerobot_dataset_factory(with_video=True)
+    meta = LeRobotDatasetMeta.load(root)
+    episode = meta.episodes_map[1]
+    video = episode.videos[VIDEO_COLUMN_NAME]
+    video = replace(
+        video,
+        from_timestamp=video.from_timestamp + from_shift / FPS,
+        to_timestamp=video.to_timestamp + to_shift / FPS,
+    )
+    meta = replace(
+        meta,
+        episodes_map={
+            **meta.episodes_map,
+            1: replace(episode, videos={VIDEO_COLUMN_NAME: video}),
+        },
+    )
+    reader = LeRobotReader(root, MAX_BATCH_SIZE_BYTES, meta)
+
+    # Raised by `zip(..., strict=True)`: argument 2 is the decoded frames
+    with pytest.raises(ValueError, match=f"argument 2 is {side}"):
+        list(reader.iter_video_by_name_batches(1, VIDEO_COLUMN_NAME))
 
 
 # --- LeRobotReader: errors while reading an episode ---

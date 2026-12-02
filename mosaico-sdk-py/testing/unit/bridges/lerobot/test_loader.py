@@ -113,6 +113,17 @@ def test_loader_loads_the_video_columns(lerobot_dataset_factory):
     ]
 
 
+def test_loader_filters_the_video_columns(lerobot_dataset_factory):
+    loader = LeRobotLoader(
+        lerobot_dataset_factory(with_video=True),
+        MAX_BATCH_SIZE_BYTES,
+        [f"!{VIDEO_COLUMN_NAME}"],
+    )
+
+    assert VIDEO_COLUMN_NAME not in loader.topics
+    assert loader.filtered_topics == [VIDEO_COLUMN_NAME]
+
+
 # --- Opening the dataset ---
 
 

@@ -677,7 +677,8 @@ class LeRobotReader:
             ValueError: If `video_column_name` is not a selected video column, the episode is not
                 defined in `meta/episodes` or has no video of `video_column_name`, its number of
                 rows in the data files differs from its `length` or from its number of frames in
-                the video file, or a single row exceeds `max_batch_size_bytes`.
+                the video file (the error of `zip(..., strict=True)`), or a single row exceeds
+                `max_batch_size_bytes`.
         """
         if video_column_name not in self._video_column_names:
             raise ValueError(
