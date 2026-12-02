@@ -38,9 +38,10 @@ class ULogSequenceMetadata(BaseSchemaMetadata):
     Mosaico's reserved ``_ulog_`` sequence-metadata namespace.
 
     It holds the file-level content of the `.ulg` file (see
-    `ULogLoader.sequence_metadata`): the info and info-multiple records with their types,
-    the initial and default parameters, the ingestion stats and, when the log carries a
-    GPS time, the offset between its boot-relative timestamps and UTC.
+    `ULogLoader.sequence_metadata`): the start time of the header, the info and
+    info-multiple records with their types, the initial and default parameters, the
+    ingestion stats and, when the log carries a GPS time, the offset between its
+    boot-relative timestamps and UTC.
     """
 
     KEY: ClassVar[str] = "_ulog_"

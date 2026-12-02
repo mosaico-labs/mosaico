@@ -237,8 +237,14 @@ class ULogFileWriter:
     def _write_definitions(self, metadata: dict, topics: List[ULogSchemaMetadata]):
         """Writes the header of the file and its definitions section."""
         write = self._file.write
-        start = metadata.get("ingestion", {}).get("first_timestamp_ns", 0) // 1000
-        write(ULog.HEADER_BYTES + b"\x01" + struct.pack("<Q", start))
+        # The start time of the original header, which pyulog gives to a record without
+        # a time of its own written before any row. A sequence ingested before it was
+        # stored starts at its first row.
+        start_ns = metadata.get(
+            "start_timestamp_ns",
+            metadata.get("ingestion", {}).get("first_timestamp_ns", 0),
+        )
+        write(ULog.HEADER_BYTES + b"\x01" + struct.pack("<Q", start_ns // 1000))
         # Flag bits: the only one in use tells that the file has default parameters
         defaults = metadata.get("default_parameters", {})
         write(_record(ULog.MSG_TYPE_FLAG_BITS, bytes([bool(defaults)]) + bytes(39)))

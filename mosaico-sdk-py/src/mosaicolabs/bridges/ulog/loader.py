@@ -342,8 +342,13 @@ class ULogLoader(AdaptedLoader[ULogAdapterBase]):
     def sequence_metadata(self) -> ULogSequenceMetadata:
         """
         Returns the file-level ULog content to store as sequence metadata, under the
-        reserved `_ulog_` key: info, info multiple (with their types), initial and default
-        parameters, ingestion stats and, when the log carries a GPS time, the UTC offset.
+        reserved `_ulog_` key: the start time of the header, info, info multiple (with
+        their types), initial and default parameters, ingestion stats and, when the log
+        carries a GPS time, the UTC offset.
+
+        `start_timestamp_ns` is the start time in the header of the file. pyulog gives it
+        to a dropout or a changed parameter that comes before any data row, and it can be
+        later than the first rows (PX4 logs the last samples taken before it).
 
         `utc_offset_ns`, added to a `timestamp_ns` of the sequence (which counts from
         the boot of the vehicle), gives UTC epoch nanoseconds (see `_utc_offset_ns`). The
@@ -362,6 +367,7 @@ class ULogLoader(AdaptedLoader[ULogAdapterBase]):
         u = self._ulog
         first, last = self._time_range_ns()
         fields = {
+            "start_timestamp_ns": u.start_timestamp * 1000,
             "info": u.msg_info_dict,
             # NOTE: private pyulog attributes, pinned by pyulog<1.3; needed to write back
             "info_types": u._msg_info_dict_types,

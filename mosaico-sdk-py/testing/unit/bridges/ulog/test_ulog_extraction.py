@@ -176,6 +176,43 @@ def test_round_trip(ulog_file, tmp_path, monkeypatch):
         }
 
 
+def test_parameter_changed_before_any_row(ulog_file, tmp_path):
+    """
+    A parameter changed before any data record takes the start time of the header, which
+    can be later than the first rows (PX4 logs the last samples taken before it): written
+    back with the original header, it keeps that time.
+    """
+    data = ulog_file.read_bytes()
+    offset = 16
+    while True:  # the data section starts with the first subscription
+        size, msg_type = struct.unpack_from("<HB", data, offset)
+        offset += 3 + size
+        if msg_type == ULog.MSG_TYPE_ADD_LOGGED_MSG:
+            break
+    key = b"int32_t P_BOOT"
+    parameter = struct.pack("<HBB", 1 + len(key) + 4, ULog.MSG_TYPE_PARAMETER, len(key))
+    path = tmp_path / "late_start.ulg"
+    path.write_bytes(
+        data[:8]
+        + struct.pack("<Q", 123)  # after the first rows, at no row's timestamp
+        + data[16:offset]
+        + parameter
+        + key
+        + struct.pack("<i", 7)
+        + data[offset:]
+    )
+
+    sequence, topics = _ingest(path)
+    written = _extract(tmp_path, "late_start", sequence, topics, list(topics), 100_000)
+    written_sequence, written_topics = _ingest(written)
+
+    changed = topics["/ulog/changed_parameters"][2]
+    written_changed = written_topics["/ulog/changed_parameters"][2]
+    assert changed["timestamp_ns"][0].as_py() == 123_000
+    assert written_changed.to_pylist() == changed.to_pylist()
+    assert written_sequence["start_timestamp_ns"] == sequence["start_timestamp_ns"]
+
+
 def test_text_and_sync_records(tmp_path):
     """
     `char[N]` text is written as UTF-8 and cut to the size of the field, and a sync record
