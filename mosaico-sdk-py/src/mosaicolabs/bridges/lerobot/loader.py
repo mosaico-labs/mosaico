@@ -382,13 +382,10 @@ class LeRobotEpisodeLoader:
 
         # 2) loading images batches one camera at a time
         for camera_col_name in reader.cameras_column_names:
-            iter_camera_batches = (
-                reader.iter_video_by_name_batches
-                if camera_col_name in reader.video_column_names
-                else reader.iter_image_by_name_batches
-            )
             try:
-                for msg in iter_camera_batches(self._episode_index, camera_col_name):
+                for msg in reader.iter_image_by_name_batches(
+                    self._episode_index, camera_col_name
+                ):
                     yield msg, None
             except Exception as ex:
                 yield (

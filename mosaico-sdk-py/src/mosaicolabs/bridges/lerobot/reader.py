@@ -455,19 +455,13 @@ class LeRobotReader:
     def cameras_column_names(self) -> List[str]:
         """
         Returns the names of the selected camera columns (the features of type `image`, then those
-        of type `video`, restricted to `column_names`): the image columns are read by
-        `iter_image_by_name_batches`, the video columns (see `video_column_names`) by
-        `iter_video_by_name_batches`.
+        of type `video`, restricted to `column_names`), as accepted by
+        `iter_image_by_name_batches`.
 
         Returns:
             List[str]: The image and video column names (e.g. `observation.images.front`).
         """
         return [*self._image_column_names, *self._video_column_names]
-
-    @property
-    def video_column_names(self) -> List[str]:
-        """The names of the selected video columns, as accepted by `iter_video_by_name_batches`."""
-        return self._video_column_names
 
     @property
     def timeseries_column_names(self) -> List[str]:
@@ -585,20 +579,28 @@ class LeRobotReader:
         `TopicWriter.push_batch` sends, their combination, is as large as possible within
         `max_batch_size_bytes`: only the last one of the episode can be smaller. Only the
         `timestamp` and `camera_column_name` columns are read, `IMAGE_BATCH_SIZE` rows at a time.
+        A video column is read by `iter_video_by_name_batches` instead.
 
         Args:
             episode_index (int): The episode index.
-            camera_column_name (str): The image column to read (see `cameras_column_names`).
+            camera_column_name (str): The image or video column to read (see
+                `cameras_column_names`).
 
         Yields:
             LeRobotBatch: The camera topic name (from `camera_column_name`), the
                 `timestamp_ns` column and the image rows.
 
         Raises:
-            ValueError: If `camera_column_name` is not a selected image column, the episode is not
-                defined in `meta/episodes`, its number of rows in the data files differs from
-                its `length`, or a single row exceeds `max_batch_size_bytes`.
+            ValueError: If `camera_column_name` is not a selected camera column, the episode is
+                not defined in `meta/episodes`, its number of rows in the data files differs from
+                its `length`, or a single row exceeds `max_batch_size_bytes` (see also
+                `iter_video_by_name_batches`).
         """
+        if camera_column_name in self._video_column_names:
+            yield from self.iter_video_by_name_batches(
+                episode_index, camera_column_name
+            )
+            return
 
         if camera_column_name not in self._image_column_names:
             raise ValueError(
@@ -752,11 +754,4 @@ class LeRobotReader:
                 `max_batch_size_bytes`.
         """
         for camera_col_name in self.cameras_column_names:
-            if camera_col_name in self._video_column_names:
-                yield from self.iter_video_by_name_batches(
-                    episode_index, camera_col_name
-                )
-            else:
-                yield from self.iter_image_by_name_batches(
-                    episode_index, camera_col_name
-                )
+            yield from self.iter_image_by_name_batches(episode_index, camera_col_name)

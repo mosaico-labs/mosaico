@@ -145,7 +145,6 @@ class _TopicWriteState:
         """
         return pa_ipc.get_record_batch_size(batch)
 
-    # todo
     def _push_by_bytes_size(self, msg: Message) -> bool:
         """
         Buffer logic for Byte-Mode topics (e.g., Images).
