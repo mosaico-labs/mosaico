@@ -102,9 +102,9 @@ def _diff_value(
     Compares one field value against its pyarrow type, descending into nested
     structs and into the elements of lists that (directly or not) hold structs.
 
-    Inside list elements only shape mismatches are reported: a non-object where a
-    struct is expected, or a non-list where a list is expected, which pyarrow
-    rejects later without naming the field. Extra or missing keys there are not
+    In a list, only the first non-None element is checked, and only for shape
+    mismatches: a non-object where a struct is expected, or a non-list where a list
+    is expected, which pyarrow rejects later without naming the field. Extra or missing keys there are not
     reported: pyarrow drops an extra key and fills a missing one with null, and
     adapters (e.g. the MCAP one) can produce elements with keys the derived schema
     does not list.
@@ -134,14 +134,16 @@ def _diff_value(
             f"field '{label}' expected a list of '{arrow_type.value_type}', "
             f"got {type(value).__name__}"
         ]
-    errors: List[str] = []
-    for index, item in enumerate(value):
-        errors.extend(
-            _diff_value(
-                item, arrow_type.value_type, f"{label}[{index}]", check_keys=False
-            )
-        )
-    return errors
+    # Only the first non-None element is checked: it catches the usual mistake (every
+    # element wrong in the same way) without walking long lists on every message. A
+    # list where only some elements are wrong is left to the writer, which fails on it.
+    first = next(((i, item) for i, item in enumerate(value) if item is not None), None)
+    if first is None:
+        return []
+    index, item = first
+    return _diff_value(
+        item, arrow_type.value_type, f"{label}[{index}]", check_keys=False
+    )
 
 
 class Unmodeled(

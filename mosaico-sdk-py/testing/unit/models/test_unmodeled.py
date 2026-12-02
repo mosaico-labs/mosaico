@@ -201,11 +201,15 @@ def test_diff_reports_struct_mismatch_inside_list_element():
     ]
 
 
-def test_diff_reports_the_index_of_each_bad_list_element():
-    payload = {"points": [{"pos": {"x": 1.0}}, {"pos": "0"}, {"pos": {"x": 2.0}}]}
+def test_diff_checks_only_the_first_non_none_list_element():
+    # Every element wrong in the same way: one error, at the first non-None element.
+    payload = {"points": [None, {"pos": "0"}, {"pos": "1"}]}
     errors = _diff_against_struct(payload, _POINTS_SCHEMA)
     assert len(errors) == 1
     assert errors[0].startswith("field 'points[1].pos' expected a nested object")
+    # Only a later element wrong: left to the writer, which fails on it.
+    payload = {"points": [{"pos": {"x": 1.0}}, {"pos": "0"}]}
+    assert _diff_against_struct(payload, _POINTS_SCHEMA) == []
 
 
 def test_diff_does_not_report_extra_or_missing_keys_inside_list_elements():
@@ -255,18 +259,16 @@ def test_diff_reports_non_list_value_for_a_list_of_structs():
 )
 def test_diff_descends_into_every_list_kind(list_type):
     schema = pa.struct([pa.field("points", list_type)])
-    errors = _diff_against_struct({"points": [{"pos": {"x": 1.0}}, {"pos": 3}]}, schema)
+    errors = _diff_against_struct({"points": [{"pos": 3}, {"pos": {"x": 1.0}}]}, schema)
     assert len(errors) == 1
-    assert errors[0].startswith("field 'points[1].pos'")
+    assert errors[0].startswith("field 'points[0].pos'")
 
 
 def test_diff_descends_into_lists_of_lists():
     schema = pa.struct([pa.field("grid", pa.list_(pa.list_(_POINT)))])
-    errors = _diff_against_struct(
-        {"grid": [[{"pos": {"x": 1.0}}], [{"pos": 2}]]}, schema
-    )
+    errors = _diff_against_struct({"grid": [None, [None, {"pos": 2}]]}, schema)
     assert len(errors) == 1
-    assert errors[0].startswith("field 'grid[1][0].pos'")
+    assert errors[0].startswith("field 'grid[1][1].pos'")
 
 
 def test_diff_accepts_valid_lists_none_elements_and_scalar_lists():
