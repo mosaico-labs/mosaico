@@ -71,8 +71,8 @@ select = ["E", "F", "I"]
 ignore = ["COM812", "E501"]
 
 [tool.ruff.format]
-# Ruff also formats the Python code blocks in Markdown files: leave them out.
-exclude = ["*.md"]
+# Ruff also formats the Python code blocks in Markdown files: AGENTS.md is left out.
+exclude = ["AGENTS.md"]
 skip-magic-trailing-comma = false
 quote-style = "double"
 indent-style = "space"

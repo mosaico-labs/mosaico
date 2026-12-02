@@ -45,10 +45,7 @@ uv run --locked --extra cli pytest testing -k unit             # unit tests, no 
 ```python
 from typing import Dict, List, Optional, Union
 
-
 def get_default(self) -> Optional[Profile]: ...
-
-
 path: Optional[Union[str, os.PathLike[str]]] = None
 ```
 
