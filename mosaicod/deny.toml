@@ -1,10 +1,7 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
-# Crates that are banned or appear more than once in the dependency tree.
+# Rules for the dependency graph. Crates that appear in several versions are only reported.
 [bans]
-# Report crates that appear in several versions without failing the check,
-# because most dependency trees have a few duplicates
-multiple-versions = "warn"
 # Reject `*` version requirements, which accept any version of a crate.
 wildcards = "deny"
 # Internal path dependencies have no version: allowed because no crate is published
@@ -29,14 +26,10 @@ allow = [
     "Unlicense",
     "Zlib",
 ]
-# How closely a license file must match a known license text to be accepted
-confidence-threshold = 0.8
 
 # Where crates are allowed to come from.
 [sources]
-# Reject crates from registries other than the ones listed below
+# Reject crates from registries other than crates.io, the default of `allow-registry`
 unknown-registry = "deny"
 # Reject git dependencies, list trusted repositories in `allow-git` if needed
 unknown-git = "deny"
-# Only crates.io is trusted
-allow-registry = ["https://github.com/rust-lang/crates.io-index"]
