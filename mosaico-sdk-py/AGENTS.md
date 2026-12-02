@@ -101,6 +101,6 @@ When you add or rename a public symbol:
 2. If it is top-level, also import it in `src/mosaicolabs/__init__.py` and add it to `__all__`.
 3. Add a `::: mosaicolabs.<path>.<Name>` entry to the matching page in `docs/py/docs/SDK/API_reference/`, and register any new page in the `nav` of `docs/py/mkdocs.yml`.
 4. Update the narrative page in `docs/py/docs/SDK/` (and the CLI page in `docs/main/docs/cli/` for CLI changes) when users will notice the change.
-5. Build the API reference locally, because PR CI doesn't: `cd ../docs/py && uv sync --locked && uv run --locked mkdocs build`.
+5. PR CI builds the API reference, and any warning fails CI, for example a docstring argument without a type. To run the same check before pushing: `cd ../docs/py && uv sync --locked && uv run --locked mkdocs build --strict`.
 
 Removing or renaming a public API is a breaking change for the SDK: mark the PR title with `!`.

@@ -24,7 +24,7 @@ Setup, tests and docs builds are described in `docs/main/docs/dev/testing_and_de
 What those docs don't say:
 
 - The Docker setups use different ports, so don't mix them. `docker/testing`, used by `scripts/*`, has Postgres on 6543 and 6544 (TLS) and wipes its volumes on exit. `docker/devel`, used with `mosaicod/env.devel`, has Postgres on 5432 and S3 on 7090.
-- PR CI does **not** build either docs site; they are built only at release. If you touch docs, docstrings or move public symbols, build the affected site locally.
+- PR CI builds a docs site only when its files change. The main site is built when `docs/main/` changes. The Python SDK API reference is built when `docs/py/` or `mosaico-sdk-py/src/` changes, because it is generated from the docstrings. In the API reference build, any warning fails CI.
 
 ## Pull requests and commits
 

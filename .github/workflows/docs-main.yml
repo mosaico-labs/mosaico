@@ -1,0 +1,39 @@
+name: Docs (Docusaurus)
+
+# Builds the main docs site in `docs/main`. A broken link makes the build
+# fail, so the PR shows it before the docs are published
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/main/**"
+      - ".github/workflows/docs-main.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "docs/main/**"
+      - ".github/workflows/docs-main.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Build docs"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/main/package-lock.json
+
+      - name: Install dependencies
+        working-directory: docs/main
+        run: npm ci
+
+      - name: Build Docusaurus
+        working-directory: docs/main
+        run: npm run build
