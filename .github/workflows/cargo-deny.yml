@@ -22,9 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Check bans, licenses and sources
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: mosaicod/Cargo.toml
+          arguments: --all-features --locked
           command: check bans licenses sources
+          rust-version: "1.94"
