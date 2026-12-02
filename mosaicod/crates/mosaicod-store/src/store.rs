@@ -491,9 +491,11 @@ impl Store {
     /// This validates that credentials (or IAM instance roles) are valid, the bucket exists,
     /// and that the daemon is authorized to access it. Fails fast if the operation exceeds `timeout`.
     pub async fn check_connectivity(&self, timeout: std::time::Duration) -> Result<(), Error> {
-        tokio::time::timeout(timeout, self.driver.list_with_delimiter(None))
+        let mut list_stream = self.driver.list(None);
+        tokio::time::timeout(timeout, list_stream.next())
             .await
             .map_err(|_| Error::ConnectionTimeout(timeout))?
+            .transpose()
             .map_err(Error::ConnectivityCheckFailed)?;
         Ok(())
     }
