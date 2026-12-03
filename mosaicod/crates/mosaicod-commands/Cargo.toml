@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
+mosaicod-log = { workspace = true, features = ["subscriber"] }
 mosaicod-db = { workspace = true, features = ["postgres"] }
 mosaicod-store = { workspace = true }
 mosaicod-facade = { workspace = true }

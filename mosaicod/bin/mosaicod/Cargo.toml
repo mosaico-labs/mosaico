@@ -10,6 +10,7 @@ name = "mosaicod"
 [dependencies]
 mosaicod-build = { workspace = true }
 mosaicod-commands = { workspace = true }
+mosaicod-log = { workspace = true  }
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
 
