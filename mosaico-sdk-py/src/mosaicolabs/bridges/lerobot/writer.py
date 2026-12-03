@@ -7,8 +7,9 @@ sequences, with the types LeRobot writes them with (see
 `LeRobotSchemaConverter.to_lerobot_pyarrow`).
 """
 
+from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pyarrow as pa
@@ -18,8 +19,13 @@ import pyarrow.parquet as pq
 from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
-from .metadata import LeRobotEpisode, LeRobotFeature
-from .mosaico_loader import LeRobotEpisodeStreamer
+from .metadata import LeRobotEpisode, LeRobotInfo
+from .mosaico_loader import (
+    _DEFAULT_CHUNKS_SIZE,
+    _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    LeRobotEpisodeStreamer,
+    _check_data_files_limit,
+)
 from .reader import (
     _NESTED_NAME_SEP,
     _NOT_FOUND,
@@ -40,6 +46,9 @@ _FRAME_INDEX_WIDTH = 6
 _ROW_GROUP_MAX_BYTES = 64 * 1024 * 1024
 """The size of the rows buffered before they are written as one row group of a data file: it
 bounds the memory held while writing an episode, whatever its length."""
+
+_BYTES_PER_MB = 1024**2
+"""The bytes of a MB, as LeRobot counts them for `data_files_size_in_mb`."""
 
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
@@ -159,10 +168,31 @@ def _to_task_index_column(timeseries: pa.RecordBatch, tasks: List[str]) -> pa.Ar
     return task_index
 
 
+def _next_file_index(
+    chunk_index: int, file_index: int, chunks_size: int
+) -> Tuple[int, int]:
+    """
+    Returns the data file after the one at `chunk_index` and `file_index`, as LeRobot numbers
+    them: the next file of the chunk, or the first file of the next chunk once the chunk holds
+    `chunks_size` files.
+
+    Args:
+        chunk_index (int): The chunk of the current data file.
+        file_index (int): The current data file in its chunk.
+        chunks_size (int): The maximum number of files of a chunk.
+
+    Returns:
+        Tuple[int, int]: The `chunk_index` and `file_index` of the next data file.
+    """
+    if file_index == chunks_size - 1:
+        return chunk_index + 1, 0
+    return chunk_index, file_index + 1
+
+
 def _tmp_path(data_path: Path) -> Path:
     """
     Returns the file a data file is written to (`file-000.parquet.tmp`), renamed to
-    `data_path` once complete (see `LeRobotWriter.close`).
+    `data_path` once complete (see `LeRobotWriter._close_file`).
 
     Args:
         data_path (Path): The data parquet file.
@@ -178,69 +208,129 @@ class LeRobotWriter:
     Writes the data of the episodes of an exported LeRobot dataset to its data parquet files.
 
     The schema of the files is built from the features of the dataset (see `schema`), before
-    any episode is written. Each data file is opened, at the path given with its first episode
-    (see `write_episode`), when that episode is written, and stays open until `close` (or the
-    `with` block exits): a parquet file is only readable once closed, and cannot be reopened
-    to append more episodes.
+    any episode is written. The episodes are written one after the other to the current data
+    file, and a new data file is started before an episode that would make the current one
+    exceed `data_files_size_in_mb`, as LeRobot does (see `_get_or_create_writer`). An episode is
+    never split across two data files.
 
     A data file is written to a temporary file next to it (see `_tmp_path`), renamed to the
-    data file only when the writer is closed with no error. A failed episode stops the export:
-    when the `with` block exits on an error, the temporary files are deleted, and no data file
-    is left half-written.
+    data file once it is complete: when the next episode goes to another data file, or when
+    the writer is closed with no error. When the `with` block exits on an error, the temporary
+    file is deleted, but the complete data files are kept: the caller cleans up after a
+    failure, for example by writing to a temporary root.
 
     ```python
-    with LeRobotWriter(info.features, tasks) as writer:
-        for streamer in loader:
-            episode = streamer.episode_metadata
-            data_path = info.get_path_to_data(
-                root, episode.data_chunk_index, episode.data_file_index
-            )
-            writer.write_episode(streamer, data_path, ui=None)
+    with LeRobotWriter(info, root, tasks) as writer:
+        episodes = [writer.write_episode(streamer, ui=None) for streamer in loader]
     ```
     """
 
-    def __init__(self, features: List[LeRobotFeature], tasks: List[str]):
+    def __init__(self, info: LeRobotInfo, root: Path, tasks: List[str]):
         """
         Args:
-            features (List[LeRobotFeature]): The features of the exported dataset, in the
-                order of `meta/info.json`. The video features are skipped: they are not stored
-                in the data files.
+            info (LeRobotInfo): The `info` of the exported dataset: its features, in the order
+                of `meta/info.json` (the video features are skipped: they are not stored in the
+                data files), the `data_path` template of its data files, and its
+                `chunks_size` and `data_files_size_in_mb` (LeRobot's defaults if missing).
+            root (Path): The root folder of the exported dataset.
             tasks (List[str]): The tasks of the exported dataset, in task index order: the
                 `task_index` of a frame is the position of its task in this list.
 
         Raises:
             ValueError: If a feature has an unsupported `dtype` or `shape` (see
-                `LeRobotSchemaConverter.to_lerobot_pyarrow`).
+                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size` or
+                `data_files_size_in_mb` is not greater than 0.
         """
-        self._features = [f for f in features if not f.is_video()]
+        _check_data_files_limit("chunks_size", info.chunks_size)
+        _check_data_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+
+        self._info = info
+        """The `info` of the exported dataset, giving the paths of its data files."""
+        self._root = root
+        """The root folder of the exported dataset."""
+        self._features = [f for f in info.features if not f.is_video()]
         """The features stored in the data file: all but the videos."""
         self._tasks = tasks
         """The tasks of the exported dataset, in task index order."""
         self._schema = LeRobotSchemaConverter.to_lerobot_pyarrow(self._features)
         """The schema of the data parquet file, a field per feature of `_features`."""
+        self._chunks_size = info.chunks_size or _DEFAULT_CHUNKS_SIZE
+        """The maximum number of data files of a chunk."""
+        self._data_files_size_in_mb = (
+            info.data_files_size_in_mb or _DEFAULT_DATA_FILES_SIZE_IN_MB
+        )
+        """The size, in MB, beyond which a new data file is started."""
         self._current_index: int = 0
         """The `index` of the next row: its position in the exported dataset."""
-        self._file_writers: Dict[Path, pq.ParquetWriter] = {}
-        """The writer of each data parquet file opened, keyed by its resolved path."""
+        self._file_index: Tuple[int, int] = (0, 0)
+        """The `chunk_index` and `file_index` of the current data file."""
+        self._file_writer: Optional[pq.ParquetWriter] = None
+        """The writer of the current data file, or `None` if it is not open yet."""
+        self._file_rows: int = 0
+        """The number of rows written to the current data file."""
 
-    def _get_file_writer(self, data_path: Path) -> pq.ParquetWriter:
-        """
-        Returns the writer of the data parquet file at `data_path`, writing to its temporary
-        file (see `_tmp_path`).
+    def _data_path(self) -> Path:
+        """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
+        chunk_index, file_index = self._file_index
+        return self._info.get_path_to_data(self._root, chunk_index, file_index)
 
-        The file is opened (creating its folders) for its first episode only, then its writer
-        is reused: opening a parquet file empties it. The writers are keyed by the resolved
-        `data_path`, so the episodes of a same file share its writer however their path is
-        written (relative or absolute).
+    def _close_file(self, save: bool) -> None:
         """
-        key = data_path.resolve()
-        file_writer = self._file_writers.get(key)
-        if file_writer is None:
+        Closes the current data file, writing its footer: a parquet file cannot be read until
+        then, nor reopened to append more rows.
+
+        Args:
+            save (bool): Whether to rename the temporary file to the data file, or to delete it.
+        """
+        if self._file_writer is None:
+            return
+
+        self._file_writer.close()
+        self._file_writer = None
+        self._file_rows = 0
+
+        data_path = self._data_path()
+        if save:
+            # Atomic: the data file is never seen half-written
+            _tmp_path(data_path).replace(data_path)
+        else:
+            _tmp_path(data_path).unlink(missing_ok=True)
+
+    def _get_or_create_writer(self, length: int) -> pq.ParquetWriter:
+        """
+        Returns the writer of the data file of the next episode, as LeRobot chooses it: the
+        current data file, unless its size, plus the average size of its rows times `length`,
+        would reach `data_files_size_in_mb`. The current data file is then closed and the next
+        one is started (see `_next_file_index`). The first data file holds at least the first
+        episode, whatever its size.
+
+        As in LeRobot, the limit is approximate: the size of the current data file is read
+        while it is still open, before its footer is written, and the next episode is estimated
+        from the average size of its rows, so a data file can end up above the limit.
+
+        Args:
+            length (int): The number of rows of the next episode.
+
+        Returns:
+            pq.ParquetWriter: The writer of the data file of the episode, writing to its
+                temporary file (see `_tmp_path`).
+        """
+        if self._file_writer is not None and self._file_rows > 0:
+            size_in_mb = _tmp_path(self._data_path()).stat().st_size / _BYTES_PER_MB
+            size_per_row = size_in_mb / self._file_rows
+
+            if size_in_mb + size_per_row * length >= self._data_files_size_in_mb:
+                self._close_file(save=True)
+                self._file_index = _next_file_index(
+                    *self._file_index, self._chunks_size
+                )
+
+        if self._file_writer is None:
+            data_path = self._data_path()
             data_path.parent.mkdir(parents=True, exist_ok=True)
-            file_writer = pq.ParquetWriter(_tmp_path(data_path), self._schema)
-            self._file_writers[key] = file_writer
+            self._file_writer = pq.ParquetWriter(_tmp_path(data_path), self._schema)
 
-        return file_writer
+        return self._file_writer
 
     def _to_lerobot_rb(
         self,
@@ -347,30 +437,28 @@ class LeRobotWriter:
     def write_episode(
         self,
         streamer: LeRobotEpisodeStreamer,
-        data_path: Path,
         ui: Optional[LeRobotProgressManager],
-    ) -> None:
+    ) -> LeRobotEpisode:
         """
-        Writes an episode, streamed from its Mosaico sequence, to its data parquet file at
-        `data_path`.
+        Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
+        `_get_or_create_writer`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
         by that limit, never by the whole episode, which can be very large.
 
         The episodes must be written in the order of the exported dataset, each one starting at
-        the row the previous one ended at. The episodes sharing a data file must be given the
-        same `data_path`: the file is opened with its first episode only. A failed episode stops
-        the export: the data files are deleted when the `with` block exits on its error, none
-        is left half-written.
+        the row the previous one ended at. A failed episode stops the export: the data files
+        are deleted when the `with` block exits on its error, none is left.
 
         Args:
             streamer (LeRobotEpisodeStreamer): The episode, as yielded by the loader.
-            data_path (Path): The data parquet file of the episode: the `data_path` template of
-                `info` filled with its `data/chunk_index` and `data/file_index`, under the root
-                of the dataset (see `LeRobotInfo.get_path_to_data`).
             ui (Optional[LeRobotProgressManager]): The progress bars, whose topic bars are
                 advanced by the rows of each slice converted, or `None` for no progress bars.
+
+        Returns:
+            LeRobotEpisode: The episode, with the `data/chunk_index` and `data/file_index` of
+                the data file it was written to. The episode of the streamer is left unchanged.
 
         Raises:
             ValueError: If the episode does not end at its `dataset_to_index`, or a slice
@@ -380,7 +468,7 @@ class LeRobotWriter:
         """
         episode = streamer.episode_metadata
 
-        file_writer = self._get_file_writer(data_path)
+        file_writer = self._get_or_create_writer(episode.length)
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []
@@ -413,28 +501,22 @@ class LeRobotWriter:
                 f"row {self._current_index}, while it should end at row "
                 f"{episode.dataset_to_index} (its `length` is {episode.length})."
             )
+        self._file_rows += episode.length
+
+        chunk_index, file_index = self._file_index
+        return replace(
+            episode, data_chunk_index=chunk_index, data_file_index=file_index
+        )
 
     def close(self, save_files: bool = True) -> None:
         """
-        Closes the data parquet files, writing their footer: a file cannot be read until then.
-
-        Each file is written to its temporary file (see `_tmp_path`): it is then renamed to
-        the data file, or deleted. Calling `close` again does nothing.
+        Closes the current data parquet file (see `_close_file`). Calling `close` again does
+        nothing.
 
         Args:
-            save_files (bool): Whether to keep the files, renamed to their data files, or to
-                delete them (after a failed episode: they would be half-written).
+            save_files (bool): Whether to keep the current data file, or to delete it.
         """
-        for data_path, file_writer in self._file_writers.items():
-            file_writer.close()
-
-            if save_files:
-                # Atomic: the data file is never seen half-written
-                _tmp_path(data_path).replace(data_path)
-            else:
-                _tmp_path(data_path).unlink(missing_ok=True)
-
-        self._file_writers.clear()
+        self._close_file(save=save_files)
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""
@@ -442,7 +524,7 @@ class LeRobotWriter:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """
-        Closes the data files when the `with` block exits: they are kept only if it exits
-        with no error, and deleted otherwise (see `close`).
+        Closes the current data file when the `with` block exits: it is kept only if it
+        exits with no error, and deleted otherwise (see `close`).
         """
         self.close(save_files=exc_type is None)

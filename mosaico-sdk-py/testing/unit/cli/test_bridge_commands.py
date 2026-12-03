@@ -436,6 +436,8 @@ class TestLeRobotExtract:
         assert cfg.port == 1234
         assert cfg.mosaico_api_key == "secret"
         assert cfg.overwrite is False
+        assert cfg.chunks_size == 1000
+        assert cfg.data_files_size_in_mb == 100
         assert cfg.log_level == "INFO"
 
     def test_options(self, profile_env, fake, tmp_path):
@@ -452,6 +454,10 @@ class TestLeRobotExtract:
                 "-n",
                 "pusht",
                 "--overwrite",
+                "--chunks-size",
+                "7",
+                "--data-files-size-in-mb",
+                "3",
                 "--log",
                 "debug",
             ],
@@ -463,7 +469,15 @@ class TestLeRobotExtract:
         assert cfg.saving_path == tmp_path
         assert cfg.dataset_name == "pusht"
         assert cfg.overwrite is True
+        assert cfg.chunks_size == 7
+        assert cfg.data_files_size_in_mb == 3
         assert cfg.log_level == "DEBUG"
+
+    @pytest.mark.parametrize("flag", ["--chunks-size", "--data-files-size-in-mb"])
+    def test_limit_not_positive(self, profile_env, fake, flag):
+        result = runner.invoke(app, ["extract", "lerobot", "my_seq", flag, "0"])
+        assert result.exit_code == 2
+        assert fake.configs == []
 
     def test_without_profile_exits(self, no_profile_env, fake):
         result = runner.invoke(app, ["extract", "lerobot", "my_seq"])
