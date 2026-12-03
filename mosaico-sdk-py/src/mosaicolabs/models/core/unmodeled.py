@@ -20,6 +20,7 @@ writing/reading workflow, with no adapter required.
 
 from typing import Any, Dict, List, Optional, Type
 
+import numpy as np
 import pyarrow as pa
 
 from mosaicolabs.enum.serialization_format import SerializationFormat
@@ -124,9 +125,8 @@ def _diff_value(
         return _diff_against_struct(value, arrow_type, f"{label}.", check_keys)
     if not _is_list_type(arrow_type):
         return _diff_scalar(value, arrow_type, label)
-    # pyarrow also accepts tuples and numpy arrays for a list field, so any
-    # iterable other than a string, bytes or a dict is a list here.
-    if isinstance(value, (str, bytes, dict)) or not hasattr(value, "__iter__"):
+    # pyarrow also accepts tuples and numpy arrays for a list field.
+    if not isinstance(value, (list, tuple, np.ndarray)):
         return [
             f"field '{label}' expected a list of '{arrow_type.value_type}', "
             f"got {type(value).__name__}"

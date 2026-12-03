@@ -346,3 +346,12 @@ def test_unmodeled_scalar_with_wrong_type_raises_with_path():
         match=r"field 'acceleration\.x' expected a value of type 'float', got str",
     ):
         UnmodeledAcceleration(raw_data={"acceleration": {"x": "fast"}})
+
+
+def test_diff_accepts_a_tuple_and_rejects_a_set_for_a_list():
+    assert (
+        _diff_against_struct({"points": ({"pos": {"x": 1.0}},)}, _POINTS_SCHEMA) == []
+    )
+    errors = _diff_against_struct({"points": {1.0}}, _POINTS_SCHEMA)
+    assert len(errors) == 1
+    assert errors[0].endswith("got set")
