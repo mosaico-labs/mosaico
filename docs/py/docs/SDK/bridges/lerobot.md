@@ -251,7 +251,7 @@ On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and t
 
 #### CLI Usage
 
-LeRobot datasets can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs[cli]"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject lerobot --help`, and is described in the [CLI reference](https://docs.mosaico.dev/cli/commands#lerobot).
+LeRobot datasets can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject lerobot --help`, and is described in the [CLI reference](https://docs.mosaico.dev/cli/commands#lerobot).
 
 ```bash
 # Basic Usage: one sequence per episode, named pusht_episode_000000, pusht_episode_000001, ...

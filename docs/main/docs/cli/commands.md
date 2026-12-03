@@ -9,7 +9,7 @@ The `mosaico` command line tool gives you terminal access to the platform catalo
 Install it with
 
 ```bash
-pip install "mosaicolabs[cli]"
+pip install "mosaicolabs"
 ```
 
 :::note
