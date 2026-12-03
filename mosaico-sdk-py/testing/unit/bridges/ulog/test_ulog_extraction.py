@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pyarrow as pa
+import pytest
 from pyulog import ULog
 
 from mosaicolabs.bridges.topic_status import TopicStatus
@@ -236,6 +237,7 @@ def test_text_and_sync_records(tmp_path):
         writer.write(msg_id, rows)
 
     written = tmp_path / "flight" / "flight.ulg"
+    assert list(written.parent.iterdir()) == [written]  # no temporary file left
     assert written.read_bytes().count(ULog.SYNC_BYTES) == 2
     with ULogLoader(written, MAX_BATCH_SIZE_BYTES) as loader:
         texts = [
@@ -244,6 +246,17 @@ def test_text_and_sync_records(tmp_path):
             for row in pa.Table.from_batches(list(msg.data)).to_pylist()
         ]
     assert texts == ["é!", "abcd", ""]
+
+
+def test_failed_extraction_leaves_no_file(tmp_path):
+    """On an error the writer deletes its temporary file instead of finishing it."""
+    metadata = ULogSchemaMetadata(**ULOG_METADATA)
+    rows = pa.RecordBatch.from_pydict({"timestamp_ns": [1_000], "p": [1.0]})
+    with pytest.raises(ValueError):
+        with ULogFileWriter(tmp_path / "flight", {}, [metadata]) as writer:
+            writer.write(writer.register_or_get_msg_id(metadata), rows)
+            raise ValueError("interrupted")
+    assert not list((tmp_path / "flight").iterdir())
 
 
 # --- Extractor ---

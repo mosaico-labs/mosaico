@@ -1,5 +1,9 @@
+from collections import defaultdict
+
+import numpy as np
 import pyarrow as pa
 import pytest
+from pyulog import ULog
 
 from mosaicolabs.bridges.base_injector import InjectionStatus
 from mosaicolabs.bridges.ulog import ULogInjector, ULogLoader, ULogSequenceExtractor
@@ -32,6 +36,37 @@ def _written(config):
     return config.saving_path / config.sequence_name / f"{config.sequence_name}.ulg"
 
 
+def _rows(ulog: ULog) -> dict:
+    """
+    The data rows of a file read with pyulog, per `(format name, multi_id)`: the
+    subscriptions of a topic joined and sorted by timestamp, as the ingestion does.
+    """
+    parts = defaultdict(list)
+    for data in ulog.data_list:
+        parts[data.name, data.multi_id].append(data.data)
+    rows = {}
+    for topic, datasets in parts.items():
+        fields = {f: np.concatenate([d[f] for d in datasets]) for f in datasets[0]}
+        order = np.argsort(fields["timestamp"], kind="stable")
+        rows[topic] = {f: values[order] for f, values in fields.items()}
+    return rows
+
+
+def _parameters(ulog: ULog) -> tuple:
+    """
+    The initial and the changed parameters, with the type of each value: `1 == 1.0`, so
+    the values alone would not tell an `int32` from a `float`. Changed parameters with a
+    zero timestamp are left out, as the ingestion drops them.
+    """
+    return (
+        {
+            name: (type(value), repr(value))
+            for name, value in ulog.initial_parameters.items()
+        },
+        [(t, name, type(v), repr(v)) for t, name, v in ulog.changed_parameters if t],
+    )
+
+
 @pytest.fixture
 def extractor_config(mosaico_client, ulog_config, default_ulog_extractor_config):
     """The configuration to extract the sample log, injected for the test as a sequence."""
@@ -47,23 +82,36 @@ def extractor_config(mosaico_client, ulog_config, default_ulog_extractor_config)
 
 def test_ulog_round_trip(ulog_file, extractor_config):
     """
-    A log injected into Mosaico and extracted back is ingested unchanged: topics,
-    formats, rows, timestamps and file-level records.
+    A log injected into Mosaico and extracted back, read with pyulog, differs from the
+    source only by the rows with a zero timestamp, which the ingestion drops: in both
+    sample logs, whole topics (`sensor_preflight`, `test_motor`). Parameters keep their
+    types, and formats and file-level records are ingested unchanged.
     """
     ULogSequenceExtractor(extractor_config).run()
+    written = _written(extractor_config)
+
+    source, extracted = ULog(str(ulog_file)), ULog(str(written))
+    rows, extracted_rows = _rows(source), _rows(extracted)
+    assert extracted_rows.keys() <= rows.keys()
+    for topic, data in rows.items():
+        kept = data["timestamp"] != 0
+        if not kept.any():
+            assert topic not in extracted_rows, topic
+            continue
+        assert topic in extracted_rows, topic
+        for field, values in data.items():
+            np.testing.assert_array_equal(
+                extracted_rows[topic][field], values[kept], err_msg=f"{topic} {field}"
+            )
+    assert _parameters(extracted) == _parameters(source)
 
     sequence, topics = _ingest(ulog_file)
-    written_sequence, written_topics = _ingest(_written(extractor_config))
-
-    assert written_topics.keys() == topics.keys()
-    for topic, (metadata, rows) in topics.items():
-        written_metadata, written_rows = written_topics[topic]
-        # repr, since NaN values never compare equal
-        assert repr(written_rows) == repr(rows), topic
+    written_sequence, written_topics = _ingest(written)
+    for topic, (metadata, _) in topics.items():
         # The rows without a valid timestamp were dropped by the first ingestion
         for key in metadata:
             if not key.startswith("rows_dropped"):
-                assert written_metadata[key] == metadata[key], (topic, key)
+                assert written_topics[topic][0][key] == metadata[key], (topic, key)
     for key in sequence:
         if key != "ingestion":
             assert written_sequence[key] == sequence[key], key

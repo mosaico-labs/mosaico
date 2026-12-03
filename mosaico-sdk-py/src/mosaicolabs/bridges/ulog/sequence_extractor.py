@@ -54,7 +54,8 @@ class ULogSequenceExtractor(SequenceExtractor):
     `_process_message` is a batch of rows of a topic, not a single message.
 
     The file is written to `<saving_path>/<sequence_name>/<sequence_name>.ulg` while the
-    sequence is streamed: an interrupted extraction leaves a shorter, still readable file.
+    sequence is streamed, under a temporary name until it is complete: a failed or
+    interrupted extraction leaves no partial file.
     """
 
     _ms_loader: MosaicoToULogLoader

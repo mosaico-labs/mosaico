@@ -204,6 +204,10 @@ class ULogFileWriter:
     memory does not grow with the file. Dropouts and parameters changed in flight have no
     time of their own in a `.ulg` file: a reader gives them the time of the last row read
     before them, so they are written after the rows with their timestamp.
+
+    The file is written as `<path.name>.ulg.tmp` and renamed when the writer finishes. If
+    the writer exits on an error, the temporary file is deleted: a failed or interrupted
+    extraction leaves no partial file.
     """
 
     def __init__(
@@ -220,7 +224,9 @@ class ULogFileWriter:
                 before the first row.
         """
         path.mkdir(parents=True, exist_ok=True)
-        self._file = open(path / (path.name + ".ulg"), "wb")
+        self._path = path / (path.name + ".ulg")
+        """Where the file goes once it is complete."""
+        self._file = open(f"{self._path}.tmp", "wb")
         self._formats: Dict[str, ULog.MessageFormat] = {}
         self._msg_ids: Dict[Tuple[str, int], int] = {}
         self._topics: List[Tuple[dict, Optional[np.dtype]]] = []
@@ -362,13 +368,21 @@ class ULogFileWriter:
         self._file.write(_interleave(blocks))
 
     def finish(self):
-        """Writes the rows still gathered and closes the file."""
+        """Writes the rows still gathered, closes the file and gives it its final name."""
         if not self._file.closed:
             self._flush()
             self._file.close()
+            Path(self._file.name).replace(self._path)
 
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        self.finish()
+        try:
+            if exc_type is None:
+                self.finish()
+        finally:
+            # Still open: the writer failed, and the unfinished file is discarded
+            if not self._file.closed:
+                self._file.close()
+                Path(self._file.name).unlink()
