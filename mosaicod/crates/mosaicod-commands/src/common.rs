@@ -2,12 +2,18 @@
 
 use std::sync::Arc;
 use std::sync::OnceLock;
+use std::thread;
 
 use mosaicod_config::{self as config, default};
 use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_db as db;
+use mosaicod_facade as facade;
+use mosaicod_query as query;
 use mosaicod_store as store;
 use mosaicod_usage as usage;
+use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info};
 
 /// Stores startup time.
 static STARTUP_TIME: OnceLock<std::time::Instant> = OnceLock::new();
@@ -22,6 +28,108 @@ pub fn startup_time() -> &'static std::time::Instant {
     STARTUP_TIME.get().expect(
         "Startup time not initialized, plase call `common::pin_startup_time()` before accessing.",
     )
+}
+
+/// Builds the database configuration from `params`, with a pool of `max_connections`
+/// connections.
+fn db_config_with(params: &default::Params, max_connections: u32) -> Result<db::Config> {
+    Ok(db::Config {
+        db_url: params.db_url.value.parse().map_err(|_| {
+            core::Error::invalid_configuration(
+                params.db_url.env.clone(),
+                "unable to parse".to_owned(),
+            )
+        })?,
+        user: params.db_user.value.clone(),
+        password: params.db_password.value.clone(),
+        max_connections,
+    })
+}
+
+/// Database configuration for the service commands (`server`, `cleanup`,
+/// `store-optimizer`), with the pool size set by the `max_db_connections` parameter.
+pub(crate) fn service_db_config() -> Result<db::Config> {
+    let params = default::params();
+    db_config_with(params, params.max_db_connections.value.get())
+}
+
+/// Database configuration for short-lived CLI commands.
+///
+/// Uses a single connection, since these commands run one operation at a time.
+pub(crate) fn cli_db_config() -> Result<db::Config> {
+    db_config_with(default::params(), 1)
+}
+
+/// Builds the facade context used by the CLI commands that act on the store and
+/// the database (e.g. `api-key`, `hook`).
+pub(crate) fn init_cli_context(rt: &tokio::runtime::Runtime) -> Result<facade::Context> {
+    let store = init_store()?;
+    let ts_gw = Arc::new(query::TimeseriesEngine::try_new(store.clone(), 0)?);
+    let db = init_db(rt, &cli_db_config()?)?;
+
+    Ok(facade::Context::new(store, db, ts_gw))
+}
+
+/// Resources needed by the service commands (`server`, `cleanup`, `store-optimizer`).
+pub(crate) struct Services {
+    pub(crate) rt: tokio::runtime::Runtime,
+    pub(crate) store: store::StoreRef,
+    pub(crate) db: db::Database,
+    pub(crate) db_config: db::Config,
+}
+
+/// Starts the runtime, the store and the database connection, in this order. Fails if
+/// any of them can't be started, including when the store can't be reached before the
+/// connection timeout.
+pub(crate) fn init_services() -> Result<Services> {
+    info!("startup multi-threaded runtime");
+    let rt = init_runtime()?;
+
+    info!("startup store");
+    let store = init_store()?;
+    check_store_connectivity(&rt, &store)?;
+
+    let db_config = service_db_config()?;
+
+    info!("startup database connection");
+    let db = init_db(&rt, &db_config)?;
+
+    Ok(Services {
+        rt,
+        store,
+        db,
+        db_config,
+    })
+}
+
+/// Returns a token that is cancelled when the process receives `SIGINT` or `SIGTERM`,
+/// so a running loop can exit gracefully.
+pub(crate) fn termination_token() -> Result<CancellationToken> {
+    let token = CancellationToken::new();
+
+    forward_termination_signals({
+        let token = token.clone();
+        move || token.cancel()
+    })?;
+
+    Ok(token)
+}
+
+/// Calls `on_signal` every time the process receives `SIGINT` or `SIGTERM`, from a
+/// background thread, so a running command can shut down gracefully.
+pub(crate) fn forward_termination_signals(on_signal: impl Fn() + Send + 'static) -> Result<()> {
+    let mut signals = Signals::new([SIGINT, SIGTERM]).map_err(|_| {
+        core::Error::internal(Some("unable to create termination signal".to_owned()))
+    })?;
+
+    thread::spawn(move || {
+        for sig in signals.forever() {
+            debug!("received signal {:?}", sig);
+            on_signal();
+        }
+    });
+
+    Ok(())
 }
 
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {
@@ -150,6 +258,8 @@ fn build_config(
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
 
     use super::*;
 
@@ -257,5 +367,106 @@ mod tests {
             matches!(&err, core::error::ErrorKind::Internal(m) if m.contains("DefaultConfig")),
             "{err:?}"
         );
+    }
+
+    /// Writes `contents` to `file_name` in the temporary directory, calls `f` with its
+    /// path, then removes the file.
+    fn with_temp_file<T>(
+        file_name: &str,
+        contents: &str,
+        f: impl FnOnce(&std::path::Path) -> T,
+    ) -> T {
+        let path = std::env::temp_dir().join(file_name);
+        std::fs::write(&path, contents).unwrap();
+
+        let result = f(&path);
+
+        let _ = std::fs::remove_file(&path);
+
+        result
+    }
+
+    /// Builds the configuration from a `config.toml` holding `contents`, ignoring the
+    /// environment.
+    fn config_from_file(file_name: &str, contents: &str) -> config::Config {
+        with_temp_file(file_name, contents, |path| {
+            default_config().ignore_env(true).build(Some(path))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn db_config_with_reads_the_database_params() {
+        let config = with_temp_file(
+            "mosaicod_test_db_config_with_password",
+            "secret",
+            |password| {
+                config_from_file(
+                    "mosaicod_test_db_config_with.toml",
+                    &format!(
+                        "[database]\n\
+                         url = \"postgresql://db.example:5432/mosaico\"\n\
+                         user = \"mosaico\"\n\
+                         password_file = \"{}\"\n",
+                        password.display()
+                    ),
+                )
+            },
+        );
+        let params = config.get::<default::Params>().unwrap();
+
+        let db_config = db_config_with(params, 3).unwrap();
+
+        assert_eq!(
+            db_config.db_url.as_str(),
+            "postgresql://db.example:5432/mosaico"
+        );
+        assert_eq!(db_config.user, "mosaico");
+        assert_eq!(db_config.password, "secret");
+        assert_eq!(db_config.max_connections, 3);
+    }
+
+    #[test]
+    fn cli_and_service_db_configs_use_their_pool_sizes() {
+        // The process configuration can be set once per test binary, and no other test
+        // of this binary sets it.
+        config::set_config(config_from_file(
+            "mosaicod_test_process_config.toml",
+            "[database]\nurl = \"postgresql://db.example:5432/mosaico\"\nmax_connections = 7\n",
+        ))
+        .unwrap();
+
+        assert_eq!(cli_db_config().unwrap().max_connections, 1);
+        assert_eq!(service_db_config().unwrap().max_connections, 7);
+    }
+
+    /// Raises `signal` in this process, then waits until `delivered` returns true, failing
+    /// after a few seconds.
+    fn raise_and_wait(signal: i32, delivered: impl Fn() -> bool) {
+        // Raising the signal does not kill the test binary: the caller has already
+        // installed a handler, which replaces the default action (terminating the process).
+        signal_hook::low_level::raise(signal).unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !delivered() {
+            assert!(Instant::now() < deadline, "signal {signal} not delivered");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn forward_termination_signals_calls_back_on_every_signal() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        forward_termination_signals({
+            let calls = Arc::clone(&calls);
+            move || {
+                calls.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+        .unwrap();
+
+        raise_and_wait(SIGINT, || calls.load(Ordering::SeqCst) == 1);
+        raise_and_wait(SIGTERM, || calls.load(Ordering::SeqCst) == 2);
+        raise_and_wait(SIGINT, || calls.load(Ordering::SeqCst) == 3);
     }
 }
