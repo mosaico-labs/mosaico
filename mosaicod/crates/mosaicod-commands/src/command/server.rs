@@ -1,6 +1,5 @@
 use std::net::IpAddr;
 use std::num::NonZero;
-use std::thread;
 use std::time::Duration;
 
 use clap::Args;
@@ -11,9 +10,8 @@ use mosaicod_db as db;
 use mosaicod_grpc as grpc;
 use mosaicod_os::local_hostname;
 use mosaicod_store as store;
-use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
 use tokio::time::Instant;
-use tracing::{debug, info, warn};
+use tracing::{info, warn};
 
 use crate::{Context, Execute, common, print};
 
@@ -74,18 +72,7 @@ fn server(
 
     let params = default::params();
 
-    let db_config = db::Config {
-        db_url: params.db_url.value.parse().map_err(|_| {
-            core::Error::invalid_configuration(
-                params.db_url.env.clone(),
-                "unable to parse".to_owned(),
-            )
-        })?,
-        user: params.db_user.value.clone(),
-        password: params.db_password.value.clone(),
-        max_connections: params.max_db_connections.value.get(),
-    };
-
+    let db_config = common::service_db_config()?;
     let (store, db) = rt.block_on(connect(store, &db_config))?;
 
     let host = args.host.unwrap_or(params.host.value);
@@ -118,11 +105,6 @@ fn server(
         server.options.layer(layer);
     }
 
-    // (cabba) NOTE: maybe we need to return a more specific error ?
-    let mut signals = Signals::new([SIGINT, SIGTERM]).map_err(|_| {
-        core::Error::internal(Some("unable to create termination signal".to_owned()))
-    })?;
-
     if params.health_port.value != 0 {
         server.options.health_port(params.health_port.value);
     }
@@ -148,18 +130,15 @@ fn server(
     let drain = server.drain();
     let runtime = rt.handle().clone();
     let delay = Duration::from_secs(params.shutdown_delay.value.into());
-    thread::spawn(move || {
-        let mut draining = false;
-        for sig in signals.forever() {
-            debug!("received signal {:?}", sig);
-            if draining {
-                drain.stop();
-            } else {
-                draining = true;
-                runtime.spawn(drain.clone().run(delay));
-            }
+    let mut draining = false;
+    common::forward_termination_signals(move || {
+        if draining {
+            drain.stop();
+        } else {
+            draining = true;
+            runtime.spawn(drain.clone().run(delay));
         }
-    });
+    })?;
 
     // Registered before usage reporting starts, since every report carries the instance ID.
     let instance = rt.block_on(db::instance_registry_create(
