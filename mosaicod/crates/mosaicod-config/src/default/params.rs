@@ -8,40 +8,41 @@ use mosaicod_core::types::{LogFormat, LogLevel};
 
 use crate::param::{Hidden, Param};
 
-pub const GRPC_MSG_MIN_SIZE_BYTES: usize = 4 * 1024 * 1024; // 4MiB. Default grpc message size.
+/// 4MiB. Default grpc message size.
+pub(crate) const GRPC_MSG_MIN_SIZE_BYTES: usize = 4 * 1024 * 1024;
 pub const GRPC_MSG_MAX_SIZE_BYTES: usize = 512 * 1024 * 1024; // 512MiB
 
 // Default values for Params.
-pub const DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE: usize = 50 * 1024 * 1024; // 50MiB
-pub const DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE: usize = 25 * 1024 * 1024; // 25MiB
-pub const DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES: NonZero<usize> = NonZero::new(4).unwrap();
-pub const DEFAULT_MAX_SIZE_PLAIN_LIST_EQ: NonZero<usize> = NonZero::new(1024).unwrap();
-pub const DEFAULT_MAX_DB_CONNECTIONS: NonZero<u32> = NonZero::new(10).unwrap();
-pub const DEFAULT_PARQUET_IN_MEMORY_ENCODING_BUFFER_SIZE: usize = 70 * 1024 * 1024; // 70MiB
-pub const DEFAULT_MAX_BATCH_SIZE: NonZero<usize> = NonZero::new(8192).unwrap();
-pub const DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE: usize = 0; // No memory restriction.
-pub const DEFAULT_TLS_CERT_FILE: &str = "";
-pub const DEFAULT_TLS_PRIVATE_KEY_FILE: &str = "";
-pub const DEFAULT_STORE_ENDPOINT: &str = "";
-pub const DEFAULT_STORE_BUCKET: &str = "";
-pub const DEFAULT_STORE_REGION: &str = "";
-pub const DEFAULT_STORE_SECRET_KEY: &str = "";
-pub const DEFAULT_STORE_ACCESS_KEY: &str = "";
-pub const DEFAULT_STORE_CONNECTION_TIMEOUT: NonZero<u32> = NonZero::new(5).unwrap();
-pub const DEFAULT_STORE_OPTIMIZER_MEMORY_POOL_SIZE: usize = 0;
+pub(crate) const DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE: usize = 50 * 1024 * 1024; // 50MiB
+pub(crate) const DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE: usize = 25 * 1024 * 1024; // 25MiB
+pub(crate) const DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES: NonZero<usize> = NonZero::new(4).unwrap();
+pub(crate) const DEFAULT_MAX_SIZE_PLAIN_LIST_EQ: NonZero<usize> = NonZero::new(1024).unwrap();
+pub(crate) const DEFAULT_MAX_DB_CONNECTIONS: NonZero<u32> = NonZero::new(10).unwrap();
+pub(crate) const DEFAULT_PARQUET_IN_MEMORY_ENCODING_BUFFER_SIZE: usize = 70 * 1024 * 1024; // 70MiB
+pub(crate) const DEFAULT_MAX_BATCH_SIZE: NonZero<usize> = NonZero::new(8192).unwrap();
+pub(crate) const DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE: usize = 0; // No memory restriction.
+pub(crate) const DEFAULT_TLS_CERT_FILE: &str = "";
+pub(crate) const DEFAULT_TLS_PRIVATE_KEY_FILE: &str = "";
+pub(crate) const DEFAULT_STORE_ENDPOINT: &str = "";
+pub(crate) const DEFAULT_STORE_BUCKET: &str = "";
+pub(crate) const DEFAULT_STORE_REGION: &str = "";
+pub(crate) const DEFAULT_STORE_SECRET_KEY: &str = "";
+pub(crate) const DEFAULT_STORE_ACCESS_KEY: &str = "";
+pub(crate) const DEFAULT_STORE_CONNECTION_TIMEOUT: NonZero<u32> = NonZero::new(5).unwrap();
+pub(crate) const DEFAULT_STORE_OPTIMIZER_MEMORY_POOL_SIZE: usize = 0;
 pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
-pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
-pub const DEFAULT_TLS_ENABLED: bool = false;
-pub const DEFAULT_GZIP: bool = false;
-pub const DEFAULT_API_KEY_ENABLED: bool = false;
-pub const DEFAULT_CLEANUP_TIME_INTERVAL: u32 = 0;
-pub const DEFAULT_CLEANUP_RETENTION_DURATION: u32 = 86400;
-pub const DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL: u32 = 0;
-pub const DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE: NonZero<usize> =
+pub(crate) const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
+pub(crate) const DEFAULT_TLS_ENABLED: bool = false;
+pub(crate) const DEFAULT_GZIP: bool = false;
+pub(crate) const DEFAULT_API_KEY_ENABLED: bool = false;
+pub(crate) const DEFAULT_CLEANUP_TIME_INTERVAL: u32 = 0;
+pub(crate) const DEFAULT_CLEANUP_RETENTION_DURATION: u32 = 86400;
+pub(crate) const DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL: u32 = 0;
+pub(crate) const DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE: NonZero<usize> =
     NonZero::new(256 * 1024 * 1024).unwrap(); // 256 MiB
-pub const DEFAULT_LOG_LEVEL: LogLevel = LogLevel::Warning;
-pub const DEFAULT_LOG_FORMAT: LogFormat = LogFormat::Pretty;
-pub const DEFAULT_USAGE_REPORTING_ENABLED: bool = true;
+pub(crate) const DEFAULT_LOG_LEVEL: LogLevel = LogLevel::Warning;
+pub(crate) const DEFAULT_LOG_FORMAT: LogFormat = LogFormat::Pretty;
+pub(crate) const DEFAULT_USAGE_REPORTING_ENABLED: bool = true;
 
 /// Required and configurables parameters of mosaico.
 #[derive(Debug)]
