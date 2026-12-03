@@ -52,8 +52,11 @@ dev = [
 [tool.uv]
 required-version = ">=0.13.1"
 
-[tool.uv.build-backend]
-module-name = ["mosaicolabs", "mosaicolabs_cli"]
+[tool.hatch.build.targets.sdist]
+only-include = ["src/mosaicolabs", "src/mosaicolabs_cli"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mosaicolabs", "src/mosaicolabs_cli"]
 
 [tool.ruff]
 line-length = 88
@@ -86,8 +89,8 @@ combine-as-imports = true
 # Since you're using rosbags, relying on its abilities to read ROS messages is the standard approach.
 
 [build-system]
-requires = ["uv_build>=0.13.1,<0.14.0"]
-build-backend = "uv_build"
+requires = ["hatchling==1.31.0"]
+build-backend = "hatchling.build"
 
 [project.scripts]
 "mosaicolabs.ros_injector" = "mosaicolabs.bridges.ros.injector:ros_injector"
