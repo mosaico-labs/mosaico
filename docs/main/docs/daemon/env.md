@@ -40,7 +40,7 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-usage-reporting-enabled" />`MOSAICOD_USAGE_REPORTING_ENABLED`: Whether mosaicod sends usage reports. Defaults to `true`. Ignored by binaries [built without usage reporting](install.md#build-without-usage-reporting), which never send reports.
 
-- <Link id="mosaicod-usage-reporting-endpoint" />`MOSAICOD_USAGE_REPORTING_ENDPOINT`: The URL mosaicod sends its usage reports to, as OpenTelemetry logs over OTLP/HTTP. Use it to receive the reports on your own OpenTelemetry Collector, for example `http://localhost:4318/v1/logs`. It must be an `http` or `https` URL that includes the `/v1/logs` path. The standard `OTEL_EXPORTER_OTLP_*` endpoint and header variables don't apply to usage reports. Defaults to the Mosaico telemetry service, `https://telemetry.mosaico.dev/v1/logs`.
+- <Link id="mosaicod-usage-reporting-endpoint" />`MOSAICOD_USAGE_REPORTING_ENDPOINT`: The URL mosaicod sends its usage reports to. To receive them on your own OpenTelemetry Collector, set it to the Collector's OTLP/HTTP receiver, for example `http://localhost:4318/v1/logs`. The URL must start with `http://` or `https://` and include the `/v1/logs` path. The standard `OTEL_EXPORTER_OTLP_*` endpoint and header variables don't apply to usage reports. Defaults to the Mosaico telemetry service: `https://telemetry.mosaico.dev/v1/logs`.
 
 ## Server
 
