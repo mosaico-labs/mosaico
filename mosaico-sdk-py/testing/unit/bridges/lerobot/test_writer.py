@@ -436,46 +436,19 @@ def test_write_episode_returns_the_episode_with_its_data_file(tmp_path, mb_is_on
     assert second.episode_metadata.data_file_index == 0
 
 
-def test_write_episode_failing_deletes_the_complete_data_files_too(
-    tmp_path, mb_is_one_byte
-):
-    """An episode failing in a new chunk: the complete data files of the previous episodes are
-    deleted too, with the folders created for them, and no data file nor empty folder is
-    left. A folder that existed before is kept."""
-    (tmp_path / "meta").mkdir()
-    first, second, third = _streamers([3, 2, 4])
-    failing = _FailingStreamer(third, _data_file(tmp_path, 1, 0))
-
-    with pytest.raises(RuntimeError, match="Injected failure"):
-        with LeRobotWriter(
-            _info(chunks_size=2, data_files_size_in_mb=1), tmp_path, TASKS
-        ) as writer:
-            writer.write_episode(first, None)
-            writer.write_episode(second, None)
-            writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
-
-    assert failing.tmp_file_written
-    assert sorted(tmp_path.iterdir()) == [tmp_path / "meta"]
-
-
-def test_close_keeps_a_data_folder_that_is_not_empty(tmp_path, mb_is_one_byte):
-    """Only the folders left empty are removed: a file the writer did not write is kept, with
-    its folder."""
+def test_write_episode_failing_keeps_the_complete_data_files(tmp_path, mb_is_one_byte):
+    """An episode failing in a new data file: only its temporary file is deleted. The complete
+    data files of the previous episodes are kept, the caller cleans up after a failure."""
     first, second = _streamers([3, 2])
-    other_file = tmp_path / "data" / "chunk-000" / "notes.txt"
+    failing = _FailingStreamer(second, _data_file(tmp_path, 0, 1))
 
     with pytest.raises(RuntimeError, match="Injected failure"):
         with LeRobotWriter(_info(data_files_size_in_mb=1), tmp_path, TASKS) as writer:
             writer.write_episode(first, None)
-            other_file.write_text("not a data file")
-            raise RuntimeError("Injected failure")
+            writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
 
-    assert not list(tmp_path.rglob("*.parquet*"))
-    assert sorted(p for p in tmp_path.rglob("*")) == [
-        tmp_path / "data",
-        tmp_path / "data" / "chunk-000",
-        other_file,
-    ]
+    assert failing.tmp_file_written
+    assert sorted(tmp_path.rglob("*.parquet*")) == [_data_file(tmp_path, 0, 0)]
 
 
 def test_writer_defaults_to_lerobot_limits(tmp_path):

@@ -215,9 +215,9 @@ class LeRobotWriter:
 
     A data file is written to a temporary file next to it (see `_tmp_path`), renamed to the
     data file once it is complete: when the next episode goes to another data file, or when
-    the writer is closed with no error. A failed episode stops the export: when the `with`
-    block exits on an error, the data files are deleted, the complete ones too, with the
-    folders created for them, and no data file is left.
+    the writer is closed with no error. When the `with` block exits on an error, the temporary
+    file is deleted, but the complete data files are kept: the caller cleans up after a
+    failure, for example by writing to a temporary root.
 
     ```python
     with LeRobotWriter(info, root, tasks) as writer:
@@ -268,11 +268,6 @@ class LeRobotWriter:
         """The writer of the current data file, or `None` if it is not open yet."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
-        self._saved_paths: List[Path] = []
-        """The data files complete and renamed (see `_close_file`)."""
-        self._created_folders: List[Path] = []
-        """The folders created for the data files under `root` (e.g. `data/chunk-001`),
-        removed if the data files are deleted and they end up empty (see `close`)."""
 
     def _data_path(self) -> Path:
         """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
@@ -298,7 +293,6 @@ class LeRobotWriter:
         if save:
             # Atomic: the data file is never seen half-written
             _tmp_path(data_path).replace(data_path)
-            self._saved_paths.append(data_path)
         else:
             _tmp_path(data_path).unlink(missing_ok=True)
 
@@ -333,26 +327,10 @@ class LeRobotWriter:
 
         if self._file_writer is None:
             data_path = self._data_path()
-            self._create_folder(data_path.parent)
+            data_path.parent.mkdir(parents=True, exist_ok=True)
             self._file_writer = pq.ParquetWriter(_tmp_path(data_path), self._schema)
 
         return self._file_writer
-
-    def _create_folder(self, folder: Path) -> None:
-        """
-        Creates the folder of a data file, with its missing parents, and keeps the ones created
-        under `root` in `_created_folders`.
-
-        Args:
-            folder (Path): The folder of the data file.
-        """
-        missing = [
-            path
-            for path in [folder, *folder.parents]
-            if self._root in path.parents and not path.exists()
-        ]
-        folder.mkdir(parents=True, exist_ok=True)
-        self._created_folders.extend(missing)
 
     def _to_lerobot_rb(
         self,
@@ -536,25 +514,9 @@ class LeRobotWriter:
         nothing.
 
         Args:
-            save_files (bool): Whether to keep the data files, or to delete them, the complete
-                ones too (after a failed episode: the dataset would be incomplete). The folders
-                created for them are then removed too, if they end up empty.
+            save_files (bool): Whether to keep the current data file, or to delete it.
         """
         self._close_file(save=save_files)
-
-        if not save_files:
-            for data_path in self._saved_paths:
-                data_path.unlink(missing_ok=True)
-
-            # The deepest folders first: a parent is empty only once its children are removed
-            for folder in sorted(
-                self._created_folders, key=lambda path: len(path.parts), reverse=True
-            ):
-                if folder.is_dir() and not any(folder.iterdir()):
-                    folder.rmdir()
-
-        self._saved_paths.clear()
-        self._created_folders.clear()
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""
@@ -562,7 +524,7 @@ class LeRobotWriter:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         """
-        Closes the data files when the `with` block exits: they are kept only if it exits
-        with no error, and deleted otherwise (see `close`).
+        Closes the current data file when the `with` block exits: it is kept only if it
+        exits with no error, and deleted otherwise (see `close`).
         """
         self.close(save_files=exc_type is None)
