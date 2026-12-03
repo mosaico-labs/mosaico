@@ -42,7 +42,10 @@ arrow = { workspace = true, features = ["prettyprint"] }
 url = { workspace = true }
 ulid = { workspace = true }
 chrono = { workspace = true }
-httpmock = { workspace = true }
 
 [dev-dependencies]
+httpmock = { workspace = true }
 mosaicod-marshal = { workspace = true }
+
+[lints]
+workspace = true

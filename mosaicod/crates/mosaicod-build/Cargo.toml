@@ -13,3 +13,6 @@ name = "mosaicod_build"
 [build-dependencies]
 chrono = { workspace = true }
 
+
+[lints]
+workspace = true

@@ -20,3 +20,9 @@ tokio = { workspace = true }
 tower = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
+
+# Placeholder crate: dependencies are declared ahead of the implementation
+# (see `#![allow(unused_crate_dependencies)]` in src/lib.rs).
+# Drop this override and use `[lints] workspace = true` once implemented.
+[lints.cargo]
+unused_dependencies = "allow"

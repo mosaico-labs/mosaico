@@ -26,3 +26,6 @@ mosaicod-store = { workspace = true, features = ["testing"] }
 
 tokio = { workspace = true }
 parquet = { workspace = true }
+
+[lints]
+workspace = true
