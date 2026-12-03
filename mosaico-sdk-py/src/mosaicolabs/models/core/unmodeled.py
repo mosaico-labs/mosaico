@@ -52,10 +52,9 @@ def _diff_against_struct(
 
     Returns:
         List[str]: A list of human-readable mismatch descriptions - missing required
-            fields, unknown fields, and type mismatches on nested structs, including
-            a non-object where a struct is expected inside a list element (reported
-            with its index, e.g. `"points[0].pos"`). Empty if `data` fully matches
-            `struct`.
+            fields, unknown fields, and type mismatches on nested structs, lists and
+            scalar values, including those inside a list element (reported with its
+            index, e.g. `"points[0].pos"`). Empty if `data` fully matches `struct`.
     """
     errors: List[str] = []
     schema_fields = {field.name: field for field in struct}
@@ -88,26 +87,21 @@ def _is_list_type(arrow_type: pa.DataType) -> bool:
     )
 
 
-def _has_nested_struct(arrow_type: pa.DataType) -> bool:
-    """Whether `arrow_type` is a struct, or a (nested) list whose elements are structs."""
-    while _is_list_type(arrow_type):
-        arrow_type = arrow_type.value_type
-    return isinstance(arrow_type, pa.StructType)
-
-
 def _diff_value(
     value: Any, arrow_type: pa.DataType, label: str, check_keys: bool = True
 ) -> List[str]:
     """
     Compares one field value against its pyarrow type, descending into nested
-    structs and into the elements of lists that (directly or not) hold structs.
+    structs and into list elements.
 
-    In a list, only the first non-None element is checked, and only for shape
-    mismatches: a non-object where a struct is expected, or a non-list where a list
-    is expected, which pyarrow rejects later without naming the field. Extra or missing keys there are not
-    reported: pyarrow drops an extra key and fills a missing one with null, and
-    adapters (e.g. the MCAP one) can produce elements with keys the derived schema
-    does not list.
+    A scalar value is checked with the conversion pyarrow applies when the message
+    is written, so a value pyarrow would reject (e.g. the string `"1.0"` for a
+    `double` field) is reported with its field name.
+
+    In a list, only the first non-None element is checked. Extra or missing keys
+    there are not reported: pyarrow drops an extra key and fills a missing one with
+    null, and adapters (e.g. the MCAP one) can produce elements with keys the derived
+    schema does not list.
 
     Args:
         value (Any): The field value from the payload.
@@ -117,10 +111,9 @@ def _diff_value(
             unknown keys (see `_diff_against_struct`).
 
     Returns:
-        List[str]: The mismatches found under this value. Scalar values, and lists
-            whose elements hold no struct, are not inspected.
+        List[str]: The mismatches found under this value.
     """
-    if value is None or not _has_nested_struct(arrow_type):
+    if value is None:
         return []
     if isinstance(arrow_type, pa.StructType):
         if not isinstance(value, dict):
@@ -129,6 +122,10 @@ def _diff_value(
                 f"'{arrow_type}', got {type(value).__name__}"
             ]
         return _diff_against_struct(value, arrow_type, f"{label}.", check_keys)
+    if not _is_list_type(arrow_type):
+        return _diff_scalar(value, arrow_type, label)
+    # pyarrow also accepts tuples and numpy arrays for a list field, so any
+    # iterable other than a string, bytes or a dict is a list here.
     if isinstance(value, (str, bytes, dict)) or not hasattr(value, "__iter__"):
         return [
             f"field '{label}' expected a list of '{arrow_type.value_type}', "
@@ -144,6 +141,31 @@ def _diff_value(
     return _diff_value(
         item, arrow_type.value_type, f"{label}[{index}]", check_keys=False
     )
+
+
+def _diff_scalar(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
+    """
+    Checks that pyarrow can convert one scalar value to its field's type.
+
+    Args:
+        value (Any): The non-None field value from the payload.
+        arrow_type (pa.DataType): The pyarrow type of the field.
+        label (str): The field path used in the error message.
+
+    Returns:
+        List[str]: One mismatch if pyarrow rejects the value, else an empty list.
+            A type pyarrow cannot build a single scalar of is not checked.
+    """
+    try:
+        pa.scalar(value, type=arrow_type)
+    except NotImplementedError:
+        return []
+    except (TypeError, ValueError, OverflowError):
+        return [
+            f"field '{label}' expected a value of type '{arrow_type}', "
+            f"got {type(value).__name__}"
+        ]
+    return []
 
 
 class Unmodeled(
@@ -174,8 +196,8 @@ class Unmodeled(
     Every `Unmodeled` instance validates
     [`raw_data`][mosaicolabs.models.core.unmodeled.Unmodeled.raw_data] against
     the class's declared `__msco_pyarrow_struct__` schema at construction time -
-    missing required fields, unknown fields, and nested-object type mismatches
-    all raise a `ValueError` immediately, rather than surfacing later as an
+    missing required fields, unknown fields, and type mismatches (on nested
+    objects, lists and scalar values) all raise a `ValueError` immediately, rather than surfacing later as an
     opaque error during Arrow serialization.
 
     ### Querying with the **`.Q` Proxy**

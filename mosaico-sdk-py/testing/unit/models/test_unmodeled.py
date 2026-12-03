@@ -298,3 +298,51 @@ def test_unmodeled_list_element_mismatch_raises_with_path():
 def test_unmodeled_valid_list_of_structs_is_kept_unchanged():
     raw_data = {"points": [{"pos": {"x": 1.0}}, {"pos": {"x": 2.0}}]}
     assert UnmodeledPointCloud(raw_data=raw_data).raw_data == raw_data
+
+
+def test_diff_rejects_scalar_with_wrong_type_in_nested_struct():
+    errors = _diff_against_struct({"pos": {"x": "1.0"}}, _POINT)
+    assert errors == ["field 'pos.x' expected a value of type 'double', got str"]
+
+
+def test_diff_rejects_scalar_list_with_wrong_element_types():
+    point = pa.struct(
+        [
+            pa.field("pos", pa.struct([pa.field("x", pa.float64())])),
+            pa.field("covariance", pa.list_(pa.float64())),
+        ]
+    )
+    schema = pa.struct([pa.field("points", pa.list_(point))])
+    payload = {"points": [{"pos": {"x": 1.0}, "covariance": ["0.1"]}]}
+    errors = _diff_against_struct(payload, schema)
+    assert errors == [
+        "field 'points[0].covariance[0]' expected a value of type 'double', got str"
+    ]
+
+
+def test_diff_reports_non_list_value_for_a_scalar_list():
+    schema = pa.struct([pa.field("values", pa.list_(pa.float64()))])
+    errors = _diff_against_struct({"values": 1.0}, schema)
+    assert errors == ["field 'values' expected a list of 'double', got float"]
+
+
+def test_diff_accepts_scalars_pyarrow_converts():
+    schema = pa.struct(
+        [
+            pa.field("ratio", pa.float32()),
+            pa.field("count", pa.int64()),
+            pa.field("name", pa.string()),
+            pa.field("stamp", pa.timestamp("ns")),
+        ]
+    )
+    # An int for a float field and an int for a timestamp are converted by pyarrow.
+    payload = {"ratio": 1, "count": 2, "name": "imu", "stamp": 123}
+    assert _diff_against_struct(payload, schema) == []
+
+
+def test_unmodeled_scalar_with_wrong_type_raises_with_path():
+    with pytest.raises(
+        pydantic.ValidationError,
+        match=r"field 'acceleration\.x' expected a value of type 'float', got str",
+    ):
+        UnmodeledAcceleration(raw_data={"acceleration": {"x": "fast"}})
