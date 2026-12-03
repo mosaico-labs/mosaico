@@ -19,3 +19,6 @@ subscriber = ["dep:tracing-subscriber"]
 [dependencies]
 clap = { workspace = true }
 tracing-subscriber = { workspace = true, optional = true }
+
+[lints]
+workspace = true

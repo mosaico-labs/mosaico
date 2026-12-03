@@ -12,6 +12,9 @@ edition = "2024"
 rust-version = "1.95"
 publish = false
 
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 [workspace.dependencies]
 # Internal crates
 mosaicod-build = { path = "crates/mosaicod-build" }
@@ -49,8 +52,6 @@ object_store = { version = "0.14.2", default-features = false, features = ["aws-
 rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
 
 anstream = { version = "1.0.0", default-features = false }
-base64 = { version = "0.23.1", default-features = false }
-bincode = { version = "2.0.1", default-features = false, features = ["alloc", "derive", "serde"] }
 bytes = { version = "1.11.1", default-features = false }
 clap = { version = "4.6.1", default-features = false, features = ["std", "color", "help", "usage", "error-context", "suggestions", "derive"] }
 dotenvy = { version = "0.15.7", default-features = false }
