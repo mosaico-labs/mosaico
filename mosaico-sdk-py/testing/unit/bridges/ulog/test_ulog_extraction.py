@@ -248,15 +248,41 @@ def test_text_and_sync_records(tmp_path):
     assert texts == ["é!", "abcd", ""]
 
 
-def test_failed_extraction_leaves_no_file(tmp_path):
-    """On an error the writer deletes its temporary file instead of finishing it."""
+@pytest.mark.parametrize("preexisting", [False, True])
+def test_failed_extraction_leaves_no_file(tmp_path, preexisting):
+    """An error leaves no ULog file and removes only a new, empty directory."""
+    output = tmp_path / "flight"
+    if preexisting:
+        output.mkdir()
     metadata = ULogSchemaMetadata(**ULOG_METADATA)
     rows = pa.RecordBatch.from_pydict({"timestamp_ns": [1_000], "p": [1.0]})
-    with pytest.raises(ValueError):
-        with ULogFileWriter(tmp_path / "flight", {}, [metadata]) as writer:
+    with pytest.raises(ValueError, match="interrupted"):
+        with ULogFileWriter(output, {}, [metadata]) as writer:
             writer.write(writer.register_or_get_msg_id(metadata), rows)
             raise ValueError("interrupted")
-    assert not list((tmp_path / "flight").iterdir())
+    if preexisting:
+        assert list(output.iterdir()) == []
+    else:
+        assert not output.exists()
+
+
+def test_failed_extraction_keeps_nonempty_directory(tmp_path):
+    """A file added to the output directory during extraction is preserved."""
+    output = tmp_path / "flight"
+    sibling = output / "notes.txt"
+    with pytest.raises(ValueError, match="interrupted"):
+        with ULogFileWriter(output, {}, []):
+            sibling.touch()
+            raise ValueError("interrupted")
+    assert list(output.iterdir()) == [sibling]
+
+
+def test_failed_writer_initialization_leaves_no_output(tmp_path):
+    """Invalid info metadata interrupts definition writing after the file opens."""
+    output = tmp_path / "flight"
+    with pytest.raises(KeyError, match="sys_name"):
+        ULogFileWriter(output, {"info": {"sys_name": "PX4"}}, [])
+    assert not output.exists()
 
 
 # --- Extractor ---

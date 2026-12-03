@@ -104,6 +104,15 @@ def test_ulog_round_trip(ulog_file, extractor_config):
                 extracted_rows[topic][field], values[kept], err_msg=f"{topic} {field}"
             )
     assert _parameters(extracted) == _parameters(source)
+    assert extracted.logged_messages == [
+        m for m in source.logged_messages if m.timestamp
+    ]
+    assert extracted.logged_messages_tagged == {
+        tag: kept
+        for tag, messages in source.logged_messages_tagged.items()
+        if (kept := [message for message in messages if message.timestamp])
+    }
+    assert extracted.dropouts == [d for d in source.dropouts if d.timestamp]
 
     sequence, topics = _ingest(ulog_file)
     written_sequence, written_topics = _ingest(written)

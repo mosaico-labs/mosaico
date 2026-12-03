@@ -17,6 +17,7 @@ the data section of a PX4 log. No Python object is created for a data row.
 
 import base64
 import struct
+from errno import EEXIST, ENOENT, ENOTEMPTY
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
@@ -223,10 +224,16 @@ class ULogFileWriter:
                 write. They are all needed here, since a format can only be defined
                 before the first row.
         """
-        path.mkdir(parents=True, exist_ok=True)
+        try:
+            path.mkdir(parents=True)
+        except FileExistsError:
+            if not path.is_dir():
+                raise
+            self._created_directory = False
+        else:
+            self._created_directory = True
         self._path = path / (path.name + ".ulg")
         """Where the file goes once it is complete."""
-        self._file = open(f"{self._path}.tmp", "wb")
         self._formats: Dict[str, ULog.MessageFormat] = {}
         self._msg_ids: Dict[Tuple[str, int], int] = {}
         self._topics: List[Tuple[dict, Optional[np.dtype]]] = []
@@ -238,7 +245,12 @@ class ULogFileWriter:
         """Size of the batches received since the last write to the file."""
         self._synced = -1
         """The last half second of data that already has its sync record."""
-        self._write_definitions(sequence_metadata, topics)
+        self._file = open(f"{self._path}.tmp", "wb")
+        try:
+            self._write_definitions(sequence_metadata, topics)
+        except BaseException as error:
+            self._discard(error)
+            raise
 
     def _write_definitions(self, metadata: dict, topics: List[ULogSchemaMetadata]):
         """Writes the header of the file and its definitions section."""
@@ -374,6 +386,23 @@ class ULogFileWriter:
             self._file.close()
             Path(self._file.name).replace(self._path)
 
+    def _discard(self, error: BaseException) -> None:
+        temporary = Path(self._file.name)
+        try:
+            try:
+                self._file.close()
+            finally:
+                temporary.unlink(missing_ok=True)
+        except OSError as cleanup_error:
+            error.add_note(f"Could not discard {temporary}: {cleanup_error}")
+
+        if self._created_directory:
+            try:
+                self._path.parent.rmdir()
+            except OSError as cleanup_error:
+                if cleanup_error.errno not in (ENOENT, ENOTEMPTY, EEXIST):
+                    error.add_note(f"Could not remove directory: {cleanup_error}")
+
     def __enter__(self):
         return self
 
@@ -381,8 +410,9 @@ class ULogFileWriter:
         try:
             if exc_type is None:
                 self.finish()
+        except BaseException as finish_error:
+            exc = finish_error
+            raise
         finally:
-            # Still open: the writer failed, and the unfinished file is discarded
             if not self._file.closed:
-                self._file.close()
-                Path(self._file.name).unlink()
+                self._discard(exc)
