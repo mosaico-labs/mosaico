@@ -1,5 +1,5 @@
 [package]
-name = "mosaicod-logging"
+name = "mosaicod-log"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +7,7 @@ authors.workspace = true
 license.workspace = true
 
 [lib]
-name = "mosaicod_logging"
+name = "mosaicod_log"
 
 [features]
 default = ["subscriber"]

@@ -13,7 +13,7 @@ usage-reporting = ["dep:mosaicod-usage"]
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
-mosaicod-logging = { workspace = true, features = ["subscriber"] }
+mosaicod-log = { workspace = true, features = ["subscriber"] }
 mosaicod-db = { workspace = true, features = ["postgres"] }
 mosaicod-store = { workspace = true }
 mosaicod-facade = { workspace = true }

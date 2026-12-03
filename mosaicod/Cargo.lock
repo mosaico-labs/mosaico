@@ -2674,6 +2674,7 @@ dependencies = [
  "mosaicod-commands",
  "mosaicod-config",
  "mosaicod-core",
+ "mosaicod-log",
 ]
 
 [[package]]
@@ -2698,7 +2699,7 @@ dependencies = [
  "mosaicod-db",
  "mosaicod-facade",
  "mosaicod-grpc",
- "mosaicod-logging",
+ "mosaicod-log",
  "mosaicod-os",
  "mosaicod-query",
  "mosaicod-store",
@@ -2717,7 +2718,7 @@ version = "0.10.0"
 dependencies = [
  "etcetera",
  "mosaicod-core",
- "mosaicod-logging",
+ "mosaicod-log",
  "serde",
  "serde-aux",
  "toml",
@@ -2901,7 +2902,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mosaicod-logging"
+name = "mosaicod-log"
 version = "0.10.0"
 dependencies = [
  "clap",
