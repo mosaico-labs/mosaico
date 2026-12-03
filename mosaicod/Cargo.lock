@@ -2719,6 +2719,7 @@ dependencies = [
  "serde",
  "serde-aux",
  "toml",
+ "url",
 ]
 
 [[package]]
