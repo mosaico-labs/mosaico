@@ -16,7 +16,7 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
             when.header("content-type", "application/x-protobuf")
                 .header("user-agent", default::user_agent())
         },
-        |_, reporter| reporter.emit_identity_event(),
+        |reporter| reporter.emit_identity_event(),
     );
 
     let [resource_logs] = body.resource_logs.as_slice() else {
@@ -35,10 +35,11 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let [scope_logs] = resource_logs.scope_logs.as_slice() else {
         panic!("expected one scope");
     };
-    let [record] = scope_logs.log_records.as_slice() else {
-        panic!("expected one record");
+    let [identity, shutdown] = scope_logs.log_records.as_slice() else {
+        panic!("expected two records");
     };
-    assert_eq!(record.event_name, "mosaicod.identity");
+    assert_eq!(identity.event_name, "mosaicod.identity");
+    assert_eq!(shutdown.event_name, "mosaicod.shutdown");
 }
 
 #[test]
@@ -47,7 +48,7 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
         None,
         7,
         |when| when,
-        |_, reporter| reporter.emit_identity_event(),
+        |reporter| reporter.emit_identity_event(),
     );
 
     let [resource_logs] = body.resource_logs.as_slice() else {
@@ -60,12 +61,16 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
 }
 
 #[test]
-fn shutdown_event_is_sent() {
+fn only_dropping_the_last_clone_sends_the_shutdown_event() {
     let body = common::report(
         None,
         7,
         |when| when,
-        |_, reporter| reporter.emit_shutdown_event(),
+        |reporter| {
+            let clone = reporter.clone();
+            drop(reporter);
+            clone.emit_identity_event();
+        },
     );
 
     let event_names: Vec<_> = body
@@ -75,5 +80,5 @@ fn shutdown_event_is_sent() {
         .flat_map(|scope_logs| &scope_logs.log_records)
         .map(|record| record.event_name.as_str())
         .collect();
-    assert_eq!(event_names, ["mosaicod.shutdown"]);
+    assert_eq!(event_names, ["mosaicod.identity", "mosaicod.shutdown"]);
 }

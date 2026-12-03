@@ -11,14 +11,14 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue, any_value};
 use prost::Message;
 
-/// Has `emit` emit events through a new reporter, then drops it and returns the body of the
-/// one request the endpoint got. The request must also meet `when`, or the endpoint answers
-/// `404` and the test fails.
+/// Hands a new reporter to `emit`, which drops it, and returns the body of the one request
+/// the endpoint got. The request must also meet `when`, or the endpoint answers `404` and
+/// the test fails.
 pub(crate) fn report(
     installation_id: Option<types::Uuid>,
     instance_id: i32,
     when: impl FnOnce(When) -> When,
-    emit: impl FnOnce(&tokio::runtime::Runtime, &UsageReporter),
+    emit: impl FnOnce(UsageReporter),
 ) -> ExportLogsServiceRequest {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let endpoint = MockServer::start();
@@ -41,9 +41,8 @@ pub(crate) fn report(
         },
     )
     .unwrap();
-    emit(&rt, &reporter);
-    // Returns once the export has ended.
-    drop(reporter);
+    // Returns once the export has ended, since dropping the reporter waits for it.
+    emit(reporter);
 
     export.assert();
     ExportLogsServiceRequest::decode(body.lock().unwrap().as_slice()).unwrap()

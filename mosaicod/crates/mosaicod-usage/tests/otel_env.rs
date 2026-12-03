@@ -41,7 +41,7 @@ fn otel_variables_never_reach_the_usage_endpoint() {
                 .header_missing("x-vendor-key")
                 .header_missing("x-vendor-logs-key")
         },
-        |_, reporter| reporter.emit_identity_event(),
+        |reporter| reporter.emit_identity_event(),
     );
 
     let resource = common::strings(&body.resource_logs[0].resource.as_ref().unwrap().attributes);

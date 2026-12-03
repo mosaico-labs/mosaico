@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use mosaicod_config::default;
@@ -33,12 +34,18 @@ const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
 
 /// Sends usage events. Cheap to clone: clones share the same queue and exporter.
 ///
-/// Dropping the last clone sends what is still queued, then stops the export task. It
-/// blocks until those exports end, at most 10 seconds for each batch of 512 records when
-/// the endpoint doesn't answer. Drop it before the runtime, or what is still queued is
-/// lost, and never from a current-thread runtime, which the wait would block forever.
+/// Dropping the last clone emits the shutdown event, which records that this process is
+/// stopping gracefully, sends what is still queued, then stops the export task. It blocks
+/// until those exports end, at most 10 seconds for each batch of 512 records when the
+/// endpoint doesn't answer. Drop it before the runtime, or what is still queued is lost,
+/// and never from a current-thread runtime, which the wait would block forever.
 #[derive(Clone)]
 pub struct UsageReporter {
+    inner: Arc<Inner>,
+}
+
+/// What the clones of a [`UsageReporter`] share.
+struct Inner {
     /// Holds the only references to the provider, which shuts down when the last one
     /// drops.
     logger: SdkLogger,
@@ -108,20 +115,19 @@ impl UsageReporter {
             .build();
 
         Ok(Self {
-            logger: provider.logger(SCOPE),
+            inner: Arc::new(Inner {
+                logger: provider.logger(SCOPE),
+            }),
         })
     }
 
     /// Emits the identity event, which records that this process started.
     pub fn emit_identity_event(&self) {
-        self.emit(IDENTITY_EVENT, []);
+        self.inner.emit(IDENTITY_EVENT, []);
     }
+}
 
-    /// Emits the shutdown event, which records that this process is stopping gracefully.
-    pub fn emit_shutdown_event(&self) {
-        self.emit(SHUTDOWN_EVENT, []);
-    }
-
+impl Inner {
     fn emit(
         &self,
         event_name: &'static str,
@@ -134,5 +140,12 @@ impl UsageReporter {
         record.add_attributes(attributes);
 
         self.logger.emit(record);
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        self.emit(SHUTDOWN_EVENT, []);
+        // `logger` drops next, and its provider sends the event with the rest of the queue.
     }
 }
