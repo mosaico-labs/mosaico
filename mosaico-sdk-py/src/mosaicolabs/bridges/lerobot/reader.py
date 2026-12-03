@@ -33,7 +33,7 @@ size accepted by the server.
 import io
 from itertools import dropwhile, takewhile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple, Type
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Type, Union
 
 import av
 import pyarrow as pa
@@ -246,11 +246,11 @@ class VideoDecoder:
     Args:
         from_ts (float): The time of the first frame of the episode in the video file, in seconds.
         to_ts (float): The time of the end of the episode in the video file, in seconds.
-        video_path (str | Path): The path of the video file (see
+        video_path (Union[str, Path]): The path of the video file (see
             `LeRobotDatasetMeta.get_video_file`).
     """
 
-    def __init__(self, from_ts: float, to_ts: float, video_path: str | Path):
+    def __init__(self, from_ts: float, to_ts: float, video_path: Union[str, Path]):
         self.from_ts = from_ts
         self.to_ts = to_ts
         self.video_path = video_path

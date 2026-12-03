@@ -218,7 +218,7 @@ def test_episode_from_row():
         "observation.state": {"mean": [0.5, 1.5], "count": [10]},
         "action": {"max": [1.0, 2.0]},
     }
-    assert episode.videos == {
+    assert episode.videos_metadata == {
         "observation.images.side": LeRobotEpisodeVideo(
             chunk_index=0, file_index=4, from_timestamp=2.0, to_timestamp=3.0
         )
@@ -278,10 +278,10 @@ def test_episode_drop_features_removes_their_stats_and_videos():
     dropped = episode.drop_features(["action", "observation.images.side", "unknown"])
 
     assert set(dropped.stats) == {"observation.state"}
-    assert dropped.videos == {}
+    assert dropped.videos_metadata == {}
     # The episode itself is left unchanged
     assert set(episode.stats) == {"observation.state", "action"}
-    assert set(episode.videos) == {"observation.images.side"}
+    assert set(episode.videos_metadata) == {"observation.images.side"}
 
 
 # --- LeRobotInfo ---
@@ -424,7 +424,7 @@ def test_get_video_file(lerobot_dataset_factory):
     assert all(path.is_file() for path in paths)
     assert (
         meta.get_episode_video(0, VIDEO_COLUMN_NAME)
-        == meta.episodes_map[0].videos[VIDEO_COLUMN_NAME]
+        == meta.episodes_map[0].videos_metadata[VIDEO_COLUMN_NAME]
     )
 
     with pytest.raises(ValueError, match="is not defined"):
@@ -434,7 +434,9 @@ def test_get_video_file(lerobot_dataset_factory):
     with pytest.raises(ValueError, match="is not a video feature"):
         meta.get_video_file(0, ACTION_COLUMN_NAME)
 
-    no_video = replace(meta, episodes_map={0: replace(meta.episodes_map[0], videos={})})
+    no_video = replace(
+        meta, episodes_map={0: replace(meta.episodes_map[0], videos_metadata={})}
+    )
     with pytest.raises(ValueError, match="has no video"):
         no_video.get_video_file(0, VIDEO_COLUMN_NAME)
 

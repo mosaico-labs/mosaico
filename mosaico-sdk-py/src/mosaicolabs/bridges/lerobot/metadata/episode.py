@@ -3,7 +3,7 @@ The episodes of a LeRobot dataset: the rows of the `meta/episodes/chunk-XXX/file
 files.
 """
 
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, ClassVar, Dict, List, Optional
 
 _STATS_COLUMN_PREFIX = "stats/"
@@ -33,12 +33,15 @@ class LeRobotEpisodeVideo:
     """The time of the end of the episode in the video file, in seconds."""
 
     @classmethod
-    def from_dict(cls, key: str, video: Dict[str, Any]) -> "LeRobotEpisodeVideo":
+    def from_dict(
+        cls, feature_key: str, video: Dict[str, Any]
+    ) -> "LeRobotEpisodeVideo":
         """
-        Creates a `LeRobotEpisodeVideo` from the `videos/<key>/<field>` columns of an episode row.
+        Creates a `LeRobotEpisodeVideo` from the `videos/<feature_key>/<field>` columns of an
+        episode row.
 
         Args:
-            key (str): The video feature (e.g. `observation.images.front`).
+            feature_key (str): The video feature (e.g. `observation.images.front`).
             video (Dict[str, Any]): Its columns, keyed by field (`chunk_index`, `file_index`,
                 `from_timestamp`, `to_timestamp`).
 
@@ -48,13 +51,11 @@ class LeRobotEpisodeVideo:
         Raises:
             ValueError: If a field is missing.
         """
-        missing = [
-            name
-            for name in ("chunk_index", "file_index", "from_timestamp", "to_timestamp")
-            if name not in video
-        ]
+        missing = [f.name for f in fields(cls) if f.name not in video]
         if missing:
-            raise ValueError(f"Video '{key}' has no {missing} in 'meta/episodes'.")
+            raise ValueError(
+                f"Video '{feature_key}' has no {missing} in 'meta/episodes'."
+            )
 
         return cls(
             chunk_index=video["chunk_index"],
@@ -107,7 +108,7 @@ class LeRobotEpisode:
     not known yet: they are then computed from the data file.
     """
 
-    videos: Dict[str, LeRobotEpisodeVideo] = field(default_factory=dict)
+    videos_metadata: Dict[str, LeRobotEpisodeVideo] = field(default_factory=dict)
     """
     The location of the episode in the video file of each video feature (the
     `videos/<feature>/<field>` columns), keyed by feature. Empty if the dataset has no video.
@@ -149,10 +150,10 @@ class LeRobotEpisode:
                 f"Available columns: {sorted(row)}"
             )
 
-        fields: Dict[str, Any] = {
+        values: Dict[str, Any] = {
             attr: row[col] for col, attr in cls._REQUIRED_COLUMNS.items()
         }
-        fields.update(
+        values.update(
             {
                 attr: row[col]
                 for col, attr in cls._OPTIONAL_COLUMNS.items()
@@ -168,16 +169,16 @@ class LeRobotEpisode:
                 feature, _, stat = col[len(_STATS_COLUMN_PREFIX) :].rpartition("/")
                 stats.setdefault(feature, {})[stat] = value
             elif col.startswith(_VIDEOS_COLUMN_PREFIX):
-                feature, _, name = col[len(_VIDEOS_COLUMN_PREFIX) :].rpartition("/")
-                videos.setdefault(feature, {})[name] = value
+                feature_key, _, name = col[len(_VIDEOS_COLUMN_PREFIX) :].rpartition("/")
+                videos.setdefault(feature_key, {})[name] = value
 
         return cls(
             stats=stats,
-            videos={
-                feature: LeRobotEpisodeVideo.from_dict(feature, video)
-                for feature, video in videos.items()
+            videos_metadata={
+                feature_key: LeRobotEpisodeVideo.from_dict(feature_key, video)
+                for feature_key, video in videos.items()
             },
-            **fields,
+            **values,
         )
 
     def to_row(self) -> Dict[str, Any]:
@@ -202,7 +203,7 @@ class LeRobotEpisode:
         for feature_key, feature_stats in self.stats.items():
             for stat, value in feature_stats.items():
                 row[f"{_STATS_COLUMN_PREFIX}{feature_key}/{stat}"] = value
-        for feature_key, video in self.videos.items():
+        for feature_key, video in self.videos_metadata.items():
             for name, value in asdict(video).items():
                 row[f"{_VIDEOS_COLUMN_PREFIX}{feature_key}/{name}"] = value
         return row
@@ -223,7 +224,9 @@ class LeRobotEpisode:
             stats={
                 key: value for key, value in self.stats.items() if key not in to_drop
             },
-            videos={
-                key: value for key, value in self.videos.items() if key not in to_drop
+            videos_metadata={
+                key: value
+                for key, value in self.videos_metadata.items()
+                if key not in to_drop
             },
         )

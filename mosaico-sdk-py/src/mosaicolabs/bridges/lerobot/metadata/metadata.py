@@ -180,7 +180,7 @@ class LeRobotDatasetMeta:
                 f"Feature '{feature_key}' is not a video feature: its dtype is '{found_feature.dtype}'"
             )
 
-        video = episode.videos.get(feature_key)
+        video = episode.videos_metadata.get(feature_key)
         if video is None:
             raise ValueError(
                 f"Episode {episode_index} has no video of '{feature_key}' in '{_META_DIR}/{_EPISODES_DIR}'"
@@ -205,9 +205,12 @@ class LeRobotDatasetMeta:
         Raises:
             ValueError: If `get_episode_video` fails, or the dataset has no `video_path` template.
         """
-        video = self.get_episode_video(episode_index, feature_key)
+        video_metadata = self.get_episode_video(episode_index, feature_key)
         return self.info.get_path_to_video(
-            self.root, feature_key, video.chunk_index, video.file_index
+            self.root,
+            feature_key,
+            video_metadata.chunk_index,
+            video_metadata.file_index,
         )
 
     def read_schema(self) -> pa.Schema:
