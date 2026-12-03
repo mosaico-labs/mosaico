@@ -37,3 +37,6 @@ url = { workspace = true }
 
 [dev-dependencies]
 mosaicod-config = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

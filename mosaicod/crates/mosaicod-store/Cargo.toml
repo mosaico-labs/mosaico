@@ -28,3 +28,5 @@ bytes = { workspace = true }
 jiff = { workspace = true }
 tokio = { workspace = true }
 
+[lints]
+workspace = true
