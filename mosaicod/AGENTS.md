@@ -15,6 +15,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 ```
 
 - Format with `cargo +nightly fmt`. `rustfmt.toml` uses `group_imports = "StdExternalCrate"`, which stable rustfmt ignores.
+- CI also runs [Hawk](https://github.com/astral-sh/hawk) (`cargo hawk check`) and reports public items that are unused or more visible than the workspace needs. The report is informational: it never fails the build, and you don't need to run it before opening a PR. To run it locally, install the Hawk release and the Rust toolchain pinned in the `visibility` job of `.github/workflows/mosaicod-ci.yml`, because each Hawk release works with only one toolchain.
 - The `cargo lint` alias (`.cargo/config.toml`) is a subset of the CI checks, not a replacement.
 - `cargo doc` fails on any rustdoc warning, private items included, so intra-doc links must resolve.
 - `cargo test` needs Postgres and `DATABASE_URL`: the `#[sqlx::test]` tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.

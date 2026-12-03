@@ -44,6 +44,48 @@ jobs:
           cargo clippy -p mosaicod-build --all-targets -- -D warnings -W clippy::pedantic
           RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 
+  # Reports public items that are unused or more visible than the workspace needs.
+  # The job is informational: it never fails the workflow, not even when Hawk cannot run.
+  visibility:
+    name: "Visibility report"
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      # A Hawk release runs only with the exact Rust toolchain it was built against,
+      # so the version, the archive checksum and the toolchain change together.
+      HAWK_VERSION: "0.1.18"
+      HAWK_SHA256: "84e2b65a8571d0aaa84fe1fea154abdbf88effff64e59a890abfb1d554ad78a1"
+      HAWK_TOOLCHAIN: "1.100.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.HAWK_TOOLCHAIN }}
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "mosaicod -> target"
+
+      - name: Install Hawk
+        run: |
+          archive=cargo-hawk-x86_64-unknown-linux-gnu.tar.gz
+          curl --proto '=https' --tlsv1.2 -LsSf -o "$archive" \
+            "https://github.com/astral-sh/hawk/releases/download/${HAWK_VERSION}/${archive}"
+          echo "${HAWK_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" --strip-components=1 -C "$HOME/.cargo/bin" \
+            --wildcards '*/cargo-hawk' '*/cargo-hawk-driver' '*/cargo-hawk-rustdoc'
+
+      - name: Hawk
+        working-directory: mosaicod
+        run: |
+          # Without pipefail, tee would hide a failed Hawk run.
+          set -o pipefail
+          log="$RUNNER_TEMP/hawk.log"
+          cargo "+${HAWK_TOOLCHAIN}" hawk check 2>&1 | tee "$log"
+          { echo '```'; grep -E '^(hawk:|  hawk::)' "$log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
   unit-tests:
     name: "Backend: unit tests"
     needs: [static-analysis]
