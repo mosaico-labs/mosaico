@@ -73,8 +73,8 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - Declare every dependency in `[workspace.dependencies]` with `default-features = false`, then use `{ workspace = true }` in the crate and enable features there.
 - A new crate sets `publish.workspace = true`, otherwise `cargo deny` rejects its path dependencies without a version.
 - A dependency's license must be in the `allow` list of `deny.toml`.
-- `-Wunused-crate-dependencies` is on and clippy runs with `-D warnings`, so an unused dependency fails CI. Remove it from the crate's `Cargo.toml`.
-- Integration test files in `tests/tests/` need `#![allow(unused_crate_dependencies)]` at the top, like the existing ones.
+- Every crate sets `[lints] workspace = true`, so Cargo's `unused_dependencies` lint (set to `deny` in the workspace) fails the build on an unused dependency with stable Rust, as in CI. Remove it, or move it to `[dev-dependencies]` if only tests use it.
+- rustc's `-Wunused-crate-dependencies` (`.cargo/config.toml`) is also on and checks each target on its own: the integration tests in `tests/tests/` share one test target, whose `main.rs` starts with `#![allow(unused_crate_dependencies)]`.
 
 ## Tests
 

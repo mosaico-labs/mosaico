@@ -2818,17 +2818,6 @@ dependencies = [
 [[package]]
 name = "mosaicod-grpc-broker"
 version = "0.10.0"
-dependencies = [
- "http",
- "mosaicod-core",
- "mosaicod-db",
- "mosaicod-facade",
- "mosaicod-grpc-common",
- "tokio",
- "tonic",
- "tower",
- "tracing",
-]
 
 [[package]]
 name = "mosaicod-grpc-common"

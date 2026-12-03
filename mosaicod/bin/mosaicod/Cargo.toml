@@ -22,3 +22,6 @@ mosaicod-core = { workspace = true }
 clap = { workspace = true }
 
 mimalloc = { workspace = true }
+
+[lints]
+workspace = true

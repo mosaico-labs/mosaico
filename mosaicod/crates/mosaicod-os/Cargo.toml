@@ -13,3 +13,6 @@ name = "mosaicod_os"
 [dependencies]
 hostname = { workspace = true }
 tracing = { workspace = true }
+
+[lints]
+workspace = true
