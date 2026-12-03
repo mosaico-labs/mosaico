@@ -715,7 +715,10 @@ class LeRobotReader:
         frames = self._video_decoder(episode_index, video_column_name)
 
         msco_topic_name = self.get_msco_topic_name(video_column_name)
-        assert msco_topic_name is not None
+        if msco_topic_name is None:
+            raise ValueError(
+                f"Video column {video_column_name} is not an accepted camera column."
+            )
 
         # The images come from the video, their timestamps from the data file, as LeRobot
         # reads them (the clock of every topic): one small column, read up front
@@ -739,7 +742,7 @@ class LeRobotReader:
                     "maximum allowed batch size."
                 )
 
-            if buffer and buffer_size + row_size > self._max_batch_size_bytes:
+            if buffer_size + row_size > self._max_batch_size_bytes:
                 yield _to_lerobot_batch(
                     msco_topic_name,
                     [video_column_name],
