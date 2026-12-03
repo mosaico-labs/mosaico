@@ -9,6 +9,8 @@ use mosaicod_grpc_flight as grpc_flight;
 use mosaicod_hook as hook;
 use mosaicod_instance_registry::InstanceHeartbeat;
 use mosaicod_store as store;
+#[cfg(feature = "usage-reporting")]
+use mosaicod_usage as usage;
 use tokio::sync::watch;
 use tonic::transport::Server as TonicServer;
 use tracing::{debug, error, info, warn};
@@ -51,6 +53,10 @@ pub struct Options {
 
     /// Enable gzip encoding in gRPC.
     gzip: bool,
+
+    /// Where the server sends usage events, when usage reporting is on.
+    #[cfg(feature = "usage-reporting")]
+    usage: Option<usage::UsageReporter>,
 }
 
 impl Options {
@@ -61,6 +67,8 @@ impl Options {
             tls: None,
             enable_api_key_management: false,
             gzip: false,
+            #[cfg(feature = "usage-reporting")]
+            usage: None,
         }
     }
 
@@ -77,6 +85,12 @@ impl Options {
     /// Enable API key management.
     pub fn enable_api_key_management(&mut self) {
         self.enable_api_key_management = true;
+    }
+
+    /// Sends usage events through `reporter`.
+    #[cfg(feature = "usage-reporting")]
+    pub fn usage_reporting(&mut self, reporter: usage::UsageReporter) {
+        self.usage = Some(reporter);
     }
 }
 
