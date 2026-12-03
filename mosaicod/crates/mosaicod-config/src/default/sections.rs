@@ -13,7 +13,6 @@ use std::net::IpAddr;
 use std::num::NonZero;
 
 use mosaicod_log as log;
-
 use serde::Deserialize;
 use url::Url;
 
