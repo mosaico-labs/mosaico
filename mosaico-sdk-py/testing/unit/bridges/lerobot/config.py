@@ -462,3 +462,24 @@ def lengthen_first_episode(root: Path) -> None:
         ),
         path,
     )
+
+
+def shift_video(root: Path, episode_index: int, from_shift: int, to_shift: int) -> None:
+    """Shifts the `from_timestamp` and `to_timestamp` of the video of an episode in
+    `meta/episodes` by a number of frames, so that its frames differ from its rows."""
+    path = root / EPISODES_PATH.format(
+        chunk_index=0, file_index=episode_index // EPISODES_PER_FILE
+    )
+    table = pq.read_table(path)
+    row = table.column("episode_index").to_pylist().index(episode_index)
+    for field, shift in (("from_timestamp", from_shift), ("to_timestamp", to_shift)):
+        name = f"videos/{VIDEO_COLUMN_NAME}/{field}"
+        index = table.schema.get_field_index(name)
+        values = table.column(name).to_pylist()
+        values[row] += shift / FPS
+        table = table.set_column(
+            index,
+            table.schema.field(index),
+            pa.array(values, table.schema.field(index).type),
+        )
+    pq.write_table(table, path)

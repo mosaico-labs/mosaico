@@ -12,7 +12,7 @@ from mosaicolabs.bridges.lerobot.validation import (
     validate_episode,
 )
 
-from .config import DATA_PATH, lengthen_first_episode
+from .config import DATA_PATH, VIDEO_COLUMN_NAME, lengthen_first_episode, shift_video
 
 FPS = 30
 
@@ -94,10 +94,33 @@ def test_validate_episode_finds_an_unreadable_episode(lerobot_dataset_factory):
     assert issue.startswith("unreadable: Episode 0 has")
 
 
+def test_validate_episode_finds_no_issue_in_a_valid_video(lerobot_dataset_factory):
+    reader = _reader(lerobot_dataset_factory(with_video=True))
+
+    assert all(validate_episode(reader, i) == [] for i in reader.episode_indexes)
+
+
+@pytest.mark.parametrize(
+    ("from_shift", "to_shift", "frames"),
+    [(0, -1, 6), (-1, 0, 8)],  # episode 1 has 7 rows, mid-file
+)
+def test_validate_episode_finds_video_frames_differing_from_the_rows(
+    lerobot_dataset_factory, from_shift, to_shift, frames
+):
+    root = lerobot_dataset_factory(with_video=True)
+    shift_video(root, 1, from_shift, to_shift)
+
+    assert validate_episode(_reader(root), 1) == [
+        f"'{VIDEO_COLUMN_NAME}' has {frames} video frames for 7 rows"
+    ]
+
+
 class _BatchReader:
     """Yields the given timestamps as separate batches."""
 
     _meta = SimpleNamespace(fps=FPS)
+
+    _video_column_names = ()
 
     def __init__(self, *parts):
         self._parts = parts

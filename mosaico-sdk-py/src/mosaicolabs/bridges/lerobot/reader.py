@@ -43,7 +43,7 @@ from ..helpers import _dotted_name_to_topic_name, _fit_batch
 from .helpers import _to_timestamp_ns
 from .lerobot_batch import LeRobotBatch
 from .metadata import LeRobotDatasetMeta
-from .metadata.feature import _TIMESTAMP_COLUMN_NAME
+from .metadata.feature import _DEFAULT_TOLERANCE_S, _TIMESTAMP_COLUMN_NAME
 
 DEFAULT_BATCH_SIZE = 131_072
 """The default maximum number of rows of a batch (the `pyarrow` default)."""
@@ -252,7 +252,7 @@ class VideoDecoder:
 
     def __iter__(self) -> Iterator[Tuple[bytes, str]]:
         """Yields each frame as `(encoded bytes, format)`, e.g. `(b"...", "png")`."""
-        eps = 1e-4
+        eps = _DEFAULT_TOLERANCE_S
         with av.open(str(self.video_path)) as container:
             av_time_start = int(self.from_ts * av.time_base)
             container.seek(av_time_start)  # microseconds, backward to a keyframe
@@ -264,6 +264,27 @@ class VideoDecoder:
                 buffer = io.BytesIO()
                 frame.to_image().save(buffer, format=_VIDEO_FRAME_FORMAT)
                 yield buffer.getvalue(), _VIDEO_FRAME_FORMAT
+
+    def count_frames(self) -> int:
+        """Counts the frames yielded by `__iter__` from the packets of the file, without decoding."""
+        eps = _DEFAULT_TOLERANCE_S
+        count = 0
+        with av.open(str(self.video_path)) as container:
+            av_time_start = int(self.from_ts * av.time_base)
+            container.seek(av_time_start)
+            for packet in container.demux(video=0):
+                if packet.pts is None or packet.dts is None:  # the flush packet
+                    continue
+                # Decode order: dts <= pts, so no frame of the episode is after this one
+                if packet.dts * packet.time_base >= self.to_ts - eps:
+                    break
+                if (
+                    self.from_ts - eps
+                    <= packet.pts * packet.time_base
+                    < self.to_ts - eps
+                ):
+                    count += 1
+        return count
 
 
 class LeRobotReader:
@@ -676,8 +697,7 @@ class LeRobotReader:
         Raises:
             ValueError: If `video_column_name` is not a selected video column, the episode is not
                 defined in `meta/episodes` or has no video of `video_column_name`, its number of
-                rows in the data files differs from its `length` or from its number of frames in
-                the video file (the error of `zip(..., strict=True)`), or a single row exceeds
+                rows in the data files differs from its `length`, or a single row exceeds
                 `max_batch_size_bytes`.
         """
         if video_column_name not in self._video_column_names:
@@ -686,9 +706,7 @@ class LeRobotReader:
                 f"columns. Available video column names are: {self._video_column_names}"
             )
 
-        video = self._meta.get_episode_video(episode_index, video_column_name)
-        path = self._meta.get_video_file(episode_index, video_column_name)
-        frames = VideoDecoder(video.from_timestamp, video.to_timestamp, path)
+        frames = self._video_decoder(episode_index, video_column_name)
 
         msco_topic_name = self.get_msco_topic_name(video_column_name)
         assert msco_topic_name is not None
@@ -703,8 +721,8 @@ class LeRobotReader:
 
         buffer: List[pa.RecordBatch] = []
         buffer_size = 0
-        # strict: the video and the data file must hold the same number of frames
-        for ts, (data, fmt) in zip(timestamps, frames, strict=True):
+        # A frame count that differs from the rows is caught by `validate_episode`
+        for ts, (data, fmt) in zip(timestamps, frames):
             row_rb = Message(
                 timestamp_ns=ts, data=CompressedImage(data=data, format=fmt)
             )._to_pa_record_batch()
@@ -734,6 +752,14 @@ class LeRobotReader:
                 pa.concat_batches(buffer),
                 self.image_ontology,
             )
+
+    def _video_decoder(
+        self, episode_index: int, video_column_name: str
+    ) -> VideoDecoder:
+        """The decoder of the frames of a video column in an episode, in its video file."""
+        video = self._meta.get_episode_video(episode_index, video_column_name)
+        path = self._meta.get_video_file(episode_index, video_column_name)
+        return VideoDecoder(video.from_timestamp, video.to_timestamp, path)
 
     def iter_image_batches(self, episode_index: int) -> Iterator[LeRobotBatch]:
         """
