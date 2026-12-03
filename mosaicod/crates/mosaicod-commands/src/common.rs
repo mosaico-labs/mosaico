@@ -7,6 +7,7 @@ use mosaicod_config::{self as config, default};
 use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_db as db;
 use mosaicod_store as store;
+#[cfg(feature = "usage-reporting")]
 use mosaicod_usage as usage;
 
 /// Stores startup time.
@@ -90,6 +91,7 @@ pub fn check_store_connectivity(
 /// Usage reporting never stops a command from starting: when it can't start, the command
 /// runs without it. Keep the returned reporter until the command ends, and drop it before
 /// `rt`: dropping it waits for what is still queued to be sent on `rt`.
+#[cfg(feature = "usage-reporting")]
 pub fn init_usage_reporting(
     rt: &tokio::runtime::Runtime,
     db: &db::Database,

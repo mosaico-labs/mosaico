@@ -183,6 +183,14 @@ cargo sqlx migrate run
 cargo build --release --bin mosaicod
 ```
 
+### Build Without Usage Reporting
+
+Usage reporting is compiled in by default and can be turned off at runtime with [`MOSAICOD_USAGE_REPORTING_ENABLED`](env.md#mosaicod-usage-reporting-enabled). To leave it out of the binary entirely, which also makes the binary smaller, build without the default features:
+
+```bash
+SQLX_OFFLINE=true cargo build --release -p mosaicod --no-default-features
+```
+
 ## Configuration
 
 The server supports S3-compatible object storage by default but can be configured for local storage via command line options.

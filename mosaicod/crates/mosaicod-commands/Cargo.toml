@@ -6,6 +6,9 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+usage-reporting = ["dep:mosaicod-usage"]
+
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
@@ -16,7 +19,7 @@ mosaicod-grpc = { workspace = true }
 mosaicod-os = { workspace = true }
 mosaicod-query = { workspace = true }
 mosaicod-task = { workspace = true }
-mosaicod-usage = { workspace = true }
+mosaicod-usage = { workspace = true, optional = true }
 
 clap = { workspace = true }
 tokio-util = { workspace = true }
