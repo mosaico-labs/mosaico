@@ -63,7 +63,7 @@ def _check_topics(sequence: SequenceHandler, info: LeRobotInfo) -> None:
     """
     Checks that a sequence has the topics the data of its episode is rebuilt from (see
     `LeRobotWriter`): the timeseries topic, and a topic per image feature. The video features
-    are not ingested.
+    are not exported yet.
 
     Args:
         sequence (SequenceHandler): The sequence of the episode.

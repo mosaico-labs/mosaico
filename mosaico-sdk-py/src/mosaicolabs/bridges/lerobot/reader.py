@@ -1,7 +1,8 @@
 """
 LeRobot dataset reader.
 
-This module reads the `data/` folder of a LeRobot v3.0 dataset with `pyarrow`, one episode at a time.
+This module reads the `data/` folder of a LeRobot v3.0 dataset with `pyarrow`, and its `videos/`
+folder with `av`, one episode at a time.
 
 The data parquet file holding an episode is found from its `meta/episodes` row (see
 `LeRobotDatasetMeta.get_parquet_file`). Each file can hold several episodes, stored
@@ -20,6 +21,10 @@ field `state` of the struct `observation`).
 Each image column (an image embedded in the data files, as a struct of the image file content
 `bytes` and its file name `path`) is converted into the fields of the `CompressedImage` ontology,
 without copying nor decoding the images.
+
+Each video column (a camera stored in the `.mp4` files under `videos/`) is decoded between the
+`from_timestamp` and `to_timestamp` of the episode, and each frame is pushed as a `png`
+`CompressedImage` (see `VideoDecoder`).
 
 The batches are cut and merged so that each one is as large as possible within the maximum batch
 size accepted by the server.
@@ -289,7 +294,8 @@ class VideoDecoder:
 
 class LeRobotReader:
     """
-    Reads the data parquet files of a LeRobot v3.0 dataset, one episode at a time.
+    Reads the data parquet files and the video files of a LeRobot v3.0 dataset, one episode at a
+    time.
 
     Example:
         ```python
@@ -314,9 +320,9 @@ class LeRobotReader:
             max_batch_size_bytes (int): The maximum size of the batches sent to the server
                 (see `MosaicoClient.max_batch_size_bytes`).
             meta (Optional[LeRobotDatasetMeta]): The dataset metadata, loaded from `root`.
-            column_names (Optional[List[str]]): The image and timeseries columns to read (e.g.
-                `observation.images.front`, `observation.state`). Every column is read if `None`,
-                none if empty.
+            column_names (Optional[List[str]]): The image, video and timeseries columns to read
+                (e.g. `observation.images.front`, `observation.state`). Every column is read if
+                `None`, none if empty.
 
         Raises:
             FileNotFoundError: If the data file of the first episode, holding the schema of the
