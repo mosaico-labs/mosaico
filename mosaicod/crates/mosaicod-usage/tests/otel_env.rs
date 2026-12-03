@@ -33,11 +33,16 @@ fn otel_variables_never_reach_the_usage_endpoint() {
     // The runtime and the endpoint start only now, so that none of their threads runs while
     // the environment changes. Reaching the endpoint at all shows the endpoint variables
     // were ignored.
-    let body = common::report_identity(Some(types::Uuid::new()), 1, |when| {
-        when.header("content-type", "application/x-protobuf")
-            .header_missing("x-vendor-key")
-            .header_missing("x-vendor-logs-key")
-    });
+    let body = common::report(
+        Some(types::Uuid::new()),
+        1,
+        |when| {
+            when.header("content-type", "application/x-protobuf")
+                .header_missing("x-vendor-key")
+                .header_missing("x-vendor-logs-key")
+        },
+        |_, reporter| reporter.emit_identity_event(),
+    );
 
     let resource = common::strings(&body.resource_logs[0].resource.as_ref().unwrap().attributes);
     assert_eq!(resource["service.name"], "mosaicod");

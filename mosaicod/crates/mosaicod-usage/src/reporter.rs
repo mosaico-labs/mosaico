@@ -24,6 +24,9 @@ const SCOPE: &str = "mosaicod.usage";
 /// Event name of the record sent once at startup.
 const IDENTITY_EVENT: &str = "mosaicod.identity";
 
+/// Event name of the record sent once when the process stops gracefully.
+const SHUTDOWN_EVENT: &str = "mosaicod.shutdown";
+
 /// The installation ID sent when the real one couldn't be read: the nil UUID, so the
 /// attribute is still a valid UUID.
 const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
@@ -112,6 +115,11 @@ impl UsageReporter {
     /// Emits the identity event, which records that this process started.
     pub fn emit_identity_event(&self) {
         self.emit(IDENTITY_EVENT, []);
+    }
+
+    /// Emits the shutdown event, which records that this process is stopping gracefully.
+    pub fn emit_shutdown_event(&self) {
+        self.emit(SHUTDOWN_EVENT, []);
     }
 
     fn emit(
