@@ -1,12 +1,7 @@
-use std::sync::Arc;
-
 use clap::Subcommand;
 use colored::Colorize;
-use mosaicod_config::default;
-use mosaicod_core::{self as core, error::PublicResult as Result, types};
-use mosaicod_db as db;
+use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_facade as facade;
-use mosaicod_query as query;
 
 use crate::{Context, Execute, common};
 
@@ -41,29 +36,7 @@ impl Execute for Hook {
 
 fn hook(cmd: Hook) -> Result<()> {
     let rt = common::init_runtime()?;
-    let store = common::init_store()?;
-
-    let params = default::params();
-
-    let ts_gw = Arc::new(query::TimeseriesEngine::try_new(store.clone(), 0)?);
-
-    let db = common::init_db(
-        &rt,
-        &db::Config {
-            db_url: params.db_url.value.parse().map_err(|_| {
-                core::Error::invalid_configuration(
-                    params.db_url.env.clone(),
-                    "unable to parse".to_string(),
-                )
-            })?,
-            user: params.db_user.value.clone(),
-            password: params.db_password.value.clone(),
-            // Here we are using only one connection since it's a CLI command
-            max_connections: 1,
-        },
-    )?;
-
-    let context = facade::Context::new(store, db, ts_gw);
+    let context = common::init_cli_context(&rt)?;
 
     rt.block_on(async {
         match cmd {

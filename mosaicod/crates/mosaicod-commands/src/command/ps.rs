@@ -1,6 +1,5 @@
 use clap::Args;
-use mosaicod_config::default;
-use mosaicod_core::{self as core, error::PublicResult as Result};
+use mosaicod_core::error::PublicResult as Result;
 use mosaicod_db as db;
 
 use crate::{Context, Execute, common, print};
@@ -27,23 +26,7 @@ impl Execute for Ps {
 /// summarizes the cleanup routine's current status.
 fn ps(args: Ps) -> Result<()> {
     let rt = common::init_runtime()?;
-
-    let params = default::params();
-
-    let db_config = db::Config {
-        db_url: params.db_url.value.parse().map_err(|_| {
-            core::Error::invalid_configuration(
-                params.db_url.env.clone(),
-                "unable to parse".to_owned(),
-            )
-        })?,
-        user: params.db_user.value.clone(),
-        password: params.db_password.value.clone(),
-        // Here we are using only one connection since it's a CLI command
-        max_connections: 1,
-    };
-
-    let db = common::init_db(&rt, &db_config)?;
+    let db = common::init_db(&rt, &common::cli_db_config()?)?;
 
     let res: Result<()> = rt.block_on(async {
         let mut cx = db.connection();
