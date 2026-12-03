@@ -12,7 +12,8 @@
 use std::net::IpAddr;
 use std::num::NonZero;
 
-use mosaicod_logging::{LogFormat, LogLevel};
+use mosaicod_log as log;
+
 use serde::Deserialize;
 
 /// The sections of `config.toml` read by [`super::DefaultConfig`].
@@ -116,9 +117,9 @@ pub struct CleanupConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct LoggingConfig {
     #[serde(deserialize_with = "deserialize_from_str")]
-    pub level: Option<LogLevel>,
+    pub level: Option<log::Level>,
     #[serde(deserialize_with = "deserialize_from_str")]
-    pub format: Option<LogFormat>,
+    pub format: Option<log::Format>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
@@ -128,8 +129,8 @@ pub struct UsageReportingConfig {
 }
 
 /// Deserializes a TOML string into any `T: FromStr`, via an intermediate `String` —
-/// used for `LogLevel`/`LogFormat`, which live in `mosaicod-logging` and
-/// so can't implement `Deserialize` themselves without `mosaicod-logging` taking on a
+/// used for `LogLevel`/`LogFormat`, which live in `mosaicod-log` and
+/// so can't implement `Deserialize` themselves without `mosaicod-log` taking on a
 /// `serde` dependency.
 /// Only called when the field is actually present — `#[serde(default)]` on the
 /// struct handles the "absent" case before this ever runs.
@@ -260,8 +261,8 @@ mod tests {
             Some("postgresql://localhost:5432/mosaico".to_owned())
         );
         assert_eq!(cfg.database.max_connections, NonZero::new(25));
-        assert_eq!(cfg.logging.level, Some(LogLevel::Debug));
-        assert_eq!(cfg.logging.format, Some(LogFormat::Json));
+        assert_eq!(cfg.logging.level, Some(log::Level::Debug));
+        assert_eq!(cfg.logging.format, Some(log::Format::Json));
         assert_eq!(cfg.usage_reporting.enabled, Some(false));
     }
 

@@ -278,7 +278,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
     use std::num::NonZero;
 
-    use mosaicod_logging::{LogFormat, LogLevel};
+    use mosaicod_log as log;
 
     use super::*;
 
@@ -385,8 +385,8 @@ mod tests {
                 retention_duration: Some(3600),
             },
             logging: LoggingConfig {
-                level: Some(LogLevel::Debug),
-                format: Some(LogFormat::Json),
+                level: Some(log::Level::Debug),
+                format: Some(log::Format::Json),
             },
             usage_reporting: UsageReportingConfig {
                 enabled: Some(false),
@@ -444,8 +444,8 @@ mod tests {
         assert_eq!(p.cleanup_time_interval.value, 120);
         assert_eq!(p.cleanup_retention_duration.value, 3600);
 
-        assert_eq!(p.log_level.value, LogLevel::Debug);
-        assert_eq!(p.log_format.value, LogFormat::Json);
+        assert_eq!(p.log_level.value, log::Level::Debug);
+        assert_eq!(p.log_format.value, log::Format::Json);
 
         assert!(!p.usage_reporting_enabled.value);
     }
