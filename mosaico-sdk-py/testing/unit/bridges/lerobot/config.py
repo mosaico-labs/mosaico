@@ -253,12 +253,13 @@ def _write_json(content: Dict[str, Any], path: Path) -> None:
 
 VIDEO_OPTIONS = {
     "g": "2",
-    "crf": "30",
+    "crf": "20",
     "preset": "12",
     "svtav1-params": "fast-decode=0",
 }
 """The encoder options of a video recorded with LeRobot (`lerobot/configs/video.py`): a keyframe
-every 2 frames, so that the episode 1, starting at frame 5, starts after a keyframe."""
+every 2 frames, so that the episode 1, starting at frame 5, starts after a keyframe.
+crf is lower than LeRobot's 30 so the small colour change between frames survives SVT-AV1 4.3."""
 
 
 def _write_video(indexes: Sequence[int], path: Path) -> None:

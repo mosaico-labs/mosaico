@@ -94,6 +94,25 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
         assert sorted(loader.topics) == sorted([*TOPIC_NAMES, VIDEO_TOPIC_NAME])
 
 
+@pytest.mark.parametrize(
+    "limits, expected",
+    [({}, (1000, 100)), ({"chunks_size": 7, "data_files_size_in_mb": 3}, (7, 3))],
+    ids=["defaults", "given"],
+)
+def test_loader_sets_the_limits_of_the_data_files(
+    mosaico_client, ingested_dataset, limits, expected
+):
+    """The `info` of the exported dataset holds the limits given to the loader, or LeRobot's
+    defaults, not those of the source dataset."""
+    names = [_sequence_name(0), _sequence_name(1)]
+
+    with MosaicoToLeRobotLoader(mosaico_client, names, **limits) as loader:
+        assert (
+            loader.info.chunks_size,
+            loader.info.data_files_size_in_mb,
+        ) == expected
+
+
 def test_loader_drops_the_sequences_that_cannot_be_exported(
     mosaico_client, ingested_dataset, inject_synthetic_sequence
 ):

@@ -48,7 +48,7 @@ Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, in epis
 
 #### Reading Back the Sequences (`MosaicoToLeRobotLoader`)
 
-**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info` and the episode `tasks`. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
+**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info` and the episode `tasks`. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset, with the `chunks_size` and `data_files_size_in_mb` given to the loader (LeRobot's defaults otherwise) in place of those of the source dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
 
 A sequence is **dropped** with a warning, and the export goes on without it, if:
 
@@ -189,7 +189,7 @@ On export, `LeRobotWriter` applies the same mapping in reverse. Each slice strea
 | Each image feature | Its own topic: `data` becomes the image bytes, and the path is rebuilt as LeRobot names embedded images, `frame-<frame index>.<format>` (e.g. `frame-000012.png`). A frame ingested with empty `data` is null. |
 | Every other feature | Its field in `/timeseries`, un-nested: the field `state` of the struct `observation` becomes `observation.state`. |
 
-The episodes are written to a single data file and their metadata to a single episodes file (chunk `0`, file `0`), at the paths given by the `data_path` template of the reference `info`.
+The episodes are written one after the other to the data files, at the paths given by the `data_path` template of the reference `info`. As in LeRobot, a new data file is started before an episode that would make the current one exceed `data_files_size_in_mb`, and a new chunk once a chunk holds `chunks_size` files. Both limits can be set in `LeRobotExtractorConfig` (LeRobot's defaults otherwise, 100 MB and 1000 files), and are written to `meta/info.json`. As in LeRobot, the size limit is approximate: the size of a data file is read while it is still being written, and the size of the next episode is estimated from the average size of the rows, so a data file can end up slightly larger than `data_files_size_in_mb`. An episode is never split across two data files. The metadata of the episodes are written to a single episodes file (chunk `0`, file `0`).
 
 #### Columns That Are Not Ingested
 
@@ -312,6 +312,8 @@ Errors are not a status: `run()` raises them.
 | `sequence_names` | required | The sequences to export, one episode each, in episode order. |
 | `dataset_name` | `"LeRobotDataset"` | Name of the dataset folder, created under `saving_path`. |
 | `overwrite` | `False` | Replace the dataset folder if it already exists. Only an empty folder or a LeRobot dataset is replaced. |
+| `chunks_size` | `1000` | Maximum number of data files of each `chunk-XXX` folder. |
+| `data_files_size_in_mb` | `100` | Size, in MB, beyond which a new data file is started (approximate, see [Rebuilding the Data Columns](#rebuilding-the-data-columns)). |
 
 #### Practical Example: Programmatic Usage
 
@@ -385,5 +387,5 @@ If any sequence is dropped, the command still exports every other sequence, then
 * **Feature shapes**: a non-image feature must be a scalar `(1,)`, a vector `(n,)` or an array of 2 to 5 dimensions; any other shape stops the dataset from being opened.
 * **Frame position**: `index`, `frame_index` and `episode_index` are not stored as data (see [Columns That Are Not Ingested](#columns-that-are-not-ingested)).
 * **Row size**: a single frame (e.g. one image) larger than the maximum batch size accepted by the server fails its episode.
-* **Export output**: every episode goes to a single data file and a single episodes file, and the original image file names are not kept (they are rebuilt as `frame-<frame index>.<format>`).
+* **Export output**: the metadata of every episode go to a single episodes file, and the original image file names are not kept (they are rebuilt as `frame-<frame index>.<format>`).
 * **Interrupted export**: a killed export leaves a hidden temporary folder next to the output folder (see [Core Workflow Execution](#core-workflow-execution-run_1)).

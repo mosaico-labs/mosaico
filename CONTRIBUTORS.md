@@ -37,4 +37,6 @@ list. Usernames are case-insensitive.
 - @nabeelbaghoor
 - @diorwave
 - @lorenzoTonetta
+- @EdoardoBambini
+- @harshitsin3566-gif
 

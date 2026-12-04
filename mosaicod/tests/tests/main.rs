@@ -10,6 +10,7 @@ mod cleanup;
 mod concurrent;
 mod do_get;
 mod do_put;
+mod health;
 mod hook;
 mod list_flights;
 mod ontology_query;

@@ -56,3 +56,27 @@ updates:
       - "javascript"
     commit-message:
       prefix: "chore(docs)"
+
+  - package-ecosystem: "docker"
+    directory: "/docker/dockerfiles"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "docker"
+      - "chore"
+    commit-message:
+      prefix: "chore(docker)"
+
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "/docker/devel"
+      - "/docker/testing"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "docker"
+      - "chore"
+    commit-message:
+      prefix: "chore(docker)"
