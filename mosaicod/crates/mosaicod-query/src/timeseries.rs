@@ -24,7 +24,7 @@ use datafusion::prelude::*;
 use datafusion::scalar::ScalarValue;
 use mosaicod_config::default;
 use mosaicod_core::{constants, types};
-use mosaicod_rw::ToParquetProperties;
+use mosaicod_rw::{ParquetFormatProperties, ToParquetProperties};
 use mosaicod_store as store;
 use tracing::trace;
 
@@ -75,9 +75,7 @@ impl TimeseriesEngine {
         batch_size: Option<usize>,
     ) -> Result<TimeseriesResult, Error> {
         // Use Parquet format strategy for listing options
-        let parquet_strategy = format
-            .to_parquet_properties()
-            .expect("TimeseriesGateway::read requires a Parquet-based format");
+        let parquet_strategy = format.to_parquet_properties();
         let listing_options = parquet_strategy.listing_options();
 
         let mut conf = SessionConfig::new()
