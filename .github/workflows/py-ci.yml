@@ -83,8 +83,10 @@ jobs:
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.examples --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_injector --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ulog --help
+          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ulog --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_sequence_extractor --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.mcap_sequence_extractor --help
+          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ulog_sequence_extractor --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ros --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ros --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaico inject mcap --help

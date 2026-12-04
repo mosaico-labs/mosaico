@@ -1,17 +1,25 @@
+from pathlib import Path
+
 import typer
+from typing_extensions import Annotated
 
 from mosaicolabs_cli.utils.bridge import (
     DryRunOpt,
+    EndTimestampOpt,
     InputFileArg,
     LogLevel,
     LogLevelOpt,
     MetadataOpt,
+    OverwriteOpt,
+    SequenceNameArg,
     SequenceNameOpt,
+    StartTimestampOpt,
     TopicMetadataOpt,
     TopicsOpt,
     connection_kwargs,
     parse_json_option,
     require_profile,
+    run_extractor,
     run_injector,
 )
 
@@ -48,3 +56,44 @@ def inject(
         **connection_kwargs(profile),
     )
     run_injector(ULogInjector(config))
+
+
+def extract(
+    ctx: typer.Context,
+    sequence_name: SequenceNameArg,
+    ulog_path: Annotated[
+        Path,
+        typer.Option(
+            "--ulog-path",
+            "--ulog_path",
+            help="Directory where to save the ulog file.",
+        ),
+    ] = Path("."),
+    topics: TopicsOpt = None,
+    start_timestamp_ns: StartTimestampOpt = None,
+    end_timestamp_ns: EndTimestampOpt = None,
+    overwrite: OverwriteOpt = False,
+    dry_run: DryRunOpt = False,
+    log_level: LogLevelOpt = LogLevel.INFO,
+) -> None:
+    """
+    Extract a sequence from Mosaico and encode it as a PX4 ULog (.ulg) file.
+
+    The file is written to <ULOG_PATH>/<SEQUENCE_NAME>/<SEQUENCE_NAME>.ulg.
+    """
+    profile = require_profile(ctx)
+
+    from mosaicolabs.bridges.ulog import ULogExtractorConfig, ULogSequenceExtractor
+
+    config = ULogExtractorConfig(
+        saving_path=ulog_path,
+        sequence_name=sequence_name,
+        topics=topics or None,
+        start_timestamp_ns=start_timestamp_ns,
+        end_timestamp_ns=end_timestamp_ns,
+        overwrite=overwrite,
+        dry_run=dry_run,
+        log_level=log_level.value,
+        **connection_kwargs(profile),
+    )
+    run_extractor(ULogSequenceExtractor(config))
