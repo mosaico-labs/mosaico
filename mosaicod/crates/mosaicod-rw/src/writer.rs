@@ -5,7 +5,7 @@ use mosaicod_core::types;
 use parquet::arrow::ArrowWriter;
 
 use super::Error;
-use crate::ToParquetProperties;
+use crate::{ParquetFormatProperties, ToParquetProperties};
 
 pub struct ParquetWriter(ArrowWriter<Vec<u8>>);
 
@@ -37,9 +37,7 @@ pub enum Writer {
 
 impl Writer {
     pub fn new(schema: &Arc<Schema>, format: types::Format) -> Result<Self, Error> {
-        let parquet_strategy = format
-            .to_parquet_properties()
-            .expect("Writer::new requires a Parquet-based format");
+        let parquet_strategy = format.to_parquet_properties();
 
         let props = parquet_strategy.writer_properties();
 

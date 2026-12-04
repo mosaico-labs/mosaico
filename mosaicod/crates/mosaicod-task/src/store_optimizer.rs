@@ -314,11 +314,8 @@ impl StoreOptimizer {
                     .flush_chunk(
                         buffer,
                         &acquired_topic.opt_path_in_store,
-                        types::TopicPathInStore::data_file(
-                            chunk_idx,
-                            format.to_properties().as_ref(),
-                        )
-                        .as_ref(),
+                        types::TopicPathInStore::data_file(chunk_idx, &format.to_properties())
+                            .as_ref(),
                     )
                     .await?;
 
@@ -342,8 +339,7 @@ impl StoreOptimizer {
                 .flush_chunk(
                     buffer,
                     &acquired_topic.opt_path_in_store,
-                    types::TopicPathInStore::data_file(chunk_idx, format.to_properties().as_ref())
-                        .as_ref(),
+                    types::TopicPathInStore::data_file(chunk_idx, &format.to_properties()).as_ref(),
                 )
                 .await?;
 
