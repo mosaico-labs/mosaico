@@ -89,7 +89,7 @@ combine-as-imports = true
 # Since you're using rosbags, relying on its abilities to read ROS messages is the standard approach.
 
 [build-system]
-requires = ["hatchling==1.31.0"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project.scripts]
