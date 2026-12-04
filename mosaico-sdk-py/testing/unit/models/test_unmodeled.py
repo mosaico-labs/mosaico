@@ -212,23 +212,25 @@ def test_diff_checks_only_the_first_non_none_list_element():
     assert _diff_against_struct(payload, _POINTS_SCHEMA) == []
 
 
-def test_diff_does_not_report_extra_or_missing_keys_inside_list_elements():
-    # pyarrow drops an extra key and nulls a missing one; adapters (MCAP) can produce
-    # list elements with keys the derived schema does not list, e.g. a covariance.
+def test_diff_reports_extra_and_missing_keys_inside_list_elements():
     point = pa.struct([pa.field("x", pa.float64(), nullable=False)])
     schema = pa.struct([pa.field("points", pa.list_(point))])
-    assert _diff_against_struct({"points": [{"y": 1.0}]}, schema) == []
-    assert (
-        _diff_against_struct({"points": [{"x": 1.0, "covariance": [0.1]}]}, schema)
-        == []
-    )
+    assert _diff_against_struct({"points": [{"y": 1.0}]}, schema) == [
+        "missing required field 'points[0].x'",
+        "unknown field 'points[0].y' (not present in schema)",
+    ]
+    assert _diff_against_struct(
+        {"points": [{"x": 1.0, "covariance": [0.1]}]}, schema
+    ) == ["unknown field 'points[0].covariance' (not present in schema)"]
 
 
-def test_diff_still_reports_shape_mismatch_below_an_element_with_extra_keys():
+def test_diff_reports_extra_keys_and_shape_mismatch_in_a_list_element():
     payload = {"points": [{"pos": 1.0, "covariance": [0.1]}]}
-    errors = _diff_against_struct(payload, _POINTS_SCHEMA)
-    assert len(errors) == 1
-    assert errors[0].startswith("field 'points[0].pos' expected a nested object")
+    assert _diff_against_struct(payload, _POINTS_SCHEMA) == [
+        "unknown field 'points[0].covariance' (not present in schema)",
+        "field 'points[0].pos' expected a nested object matching "
+        "'struct<x: double>', got float",
+    ]
 
 
 def test_diff_accepts_a_numpy_array_as_a_list_of_structs():
@@ -303,6 +305,15 @@ def test_unmodeled_valid_list_of_structs_is_kept_unchanged():
 def test_diff_rejects_scalar_with_wrong_type_in_nested_struct():
     errors = _diff_against_struct({"pos": {"x": "1.0"}}, _POINT)
     assert errors == ["field 'pos.x' expected a value of type 'double', got str"]
+
+
+def test_diff_reports_each_field_with_its_own_path():
+    schema = pa.struct([pa.field("a", pa.float64()), pa.field("b", pa.float64())])
+    errors = _diff_against_struct({"a": "bad", "b": "bad"}, schema)
+    assert errors == [
+        "field 'a' expected a value of type 'double', got str",
+        "field 'b' expected a value of type 'double', got str",
+    ]
 
 
 def test_diff_rejects_scalar_list_with_wrong_element_types():

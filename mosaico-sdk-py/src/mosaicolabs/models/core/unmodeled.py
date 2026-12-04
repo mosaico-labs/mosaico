@@ -29,55 +29,8 @@ from .internal.helpers import _fix_empty_dicts
 from .serializable import Serializable
 
 
-def _diff_against_struct(
-    data: Dict[str, Any],
-    struct: pa.StructType,
-    path: str = "",
-    check_keys: bool = True,
-) -> List[str]:
-    """
-    Recursively compares a raw payload dict against a pyarrow StructType.
-
-    Walks `data` and `struct` in lockstep, following nested structs and list elements, and collects
-    every mismatch found along the way instead of stopping at the first one.
-
-    Args:
-        data (Dict[str, Any]): The raw payload dict to validate (e.g. `Unmodeled.raw_data`).
-        struct (pa.StructType): The pyarrow struct schema `data` is expected to conform to.
-        path (str): The dotted field path accumulated so far, used to qualify nested
-            field names in the returned error messages (e.g. `"gyro.x"`).
-            Callers should omit this; it's populated internally during recursion.
-        check_keys (bool): Whether to report missing required and unknown fields.
-            Off inside list elements, where only shape mismatches are reported (see
-            `_diff_value`). Callers should omit this.
-
-    Returns:
-        List[str]: A list of human-readable mismatch descriptions - missing required
-            fields, unknown fields, and type mismatches on nested structs, lists and
-            scalar values, including those inside a list element (reported with its
-            index, e.g. `"points[0].pos"`). Empty if `data` fully matches `struct`.
-    """
-    errors: List[str] = []
-    schema_fields = {field.name: field for field in struct}
-    provided_keys = set(data.keys())
-    schema_keys = set(schema_fields.keys())
-
-    if check_keys:
-        for name in sorted(schema_keys - provided_keys):
-            if not schema_fields[name].nullable:
-                errors.append(f"missing required field '{path}{name}'")
-
-        for name in sorted(provided_keys - schema_keys):
-            errors.append(f"unknown field '{path}{name}' (not present in schema)")
-
-    for name in sorted(provided_keys & schema_keys):
-        errors.extend(
-            _diff_value(
-                data[name], schema_fields[name].type, f"{path}{name}", check_keys
-            )
-        )
-
-    return errors
+def _is_struct_type(arrow_type: pa.DataType) -> bool:
+    return isinstance(arrow_type, pa.StructType)
 
 
 def _is_list_type(arrow_type: pa.DataType) -> bool:
@@ -88,69 +41,14 @@ def _is_list_type(arrow_type: pa.DataType) -> bool:
     )
 
 
-def _diff_value(
-    value: Any, arrow_type: pa.DataType, label: str, check_keys: bool = True
-) -> List[str]:
-    """
-    Compares one field value against its pyarrow type, descending into nested
-    structs and into list elements.
-
-    A scalar value is checked with the conversion pyarrow applies when the message
-    is written, so a value pyarrow would reject (e.g. the string `"1.0"` for a
-    `double` field) is reported with its field name.
-
-    In a list, only the first non-None element is checked. Extra or missing keys
-    there are not reported: pyarrow drops an extra key and fills a missing one with
-    null, and adapters (e.g. the MCAP one) can produce elements with keys the derived
-    schema does not list.
-
-    Args:
-        value (Any): The field value from the payload.
-        arrow_type (pa.DataType): The pyarrow type the value is expected to have.
-        label (str): The field path used in error messages, e.g. `"points[0].pos"`.
-        check_keys (bool): Whether structs under this value report missing and
-            unknown keys (see `_diff_against_struct`).
-
-    Returns:
-        List[str]: The mismatches found under this value.
-    """
-    if value is None:
-        return []
-    if isinstance(arrow_type, pa.StructType):
-        if not isinstance(value, dict):
-            return [
-                f"field '{label}' expected a nested object matching "
-                f"'{arrow_type}', got {type(value).__name__}"
-            ]
-        return _diff_against_struct(value, arrow_type, f"{label}.", check_keys)
-    if not _is_list_type(arrow_type):
-        return _diff_scalar(value, arrow_type, label)
-    # pyarrow also accepts tuples and numpy arrays for a list field.
-    if not isinstance(value, (list, tuple, np.ndarray)):
-        return [
-            f"field '{label}' expected a list of '{arrow_type.value_type}', "
-            f"got {type(value).__name__}"
-        ]
-    # Only the first non-None element is checked: it catches the usual mistake (every
-    # element wrong in the same way) without walking long lists on every message. A
-    # list where only some elements are wrong is left to the writer, which fails on it.
-    first = next(((i, item) for i, item in enumerate(value) if item is not None), None)
-    if first is None:
-        return []
-    index, item = first
-    return _diff_value(
-        item, arrow_type.value_type, f"{label}[{index}]", check_keys=False
-    )
-
-
-def _diff_scalar(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
+def _diff_scalar(value: Any, arrow_type: pa.DataType, path: str) -> List[str]:
     """
     Checks that pyarrow can convert one scalar value to its field's type.
 
     Args:
         value (Any): The non-None field value from the payload.
         arrow_type (pa.DataType): The pyarrow type of the field.
-        label (str): The field path used in the error message.
+        path (str): The field path used in the error message.
 
     Returns:
         List[str]: One mismatch if pyarrow rejects the value, else an empty list.
@@ -162,10 +60,122 @@ def _diff_scalar(value: Any, arrow_type: pa.DataType, label: str) -> List[str]:
         return []
     except (TypeError, ValueError, OverflowError):
         return [
-            f"field '{label}' expected a value of type '{arrow_type}', "
+            f"field '{path}' expected a value of type '{arrow_type}', "
             f"got {type(value).__name__}"
         ]
     return []
+
+
+def _diff_against_list(data: Any, pa_list: pa.DataType, path: str = "") -> List[str]:
+    """
+    Compares a list value from the payload against a pyarrow list type.
+
+    Only the first non-None element is checked, descending into it when it is a
+    struct or another list.
+
+    Args:
+        data (Any): The list value from the payload. A list, a tuple or a numpy array
+            is accepted.
+        pa_list (pa.DataType): The pyarrow type of the field: a list, a large list or
+            a fixed-size list.
+        path (str): The path of the field, used in error messages.
+
+    Returns:
+        List[str]: The mismatches found, with the element index in their path (e.g.
+            `"points[0].pos"`). Empty if the value matches or holds only None elements.
+    """
+    errors: List[str] = []
+
+    # pyarrow also accepts tuples and numpy arrays for a list field
+    if not isinstance(data, (list, tuple, np.ndarray)):
+        return [
+            f"field '{path}' expected a list of '{pa_list.value_type}', "
+            f"got {type(data).__name__}"
+        ]
+
+    arrow_element_type = pa_list.value_type
+    first_value_element = next(
+        ((i, item) for i, item in enumerate(data) if item is not None), None
+    )
+
+    if first_value_element is None:
+        return []
+
+    idx, value = first_value_element
+
+    path = f"{path}[{idx}]" if path else f"{idx}"
+
+    if _is_struct_type(arrow_element_type):  # struct
+        errors.extend(_diff_against_struct(value, arrow_element_type, path))
+    elif _is_list_type(arrow_element_type):  # nested list
+        errors.extend(_diff_against_list(value, arrow_element_type, path))
+    else:  # scalar
+        errors.extend(_diff_scalar(value, arrow_element_type, path))
+
+    return errors
+
+
+def _diff_against_struct(data: Any, struct: pa.StructType, path: str = "") -> List[str]:
+    """
+    Recursively compares a payload dict against a pyarrow struct type.
+
+    Reports missing required fields and unknown fields, then checks every provided
+    field against its type, descending into nested structs and lists. A field set to
+    None is not checked. Every mismatch is collected instead of stopping at the first.
+
+    Args:
+        data (Any): The payload to validate, expected to be a dict (e.g.
+            `Unmodeled.raw_data`).
+        struct (pa.StructType): The pyarrow struct type `data` must match.
+        path (str): The path of `data` inside the payload, used in error messages
+            (e.g. `"gyro"`, which gives `"gyro.x"` for its field `x`). Empty for the
+            top-level payload: callers should omit it.
+
+    Returns:
+        List[str]: Human-readable descriptions of every mismatch: missing required
+            fields, unknown fields and values of the wrong type, including those
+            inside a list element (e.g. `"points[0].pos"`). Empty if `data` matches
+            `struct`.
+    """
+    errors: List[str] = []
+
+    if not isinstance(data, dict):
+        return [
+            f"field '{path}' expected a nested object matching "
+            f"'{struct}', got {type(data).__name__}"
+        ]
+
+    # Check on field names
+    schema_fields = {field.name: field for field in struct}
+    provided_keys = set(data.keys())
+    schema_keys = set(schema_fields.keys())
+
+    for name in sorted(schema_keys - provided_keys):
+        field_path = f"{path}.{name}" if path else name
+        if not schema_fields[name].nullable:
+            errors.append(f"missing required field '{field_path}'")
+
+    for name in sorted(provided_keys - schema_keys):
+        field_path = f"{path}.{name}" if path else name
+        errors.append(f"unknown field '{field_path}' (not present in schema)")
+
+    # Check on field values
+    for name in sorted(provided_keys & schema_keys):
+        value = data[name]
+        if value is None:
+            continue
+
+        arrow_type = schema_fields[name].type
+        field_path = f"{path}.{name}" if path else name
+
+        if _is_struct_type(arrow_type):  # element is nested struct
+            errors.extend(_diff_against_struct(value, arrow_type, field_path))
+        elif _is_list_type(arrow_type):  # element is a list
+            errors.extend(_diff_against_list(value, arrow_type, field_path))
+        else:
+            errors.extend(_diff_scalar(value, arrow_type, field_path))
+
+    return errors
 
 
 class Unmodeled(
@@ -223,9 +233,10 @@ class Unmodeled(
 
         Raises:
             ValueError: If `raw_data` is missing a required field, contains a
-                field not present in the schema, or has a nested field whose
-                value isn't a dict where the schema expects a nested struct.
-                All mismatches found are reported together in one exception.
+                field not present in the schema, or holds a value of the wrong
+                type (a nested object, a list or a scalar value) at any depth,
+                including inside list elements. All mismatches found are
+                reported together in one exception.
         """
         super().model_post_init(context)
         errors = _diff_against_struct(self.raw_data, self.__msco_pyarrow_struct__)
