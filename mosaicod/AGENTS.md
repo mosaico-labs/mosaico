@@ -4,21 +4,8 @@ Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to
 
 ## Commands
 
-Run from `mosaicod/`. These are the checks CI runs (`.github/workflows/mosaicod-ci.yml` and `cargo-deny.yml`), so run all of them before opening a PR:
+Run from `mosaicod/`. The checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in `CONTRIBUTING.md`.
 
-```bash
-cargo +nightly fmt -- --check
-cargo clippy --all-targets -- -D warnings
-cargo clippy -p mosaicod-build --all-targets -- -D warnings -W clippy::pedantic
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
-../scripts/tests --mosaicod
-cargo deny --all-features --locked check bans licenses sources
-```
-
-- `cargo deny` is installed with `cargo install --locked cargo-deny`.
-- Format with `cargo +nightly fmt`. `rustfmt.toml` uses `group_imports = "StdExternalCrate"`, which stable rustfmt ignores.
-- The `cargo lint` alias (`.cargo/config.toml`) is a subset of the CI checks, not a replacement.
-- `cargo doc` fails on any rustdoc warning, private items included, so intra-doc links must resolve.
 - `cargo test` needs Postgres and `DATABASE_URL`: the `#[sqlx::test]` tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
 - Run the daemon: start `docker/devel`, `cp env.devel .env` (the daemon loads `.env` from the working directory, and needs the database and store settings), then `cargo run -- server`. It listens on 6726, the default port of the SDK and CLI. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
 
@@ -54,7 +41,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 
 - Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
 - Never modify a released migration, not even a comment: sqlx checksums make the daemon refuse to start.
-- Schema, config and store layout changes are breaking for `mosaicod`: document the upgrade steps in `docs/main/docs/daemon/migration.md`.
+- Schema, config and store layout changes are breaking changes (see "Breaking changes" in the "Use conventional PR titles" section of `CONTRIBUTING.md`): document the upgrade steps in `docs/main/docs/daemon/migration.md`.
 - DB functions are free async functions named `<entity>_<verb>` (`api_key_create`, `session_find_by_id`) that take `exe: &mut impl AsExec`. Use `Database::transaction()` for writes and `connection()` for reads.
 
 ## Conventions

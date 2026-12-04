@@ -64,7 +64,7 @@ Save it to a file and run it with `psql`, using the same database and credential
 psql "postgresql://<user>:<password>@<host>:<port>/<database>" -f fix_migration_checksum_0.7.sql
 ```
 
-The script prints a `NOTICE` describing what it did. If it stops with an `unknown checksum` error, the recorded checksum doesn't match any `mosaicod` release and nothing is changed: don't start `mosaicod` and [open a discussion](https://github.com/mosaico-labs/mosaico/discussions/categories/issue).
+The script prints a `NOTICE` describing what it did. If it stops with an `unknown checksum` error, the recorded checksum doesn't match any `mosaicod` release and nothing is changed: don't start `mosaicod` and [open an issue](https://github.com/mosaico-labs/mosaico/issues/new).
 
 ### Database credentials
 
