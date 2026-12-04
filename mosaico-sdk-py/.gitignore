@@ -21,6 +21,10 @@ eggs/
 #  (https://www.pyinstaller.org/)
 *.spec
 
+# Generated Protobuf bindings (compiled automatically by hatch_build.py)
+src/mosaicolabs/proto/v1/*_pb2.py
+src/mosaicolabs/proto/v1/*_pb2.pyi
+
 # Jupyter Notebook
 .ipynb_checkpoints
 
