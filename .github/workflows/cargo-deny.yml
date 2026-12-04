@@ -1,0 +1,35 @@
+name: cargo-deny
+
+# Checks mosaicod's whole dependency tree with `cargo deny`: `*` version requirements,
+# licenses and sources (duplicate crates are only reported). It runs on every PR, not only
+# on Cargo changes, because the allowed licenses and sources are policy and a transitive
+# update can break them.
+# PRs are the only way a dependency changes, so a failed check on the PR is enough.
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-deny:
+    name: "Rust dependencies (cargo deny)"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check bans, licenses and sources
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: mosaicod/Cargo.toml
+          arguments: --all-features --locked
+          command: check bans licenses sources
+          rust-version: "1.95"

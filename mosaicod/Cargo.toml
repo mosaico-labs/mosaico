@@ -10,6 +10,7 @@ repository = "https://github.com/mosaico-labs/mosaico"
 license = "Apache-2.0"
 edition = "2024"
 rust-version = "1.95"
+publish = false
 
 [workspace.dependencies]
 # Internal crates

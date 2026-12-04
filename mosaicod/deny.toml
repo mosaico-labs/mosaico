@@ -1,0 +1,35 @@
+# cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
+
+# Rules for the dependency graph. Crates that appear in several versions are only reported.
+[bans]
+# Reject `*` version requirements, which accept any version of a crate.
+wildcards = "deny"
+# Internal path dependencies have no version: allowed because no crate is published
+# (`publish = false` in `[workspace.package]`).
+allow-wildcard-paths = true
+
+# Licenses that dependencies, direct and transitive, are allowed to use.
+# A dependency whose license is not in this list fails the check.
+[licenses]
+allow = [
+    "Apache-2.0 WITH LLVM-exception",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+
+# Where crates are allowed to come from.
+[sources]
+# Reject crates from registries other than crates.io, the default of `allow-registry`
+unknown-registry = "deny"
+# Reject git dependencies, list trusted repositories in `allow-git` if needed
+unknown-git = "deny"
