@@ -4,15 +4,20 @@ Integration tests of the LeRobot dataset extraction: the example dataset is inge
 `LeRobotSequencesExtractor` and compared with it.
 """
 
+import io
+import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional
 
+import av
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
+from PIL import Image as PILImage
 
 from mosaicolabs.bridges.base_injector import InjectionStatus
 from mosaicolabs.bridges.lerobot.injector import (
@@ -20,18 +25,36 @@ from mosaicolabs.bridges.lerobot.injector import (
     LeRobotInjector,
 )
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
+from mosaicolabs.bridges.lerobot.reader import LeRobotReader
 from mosaicolabs.bridges.lerobot.sequences_extractor import (
     ExtractionStatus,
     LeRobotExtractorConfig,
     LeRobotSequencesExtractor,
 )
+from mosaicolabs.bridges.lerobot.validation import validate_episode
 from mosaicolabs.comm import MosaicoClient
-from testing.unit.bridges.lerobot.config import ACTION_COLUMN_NAME, EPISODE_LENGTHS
+from testing.unit.bridges.lerobot.config import (
+    ACTION_COLUMN_NAME,
+    EPISODE_LENGTHS,
+    IMAGE_HEIGHT,
+    IMAGE_WIDTH,
+    VIDEO_COLUMN_NAME,
+    VIDEO_PIXEL_TOLERANCE,
+    episode_frames,
+    make_lerobot_dataset,
+    video_frame_value,
+)
 
 SEQUENCE_PREFIX = "lerobot_extraction"
 
 FILTERED_SEQUENCE_PREFIX = "lerobot_extraction_filtered"
 """The prefix of the sequences ingested without the `action` column."""
+
+VIDEO_SEQUENCE_PREFIX = "lerobot_extraction_video"
+"""The prefix of the sequences ingested from the example dataset with a video feature."""
+
+MAX_BATCH_SIZE_BYTES = 64 * 1024 * 1024
+"""Large enough for every episode of the example dataset to fit in a single batch."""
 
 
 def _sequence_names(prefix: str) -> List[str]:
@@ -172,6 +195,57 @@ def extractor_config(
         tls_cert_path=tls_cert_path,
         enable_tls=with_tls,
     )
+
+
+@pytest.fixture(scope="module")
+def lerobot_video_dataset(tmp_path_factory) -> Path:
+    """The example LeRobot dataset with the video feature `VIDEO_COLUMN_NAME`."""
+    return make_lerobot_dataset(tmp_path_factory.mktemp("video"), with_video=True)
+
+
+@pytest.fixture(scope="module")
+def ingested_video_sequences(
+    host, port, api_key_manage, with_tls, tls_cert_path, lerobot_video_dataset
+) -> Iterator[List[str]]:
+    """Ingests the example LeRobot dataset with a video feature, whose sequences are deleted
+    before and after the tests of the module."""
+    yield from _ingested_sequences(
+        VIDEO_SEQUENCE_PREFIX,
+        None,
+        host,
+        port,
+        api_key_manage,
+        with_tls,
+        tls_cert_path,
+        lerobot_video_dataset,
+    )
+
+
+@pytest.fixture
+def video_extractor_config(
+    extractor_config, ingested_video_sequences
+) -> LeRobotExtractorConfig:
+    """The config exporting all the sequences ingested with a video feature to a new folder."""
+    return replace(extractor_config, sequence_names=ingested_video_sequences)
+
+
+@pytest.fixture
+def exported_video_dataset(video_extractor_config) -> Path:
+    """Exports the sequences ingested with a video feature, returning the dataset root."""
+    status = LeRobotSequencesExtractor(video_extractor_config).run()
+    assert status is ExtractionStatus.COMPLETED
+    return video_extractor_config.saving_path / video_extractor_config.dataset_name
+
+
+def _video_files(root: Path) -> List[Path]:
+    """The `.mp4` files of the video feature `VIDEO_COLUMN_NAME` of a dataset."""
+    return sorted((root / "videos" / VIDEO_COLUMN_NAME).rglob("*.mp4"))
+
+
+def _video_feature(root: Path) -> Dict:
+    """The video feature `VIDEO_COLUMN_NAME` in the `meta/info.json` of a dataset."""
+    info = json.loads((root / "meta" / "info.json").read_text())
+    return info["features"][VIDEO_COLUMN_NAME]
 
 
 @pytest.fixture
@@ -353,3 +427,82 @@ def test_extraction_refuses_to_overwrite_a_folder_that_is_not_a_dataset(
         LeRobotSequencesExtractor(replace(extractor_config, overwrite=True)).run()
 
     assert other_file.exists()
+
+
+def test_extraction_recreates_the_video_feature(
+    video_extractor_config, lerobot_video_dataset
+):
+    """Tests that exporting the sequences ingested with a video feature recreates it: in
+    `meta/info.json`, as `.mp4` files, and as the time range of each episode in them"""
+    saving_path = (
+        video_extractor_config.saving_path / video_extractor_config.dataset_name
+    )
+
+    extractor = LeRobotSequencesExtractor(video_extractor_config)
+
+    assert extractor.run() is ExtractionStatus.COMPLETED
+    assert extractor.dropped_sequences == []
+    assert _video_feature(saving_path) == _video_feature(lerobot_video_dataset)
+    assert _video_files(saving_path)
+
+    exported = LeRobotDatasetMeta.load(saving_path).episodes_map.values()
+    source = LeRobotDatasetMeta.load(lerobot_video_dataset).episodes_map.values()
+    assert [e.length for e in exported] == [e.length for e in source]
+    for exported_episode, source_episode in zip(exported, source):
+        video = exported_episode.videos_metadata[VIDEO_COLUMN_NAME]
+        source_video = source_episode.videos_metadata[VIDEO_COLUMN_NAME]
+        assert (
+            video.to_timestamp - video.from_timestamp
+            == source_video.to_timestamp - source_video.from_timestamp
+        )
+
+
+def test_extraction_recreates_the_video_frames(exported_video_dataset):
+    """Tests that the exported video holds, for each episode, one frame per row with the
+    pixels of the ingested frame"""
+    reader = LeRobotReader(exported_video_dataset, MAX_BATCH_SIZE_BYTES)
+
+    for episode_index in reader.episode_indexes:
+        assert validate_episode(reader, episode_index) == []
+
+        indexes = episode_frames(episode_index)
+        batches = reader.iter_video_by_name_batches(episode_index, VIDEO_COLUMN_NAME)
+        images = pa.concat_batches([b.data for b in batches]).column("data").to_pylist()
+        assert len(images) == len(indexes)
+        for index, image in zip(indexes, images):
+            np.testing.assert_allclose(
+                np.asarray(PILImage.open(io.BytesIO(image)), dtype=int),
+                np.full((IMAGE_HEIGHT, IMAGE_WIDTH, 3), video_frame_value(index)),
+                atol=VIDEO_PIXEL_TOLERANCE,
+                err_msg=f"frame {index}",
+            )
+
+
+def test_extraction_encodes_the_video_as_lerobot(
+    exported_video_dataset, lerobot_video_dataset
+):
+    """Tests that the exported `.mp4` files are encoded as the ingested ones: same codec and
+    pixel format, same size and fps, a keyframe every 2 frames"""
+    with av.open(str(_video_files(lerobot_video_dataset)[0])) as container:
+        source = container.streams.video[0]
+        source_codec = source.codec_context.name
+        source_pix_fmt = source.codec_context.pix_fmt
+        source_size = (source.width, source.height)
+        source_rate = source.average_rate
+
+    paths = _video_files(exported_video_dataset)
+    assert paths
+    for path in paths:
+        with av.open(str(path)) as container:
+            stream = container.streams.video[0]
+            assert stream.codec_context.name == source_codec, path
+            assert stream.codec_context.pix_fmt == source_pix_fmt, path
+            assert (stream.width, stream.height) == source_size, path
+            assert stream.average_rate == source_rate, path
+
+            flags = [p.is_keyframe for p in container.demux(stream) if p.size]
+            keyframes = [i for i, is_keyframe in enumerate(flags) if is_keyframe]
+            # An episode may also start on a keyframe: no frame is more than 1 past one
+            assert keyframes[:1] == [0], path
+            gaps = zip(keyframes, keyframes[1:] + [len(flags)])
+            assert all(b - a <= 2 for a, b in gaps), path
