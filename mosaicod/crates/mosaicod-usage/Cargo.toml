@@ -27,3 +27,6 @@ tracing = { workspace = true }
 httpmock = { workspace = true }
 opentelemetry-proto = { workspace = true }
 prost = { workspace = true }
+
+[lints]
+workspace = true

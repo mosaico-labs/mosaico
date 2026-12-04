@@ -30,3 +30,6 @@ mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
 mosaicod-store = { workspace = true, features = ["testing"] }
 sqlx = { workspace = true }
 rand = { workspace = true }
+
+[lints]
+workspace = true

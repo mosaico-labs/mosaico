@@ -19,3 +19,6 @@ tonic = { workspace = true }
 tower = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
+
+[lints]
+workspace = true

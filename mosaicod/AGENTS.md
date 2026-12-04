@@ -69,7 +69,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 ## Dependencies
 
 - Declare every dependency in `[workspace.dependencies]` with `default-features = false`, then use `{ workspace = true }` in the crate and enable features there.
-- `-Wunused-crate-dependencies` is on and clippy runs with `-D warnings`, so an unused dependency fails CI. Remove it from the crate's `Cargo.toml`.
+- Cargo's `unused_dependencies` lint is set to `deny` in `[workspace.lints.cargo]`, and `-Wunused-crate-dependencies` is on while clippy runs with `-D warnings`, so an unused dependency fails the build and CI. Remove it from the crate's `Cargo.toml`, or move it to `[dev-dependencies]` if only tests use it. Every crate inherits the lints with `[lints] workspace = true`.
 - Integration test files in `tests/tests/` need `#![allow(unused_crate_dependencies)]` at the top, like the existing ones.
 
 ## Tests
