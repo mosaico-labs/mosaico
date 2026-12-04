@@ -433,7 +433,7 @@ requires-dist = [
     { name = "protobuf", marker = "python_full_version >= '3.14'", specifier = ">=5.27.0" },
     { name = "pyarrow", specifier = ">=22.0.0" },
     { name = "pydantic", specifier = ">=2.12.5,<3.0.0" },
-    { name = "pyulog", specifier = ">=1.2.4,<1.4" },
+    { name = "pyulog", specifier = ">=1.2.4,<1.5" },
     { name = "rich", specifier = ">=14.3.3,<16.0.0" },
     { name = "rosbags", specifier = ">=0.11.2,<0.12.0" },
     { name = "tomli-w", specifier = ">=1.0.0,<2.0.0" },
@@ -1014,14 +1014,14 @@ wheels = [
 
 [[package]]
 name = "pyulog"
-version = "1.3.0"
+version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2a/20/ac8bb7a68cd60175f279bf07b85b0a5634d8f88a1e841228cf05b281ff9d/pyulog-1.3.0.tar.gz", hash = "sha256:4cbaff4241d1bdac640d2c92f53a9ae86147d419851fbf5395115db66fc14a98", size = 133562, upload-time = "2026-10-20T14:34:53.076Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/9c/62473786e3e5f671b353f40cff42435cf2dfd7bd557e559dc98633990830/pyulog-1.4.0.tar.gz", hash = "sha256:2765551c66240a200c7fb5c2718e20d696f9c94460c2a8fd2169112d7e1ee6ca", size = 136011, upload-time = "2026-11-26T09:43:57.994Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9b/ad/6b0d7759809d1f8369b8237bffe25b688b98580c5170ef3f01f24e5f639f/pyulog-1.3.0-py3-none-any.whl", hash = "sha256:ab0f9a80b67e26cc4bbd8691688a97684a8eb5de7e421fd4584c0748a5567475", size = 53356, upload-time = "2026-10-20T14:34:51.66Z" },
+    { url = "https://files.pythonhosted.org/packages/19/5f/cfe852817d9010a612084bcd10fb29f1f03e0679eb515845a2f0b75af61c/pyulog-1.4.0-py3-none-any.whl", hash = "sha256:fbcfcf6c7e263421f9ba81755b708a2769e4d5da4ab87a7e6eba56eb55985b08", size = 54216, upload-time = "2026-11-26T09:43:56.748Z" },
 ]
 
 [[package]]
