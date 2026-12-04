@@ -115,6 +115,7 @@ fn server(args: Server, json_format: bool) -> Result<()> {
     // Held until the function returns. Dropping it waits for a task on `rt` to send what is
     // still queued, so it must drop before `rt`: locals drop in reverse order, and it is
     // declared after `rt`.
+    #[cfg(feature = "usage-reporting")]
     let _usage = common::init_usage_reporting(&rt, &db, instance_id);
 
     let result = server.start_and_wait(&rt, instance_id, || {

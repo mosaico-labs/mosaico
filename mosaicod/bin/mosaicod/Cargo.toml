@@ -9,6 +9,10 @@ license.workspace = true
 [[bin]]
 name = "mosaicod"
 
+[features]
+default = ["usage-reporting"]
+usage-reporting = ["mosaicod-commands/usage-reporting"]
+
 [dependencies]
 mosaicod-build = { workspace = true }
 mosaicod-commands = { workspace = true }
