@@ -40,7 +40,8 @@ jobs:
             docker
             docs
             mosaicod
-            sdk-.+
+            sdk-py
+            sdk-rs
           requireScope: false
           subjectPattern: ^(?![A-Z]).+(?<!\.)$
           subjectPatternError: |
