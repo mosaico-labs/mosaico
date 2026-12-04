@@ -72,7 +72,6 @@ After every commit, and after every change to the docs, check that the `AGENTS.m
 
 **Ask first:**
 
-- Adding or upgrading a dependency.
 - Changing `.github/` (workflows, CODEOWNERS, Dependabot) or `docker/`.
 - Moving or renaming doc pages.
 - Regenerating the Python protobuf bindings (see Cross-component changes).
