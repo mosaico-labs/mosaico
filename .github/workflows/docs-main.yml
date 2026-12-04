@@ -1,4 +1,4 @@
-name: Docs (Docusaurus)
+name: Docs (Main)
 
 # Builds the main docs site in `docs/main`. A broken link makes the build
 # fail, so the PR shows it before the docs are published
