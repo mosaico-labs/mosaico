@@ -75,6 +75,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - A dependency's license must be in the `allow` list of `deny.toml`.
 - `-Wunused-crate-dependencies` is on and clippy runs with `-D warnings`, so an unused dependency fails CI. Remove it from the crate's `Cargo.toml`.
 - Integration test files in `tests/tests/` need `#![allow(unused_crate_dependencies)]` at the top, like the existing ones.
+- Raise the minimum supported Rust version (`rust-version` in `mosaicod/Cargo.toml`) only when a dependency update requires a newer Rust release. Say in the PR description which dependency requires it.
 
 ## Tests
 
