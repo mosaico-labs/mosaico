@@ -8,7 +8,7 @@ authors.workspace = true
 license.workspace = true
 
 [features]
-usage-reporting = ["dep:mosaicod-usage"]
+usage-reporting = ["dep:mosaicod-usage", "mosaicod-grpc/usage-reporting"]
 
 [dependencies]
 mosaicod-config = { workspace = true }
