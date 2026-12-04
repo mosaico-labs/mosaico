@@ -35,9 +35,16 @@ Once you're assigned to an Issue, you can:
 
 ## Contributor License Agreement (CLA)
 
-To contribute to Mosaico you must sign our Contributor License Agreement (CLA). This applies to every Pull Request, including small fixes and dependency updates.
+To contribute to Mosaico you must sign our Contributor License Agreement
+(CLA). This applies to every Pull Request, including small fixes and
+dependency updates.
 
-After you open your Pull Request, a maintainer will ask you to sign the CLA. We can only merge your Pull Request once it's signed.
+Please send an email to [foss@mosaico.dev](mailto:foss@mosaico.dev) to start
+and complete the CLA signing process. Otherwise, we cannot merge your Pull
+Request and it will be closed.
+
+Once you have signed, a maintainer adds your GitHub username to
+[CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 ## Do you want to contribute code?
 

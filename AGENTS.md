@@ -15,7 +15,9 @@ Mosaico is a data platform for robotics and Physical AI. This monorepo holds:
 
 The SDK talks to the daemon over Apache Arrow Flight (gRPC). Control calls are Flight `do_action`, data goes through `do_put` / `do_get`, and the protobuf messages from `proto/` travel inside the Flight fields.
 
-Contributor docs worth reading before larger changes: `CONTRIBUTING.md`, `docs/main/docs/dev/testing_and_dev.md`, `docs/main/docs/dev/release_cycle.md`, `RELEASING.md`.
+**Read `CONTRIBUTING.md` before making any change.** It defines how a change is proposed and the CLA every contributor must sign before a PR can be merged. If you are unsure whether the PR author has signed the CLA, ask them and point them to `CONTRIBUTING.md`.
+
+Contributor docs worth reading before larger changes: `docs/main/docs/dev/testing_and_dev.md`, `docs/main/docs/dev/release_cycle.md`, `RELEASING.md`.
 
 ## Commands
 
