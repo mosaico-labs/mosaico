@@ -82,9 +82,10 @@ pub fn check_store_connectivity(
     Ok(())
 }
 
-/// Starts usage reporting, unless the user turned it off: mosaicod then sends Mosaico
-/// events about how it is used (see [`usage`]). The first one, sent right away, says that
-/// this process started, along with its installation and instance IDs.
+/// Starts usage reporting, unless the user turned it off: mosaicod then sends events about
+/// how it is used to Mosaico, or to the endpoint the user set (see [`usage`]). The first
+/// one, sent right away, says that this process started, along with its installation and
+/// instance IDs.
 ///
 /// `instance_id` is this process's entry in the instance registry.
 ///
@@ -110,7 +111,11 @@ pub fn init_usage_reporting(
 
     let reporter = usage::UsageReporter::new(
         rt.handle(),
-        usage::Config::new(installation_id, instance_id),
+        usage::Config {
+            endpoint: params.usage_reporting_endpoint.value.clone(),
+            installation_id,
+            instance_id,
+        },
     )
     .ok()?;
 

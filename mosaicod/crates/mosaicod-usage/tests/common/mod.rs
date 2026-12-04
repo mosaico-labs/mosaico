@@ -36,8 +36,9 @@ pub(crate) fn report(
     let reporter = UsageReporter::new(
         rt.handle(),
         Config {
-            endpoint: endpoint.url("/v1/logs"),
-            ..Config::new(installation_id, instance_id)
+            endpoint: endpoint.url("/v1/logs").parse().unwrap(),
+            installation_id,
+            instance_id,
         },
     )
     .unwrap();

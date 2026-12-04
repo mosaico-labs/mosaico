@@ -14,6 +14,7 @@ use std::num::NonZero;
 
 use mosaicod_core::types::{LogFormat, LogLevel};
 use serde::Deserialize;
+use url::Url;
 
 /// The sections of `config.toml` read by [`super::DefaultConfig`].
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
@@ -125,11 +126,14 @@ pub struct LoggingConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct UsageReportingConfig {
     pub enabled: Option<bool>,
+    #[serde(deserialize_with = "deserialize_from_str")]
+    pub endpoint: Option<Url>,
 }
 
 /// Deserializes a TOML string into any `T: FromStr`, via an intermediate `String` —
 /// used for `LogLevel`/`LogFormat`, which live in `mosaicod-core` and so can't implement
-/// `Deserialize` themselves without `mosaicod-core` taking on a `serde` dependency.
+/// `Deserialize` themselves without `mosaicod-core` taking on a `serde` dependency, and for
+/// `Url`, whose `serde` feature is off.
 /// Only called when the field is actually present — `#[serde(default)]` on the
 /// struct handles the "absent" case before this ever runs.
 fn deserialize_from_str<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
@@ -239,6 +243,7 @@ mod tests {
 
             [usage_reporting]
             enabled = false
+            endpoint = "http://collector.example:4318/v1/logs"
         "#;
         let path = write_temp_file("mosaicod_test_load_full.toml", toml);
 
@@ -262,6 +267,10 @@ mod tests {
         assert_eq!(cfg.logging.level, Some(LogLevel::Debug));
         assert_eq!(cfg.logging.format, Some(LogFormat::Json));
         assert_eq!(cfg.usage_reporting.enabled, Some(false));
+        assert_eq!(
+            cfg.usage_reporting.endpoint,
+            Some("http://collector.example:4318/v1/logs".parse().unwrap())
+        );
     }
 
     #[test]
@@ -295,6 +304,19 @@ mod tests {
         let path = write_temp_file(
             "mosaicod_test_load_max_batch_size_zero.toml",
             "[server]\nmax_batch_size = 0\n",
+        );
+
+        let result = load_config_file(&path);
+        let _ = std::fs::remove_file(&path);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn load_config_file_errors_on_invalid_usage_reporting_endpoint() {
+        let path = write_temp_file(
+            "mosaicod_test_load_bad_usage_reporting_endpoint.toml",
+            "[usage_reporting]\nendpoint = \"http://\"\n",
         );
 
         let result = load_config_file(&path);

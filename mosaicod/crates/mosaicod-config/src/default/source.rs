@@ -266,6 +266,12 @@ fn build_params(env: &Env, cfg: &ConfigFile, skip_db_config: bool) -> error::Pub
 
         // usage reporting
         usage_reporting_enabled,
+        usage_reporting_endpoint: Param::optional(
+            "MOSAICOD_USAGE_REPORTING_ENDPOINT",
+            env,
+            cfg.usage_reporting.endpoint.clone(),
+            DEFAULT_USAGE_REPORTING_ENDPOINT.parse().unwrap(),
+        )?,
     };
 
     params.validate()?;
@@ -390,6 +396,7 @@ mod tests {
             },
             usage_reporting: UsageReportingConfig {
                 enabled: Some(false),
+                endpoint: Some("http://collector.example:4318/v1/logs".parse().unwrap()),
             },
         };
 
@@ -448,6 +455,10 @@ mod tests {
         assert_eq!(p.log_format.value, LogFormat::Json);
 
         assert!(!p.usage_reporting_enabled.value);
+        assert_eq!(
+            p.usage_reporting_endpoint.value.as_str(),
+            "http://collector.example:4318/v1/logs"
+        );
     }
 
     #[test]

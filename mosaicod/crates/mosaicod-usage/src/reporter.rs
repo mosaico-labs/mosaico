@@ -58,7 +58,7 @@ impl UsageReporter {
     ///
     /// Returns [`Error::HttpClient`] when the HTTP client can't be built, for example because
     /// none of the system's root certificates can be parsed, and [`Error::Exporter`] when
-    /// `config.endpoint` isn't a valid URI.
+    /// the exporter can't be built.
     pub fn new(rt: &tokio::runtime::Handle, config: Config) -> Result<Self, Error> {
         let installation_id = config
             .installation_id
