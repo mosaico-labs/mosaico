@@ -1,7 +1,7 @@
 name: "mosaico-testing"
 services:
   mosaico-pg-testing:
-    image: postgres:16
+    image: postgres:19
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: password
@@ -22,7 +22,7 @@ services:
   # PostgreSQL instance with TLS enabled, using the self-signed certificate
   # shipped with the official image.
   mosaico-pg-tls-testing:
-    image: postgres:16
+    image: postgres:19
     command: >
       -c ssl=on
       -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem
