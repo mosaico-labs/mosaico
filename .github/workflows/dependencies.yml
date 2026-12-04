@@ -1,0 +1,34 @@
+name: dependencies
+
+# Looks for known security problems in the dependencies of mosaicod.
+# `cargo audit` compares every crate in `Cargo.lock`, including the crates that other crates
+# pull in, with the RustSec advisory database. GitHub's Dependabot alerts don't cover all of it.
+# It runs weekly, because a new advisory can be published for a crate we already use.
+on:
+  schedule:
+    # Every Wednesday at 01:00 UTC
+    - cron: "0 1 * * 3"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: "Rust dependencies"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the audit action open, update and close the issues for advisories and warnings
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Ignored advisories, with their reasons, are in mosaicod/.cargo/audit.toml
+      - name: Audit Rust dependencies
+        uses: actions-rust-lang/audit@v1
+        with:
+          workingDirectory: mosaicod
