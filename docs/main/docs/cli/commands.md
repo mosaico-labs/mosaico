@@ -209,18 +209,18 @@ mosaico inject lerobot [OPTIONS] DATASET_PATH
 | Option | Default | Description |
 | :--- | --- | :--- |
 | `-n`, `--name <NAME>` | dataset folder name | Prefix of the sequence names. |
-| `-c`, `--column-names <PATTERN>` | all columns | Filter on the image and timeseries features of `meta/info.json`, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
+| `-c`, `--column-names <PATTERN>` | all columns | Filter on the image, video and timeseries features of `meta/info.json`, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
 | `--metadata <JSON\|FILE>` | | Metadata attached to every sequence, as a JSON object or the path to a JSON file. |
 | `--topic-metadata <JSON\|FILE>` | | Mapping of exact topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata, as a JSON object or the path to a JSON file. |
 | `--dry-run` | | Print which columns, topics and sequences would be ingested and which episodes would be skipped, without connecting to the server. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
-Each image feature becomes its own `CompressedImage` topic (e.g. `observation.images.front` becomes `/observation/images/front`), and every other feature goes into a single `/timeseries` topic. A few columns are handled differently:
+Each image or video feature becomes its own `CompressedImage` topic (e.g. `observation.images.front` becomes `/observation/images/front`), and every other feature goes into a single `/timeseries` topic. A few columns are handled differently:
 
 - `timestamp` gives the time of every message, in nanoseconds from the start of the episode.
 - `index`, `frame_index` and `episode_index` are not ingested, and cannot be selected with `--column-names`.
 - `task_index` is ingested as a `task` column holding the task text from `meta/tasks.parquet` (e.g. `task_index=0` becomes `task="Pick up a sharpie"`). A dataset that has `task_index` and also a `task` (or `task.*`) feature cannot be opened: exclude one of them with `--column-names`.
-- Only image features (`dtype: image`) are ingested. Video features (`dtype: video`, LeRobot's default for cameras) are skipped with a warning: record the dataset with `--dataset.video=false` to keep its camera data.
+- Video features (`dtype: video`, LeRobot's default for cameras) are decoded from the `.mp4` files under `videos/`, and each frame is pushed as a `png` image: Mosaico has no video ontology yet.
 
 Every episode is checked before the first upload (timestamps present, increasing, `1 / fps` apart and starting at `0`, row count matching `meta/episodes`). An episode that fails a check is skipped with a warning, and its sequence is not created. An episode that fails to upload has its partial sequence deleted, and the injection continues with the next episode.
 
@@ -307,7 +307,7 @@ mosaico extract lerobot [OPTIONS] SEQUENCE_NAME...
 
 A sequence that does not exist, was not ingested with `inject lerobot`, or cannot be merged with the previous ones is skipped with a warning, and the dataset is written with the remaining episodes. The command exits with code `1` if any sequence is skipped or the extraction fails.
 
-Video features are not supported yet.
+Video features are not exported yet: they are dropped with a warning, and no `videos/` folder is written. To export camera data, record the dataset with `--dataset.video=false`.
 
 #### Examples
 

@@ -6,10 +6,10 @@ v3.0 dataset folder into the Mosaico data platform, each episode as its own sequ
 `<name>_episode_<episode index>` (e.g. `pusht_episode_000042`).
 
 It handles the orchestration of:
-1.  **Loading:** reading the `meta/` and `data/` folders with `pyarrow` (without the `lerobot`
-    package) through `LeRobotLoader`, one episode at a time.
+1.  **Loading:** reading the `meta/` and `data/` folders with `pyarrow` and the `videos/` folder
+    with `av` (without the `lerobot` package) through `LeRobotLoader`, one episode at a time.
 2.  **Topics:** pushing the timeseries columns together to the `/timeseries` topic, with an
-    `Unmodeled` ontology, and each image column to its own `CompressedImage` topic.
+    `Unmodeled` ontology, and each image or video column to its own `CompressedImage` topic.
 3.  **Transmission:** streaming the rows as Arrow record batches with `TopicWriter.push_batch`,
     each as large as possible within `MosaicoClient.max_batch_size_bytes`.
 4.  **Failures:** an episode that fails to be uploaded applies the `on_error` policy to its
@@ -77,7 +77,7 @@ class LeRobotInjectionConfig(InjectionConfigBase):
             6 digits (e.g. `pusht_episode_000042`).
             If empty, the name of the dataset folder is used. Default: ""
         column_names (Optional[List[str]]): List of column patterns used to filter the dataset
-            columns (the image and timeseries features of `meta/info.json`).
+            columns (the image, video and timeseries features of `meta/info.json`).
             Supports shell-style glob patterns (e.g., ["observation.images.\\*"]).
             Patterns starting with "!" are treated as exclusions (e.g., ["\\!observation.images.\\*"]).
             Patterns are evaluated in ORDER (gitignore-like semantics). If None, all columns are loaded.
@@ -135,8 +135,8 @@ class LeRobotInjectionConfig(InjectionConfigBase):
     """
 
     column_names: Optional[List[str]] = None
-    """List of column patterns used to filter the dataset columns: the image and timeseries
-    features of `meta/info.json` (e.g. "observation.state", "observation.images.front").
+    """List of column patterns used to filter the dataset columns: the image, video and
+    timeseries features of `meta/info.json` (e.g. "observation.state", "observation.images.front").
 
     Supports shell-style glob patterns (e.g., "observation.images.*").
     Patterns starting with '!' are treated as exclusions (e.g., "!observation.images.*").

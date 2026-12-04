@@ -24,6 +24,7 @@ TOPIC_NAMES = [
     "/observation/images/front",
     "/observation/images/wrist",
 ]
+VIDEO_TOPIC_NAME = "/observation/images/side"
 
 
 def _sequence_name(episode_index: int) -> str:
@@ -71,7 +72,7 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
     mosaico_client, ingested_dataset
 ):
     """The episodes are exported in the order of the sequences, not of their source dataset,
-    and the video feature, whose data is not ingested, is dropped."""
+    and the video feature is dropped (its topic is ingested, but not exported yet)."""
     names = [_sequence_name(2), _sequence_name(0)]
     lengths = [EPISODE_LENGTHS[2], EPISODE_LENGTHS[0]]
 
@@ -90,7 +91,7 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
         )
         assert loader.info.splits == {"train": "0:2"}
         assert VIDEO_COLUMN_NAME not in [f.key for f in loader.info.features]
-        assert sorted(loader.topics) == sorted(TOPIC_NAMES)
+        assert sorted(loader.topics) == sorted([*TOPIC_NAMES, VIDEO_TOPIC_NAME])
 
 
 @pytest.mark.parametrize(

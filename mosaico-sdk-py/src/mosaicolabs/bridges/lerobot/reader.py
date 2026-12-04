@@ -1,7 +1,8 @@
 """
 LeRobot dataset reader.
 
-This module reads the `data/` folder of a LeRobot v3.0 dataset with `pyarrow`, one episode at a time.
+This module reads the `data/` folder of a LeRobot v3.0 dataset with `pyarrow`, and its `videos/`
+folder with `av`, one episode at a time.
 
 The data parquet file holding an episode is found from its `meta/episodes` row (see
 `LeRobotDatasetMeta.get_parquet_file`). Each file can hold several episodes, stored
@@ -21,15 +22,23 @@ Each image column (an image embedded in the data files, as a struct of the image
 `bytes` and its file name `path`) is converted into the fields of the `CompressedImage` ontology,
 without copying nor decoding the images.
 
+Each video column (a camera stored in the `.mp4` files under `videos/`) is decoded between the
+`from_timestamp` and `to_timestamp` of the episode, and each frame is pushed as a `png`
+`CompressedImage` (see `VideoDecoder`).
+
 The batches are cut and merged so that each one is as large as possible within the maximum batch
 size accepted by the server.
 """
 
+import io
+from itertools import dropwhile, takewhile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Type
+from typing import Any, Dict, Iterator, List, Optional, Tuple, Type, Union
 
+import av
 import pyarrow as pa
 import pyarrow.compute as pc
+import pyarrow.ipc as pa_ipc
 import pyarrow.parquet as pq
 
 from mosaicolabs import CompressedImage, Header, Serializable
@@ -39,7 +48,7 @@ from ..helpers import _dotted_name_to_topic_name, _fit_batch
 from .helpers import _to_timestamp_ns
 from .lerobot_batch import LeRobotBatch
 from .metadata import LeRobotDatasetMeta
-from .metadata.feature import _TIMESTAMP_COLUMN_NAME
+from .metadata.feature import _DEFAULT_TOLERANCE_S, _TIMESTAMP_COLUMN_NAME
 
 DEFAULT_BATCH_SIZE = 131_072
 """The default maximum number of rows of a batch (the `pyarrow` default)."""
@@ -59,6 +68,8 @@ _NESTED_NAME_SEP = "."
 _NOT_FOUND = -1
 _TIMESERIES_MSCO_TOPIC_NAME = "/timeseries"
 _TIMESERIES_ONTOLOGY_TAG = "LeRobotTimeseries"
+_VIDEO_FRAME_FORMAT = "png"
+""" The format the decoded video frames are encoded to, as `CompressedImage.format` """
 
 
 def _timeseries_fields_to_msco_schema(fields: List[pa.Field]) -> pa.Schema:
@@ -226,9 +237,65 @@ def _to_lerobot_batch(
     )
 
 
+class VideoDecoder:
+    """
+    Decodes the frames of an episode from its video file, as `png` images: the file is sought to
+    the keyframe before `from_ts` and decoded until `to_ts`. The rest of the file, which can hold
+    other episodes too, is not decoded.
+
+    Args:
+        from_ts (float): The time of the first frame of the episode in the video file, in seconds.
+        to_ts (float): The time of the end of the episode in the video file, in seconds.
+        video_path (Union[str, Path]): The path of the video file (see
+            `LeRobotDatasetMeta.get_video_file`).
+    """
+
+    def __init__(self, from_ts: float, to_ts: float, video_path: Union[str, Path]):
+        self.from_ts = from_ts
+        self.to_ts = to_ts
+        self.video_path = video_path
+
+    def __iter__(self) -> Iterator[Tuple[bytes, str]]:
+        """Yields each frame as `(encoded bytes, format)`, e.g. `(b"...", "png")`."""
+        eps = _DEFAULT_TOLERANCE_S
+        with av.open(str(self.video_path)) as container:
+            av_time_start = int(self.from_ts * av.time_base)
+            container.seek(av_time_start)  # microseconds, backward to a keyframe
+            frames = dropwhile(
+                lambda f: f.time < self.from_ts - eps, container.decode(video=0)
+            )
+            frames = takewhile(lambda f: f.time < self.to_ts - eps, frames)
+            for frame in frames:
+                buffer = io.BytesIO()
+                frame.to_image().save(buffer, format=_VIDEO_FRAME_FORMAT)
+                yield buffer.getvalue(), _VIDEO_FRAME_FORMAT
+
+    def count_frames(self) -> int:
+        """Counts the frames yielded by `__iter__` from the packets of the file, without decoding."""
+        eps = _DEFAULT_TOLERANCE_S
+        count = 0
+        with av.open(str(self.video_path)) as container:
+            av_time_start = int(self.from_ts * av.time_base)
+            container.seek(av_time_start)
+            for packet in container.demux(video=0):
+                if packet.pts is None or packet.dts is None:  # the flush packet
+                    continue
+                # Decode order: dts <= pts, so no frame of the episode is after this one
+                if packet.dts * packet.time_base >= self.to_ts - eps:
+                    break
+                if (
+                    self.from_ts - eps
+                    <= packet.pts * packet.time_base
+                    < self.to_ts - eps
+                ):
+                    count += 1
+        return count
+
+
 class LeRobotReader:
     """
-    Reads the data parquet files of a LeRobot v3.0 dataset, one episode at a time.
+    Reads the data parquet files and the video files of a LeRobot v3.0 dataset, one episode at a
+    time.
 
     Example:
         ```python
@@ -253,9 +320,9 @@ class LeRobotReader:
             max_batch_size_bytes (int): The maximum size of the batches sent to the server
                 (see `MosaicoClient.max_batch_size_bytes`).
             meta (Optional[LeRobotDatasetMeta]): The dataset metadata, loaded from `root`.
-            column_names (Optional[List[str]]): The image and timeseries columns to read (e.g.
-                `observation.images.front`, `observation.state`). Every column is read if `None`,
-                none if empty.
+            column_names (Optional[List[str]]): The image, video and timeseries columns to read
+                (e.g. `observation.images.front`, `observation.state`). Every column is read if
+                `None`, none if empty.
 
         Raises:
             FileNotFoundError: If the data file of the first episode, holding the schema of the
@@ -282,6 +349,12 @@ class LeRobotReader:
             feature.key
             for feature in meta.features
             if feature.is_image()
+            and (column_names is None or feature.key in column_names)
+        ]
+        self._video_column_names: List[str] = [
+            feature.key
+            for feature in meta.features
+            if feature.is_video()
             and (column_names is None or feature.key in column_names)
         ]
 
@@ -408,13 +481,14 @@ class LeRobotReader:
     @property
     def cameras_column_names(self) -> List[str]:
         """
-        Returns the names of the selected image columns (the features of type `image`, restricted
-        to `column_names`), as accepted by `iter_image_by_name_batches`.
+        Returns the names of the selected camera columns (the features of type `image`, then those
+        of type `video`, restricted to `column_names`), as accepted by
+        `iter_image_by_name_batches`.
 
         Returns:
-            List[str]: The image column names (e.g. `observation.images.front`).
+            List[str]: The image and video column names (e.g. `observation.images.front`).
         """
-        return list(self._image_column_names)
+        return [*self._image_column_names, *self._video_column_names]
 
     @property
     def timeseries_column_names(self) -> List[str]:
@@ -532,20 +606,28 @@ class LeRobotReader:
         `TopicWriter.push_batch` sends, their combination, is as large as possible within
         `max_batch_size_bytes`: only the last one of the episode can be smaller. Only the
         `timestamp` and `camera_column_name` columns are read, `IMAGE_BATCH_SIZE` rows at a time.
+        A video column is read by `iter_video_by_name_batches` instead.
 
         Args:
             episode_index (int): The episode index.
-            camera_column_name (str): The image column to read (see `cameras_column_names`).
+            camera_column_name (str): The image or video column to read (see
+                `cameras_column_names`).
 
         Yields:
             LeRobotBatch: The camera topic name (from `camera_column_name`), the
                 `timestamp_ns` column and the image rows.
 
         Raises:
-            ValueError: If `camera_column_name` is not a selected image column, the episode is not
-                defined in `meta/episodes`, its number of rows in the data files differs from
-                its `length`, or a single row exceeds `max_batch_size_bytes`.
+            ValueError: If `camera_column_name` is not a selected camera column, the episode is
+                not defined in `meta/episodes`, its number of rows in the data files differs from
+                its `length`, or a single row exceeds `max_batch_size_bytes` (see also
+                `iter_video_by_name_batches`).
         """
+        if camera_column_name in self._video_column_names:
+            yield from self.iter_video_by_name_batches(
+                episode_index, camera_column_name
+            )
+            return
 
         if camera_column_name not in self._image_column_names:
             raise ValueError(
@@ -598,12 +680,103 @@ class LeRobotReader:
                 self.image_ontology,
             )
 
+    def iter_video_by_name_batches(
+        self, episode_index: int, video_column_name: str
+    ) -> Iterator[LeRobotBatch]:
+        """
+        Reads the frames of a video camera in an episode, as the batches pushed to its topic.
+
+        The batches hold one `png` image per frame, as those of `iter_image_by_name_batches`: the
+        frames are decoded from the video file of the episode (see
+        `LeRobotDatasetMeta.get_video_file`), between its `from_timestamp` and `to_timestamp`, and
+        matched in order to the `timestamp` rows of the episode in the data file. They are added
+        to a batch one at a time, until the next one would exceed `max_batch_size_bytes`.
+
+        Args:
+            episode_index (int): The episode index.
+            video_column_name (str): The video column to read (see `cameras_column_names`).
+
+        Yields:
+            LeRobotBatch: The camera topic name (from `video_column_name`), the
+                `timestamp_ns` column and the image rows.
+
+        Raises:
+            ValueError: If `video_column_name` is not a selected video column, the episode is not
+                defined in `meta/episodes` or has no video of `video_column_name`, its number of
+                rows in the data files differs from its `length`, or a single row exceeds
+                `max_batch_size_bytes`.
+        """
+        if video_column_name not in self._video_column_names:
+            raise ValueError(
+                f"Requested video column name {video_column_name} is not contained among batch "
+                f"columns. Available video column names are: {self._video_column_names}"
+            )
+
+        frames = self._video_decoder(episode_index, video_column_name)
+
+        msco_topic_name = self.get_msco_topic_name(video_column_name)
+        if msco_topic_name is None:
+            raise ValueError(
+                f"Video column {video_column_name} is not an accepted camera column."
+            )
+
+        # The images come from the video, their timestamps from the data file, as LeRobot
+        # reads them (the clock of every topic): one small column, read up front
+        # Not `frame_index / fps`: LeRobot decodes at these
+        batches = self._iter_episode_batches(episode_index, [_TIMESTAMP_COLUMN_NAME])
+        timestamp_column = pa.Table.from_batches(batches).column(_TIMESTAMP_COLUMN_NAME)
+        timestamps_array = _to_timestamp_ns(timestamp_column)
+        timestamps: List[int] = timestamps_array.to_pylist()
+
+        buffer: List[pa.RecordBatch] = []
+        buffer_size = 0
+        # A frame count that differs from the rows is caught by `validate_episode`
+        for ts, (data, fmt) in zip(timestamps, frames):
+            row_rb = Message(
+                timestamp_ns=ts, data=CompressedImage(data=data, format=fmt)
+            )._to_pa_record_batch()
+            row_size = pa_ipc.get_record_batch_size(row_rb)
+            if row_size > self._max_batch_size_bytes:
+                raise ValueError(
+                    f"Single row size {row_size} bytes > {self._max_batch_size_bytes} bytes "
+                    "maximum allowed batch size."
+                )
+
+            if buffer_size + row_size > self._max_batch_size_bytes:
+                yield _to_lerobot_batch(
+                    msco_topic_name,
+                    [video_column_name],
+                    pa.concat_batches(buffer),
+                    self.image_ontology,
+                )
+                buffer, buffer_size = [], 0
+
+            buffer.append(row_rb)
+            buffer_size += row_size
+
+        if buffer:
+            yield _to_lerobot_batch(
+                msco_topic_name,
+                [video_column_name],
+                pa.concat_batches(buffer),
+                self.image_ontology,
+            )
+
+    def _video_decoder(
+        self, episode_index: int, video_column_name: str
+    ) -> VideoDecoder:
+        """The decoder of the frames of a video column in an episode, in its video file."""
+        video = self._meta.get_episode_video(episode_index, video_column_name)
+        path = self._meta.get_video_file(episode_index, video_column_name)
+        return VideoDecoder(video.from_timestamp, video.to_timestamp, path)
+
     def iter_image_batches(self, episode_index: int) -> Iterator[LeRobotBatch]:
         """
         Reads the images of every camera in an episode, as the batches pushed to their topics.
 
         The cameras are read one after the other, in the order of `cameras_column_names`, and
-        each batch holds the topic name of its camera (see `iter_image_by_name_batches`).
+        each batch holds the topic name of its camera (see `iter_image_by_name_batches` and
+        `iter_video_by_name_batches`).
 
         Args:
             episode_index (int): The episode index.
