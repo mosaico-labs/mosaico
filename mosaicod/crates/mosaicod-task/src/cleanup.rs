@@ -648,9 +648,6 @@ mod tests {
         let db_clone = (*context.db).clone();
         let store_clone = (*context.store).clone();
 
-        // This should simulate the internal time used by the first do_cleanup() to check against retention_duration.
-        let now_unix_ts = chrono::Utc::now().timestamp();
-
         let handle_cleanup_task = tokio::spawn(async move {
             let cleanup = Cleanup::new(db_clone, store_clone)
                 .with_time_interval(time_interval)
@@ -677,6 +674,10 @@ mod tests {
         );
 
         let first_cleanup_log = cleanup_history.last().unwrap();
+
+        // The time the first pass checked the markers against. The log keeps it in whole
+        // seconds, like the markers' times, so checking against it gives the pass's results.
+        let now_unix_ts = first_cleanup_log.start_datetime().timestamp();
 
         let test_marked_seqs_1st_cleanup = test_stats
             .0
