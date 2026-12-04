@@ -19,112 +19,112 @@ use serde::Deserialize;
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ConfigFile {
-    pub server: ServerConfig,
-    pub database: DatabaseConfig,
-    pub store: StoreConfig,
-    pub query_engine: QueryEngineConfig,
-    pub encoding: EncodingConfig,
-    pub store_optimizer: StoreOptimizerConfig,
-    pub cleanup: CleanupConfig,
-    pub logging: LoggingConfig,
-    pub usage_reporting: UsageReportingConfig,
+    pub(crate) server: ServerConfig,
+    pub(crate) database: DatabaseConfig,
+    pub(crate) store: StoreConfig,
+    pub(crate) query_engine: QueryEngineConfig,
+    pub(crate) encoding: EncodingConfig,
+    pub(crate) store_optimizer: StoreOptimizerConfig,
+    pub(crate) cleanup: CleanupConfig,
+    pub(crate) logging: LoggingConfig,
+    pub(crate) usage_reporting: UsageReportingConfig,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerConfig {
-    pub host: Option<IpAddr>,
-    pub port: Option<NonZero<u16>>,
-    pub gzip_enabled: Option<bool>,
-    pub api_key_enabled: Option<bool>,
-    pub max_batch_size: Option<NonZero<usize>>,
-    pub default_parallelism: Option<NonZero<usize>>,
-    pub max_concurrent_writes: Option<NonZero<usize>>,
-    pub tls: ServerTlsConfig,
-    pub grpc: ServerGrpcConfig,
+    pub(crate) host: Option<IpAddr>,
+    pub(crate) port: Option<NonZero<u16>>,
+    pub(crate) gzip_enabled: Option<bool>,
+    pub(crate) api_key_enabled: Option<bool>,
+    pub(crate) max_batch_size: Option<NonZero<usize>>,
+    pub(crate) default_parallelism: Option<NonZero<usize>>,
+    pub(crate) max_concurrent_writes: Option<NonZero<usize>>,
+    pub(crate) tls: ServerTlsConfig,
+    pub(crate) grpc: ServerGrpcConfig,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerTlsConfig {
-    pub enabled: Option<bool>,
-    pub certificate_file: Option<String>,
-    pub private_key_file: Option<String>,
+    pub(crate) enabled: Option<bool>,
+    pub(crate) certificate_file: Option<String>,
+    pub(crate) private_key_file: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerGrpcConfig {
-    pub max_decode_message_size: Option<usize>,
-    pub target_encode_message_size: Option<usize>,
+    pub(crate) max_decode_message_size: Option<usize>,
+    pub(crate) target_encode_message_size: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct DatabaseConfig {
-    pub url: Option<String>,
-    pub user: Option<String>,
+    pub(crate) url: Option<String>,
+    pub(crate) user: Option<String>,
     /// Path to a file containing the password. There is no plain `password` field —
     /// literal secret values are env/CLI only, never read from this file.
-    pub password_file: Option<String>,
-    pub max_connections: Option<NonZero<u32>>,
+    pub(crate) password_file: Option<String>,
+    pub(crate) max_connections: Option<NonZero<u32>>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct StoreConfig {
-    pub endpoint: Option<String>,
-    pub bucket: Option<String>,
-    pub region: Option<String>,
-    pub access_key: Option<String>,
+    pub(crate) endpoint: Option<String>,
+    pub(crate) bucket: Option<String>,
+    pub(crate) region: Option<String>,
+    pub(crate) access_key: Option<String>,
     /// Path to a file containing the secret key. There is no plain `secret_key` field —
     /// literal secret values are env/CLI only, never read from this file.
-    pub secret_key_file: Option<String>,
-    pub connection_timeout: Option<NonZero<u32>>,
+    pub(crate) secret_key_file: Option<String>,
+    pub(crate) connection_timeout: Option<NonZero<u32>>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct QueryEngineConfig {
-    pub memory_pool_size: Option<usize>,
-    pub max_concurrent_chunk_queries: Option<NonZero<usize>>,
-    pub max_size_plain_list_eq: Option<NonZero<usize>>,
+    pub(crate) memory_pool_size: Option<usize>,
+    pub(crate) max_concurrent_chunk_queries: Option<NonZero<usize>>,
+    pub(crate) max_size_plain_list_eq: Option<NonZero<usize>>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct EncodingConfig {
-    pub parquet_in_memory_encoding_buffer_size: Option<usize>,
+    pub(crate) parquet_in_memory_encoding_buffer_size: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct StoreOptimizerConfig {
-    pub time_interval: Option<u32>,
-    pub max_chunk_size: Option<NonZero<usize>>,
-    pub memory_pool_size: Option<usize>,
+    pub(crate) time_interval: Option<u32>,
+    pub(crate) max_chunk_size: Option<NonZero<usize>>,
+    pub(crate) memory_pool_size: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct CleanupConfig {
-    pub time_interval: Option<u32>,
-    pub retention_duration: Option<u32>,
+    pub(crate) time_interval: Option<u32>,
+    pub(crate) retention_duration: Option<u32>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct LoggingConfig {
     #[serde(deserialize_with = "deserialize_from_str")]
-    pub level: Option<LogLevel>,
+    pub(crate) level: Option<LogLevel>,
     #[serde(deserialize_with = "deserialize_from_str")]
-    pub format: Option<LogFormat>,
+    pub(crate) format: Option<LogFormat>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct UsageReportingConfig {
-    pub enabled: Option<bool>,
+    pub(crate) enabled: Option<bool>,
 }
 
 /// Deserializes a TOML string into any `T: FromStr`, via an intermediate `String` —
