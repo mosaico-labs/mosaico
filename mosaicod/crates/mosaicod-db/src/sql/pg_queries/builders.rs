@@ -146,9 +146,12 @@ impl query::CompileClause for ChunkQueryBuilder {
                         query::CompiledClause::new(build_clause(column, &v), vec![])
                     }
                     _ => {
+                        // Skip the chunk only when all its values equal `v`. The form
+                        // `min < v OR max > v` would also skip the numeric chunks with only
+                        // nulls or NaN, whose placeholder bounds have min > max.
                         let p = self.consume_placeholder();
                         let clause = format!(
-                            "{column} AND (__stats__.min_value > {p} OR __stats__.max_value < {p})"
+                            "{column} AND NOT (__stats__.min_value = {p} AND __stats__.max_value = {p})"
                         );
                         query::CompiledClause::new(build_clause(clause, &v), vec![v])
                     }
