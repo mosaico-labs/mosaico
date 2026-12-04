@@ -199,8 +199,10 @@ cargo clippy --all-targets -- -D warnings
 cargo clippy -p mosaicod-build --all-targets -- -D warnings -W clippy::pedantic
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 ../scripts/tests --mosaicod
+cargo deny --all-features --locked check bans licenses sources
 ```
 
+- Install `cargo deny` with `cargo install --locked cargo-deny`
 - Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
 - The `cargo lint` alias is only a subset of these checks, not a replacement
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
