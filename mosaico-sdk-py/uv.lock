@@ -1096,7 +1096,7 @@ wheels = [
 
 [[package]]
 name = "rosbags"
-version = "0.11.10"
+version = "0.11.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "apsw" },
@@ -1106,9 +1106,9 @@ dependencies = [
     { name = "ruamel-yaml" },
     { name = "typing-extensions", marker = "python_full_version < '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bf/79/68c6bec49961b43a571a5be87b9b6ba41b7958195f458df0ccf56d5cbb4a/rosbags-0.11.10.tar.gz", hash = "sha256:a49fafcf5595fa6ca589b10a317618a383825c0102cd55979ebdeb45006158c6", size = 350706, upload-time = "2026-11-21T16:11:00.898Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/a6/1053ef617d82d1f38bdae772136f6f19961c63df93bf49dd379ed3900b75/rosbags-0.11.11.tar.gz", hash = "sha256:5a88ecffc6e12f6b0499f79c01db3434b1efa70fcc8d71e08435f8df916a4258", size = 351728, upload-time = "2026-11-27T10:07:45.3Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/e7/9960cd47cab9a7a16e99196422dcafdcb94b632bec9de2ba39a8df14873d/rosbags-0.11.10-py3-none-any.whl", hash = "sha256:63dba16f7b075ab9efb5fbad81e3dd22aad3397ebc3d1f54722f80c80836b6da", size = 151141, upload-time = "2026-11-21T16:10:59.166Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/b0/c1a0dde30ec73f3db4fc9cafc0dc6f4c383e282c5123b70d79350950f9fb/rosbags-0.11.11-py3-none-any.whl", hash = "sha256:16963a7ebac412e6484a28a3aff166522eae3e6d1b79c32dd7319a43a35b637c", size = 151561, upload-time = "2026-11-27T10:07:28.617Z" },
 ]
 
 [[package]]
