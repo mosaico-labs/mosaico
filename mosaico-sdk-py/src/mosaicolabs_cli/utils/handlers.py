@@ -76,6 +76,8 @@ def _parse_triplet(line: str) -> Handler:
 
 
 def _parse_tsv(lines: List[str]) -> List[Handler]:
+    if not lines:
+        raise ValueError("TSV input is empty: expected a header row.")
     header = lines[0].split("\t")
     missing = [column for column in _TSV_COLUMNS if column not in header]
     if missing:

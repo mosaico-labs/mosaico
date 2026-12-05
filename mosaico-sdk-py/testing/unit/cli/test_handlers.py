@@ -2,7 +2,7 @@ import io
 
 import pytest
 
-from mosaicolabs_cli.utils.handlers import Handler, read_handlers
+from mosaicolabs_cli.utils.handlers import Handler, _parse_tsv, read_handlers
 
 
 def _stdin(monkeypatch, text: str) -> None:
@@ -45,6 +45,11 @@ def test_malformed_input_raises(monkeypatch, text):
 
     with pytest.raises(ValueError):
         read_handlers(None)
+
+
+def test_parse_tsv_rejects_empty_input():
+    with pytest.raises(ValueError, match="empty"):
+        _parse_tsv([])
 
 
 def test_mcat_merges_ranges_of_the_same_topic():
