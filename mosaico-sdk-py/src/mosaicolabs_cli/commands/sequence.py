@@ -8,6 +8,7 @@ from mosaicolabs import MosaicoClient, QuerySequence, SequenceHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import read_handlers
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -21,7 +22,7 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 @app.callback()
@@ -66,9 +67,12 @@ def _sequence_record(handler: SequenceHandler) -> Record:
 
 @app.command(
     name="ls",
-    help="List sequences.\n\n"
-    + fields_help(_LONG_FIELDS)
-    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    cls=MosaicoCommand,
+    help="List sequences.",
+    epilog=fields_help(
+        _LONG_FIELDS,
+        note="Without --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    ),
 )
 def list_sequences(
     ctx: typer.Context,
@@ -155,8 +159,9 @@ def list_sequences(
 
 @app.command(
     name="stat",
-    help="Show every field of one or more sequences, one record per line.\n\n"
-    + fields_help(_LONG_FIELDS),
+    cls=MosaicoCommand,
+    help="Show every field of one or more sequences, one record per line.",
+    epilog=fields_help(_LONG_FIELDS),
 )
 def stat_sequence(
     ctx: typer.Context,

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import click
 import typer
-from typer.core import TyperGroup
 
 from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
     NoHeaderOption,
@@ -18,10 +18,10 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
-class MosaicoRouter(TyperGroup):
+class MosaicoRouter(MosaicoGroup):
     """Custom TyperGroup to dynamically discover and execute external plugins."""
 
     def get_command(self, ctx, cmd_name: str):
@@ -104,7 +104,10 @@ _LS_FIELDS = [
 
 
 @app.command(
-    name="ls", help="List the extensions found in $PATH.\n\n" + fields_help(_LS_FIELDS)
+    name="ls",
+    cls=MosaicoCommand,
+    help="List the extensions found in $PATH.",
+    epilog=fields_help(_LS_FIELDS),
 )
 def list_extensions(
     output: OutputOption = None,

@@ -10,16 +10,25 @@ class TestAppEntrypoint:
     def test_no_args_shows_help(self):
         result = runner.invoke(app, [])
         assert result.exit_code == 0 or result.exit_code == 2
-        assert "Usage" in result.output or "Mosaico CLI" in result.output
+        assert "USAGE" in result.output
 
     def test_help_flag(self):
-        result = runner.invoke(app, ["--help"])
+        result = runner.invoke(app, ["--help"], prog_name="mosaico")
         assert result.exit_code == 0
-        assert "Mosaico CLI" in result.output
+        assert "USAGE\n  mosaico <command> [flags]" in result.output
+        assert "╭" not in result.output
         assert "profile" in result.output
         assert "sequence" in result.output
         assert "topic" in result.output
         assert "extension" in result.output
+
+    def test_command_help_lists_flags_and_fields(self):
+        result = runner.invoke(app, ["profile", "ls", "--help"], prog_name="mosaico")
+        assert result.exit_code == 0
+        assert "-o, --output string" in result.output
+        assert "INHERITED FLAGS\n      --profile string" in result.output
+        assert "FIELDS\n  name " in result.output
+        assert result.output.isascii()
 
     def test_unknown_command(self, monkeypatch, tmp_path):
         monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(tmp_path / "c.toml"))

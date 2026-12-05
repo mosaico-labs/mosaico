@@ -10,6 +10,7 @@ from mosaicolabs.profiles import (
 )
 from mosaicolabs_cli.utils.config import console, error_console
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
     NoHeaderOption,
@@ -19,7 +20,7 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 def _fail(error: Exception) -> NoReturn:
@@ -27,7 +28,7 @@ def _fail(error: Exception) -> NoReturn:
     raise typer.Exit(code=1)
 
 
-@app.command(name="add")
+@app.command(name="add", cls=MosaicoCommand)
 def add_profile(
     name: str = typer.Argument(..., help="Unique name for the new connection profile."),
     is_default: bool = typer.Option(
@@ -133,7 +134,7 @@ def add_profile(
         )
 
 
-@app.command(name="remove")
+@app.command(name="remove", cls=MosaicoCommand)
 def remove_profile(
     name: str = typer.Argument(..., help="The name of the profile you want to remove."),
     force: bool = typer.Option(
@@ -191,8 +192,9 @@ _LS_FIELDS = [
 
 @app.command(
     name="ls",
-    help="List the configured profiles. The API key is never printed.\n\n"
-    + fields_help(_LS_FIELDS),
+    cls=MosaicoCommand,
+    help="List the configured profiles. The API key is never printed.",
+    epilog=fields_help(_LS_FIELDS),
 )
 def list_profiles(
     output: OutputOption = None,
@@ -221,7 +223,7 @@ def list_profiles(
     )
 
 
-@app.command(name="default")
+@app.command(name="default", cls=MosaicoCommand)
 def set_default_profile(
     name: str = typer.Argument(
         ..., help="The name of the profile you want to set as default."

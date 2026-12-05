@@ -10,6 +10,7 @@ from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -23,7 +24,7 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 @app.callback()
@@ -68,9 +69,12 @@ def _topic_record(locator: str, handler: TopicHandler) -> Record:
 
 @app.command(
     name="ls",
-    help="List topics.\n\n"
-    + fields_help(_LONG_FIELDS)
-    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    cls=MosaicoCommand,
+    help="List topics.",
+    epilog=fields_help(
+        _LONG_FIELDS,
+        note="Without --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    ),
 )
 def list_topics(
     ctx: typer.Context,
@@ -149,8 +153,9 @@ def list_topics(
 
 @app.command(
     name="stat",
-    help="Show every field of one or more topics, one record per line.\n\n"
-    + fields_help(_LONG_FIELDS),
+    cls=MosaicoCommand,
+    help="Show every field of one or more topics, one record per line.",
+    epilog=fields_help(_LONG_FIELDS),
 )
 def stat_topic(
     ctx: typer.Context,
@@ -234,7 +239,7 @@ def _merge_ranges(
     return merged
 
 
-@app.command(name="mcat")
+@app.command(name="mcat", cls=MosaicoCommand)
 def mcat_topic(
     ctx: typer.Context,
     handlers: Annotated[

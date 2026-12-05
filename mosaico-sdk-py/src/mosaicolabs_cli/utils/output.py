@@ -18,6 +18,8 @@ from rich.table import Table
 from rich.text import Text
 from typing_extensions import Annotated
 
+from mosaicolabs_cli.utils.help import heading
+
 Record = Dict[str, Any]
 """A record printed by a command, keyed by field name."""
 
@@ -136,24 +138,30 @@ def render(
     _WRITERS[output](records, fields, stream or sys.stdout, header, title)
 
 
-def fields_help(fields: Sequence[Field]) -> str:
-    """Describe the fields for the help of a command.
+def fields_help(fields: Sequence[Field], note: Optional[str] = None) -> str:
+    """Describe the fields as the FIELDS section of a command's help page.
+
+    Pass the result as the `epilog` of the command.
 
     Args:
         fields (Sequence[Field]): The fields printed by the command.
+        note (Optional[str]): A sentence printed after the fields, such as
+            which fields are printed by default.
 
     Returns:
-        str: A "Fields:" block with the name, type, unit and description of
-            each field, formatted so that the help does not rewrap it.
+        str: The section, with the name, type, unit and description of each
+            field.
     """
     kinds = [f"{f.type}, {f.unit}" if f.unit else f.type for f in fields]
     name_width = max(len(f.name) for f in fields)
     kind_width = max(len(kind) for kind in kinds)
-    lines = ["\b", "Fields:"]
+    lines = [heading("FIELDS").rstrip("\n")]
     for field, kind in zip(fields, kinds):
         lines.append(
-            f"  {field.name:<{name_width}}  {kind:<{kind_width}}  {field.description}"
+            f"  {field.name:<{name_width}}   {kind:<{kind_width}}   {field.description}"
         )
+    if note:
+        lines += ["", f"  {note}"]
     return "\n".join(lines)
 
 

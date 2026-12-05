@@ -16,6 +16,7 @@ from mosaicolabs_cli.utils.bridge import (
     require_profile,
 )
 from mosaicolabs_cli.utils.config import console, error_console
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -66,7 +67,7 @@ EXAMPLES = {
     ),
 }
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 _LS_FIELDS = [
@@ -76,7 +77,10 @@ _LS_FIELDS = [
 
 
 @app.command(
-    name="ls", help="List the available examples.\n\n" + fields_help(_LS_FIELDS)
+    name="ls",
+    cls=MosaicoCommand,
+    help="List the available examples.",
+    epilog=fields_help(_LS_FIELDS),
 )
 def list_examples(
     output: OutputOption = None,
@@ -161,4 +165,4 @@ def _make_command(name: str) -> Callable[..., None]:
 
 
 for _name in EXAMPLES:
-    app.command(name=_name)(_make_command(_name))
+    app.command(name=_name, cls=MosaicoCommand)(_make_command(_name))
