@@ -1123,6 +1123,45 @@ mod tests {
         assert_eq!(range.end.as_i64(), 50);
     }
 
+    /// Aborting the session while a topic is being uploaded deletes the topic: the writer
+    /// fails when it finalizes.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn topic_finalize_fails_after_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
+        let (context, _store) = test_context_with_store(pool);
+        let (locator, uuid, mut writer) = create_topic_writer(&context).await;
+        write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
+
+        let session_id = db::topic_find_by_locator(&mut context.db.connection(), &locator)
+            .await
+            .unwrap()
+            .session_id;
+        let session_uuid = db::session_find_by_id(
+            &mut context.db.connection(),
+            session_id,
+            db::RowLocking::None,
+        )
+        .await
+        .unwrap()
+        .uuid();
+        session::abort(
+            &context,
+            &types::SessionAbortTarget::Uuid(session_uuid),
+            types::allow_data_loss(),
+        )
+        .await
+        .unwrap();
+
+        let err = writer
+            .finalize()
+            .await
+            .expect_err("Finalizing a topic of an aborted session must fail")
+            .error();
+        assert!(
+            matches!(err.kind(), core::ErrorKind::NotFound(_)),
+            "{err:?}"
+        );
+    }
+
     /// Finalization does not read the store: a topic whose data files can not be read is
     /// finalized with the range of its recorded chunks, not with an unbounded range.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]

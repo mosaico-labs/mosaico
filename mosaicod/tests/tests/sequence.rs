@@ -481,7 +481,7 @@ async fn test_sequence_delete_cascades(pool: sqlx::Pool<db::DatabaseType>) {
     actions::sequence_create(&mut client, sequence_name, "")
         .await
         .unwrap();
-    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
     let topic_uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
@@ -506,7 +506,7 @@ async fn test_sequence_delete_cascades(pool: sqlx::Pool<db::DatabaseType>) {
     let res = actions::topic_delete(&mut client, topic_name).await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
 
-    let res = actions::session_delete(&mut client, &session_locator).await;
+    let res = actions::session_abort_by_uuid(&mut client, &session_uuid).await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
 
     server.shutdown().await;

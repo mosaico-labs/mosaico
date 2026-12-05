@@ -122,15 +122,51 @@ pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<types::Se
     })
 }
 
-/// Deletes the session from the database.
-pub async fn delete(
+/// Aborts an open session, deleting it together with all its topics.
+///
+/// Topics still being uploaded are deleted too: their writers fail when they finalize.
+///
+/// Returns a not-found error if the session does not exist, and a
+/// session-already-finalized error if the session has been finalized: the data of a
+/// finalized session can only be removed by deleting its topics.
+pub async fn abort(
     context: &Context,
-    locator: &types::SessionLocator,
+    session: &types::SessionAbortTarget,
     allow_data_loss: types::DataLossToken,
 ) -> Result<()> {
     let mut cx = context.db.connection();
-    db::session_delete(&mut cx, locator, allow_data_loss).await?;
-    Ok(())
+
+    // Checking whether the session is already finalized or not directly in the query prevents
+    // a possible race with a concurrent finalize.
+    let outcome = match session {
+        types::SessionAbortTarget::Uuid(uuid) => {
+            match db::session_abort_by_uuid(&mut cx, uuid, allow_data_loss).await {
+                Err(db::Error::NotFound) => {
+                    db::session_find_by_uuid(&mut cx, uuid, db::RowLocking::None)
+                        .await
+                        .map(Some)
+                }
+                aborted => aborted.map(|()| None),
+            }
+        }
+        types::SessionAbortTarget::Locator(locator) => {
+            match db::session_abort_by_locator(&mut cx, locator, allow_data_loss).await {
+                Err(db::Error::NotFound) => db::session_find_by_locator(&mut cx, locator)
+                    .await
+                    .map(Some),
+                aborted => aborted.map(|()| None),
+            }
+        }
+    };
+
+    match outcome {
+        Ok(None) => Ok(()),
+        Ok(Some(record)) => {
+            Err(core::Error::session_already_finalized(record.locator().to_string()).into())
+        }
+        Err(db::Error::NotFound) => Err(core::Error::not_found(session.to_string()).into()),
+        Err(e) => Err(e.error().into()),
+    }
 }
 
 #[cfg(test)]
@@ -152,9 +188,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    async fn test_session_create_and_delete(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) -> sqlx::Result<()> {
+    async fn test_session_create_and_abort(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -181,13 +215,13 @@ mod tests {
         assert!(session_record.creation_timestamp().as_i64() > 0);
         assert!(session_record.completion_timestamp().is_none());
 
-        delete(
+        abort(
             &context,
-            &session_record.locator(),
+            &types::SessionAbortTarget::Uuid(session_uuid.clone()),
             types::allow_data_loss(),
         )
         .await
-        .expect("Unable to delete session");
+        .expect("Unable to abort session");
 
         db::session_find_by_uuid(
             &mut context.db.connection(),
@@ -196,6 +230,94 @@ mod tests {
         )
         .await
         .unwrap_err();
+
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn test_session_abort_finalized(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+        let context = test_context(pool);
+
+        let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
+        sequence::try_create(&context, &seq_locator, None)
+            .await
+            .expect("Error creating sequence");
+
+        let (_, session_uuid) = try_create(&context, seq_locator)
+            .await
+            .expect("Error creating session");
+
+        let session_record = db::session_find_by_uuid(
+            &mut context.db.connection(),
+            &session_uuid,
+            db::RowLocking::None,
+        )
+        .await
+        .unwrap();
+        db::session_finalize(
+            &mut context.db.connection(),
+            session_record.session_id,
+            types::Timestamp::now().as_i64(),
+        )
+        .await
+        .unwrap();
+
+        // Both ways of identifying the session must refuse to abort it.
+        for session in [
+            types::SessionAbortTarget::Uuid(session_uuid.clone()),
+            types::SessionAbortTarget::Locator(session_record.locator()),
+        ] {
+            let err = abort(&context, &session, types::allow_data_loss())
+                .await
+                .expect_err("Aborting a finalized session must fail")
+                .error();
+            assert!(
+                matches!(err.kind(), core::ErrorKind::SessionAlreadyFinalized(_)),
+                "{err:?}"
+            );
+        }
+
+        // The session is still there.
+        db::session_find_by_uuid(
+            &mut context.db.connection(),
+            &session_uuid,
+            db::RowLocking::None,
+        )
+        .await
+        .expect("Finalized session must not be deleted");
+
+        Ok(())
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn test_session_abort_not_found(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+        let context = test_context(pool);
+
+        let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
+        sequence::try_create(&context, &seq_locator, None)
+            .await
+            .expect("Error creating sequence");
+
+        let (session_locator, session_uuid) = try_create(&context, seq_locator)
+            .await
+            .expect("Error creating session");
+
+        // Abort by locator, then both ways of identifying the session find nothing.
+        let by_locator = types::SessionAbortTarget::Locator(session_locator);
+        abort(&context, &by_locator, types::allow_data_loss())
+            .await
+            .expect("Unable to abort session");
+
+        for session in [by_locator, types::SessionAbortTarget::Uuid(session_uuid)] {
+            let err = abort(&context, &session, types::allow_data_loss())
+                .await
+                .expect_err("Aborting a missing session must fail")
+                .error();
+            assert!(
+                matches!(err.kind(), core::ErrorKind::NotFound(_)),
+                "{err:?}"
+            );
+        }
 
         Ok(())
     }

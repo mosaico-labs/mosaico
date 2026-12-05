@@ -18,6 +18,15 @@ message SessionUuid {
   string session_uuid = 1;
 }
 
+// Identifies the open session to abort, either by the UUID returned by `session_create`
+// or by its locator.
+message SessionAbort {
+  oneof target {
+    string session_uuid = 1;
+    string session_locator = 2;
+  }
+}
+
 message NotificationCreate {
   string locator = 1;
   string notification_type = 2;

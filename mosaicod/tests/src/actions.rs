@@ -125,17 +125,40 @@ pub async fn session_finalize(
     Ok(())
 }
 
-/// Send an action to delete the current session.
-pub async fn session_delete(
+/// Send an action to abort an open session, given its UUID.
+pub async fn session_abort_by_uuid(
+    client: &mut Client,
+    session_uuid: &types::Uuid,
+) -> Result<(), tonic::Status> {
+    session_abort_target(
+        client,
+        Some(requests::session_abort::Target::SessionUuid(
+            session_uuid.to_string(),
+        )),
+    )
+    .await
+}
+
+/// Send an action to abort an open session, given its locator.
+pub async fn session_abort_by_locator(
     client: &mut Client,
     session_locator: &types::SessionLocator,
 ) -> Result<(), tonic::Status> {
-    let action = action(
-        "session_delete",
-        &requests::ResourceLocator {
-            locator: session_locator.to_string(),
-        },
-    );
+    session_abort_target(
+        client,
+        Some(requests::session_abort::Target::SessionLocator(
+            session_locator.to_string(),
+        )),
+    )
+    .await
+}
+
+/// Send an action to abort an open session, identified by `target`.
+pub async fn session_abort_target(
+    client: &mut Client,
+    target: Option<requests::session_abort::Target>,
+) -> Result<(), tonic::Status> {
+    let action = action("session_abort", &requests::SessionAbort { target });
 
     let mut stream = client.do_action(action).await?.into_inner();
 

@@ -101,7 +101,7 @@ async fn test_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_delete(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -115,7 +115,7 @@ async fn test_session_delete(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
     assert!(session_uuid.is_valid());
@@ -135,28 +135,31 @@ async fn test_session_delete(pool: sqlx::Pool<db::DatabaseType>) {
         panic!("Received a not-empty response!");
     }
 
-    // Delete must work on both open and finalized sessions.
+    // Abort must fail on a finalized session and leave its data untouched.
     actions::session_finalize(&mut client, &session_uuid)
         .await
         .unwrap();
-    actions::session_delete(&mut client, &session_locator)
+    let res = actions::session_abort_by_uuid(&mut client, &session_uuid).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
+    assert!(
+        actions::get_flight_info(&mut client, topic_name, None)
+            .await
+            .is_ok()
+    );
+
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
 
-    let (session_locator, _) = actions::session_create(&mut client, sequence_name)
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 
-    actions::session_delete(&mut client, &session_locator)
-        .await
-        .unwrap();
-
-    //// Fake session locator and UUID test
-    let fake_session_locator = types::SessionLocator::new(sequence_name.parse().unwrap());
-    let res = actions::session_delete(&mut client, &fake_session_locator).await;
+    //// Fake session UUID test
+    let fake_session_uuid = types::Uuid::new();
+    let res = actions::session_abort_by_uuid(&mut client, &fake_session_uuid).await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
 
-    let fake_session_uuid = types::Uuid::new();
     let res =
         actions::topic_create(&mut client, &fake_session_uuid, "test_sequence/topic2", "").await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
@@ -165,7 +168,70 @@ async fn test_session_delete(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_delete_idempotent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_by_locator(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let sequence_name = "test_sequence";
+    let topic_name = &format!("{}/my_topic", sequence_name);
+
+    actions::sequence_create(&mut client, sequence_name, "")
+        .await
+        .unwrap();
+
+    // A finalized session can not be aborted by locator either.
+    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+    let topic_uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
+        .await
+        .unwrap();
+    let batches = vec![ext::arrow::testing::dummy_batch(7, 10000, 5, 1, 1)];
+    actions::do_put(&mut client, &topic_uuid, topic_name, batches, false)
+        .await
+        .unwrap();
+    actions::session_finalize(&mut client, &session_uuid)
+        .await
+        .unwrap();
+    let res = actions::session_abort_by_locator(&mut client, &session_locator).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
+    assert!(
+        actions::get_flight_info(&mut client, topic_name, None)
+            .await
+            .is_ok()
+    );
+
+    // An open session is aborted by locator.
+    let (session_locator, _) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+    actions::session_abort_by_locator(&mut client, &session_locator)
+        .await
+        .unwrap();
+
+    let res = actions::session_abort_by_locator(&mut client, &session_locator).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
+
+    // Invalid requests.
+    let res = actions::session_abort_target(&mut client, None).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+
+    let res = actions::session_abort_target(
+        &mut client,
+        Some(
+            mosaicod_marshal::requests::session_abort::Target::SessionUuid("not-a-uuid".to_owned()),
+        ),
+    )
+    .await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+
+    server.shutdown().await;
+}
+
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_session_abort_idempotent(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -176,23 +242,23 @@ async fn test_session_delete_idempotent(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let (session_locator, _) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
 
-    actions::session_delete(&mut client, &session_locator)
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 
     // NotFound
-    let res = actions::session_delete(&mut client, &session_locator).await;
+    let res = actions::session_abort_by_uuid(&mut client, &session_uuid).await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
 
     server.shutdown().await;
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_delete_unlocked_with_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_unlocked_with_data(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -205,7 +271,7 @@ async fn test_session_delete_unlocked_with_data(pool: sqlx::Pool<db::DatabaseTyp
         .await
         .unwrap();
 
-    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
     let topic_uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
@@ -217,7 +283,7 @@ async fn test_session_delete_unlocked_with_data(pool: sqlx::Pool<db::DatabaseTyp
         .await
         .unwrap();
 
-    actions::session_delete(&mut client, &session_locator)
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 
@@ -228,7 +294,7 @@ async fn test_session_delete_unlocked_with_data(pool: sqlx::Pool<db::DatabaseTyp
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_delete_cascades_to_topics(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_cascades_to_topics(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -242,7 +308,7 @@ async fn test_session_delete_cascades_to_topics(pool: sqlx::Pool<db::DatabaseTyp
         .await
         .unwrap();
 
-    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
 
@@ -262,10 +328,7 @@ async fn test_session_delete_cascades_to_topics(pool: sqlx::Pool<db::DatabaseTyp
         .await
         .unwrap();
 
-    actions::session_finalize(&mut client, &session_uuid)
-        .await
-        .unwrap();
-    actions::session_delete(&mut client, &session_locator)
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 
@@ -282,7 +345,7 @@ async fn test_session_delete_cascades_to_topics(pool: sqlx::Pool<db::DatabaseTyp
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_delete_preserves_sequence(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_preserves_sequence(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -293,10 +356,10 @@ async fn test_session_delete_preserves_sequence(pool: sqlx::Pool<db::DatabaseTyp
         .await
         .unwrap();
 
-    let (session_locator, _) = actions::session_create(&mut client, sequence_name)
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
-    actions::session_delete(&mut client, &session_locator)
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 
