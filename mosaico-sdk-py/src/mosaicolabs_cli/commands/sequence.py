@@ -12,6 +12,11 @@ from mosaicolabs_cli.utils.config import (
     error_console,
 )
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.notifications import (
+    NotificationTarget,
+    list_notifications,
+    purge_notifications,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -233,3 +238,67 @@ def stat_sequence(
         for line in block:
             console.print(line)
         console.print()
+
+
+def _parse_sequence_locator(raw: str) -> Optional[str]:
+    from mosaicolabs.helpers.helpers import sanitize_sequence_name
+
+    name = sanitize_sequence_name(raw)
+    if not name or "/" in name:
+        return None
+    return name
+
+
+_SEQUENCE_TARGET = NotificationTarget(
+    kind="sequence",
+    parse_locator=_parse_sequence_locator,
+    list_notifications=lambda client, name: client.list_sequence_notifications(name),
+    clear_notifications=lambda client, name: client.clear_sequence_notifications(name),
+)
+
+notification_app = typer.Typer(no_args_is_help=True)
+app.add_typer(
+    notification_app,
+    name="notification",
+    help="List and purge sequence notifications.",
+)
+
+
+@notification_app.command(name="ls")
+def list_sequence_notifications(
+    ctx: typer.Context,
+    locators: Annotated[
+        Optional[List[str]],
+        typer.Argument(help="Sequence locator(s). Omit to read from stdin."),
+    ] = None,
+    output: Optional[OutputFormat] = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Force output format. Automatically inferred if omitted.",
+    ),
+) -> None:
+    """
+    List the notifications of one or more sequences.
+    """
+    list_notifications(ctx, _SEQUENCE_TARGET, locators, output)
+
+
+@notification_app.command(name="purge")
+def purge_sequence_notifications(
+    ctx: typer.Context,
+    locators: Annotated[
+        Optional[List[str]],
+        typer.Argument(help="Sequence locator(s). Omit to read from stdin."),
+    ] = None,
+    force: bool = typer.Option(
+        False,
+        "--force",
+        "-f",
+        help="Skip the confirmation prompt. Required when reading from stdin.",
+    ),
+) -> None:
+    """
+    Delete all notifications of one or more sequences.
+    """
+    purge_notifications(ctx, _SEQUENCE_TARGET, locators, force)
