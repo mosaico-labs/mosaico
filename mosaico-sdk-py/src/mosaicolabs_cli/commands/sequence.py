@@ -4,7 +4,7 @@ from typing import List, Optional
 import typer
 from typing_extensions import Annotated
 
-from mosaicolabs import SequenceHandler
+from mosaicolabs import MosaicoClient, QuerySequence, SequenceHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import read_handlers
@@ -105,7 +105,6 @@ def list_sequences(
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     profile: MosaicoProfile = ctx.obj
-    from mosaicolabs import MosaicoClient, QuerySequence
 
     records: List[Record] = []
     try:
@@ -181,7 +180,6 @@ def stat_sequence(
     spinner = error_console.status("[bold cyan]Fetching sequences...")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
-    from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
     records: List[Record] = []

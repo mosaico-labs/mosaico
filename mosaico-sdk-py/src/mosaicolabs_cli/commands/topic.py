@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import typer
 from typing_extensions import Annotated
 
-from mosaicolabs import TopicHandler
+from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
@@ -96,7 +96,6 @@ def list_topics(
     spinner = error_console.status("[bold cyan]Querying topics...")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
-    from mosaicolabs import MosaicoClient, QueryTopic
 
     profile: MosaicoProfile = ctx.obj
 
@@ -175,7 +174,6 @@ def stat_topic(
     spinner = error_console.status("[bold cyan]Fetching topics...")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
-    from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
     records: List[Record] = []
@@ -261,7 +259,6 @@ def mcat_topic(
     When multiple handlers share the same topic locator but different time ranges,
     the ranges are merged (min start, max end) into a single stream.
     """
-    from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
 
