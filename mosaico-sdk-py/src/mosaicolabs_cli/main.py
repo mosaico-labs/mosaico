@@ -1,3 +1,5 @@
+import os
+import sys
 from typing import Optional
 
 import typer
@@ -12,7 +14,9 @@ from mosaicolabs_cli.commands import (
     topic,
 )
 from mosaicolabs_cli.commands.extension import MosaicoRouter
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import MosaicoEnv
+from mosaicolabs_cli.utils.errors import error_message
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 
 app = typer.Typer(
@@ -62,5 +66,23 @@ app.add_typer(
     help="Manage and list external installed extensions.",
 )
 
+
+def main() -> None:
+    """Run the CLI, printing an unexpected error on one line instead of a traceback.
+
+    Set `MOSAICO_DEBUG` to any value to get the full traceback instead.
+
+    Raises:
+        SystemExit: With code 1 after printing an unexpected error.
+    """
+    try:
+        app()
+    except Exception as e:
+        if os.getenv(MosaicoEnv.DEBUG.value):
+            raise
+        print_message(error_message(e))
+        sys.exit(1)
+
+
 if __name__ == "__main__":
-    app()
+    main()
