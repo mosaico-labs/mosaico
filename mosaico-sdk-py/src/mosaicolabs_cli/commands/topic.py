@@ -8,7 +8,7 @@ from typing_extensions import Annotated
 
 from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console, print_message
+from mosaicolabs_cli.utils.config import make_spinner, print_message
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
@@ -97,7 +97,7 @@ def list_topics(
     no_header: NoHeaderOption = False,
 ):
     output = resolve_output(output)
-    spinner = error_console.status("[bold cyan]Querying topics...")
+    spinner = make_spinner("Querying topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 
@@ -176,7 +176,7 @@ def stat_topic(
         print_message(str(e))
         raise typer.Exit(code=1)
 
-    spinner = error_console.status("[bold cyan]Fetching topics...")
+    spinner = make_spinner("Fetching topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 

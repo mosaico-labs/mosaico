@@ -1,4 +1,14 @@
-from mosaicolabs_cli.utils.config import _flatten_metadata, print_message, print_warning
+import io
+import re
+
+from rich.console import Console
+
+from mosaicolabs_cli.utils.config import (
+    _flatten_metadata,
+    make_spinner,
+    print_message,
+    print_warning,
+)
 
 
 class TestFlattenMetadata:
@@ -43,3 +53,11 @@ def test_print_warning_is_written_on_stderr(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "The certificate [ca.pem] is ignored.\n"
+
+
+def test_spinner_shows_the_label_and_the_elapsed_time():
+    stream = io.StringIO()
+
+    Console(file=stream, width=80).print(make_spinner("Querying sequences").renderable)
+
+    assert re.search(r"Querying sequences \d+\.\ds", stream.getvalue())

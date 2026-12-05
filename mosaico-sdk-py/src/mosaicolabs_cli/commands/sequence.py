@@ -6,7 +6,7 @@ from typing_extensions import Annotated
 
 from mosaicolabs import MosaicoClient, QuerySequence, SequenceHandler
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console, print_message
+from mosaicolabs_cli.utils.config import make_spinner, print_message
 from mosaicolabs_cli.utils.handlers import read_handlers
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
@@ -105,7 +105,7 @@ def list_sequences(
     no_header: NoHeaderOption = False,
 ) -> None:
     output = resolve_output(output)
-    spinner = error_console.status("[bold cyan]Querying sequences...")
+    spinner = make_spinner("Querying sequences")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     profile: MosaicoProfile = ctx.obj
@@ -182,7 +182,7 @@ def stat_sequence(
         print_message(str(e))
         raise typer.Exit(code=1)
 
-    spinner = error_console.status("[bold cyan]Fetching sequences...")
+    spinner = make_spinner("Fetching sequences")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 
