@@ -425,7 +425,7 @@ The commands that print records share the same options:
 | `-o`, `--output <FORMAT>` | inferred | `table`, `tsv`, `json`, `jsonl` or `csv`. Defaults to `table` on a terminal and `csv` when the output is redirected. |
 | `--no-header` | | Omit the header row of `table` and `tsv`. |
 
-- `table` is for reading in a terminal: times and sizes are human-readable (`2026-11-30T10:02:11.123Z`, `12.3 MiB`), and long values wrap instead of being cut.
+- `table` is for reading in a terminal: column headers are the field names in uppercase, times and sizes are human-readable (`2026-11-30T10:02:11.123Z`, `12.3 MiB`, `about 2 days ago` for the creation time), and `ls` prints a `Showing N ...` line above the table. On a terminal, long values such as `topics` and `user_metadata` are cut with `...` to fit its width; identifiers are never cut.
 - `tsv` prints one record per line, with a header row of field names. Tabs, newlines and backslashes inside a value are written as `\t`, `\n` and `\\`, lists are comma-separated, and objects are compact JSON.
 - `json` prints a single JSON array of records, and `jsonl` one JSON record per line.
 - `csv` prints the values without a header row (see [Piping](#piping)).
@@ -433,6 +433,8 @@ The commands that print records share the same options:
 Field names are the same in every format, and each command lists its fields in its `--help` and on this page. Sizes are in bytes and times in nanoseconds since the Unix epoch (UTC), except in `table`.
 
 Only data goes to stdout: messages, hints and progress go to stderr. With no results, `table` prints nothing, `tsv` only its header and `json` an empty array.
+
+An unexpected error, such as a server that cannot be reached, is printed on one line with its cause, and the command exits with `1`. Set `MOSAICO_DEBUG` to any value to get the full traceback instead.
 
 ## Piping
 

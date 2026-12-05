@@ -77,12 +77,13 @@ def connect(cls, host: str, port: int) -> "MosaicoClient":
 
 **Other conventions:**
 
-- Logging: `logger = get_logger(__name__)` from `mosaicolabs.logging_config`. No `print` in the SDK. The CLI prints with rich, and warnings and errors go to stderr.
+- Logging: `logger = get_logger(__name__)` from `mosaicolabs.logging_config`. No `print` in the SDK. The CLI prints records with `render` (`utils/output.py`) and messages with `print_message` / `print_warning` (`utils/config.py`), which go to stderr. Its output is ASCII only, styled after the GitHub CLI.
 - Errors: a module-level exception hierarchy when callers need to tell errors apart (see `profiles/errors.py`), built-ins otherwise. Chain with `raise ... from e`.
 - Value objects are `@dataclass` (often frozen). Ontology and wire models subclass `Serializable`.
 - Private helpers start with `_`.
 - Internal modules go in `internal/` subpackages.
 - Constants are `UPPER_CASE`.
+- Every `typer.Typer` of the CLI takes `cls=MosaicoGroup` and every command `cls=MosaicoCommand` (`utils/help.py`), so that help pages share one format.
 - CLI flags use dashes, not underscores. Reuse the shared argument types in `mosaicolabs_cli` (`InputFileArg`, `InputDirArg`, ...) instead of redefining them. CLI output must stay machine-parseable.
 
 ## Pitfalls
