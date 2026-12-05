@@ -42,7 +42,11 @@
         "properties": {
           "axis": { "type": "string" },
           "value": { "type": "number" },
-          "saturated": { "type": "boolean" }
+          "saturated": { "type": "boolean" },
+          "axis_value_covariance": {
+            "type": "array",
+            "items": { "type": "integer" }
+          }
         }
       }
     },
