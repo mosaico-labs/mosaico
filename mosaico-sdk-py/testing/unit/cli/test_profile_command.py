@@ -187,7 +187,8 @@ class TestProfileList:
     def test_list_empty(self, config_file):
         result = runner.invoke(app, ["profile", "ls"])
         assert result.exit_code == 0
-        assert "No profiles" in result.output
+        assert result.stdout == ""
+        assert "No profiles" in result.stderr
 
     def test_list_with_profiles(self, config_file):
         runner.invoke(

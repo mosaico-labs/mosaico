@@ -34,7 +34,18 @@ mosaico sequence ls [OPTIONS]
 | `--created-before <TIMESTAMP>` | | Only sequences created before this epoch-nanosecond timestamp. |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
 | `--limit <N>` | | Cap the number of results returned. |
-| `-o`, `--output <table\|csv>` | inferred | Force the output format (see [Piping](#piping)). |
+| `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
+| `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
+
+| Field | Type | Unit | Description |
+| :--- | --- | --- | :--- |
+| `locator` | str | | Sequence name. |
+| `timestamp_ns_min` | int | ns | Timestamp of the first message. |
+| `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
+| `topics` | list | | Names of the topics. Only with `--long`. |
+| `user_metadata` | object | | User metadata. Only with `--long`. |
 
 #### Examples
 
@@ -50,15 +61,21 @@ Filter on creation time and on two user metadata fields at once:
 mosaico sequence ls --created-after 1704067200000000000 --metadata "vehicle=truck" --metadata "region=eu"
 ```
 
-### `stat`
-
-Shows detailed information (creation time, size, contained topics, time range, metadata) for one or more sequences.
+Sum the size of every sequence, skipping the header row:
 
 ```bash
-mosaico sequence stat [HANDLER...]
+mosaico sequence ls -l -o tsv | awk -F'\t' 'NR>1 {s+=$4} END {print s}'
 ```
 
-Handlers can be passed as positional arguments or piped in via stdin; at least one source is required.
+### `stat`
+
+Prints every field of one or more sequences, one record per line, with the same fields as `sequence ls --long`.
+
+```bash
+mosaico sequence stat [-o FORMAT] [--no-header] [HANDLER...]
+```
+
+Handlers can be passed as positional arguments or piped in via stdin, as `csv` lines or as `tsv` with a header row; at least one source is required. A sequence that doesn't exist is reported on stderr, and the command exits with `1` after printing the others. See [Output](#output) for the options; `csv` prints the handler triplet.
 
 #### Examples
 
@@ -68,6 +85,7 @@ mosaico sequence stat "alpha_sequence,1700000000000000000,1700003600000000000"
 
 ```bash
 mosaico sequence ls --locator "alpha_*" | mosaico sequence stat
+mosaico sequence ls -o tsv --locator "alpha_*" | mosaico sequence stat -o json
 ```
 
 ## `mosaico topic`
@@ -85,7 +103,18 @@ mosaico topic ls [OPTIONS]
 | `--locator <PATTERN>` | `*` | Glob-style search pattern on the topic name (e.g. `/camera/front`, `/imu*`). |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
 | `--limit <N>` | | Cap the number of results returned. |
-| `-o`, `--output <table\|csv>` | inferred | Force the output format (see [Piping](#piping)). |
+| `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
+| `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
+
+| Field | Type | Unit | Description |
+| :--- | --- | --- | :--- |
+| `locator` | str | | Topic path, as `<sequence>/<topic>`. |
+| `timestamp_ns_min` | int | ns | Timestamp of the first message. |
+| `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
+| `ontology` | str | | Ontology tag of the messages. Only with `--long`. |
+| `user_metadata` | object | | User metadata. Only with `--long`. |
 
 The pattern is matched against the topic name only, so **do not prefix it with the sequence name** (`my_sequence/imu*` matches nothing). Topic names always begin with `/`, so the pattern must begin with `/` too: `/camera*` matches `/camera_front` and `/camera/left`, while `camera*` matches nothing.
 
@@ -97,13 +126,13 @@ mosaico topic ls --locator "/imu/*"
 
 ### `stat`
 
-Shows detailed information (creation time, size, ontology, time range, metadata) for one or more topics.
+Prints every field of one or more topics, one record per line, with the same fields as `topic ls --long`.
 
 ```bash
-mosaico topic stat [HANDLER...]
+mosaico topic stat [-o FORMAT] [--no-header] [HANDLER...]
 ```
 
-Same handler resolution rules as `sequence stat`: positional arguments, or piped via stdin.
+Same handler resolution, error handling and output options as [`sequence stat`](#stat).
 
 #### Examples
 
@@ -124,7 +153,7 @@ mosaico topic mcat [OPTIONS] [HANDLER...]
 | `--from-index <N>` | 0-based index of the first message to emit. |
 | `--count <N>` | Number of messages to emit. Omit to stream everything from the starting index onward. |
 
-Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
+Handlers are read like in [`sequence stat`](#stat): as arguments, or from stdin as `csv` lines or `tsv` with a header row. Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
 
 #### Examples
 
@@ -134,10 +163,11 @@ Read the first 15 messages of a topic:
 mosaico topic mcat --from-index 0 --count 15 "my_sequence/imu,1700000000000000000,1700003600000000000"
 ```
 
-Chain a search straight into a read:
+Chain a search straight into a read, with either `csv` or `tsv` in between:
 
 ```bash
 mosaico topic ls --locator "/imu*" | mosaico topic mcat --count 15
+mosaico topic ls -o tsv --locator "/imu*" | mosaico topic mcat --count 15
 ```
 
 Extract a single field with `jq`:
@@ -331,8 +361,15 @@ Runs the official SDK examples: small runnable programs for trying out the base 
 Lists the available examples.
 
 ```bash
-mosaico examples ls [--output table|csv]
+mosaico examples ls [-o FORMAT] [--no-header]
 ```
+
+See [Output](#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `name` | str | Example name, used as `mosaico examples <name>`. |
+| `description` | str | What the example does. |
 
 ### `<EXAMPLE>`
 
@@ -366,10 +403,36 @@ The `mosaicolabs.examples` script, which took `--host`, `--port`, `--tls` and `-
 Lists every extension currently discoverable on `$PATH`, i.e. every executable named `mosaico-<name>`.
 
 ```bash
-mosaico extension ls [--output table|csv]
+mosaico extension ls [-o FORMAT] [--no-header]
 ```
 
-If nothing is found, the command prints a hint instead of an empty table. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
+See [Output](#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `name` | str | Extension name, used as `mosaico <name>`. |
+| `binary` | str | Name of the executable. |
+| `path` | str | Absolute path of the executable. |
+
+If nothing is found, the command prints a hint on stderr. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
+
+## Output
+
+The commands that print records share the same options:
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `-o`, `--output <FORMAT>` | inferred | `table`, `tsv`, `json`, `jsonl` or `csv`. Defaults to `table` on a terminal and `csv` when the output is redirected. |
+| `--no-header` | | Omit the header row of `table` and `tsv`. |
+
+- `table` is for reading in a terminal: times and sizes are human-readable (`2026-11-30T10:02:11.123Z`, `12.3 MiB`), and long values wrap instead of being cut.
+- `tsv` prints one record per line, with a header row of field names. Tabs, newlines and backslashes inside a value are written as `\t`, `\n` and `\\`, lists are comma-separated, and objects are compact JSON.
+- `json` prints a single JSON array of records, and `jsonl` one JSON record per line.
+- `csv` prints the values without a header row (see [Piping](#piping)).
+
+Field names are the same in every format, and each command lists its fields in its `--help` and on this page. Sizes are in bytes and times in nanoseconds since the Unix epoch (UTC), except in `table`.
+
+Only data goes to stdout: messages, hints and progress go to stderr. With no results, `table` prints nothing, `tsv` only its header and `json` an empty array.
 
 ## Piping
 
@@ -382,14 +445,13 @@ Most commands exchange CSV-formatted lines rather than raw arguments in the form
 - `<locator>` is a sequence name (e.g. `my_sequence`) or a topic path within a sequence (e.g. `my_sequence/imu/acceleration`); 
 - the two timestamps are the time range, in epoch nanoseconds. Both bounds are inclusive: they are the timestamps of the first and last message, so `topic mcat` emits the message at `<timestamp_ns_max>` too.
 
-This is exactly what `sequence ls` and `topic ls` print in their CSV output, and exactly what `sequence stat`, `topic stat`, and `topic mcat` accept, so the typical flow is to pipe a listing straight into a follow-up command:
+This is exactly what `sequence ls`, `topic ls` and `stat` print in their CSV output, and exactly what `sequence stat`, `topic stat`, and `topic mcat` accept, so the typical flow is to pipe a listing straight into a follow-up command:
 
 ```bash
 mosaico topic ls --locator "/camera*" | mosaico topic mcat --count 100
 ```
 
-Every listing command (`sequence ls`, `topic ls`, `extension ls`) detects whether its output is going to a terminal or being redirected. 
-Attached to a TTY, it renders a formatted, colorized table. Piped into a file or another program, it switches to plain CSV, one record per line, so results can be fed straight into another command or into tools like `jq`, `grep`, or `awk`. You can force either mode explicitly with `--output table` or `--output csv`.
+Attached to a terminal, every command that prints records renders a table. Piped into a file or another program, it switches to plain CSV, one record per line, so results can be fed straight into another command or into tools like `grep` or `awk`. `stat` and `mcat` also read the `tsv` output, which has a header row: `mosaico topic ls -o tsv | mosaico topic mcat`. See [Output](#output) for every format.
 
 Chaining a search into a read this way turns each stage of the pipeline into a plain Unix filter: `topic ls` narrows the catalog down to a set of handlers by locator, `topic mcat` turns each handler into a stream of JSON messages, and a tool like `jq` reaches into those messages to pull out a single field. None of the three stages needs to know anything about the others beyond the line format they agree on, CSV handlers in, JSONL messages out.
 

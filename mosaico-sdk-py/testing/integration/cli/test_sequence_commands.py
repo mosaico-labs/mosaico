@@ -1,3 +1,5 @@
+import json
+
 from typer.testing import CliRunner
 
 from mosaicolabs_cli.main import app
@@ -103,6 +105,29 @@ class TestSequenceLs:
         assert "," in result.output
         assert UPLOADED_SEQUENCE_NAME in result.output
 
+    def test_ls_long_tsv(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            ["sequence", "ls", "-l", "-o", "tsv", "--locator", UPLOADED_SEQUENCE_NAME],
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        header, row = result.stdout.splitlines()
+        assert header.split("\t")[:4] == [
+            "locator",
+            "timestamp_ns_min",
+            "timestamp_ns_max",
+            "size_bytes",
+        ]
+        locator, _, _, size_bytes = row.split("\t")[:4]
+        assert locator == UPLOADED_SEQUENCE_NAME
+        assert int(size_bytes) > 0
+
     def test_ls_no_results(
         self,
         cli_runner: CliRunner,
@@ -114,7 +139,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_multiple_metadata_filters(
         self,
@@ -191,7 +217,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_created_before_epoch_excludes(
         self,
@@ -212,7 +239,8 @@ class TestSequenceLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No sequences found" in result.output
+        assert result.stdout == ""
+        assert "No sequences found" in result.stderr
 
     def test_ls_created_before_far_future_includes(
         self,
@@ -303,3 +331,26 @@ class TestSequenceStat:
         )
         assert result.exit_code == 0
         assert UPLOADED_SEQUENCE_NAME in result.output
+
+    def test_stat_reports_missing_sequences(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            [
+                "sequence",
+                "stat",
+                "-o",
+                "json",
+                f"{UPLOADED_SEQUENCE_NAME},,",
+                "ghost-sequence-xyz,,",
+            ],
+            env=cli_env,
+        )
+        assert result.exit_code == 1
+        records = json.loads(result.stdout)
+        assert [r["locator"] for r in records] == [UPLOADED_SEQUENCE_NAME]
+        assert "ghost-sequence-xyz" in result.stderr

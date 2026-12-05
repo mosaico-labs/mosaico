@@ -1,19 +1,27 @@
 import base64
 import json
 import sys
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import typer
-from rich.table import Table
 from typing_extensions import Annotated
 
-from mosaicolabs_cli.utils.config import (
-    OutputFormat,
-    _flatten_metadata,
-    console,
-    error_console,
-)
+from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
+from mosaicolabs_cli.utils import fields
+from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.handlers import Handler, read_handlers
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.output import (
+    Field,
+    LongOption,
+    NoHeaderOption,
+    OutputFormat,
+    OutputOption,
+    Record,
+    fields_help,
+    render,
+    resolve_output,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -31,7 +39,39 @@ def _require_profile(ctx: typer.Context):
         raise typer.Exit(code=1)
 
 
-@app.command(name="ls")
+_LS_FIELDS = [
+    Field("locator", "str", "Topic path, as `<sequence>/<topic>`."),
+    fields.TIMESTAMP_NS_MIN,
+    fields.TIMESTAMP_NS_MAX,
+]
+
+_LONG_FIELDS = [
+    *_LS_FIELDS,
+    fields.SIZE_BYTES,
+    fields.CREATED_NS,
+    Field("ontology", "str", "Ontology tag of the messages."),
+    fields.USER_METADATA,
+]
+
+
+def _topic_record(locator: str, handler: TopicHandler) -> Record:
+    return {
+        "locator": locator,
+        "size_bytes": handler.total_size_bytes,
+        "created_ns": handler.created_timestamp,
+        "timestamp_ns_min": handler.timestamp_ns_min,
+        "timestamp_ns_max": handler.timestamp_ns_max,
+        "ontology": handler.ontology_tag,
+        "user_metadata": handler.user_metadata,
+    }
+
+
+@app.command(
+    name="ls",
+    help="List topics.\n\n"
+    + fields_help(_LONG_FIELDS)
+    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+)
 def list_topics(
     ctx: typer.Context,
     locator: Optional[str] = typer.Option(
@@ -48,23 +88,18 @@ def list_topics(
     limit: Optional[int] = typer.Option(
         None, "--limit", help="Maximum number of topic results to return."
     ),
-    output: Optional[OutputFormat] = typer.Option(
-        None,
-        "--output",
-        "-o",
-        help="Force output format. Automatically inferred if omitted.",
-    ),
+    long: LongOption = False,
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ):
-    """
-    List topics.
-    """
-    spinner = console.status("[bold cyan]Querying topics...")
-    if sys.stdout.isatty():
+    output = resolve_output(output)
+    spinner = error_console.status("[bold cyan]Querying topics...")
+    if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
-    from mosaicolabs import MosaicoClient, QueryTopic
 
     profile: MosaicoProfile = ctx.obj
 
+    records: List[Record] = []
     try:
         with MosaicoClient.connect(
             host=profile.host,
@@ -85,26 +120,13 @@ def list_topics(
                     key, value = md.split("=", 1)
                     query = query.with_user_metadata(key, eq=value)
 
-            results = client.query(query)
-
-            if not results:
-                spinner.stop()
-                console.print("No topics found matching the criteria.")
-                raise typer.Exit()
-
-            limited_results = results[:limit] if limit else results
-
-            rows = []
-            for item in limited_results:
+            results = client.query(query) or []
+            for item in results[:limit] if limit else results:
                 for topic in item.topics:
                     handler = client.topic_handler(item.sequence.name, topic.name)
                     if handler:
-                        rows.append(
-                            (
-                                f"{item.sequence.name}{topic.name}",
-                                str(handler.timestamp_ns_min),
-                                str(handler.timestamp_ns_max),
-                            )
+                        records.append(
+                            _topic_record(f"{item.sequence.name}{topic.name}", handler)
                         )
                     else:
                         error_console.print(
@@ -113,69 +135,50 @@ def list_topics(
     finally:
         spinner.stop()
 
-    if not output:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
+    if not records:
+        error_console.print("No topics found matching the criteria.")
 
-    if output == OutputFormat.TABLE:
-        table = Table(
-            title="Mosaico Topic ls Results",
-            title_style="bold magenta",
-            header_style="bold cyan",
-            box=None,
-            padding=(0, 2),
-        )
-        table.add_column("Locator", style="white bold", no_wrap=True)
-        table.add_column("Start Time", justify="right", style="yellow")
-        table.add_column("End Time", justify="right", style="blue")
-
-        for row in rows:
-            table.add_row(*row)
-
-        console.print(table)
-
-    else:
-        for locator_str, ts_min, ts_max in rows:
-            print(f"{locator_str},{ts_min},{ts_max}")
+    render(
+        records,
+        _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
+        output,
+        header=not no_header,
+        title="Mosaico Topic ls Results",
+    )
 
 
-@app.command(name="stat")
+@app.command(
+    name="stat",
+    help="Show every field of one or more topics, one record per line.\n\n"
+    + fields_help(_LONG_FIELDS),
+)
 def stat_topic(
     ctx: typer.Context,
     handlers: Annotated[
         Optional[List[str]],
         typer.Argument(
-            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read from stdin."
+            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read them from "
+            "stdin, as csv or as tsv with a header row."
         ),
     ] = None,
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ) -> None:
-    """
-    Show detailed information about one or more topics.
+    output = resolve_output(output)
+    try:
+        requested = read_handlers(handlers)
+    except ValueError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        raise typer.Exit(code=1)
 
-    Each handler is a comma-separated string: name,timestamp_ns_min,timestamp_ns_max
-    """
-    spinner = console.status("[bold cyan]Fetching topics...")
-    if sys.stdout.isatty():
+    spinner = error_console.status("[bold cyan]Fetching topics...")
+    if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
-    from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
-
+    records: List[Record] = []
+    failed = False
     try:
-        # Resolve topic handlers: args > stdin
-        if not handlers:
-            if sys.stdin.isatty():
-                error_console.print(
-                    "[bold red]Error:[/bold red] No topic handlers provided. Pass as arguments or pipe via stdin."
-                )
-                raise typer.Exit(code=1)
-            handlers = [line.strip() for line in sys.stdin if line.strip()]
-
-        if not handlers:
-            error_console.print(
-                "[bold red]Error:[/bold red] No topic handlers received."
-            )
-            raise typer.Exit(code=1)
-
         with MosaicoClient.connect(
             host=profile.host,
             port=profile.port,
@@ -183,49 +186,52 @@ def stat_topic(
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
         ) as client:
-            output_blocks = []
-            for raw in handlers:
-                parts = raw.split(",")
-                if len(parts) != 3:
+            for item in requested:
+                handler = None
+                if "/" in item.locator:
+                    sequence_name, topic_name = item.locator.split("/", 1)
+                    handler = client.topic_handler(sequence_name, topic_name)
+                if handler is None:
                     error_console.print(
-                        f"[bold red]Error:[/bold red] Invalid handler format '{raw}'. Expected 'name,tsmin,tsmax'."
+                        f"[bold red]Error:[/bold red] Topic '{item.locator}' not found."
                     )
+                    failed = True
                     continue
-
-                name = parts[0].strip()
-
-                sequence_name = None
-                topic_name = None
-                if "/" in name:
-                    sequence_name, topic_name = name.split("/", 1)
-
-                handler = client.topic_handler(sequence_name, topic_name)
-
-                if not handler:
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Topic '{name}' not found."
-                    )
-                    continue
-
-                block = []
-                block.append(f"[bold cyan]Topic:[/bold cyan] {name}")
-                block.append(f"  Created:    {handler.created_timestamp}")
-                block.append(f"  Size:       {handler.total_size_bytes} bytes")
-                block.append(f"  Ontology:   {handler.ontology_tag}")
-                block.append(
-                    f"  Time range: {handler.timestamp_ns_min} - {handler.timestamp_ns_max}"
-                )
-                metadata_str = ", ".join(_flatten_metadata(handler.user_metadata))
-                if metadata_str:
-                    block.append(f"  Metadata:   {metadata_str}")
-                output_blocks.append(block)
+                records.append(_topic_record(item.locator, handler))
     finally:
         spinner.stop()
 
-    for block in output_blocks:
-        for line in block:
-            console.print(line)
-        console.print()
+    render(
+        records,
+        _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
+        output,
+        header=not no_header,
+        title="Mosaico Topic stat Results",
+    )
+    if failed:
+        raise typer.Exit(code=1)
+
+
+def _merge_ranges(
+    handlers: List[Handler],
+) -> Dict[str, Tuple[Optional[int], Optional[int]]]:
+    """Merge the time ranges of handlers with the same locator.
+
+    A missing bound means the range is open on that side.
+    """
+    merged: Dict[str, Tuple[Optional[int], Optional[int]]] = {}
+    for item in handlers:
+        ts_min, ts_max = item.timestamp_ns_min, item.timestamp_ns_max
+        if item.locator in merged:
+            prev_min, prev_max = merged[item.locator]
+            ts_min = (
+                None if prev_min is None or ts_min is None else min(prev_min, ts_min)
+            )
+            ts_max = (
+                None if prev_max is None or ts_max is None else max(prev_max, ts_max)
+            )
+        merged[item.locator] = (ts_min, ts_max)
+    return merged
 
 
 @app.command(name="mcat")
@@ -234,7 +240,8 @@ def mcat_topic(
     handlers: Annotated[
         Optional[List[str]],
         typer.Argument(
-            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read from stdin."
+            help="Topic handler(s) as 'name,tsmin,tsmax'. Omit to read them from "
+            "stdin, as csv or as tsv with a header row."
         ),
     ] = None,
     fromIndex: Optional[int] = typer.Option(
@@ -252,43 +259,14 @@ def mcat_topic(
     When multiple handlers share the same topic locator but different time ranges,
     the ranges are merged (min start, max end) into a single stream.
     """
-    from mosaicolabs import MosaicoClient
 
     profile: MosaicoProfile = ctx.obj
 
-    # Resolve topic handlers: args > stdin
-    if not handlers:
-        if sys.stdin.isatty():
-            error_console.print(
-                "[bold red]Error:[/bold red] No topic handlers provided. Pass as arguments or pipe via stdin."
-            )
-            raise typer.Exit(code=1)
-        handlers = [line.strip() for line in sys.stdin if line.strip()]
-
-    if not handlers:
-        error_console.print("[bold red]Error:[/bold red] No topic handlers received.")
+    try:
+        merged = _merge_ranges(read_handlers(handlers))
+    except ValueError as e:
+        error_console.print(f"[bold red]Error:[/bold red] {e}")
         raise typer.Exit(code=1)
-
-    # Parse and merge handlers by locator (min ts_start, max ts_end)
-    merged: dict[str, list[int]] = {}
-    for raw in handlers:
-        parts = raw.split(",")
-        if len(parts) != 3:
-            error_console.print(
-                f"[bold red]Error:[/bold red] Invalid handler format '{raw}'. Expected 'name,tsmin,tsmax'."
-            )
-            continue
-        name, ts_min_str, ts_max_str = (
-            parts[0].strip(),
-            parts[1].strip(),
-            parts[2].strip(),
-        )
-        ts_min, ts_max = int(ts_min_str), int(ts_max_str)
-        if name in merged:
-            merged[name][0] = min(merged[name][0], ts_min)
-            merged[name][1] = max(merged[name][1], ts_max)
-        else:
-            merged[name] = [ts_min, ts_max]
 
     with MosaicoClient.connect(
         host=profile.host,
@@ -312,7 +290,9 @@ def mcat_topic(
 
             # Handler triplets are closed [min, max] (first and last sample),
             # while the streamer's end bound is exclusive.
-            streamer = handler.get_data_streamer(ts_min, ts_max + 1)
+            streamer = handler.get_data_streamer(
+                ts_min, None if ts_max is None else ts_max + 1
+            )
 
             msg_index = 0
             start = fromIndex or 0

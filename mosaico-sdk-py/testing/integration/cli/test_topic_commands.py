@@ -72,7 +72,34 @@ class TestTopicLs:
             env=cli_env,
         )
         assert result.exit_code == 0
-        assert "No topics found" in result.output
+        assert result.stdout == ""
+        assert "No topics found" in result.stderr
+
+    def test_ls_long_json(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        result = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-l", "-o", "json", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        records = json.loads(result.stdout)
+        assert f"{UPLOADED_SEQUENCE_NAME}{topic_list[0]}" in [
+            r["locator"] for r in records
+        ]
+        assert set(records[0]) == {
+            "locator",
+            "size_bytes",
+            "created_ns",
+            "timestamp_ns_min",
+            "timestamp_ns_max",
+            "ontology",
+            "user_metadata",
+        }
 
     def test_ls_with_metadata_filter(
         self,
@@ -157,6 +184,30 @@ class TestTopicStat:
         assert result.exit_code == 0
         assert target_topic in result.output
 
+    def test_stat_reads_tsv_from_ls(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        target = f"{UPLOADED_SEQUENCE_NAME}{topic_list[0]}"
+        listed = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-o", "tsv", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert listed.exit_code == 0
+
+        result = cli_runner.invoke(
+            app,
+            ["topic", "stat", "-o", "jsonl"],
+            input=listed.stdout,
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        assert target in [r["locator"] for r in records]
+
     def test_stat_nonexistent_topic(
         self,
         cli_runner: CliRunner,
@@ -232,6 +283,30 @@ class TestTopicMcat:
             assert "_timestamp" in payload
             assert "_topic" in payload
             assert "_ontology" in payload
+
+    def test_mcat_reads_tsv_from_ls(
+        self,
+        cli_runner: CliRunner,
+        cli_env: dict,
+        inject_synthetic_sequence,
+    ):
+        listed = cli_runner.invoke(
+            app,
+            ["topic", "ls", "-o", "tsv", "--locator", f"*{topic_list[0]}*"],
+            env=cli_env,
+        )
+        assert listed.exit_code == 0
+
+        result = cli_runner.invoke(
+            app,
+            ["topic", "mcat", "--count", "1"],
+            input=listed.stdout,
+            env=cli_env,
+        )
+        assert result.exit_code == 0
+        messages = [json.loads(line) for line in result.stdout.splitlines()]
+        assert messages
+        assert all(m["_topic"] for m in messages)
 
     def test_mcat_from_index(
         self,
