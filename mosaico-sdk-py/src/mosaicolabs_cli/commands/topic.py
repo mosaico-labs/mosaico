@@ -1,11 +1,12 @@
 import base64
 import json
 import sys
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import typer
 from typing_extensions import Annotated
 
+from mosaicolabs import TopicHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
@@ -21,9 +22,6 @@ from mosaicolabs_cli.utils.output import (
     render,
     resolve_output,
 )
-
-if TYPE_CHECKING:
-    from mosaicolabs import TopicHandler
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -56,7 +54,7 @@ _LONG_FIELDS = [
 ]
 
 
-def _topic_record(locator: str, handler: "TopicHandler") -> Record:
+def _topic_record(locator: str, handler: TopicHandler) -> Record:
     return {
         "locator": locator,
         "size_bytes": handler.total_size_bytes,

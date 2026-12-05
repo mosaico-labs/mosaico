@@ -1,9 +1,10 @@
 import sys
-from typing import TYPE_CHECKING, List, Optional
+from typing import List, Optional
 
 import typer
 from typing_extensions import Annotated
 
+from mosaicolabs import SequenceHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import read_handlers
@@ -19,9 +20,6 @@ from mosaicolabs_cli.utils.output import (
     render,
     resolve_output,
 )
-
-if TYPE_CHECKING:
-    from mosaicolabs import SequenceHandler
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -54,7 +52,7 @@ _LONG_FIELDS = [
 ]
 
 
-def _sequence_record(handler: "SequenceHandler") -> Record:
+def _sequence_record(handler: SequenceHandler) -> Record:
     return {
         "locator": handler.name,
         "size_bytes": handler.total_size_bytes,
