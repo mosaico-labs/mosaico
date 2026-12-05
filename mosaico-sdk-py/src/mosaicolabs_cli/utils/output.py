@@ -192,6 +192,7 @@ def format_ns(timestamp_ns: int) -> str:
 
 
 def _project(record: Record, fields: Sequence[Field]) -> Record:
+    """Keep only the given fields of a record, in their order."""
     return {field.name: record[field.name] for field in fields}
 
 
@@ -209,6 +210,7 @@ def _plain(value: Any) -> str:
 
 
 def _tsv_escape(text: str) -> str:
+    """Escape backslashes, tabs and line breaks, so a value stays in one TSV cell."""
     return (
         text.replace("\\", "\\\\")
         .replace("\t", "\\t")
