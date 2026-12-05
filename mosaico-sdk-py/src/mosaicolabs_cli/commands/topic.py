@@ -147,7 +147,7 @@ def list_topics(
         _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Topic ls Results",
+        summary=f"Showing {len(records)} topic{'' if len(records) == 1 else 's'}",
     )
 
 
@@ -211,7 +211,6 @@ def stat_topic(
         _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Topic stat Results",
     )
     if failed:
         raise typer.Exit(code=1)

@@ -132,5 +132,4 @@ def list_extensions(
         _LS_FIELDS,
         resolve_output(output),
         header=not no_header,
-        title="Mosaico Installed Extensions",
     )

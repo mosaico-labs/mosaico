@@ -48,7 +48,7 @@ _LONG_FIELDS = [
     *_LS_FIELDS,
     fields.SIZE_BYTES,
     fields.CREATED_NS,
-    Field("topics", "list", "Names of the topics."),
+    Field("topics", "list", "Names of the topics.", truncate=True),
     fields.USER_METADATA,
 ]
 
@@ -153,7 +153,7 @@ def list_sequences(
         _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Sequence ls Results",
+        summary=f"Showing {len(records)} sequence{'' if len(records) == 1 else 's'}",
     )
 
 
@@ -214,7 +214,6 @@ def stat_sequence(
         _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Sequence stat Results",
     )
     if failed:
         raise typer.Exit(code=1)

@@ -72,7 +72,7 @@ app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 _LS_FIELDS = [
     Field("name", "str", "Example name, used as `mosaico examples <name>`."),
-    Field("description", "str", "What the example does."),
+    Field("description", "str", "What the example does.", truncate=True),
 ]
 
 
@@ -95,7 +95,6 @@ def list_examples(
         _LS_FIELDS,
         resolve_output(output),
         header=not no_header,
-        title="Mosaico SDK Examples",
     )
 
 

@@ -185,7 +185,8 @@ _LS_FIELDS = [
         "default",
         "bool",
         "Whether this is the default profile.",
-        human=lambda is_default: "✓" if is_default else "",
+        human=lambda is_default: "*" if is_default else "",
+        style=lambda is_default: "green" if is_default else None,
     ),
 ]
 
@@ -219,7 +220,6 @@ def list_profiles(
         _LS_FIELDS,
         resolve_output(output),
         header=not no_header,
-        title="Mosaico Connection Profiles",
     )
 
 
