@@ -133,9 +133,7 @@ def render(
     Raises:
         KeyError: If a record lacks one of the fields.
     """
-    _WRITERS[output](
-        records, fields, sys.stdout if stream is None else stream, header, title
-    )
+    _WRITERS[output](records, fields, stream or sys.stdout, header, title)
 
 
 def fields_help(fields: Sequence[Field]) -> str:
