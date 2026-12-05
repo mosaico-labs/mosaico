@@ -21,6 +21,37 @@ class Handler:
     timestamp_ns_min: Optional[int]
     timestamp_ns_max: Optional[int]
 
+    @classmethod
+    def from_tsv_row(cls, row: str, header: List[str]) -> "Handler":
+        """Parse one TSV row, given the column names of the header row.
+
+        Args:
+            row (str): The row, with one value per column of the header.
+            header (List[str]): The column names. They must include locator,
+                timestamp_ns_min and timestamp_ns_max, in any order. Other
+                columns are ignored.
+
+        Returns:
+            Handler: The parsed handler.
+
+        Raises:
+            ValueError: If the header lacks one of the required columns, the
+                row has a different number of columns, or a timestamp is not
+                an integer.
+        """
+        _check_tsv_header(header)
+        values = row.split("\t")
+        if len(values) != len(header):
+            raise ValueError(
+                f"Invalid TSV row '{row}': expected {len(header)} columns."
+            )
+        locator, ts_min, ts_max = (header.index(column) for column in _TSV_COLUMNS)
+        return cls(
+            locator=values[locator],
+            timestamp_ns_min=_parse_timestamp(values[ts_min], row),
+            timestamp_ns_max=_parse_timestamp(values[ts_max], row),
+        )
+
 
 def read_handlers(args: Optional[List[str]]) -> List[Handler]:
     """Read handlers from the arguments, or from stdin when there are none.
@@ -79,26 +110,14 @@ def _parse_tsv(lines: List[str]) -> List[Handler]:
     if not lines:
         raise ValueError("TSV input is empty: expected a header row.")
     header = lines[0].split("\t")
+    _check_tsv_header(header)
+    return [Handler.from_tsv_row(line, header) for line in lines[1:]]
+
+
+def _check_tsv_header(header: List[str]) -> None:
     missing = [column for column in _TSV_COLUMNS if column not in header]
     if missing:
         raise ValueError(
             f"TSV input needs a header row with the columns {', '.join(_TSV_COLUMNS)}; "
             f"missing: {', '.join(missing)}."
         )
-    locator, ts_min, ts_max = (header.index(column) for column in _TSV_COLUMNS)
-
-    handlers = []
-    for line in lines[1:]:
-        values = line.split("\t")
-        if len(values) != len(header):
-            raise ValueError(
-                f"Invalid TSV row '{line}': expected {len(header)} columns."
-            )
-        handlers.append(
-            Handler(
-                locator=values[locator],
-                timestamp_ns_min=_parse_timestamp(values[ts_min], line),
-                timestamp_ns_max=_parse_timestamp(values[ts_max], line),
-            )
-        )
-    return handlers
