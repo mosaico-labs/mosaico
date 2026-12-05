@@ -22,8 +22,7 @@ pub async fn instance_heartbeat_loop(
     instance_id: i32,
     shutdown: CancellationToken,
 ) {
-    let interval =
-        std::time::Duration::from_secs(u64::from(types::INSTANCE_HEARTBEAT_INTERVAL_SECS));
+    let interval = std::time::Duration::from_secs(types::INSTANCE_HEARTBEAT_INTERVAL_SECS);
 
     loop {
         tokio::select! {
@@ -50,7 +49,7 @@ pub async fn instance_heartbeat_loop(
             );
         }
 
-        let expiry_threshold = now - i64::from(types::INSTANCE_REGISTRY_EXPIRY_THRESHOLD_SECS);
+        let expiry_threshold = now - types::INSTANCE_REGISTRY_EXPIRY_THRESHOLD_SECS;
 
         if let Err(e) = db::instance_registry_delete_expired(
             &mut db.connection(),
