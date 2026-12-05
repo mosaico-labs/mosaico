@@ -6,7 +6,7 @@ from typing_extensions import Annotated
 
 from mosaicolabs import MosaicoClient, QuerySequence, SequenceHandler
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import error_console, print_message
 from mosaicolabs_cli.utils.handlers import read_handlers
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
@@ -31,9 +31,9 @@ def _require_profile(ctx: typer.Context):
         return
     profile: MosaicoProfile = ctx.obj
     if not profile or not profile.host:
-        error_console.print(
-            "[bold red]Error:[/bold red] No default profile found. "
-            "Set a default profile or specify one using --profile."
+        print_message(
+            "No default profile found. Set a default profile or specify one "
+            "using --profile."
         )
         raise typer.Exit(code=1)
 
@@ -130,7 +130,7 @@ def list_sequences(
             if metadata:
                 for md in metadata:
                     if "=" not in md:
-                        error_console.print(
+                        print_message(
                             f"Invalid metadata filter '{md}'. Expected format KEY=VALUE."
                         )
                         raise typer.Exit(code=1)
@@ -146,7 +146,7 @@ def list_sequences(
         spinner.stop()
 
     if not records:
-        error_console.print("No sequences found matching the criteria.")
+        print_message("no sequences match your search")
 
     render(
         records,
@@ -179,7 +179,7 @@ def stat_sequence(
     try:
         requested = read_handlers(handlers)
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
     spinner = error_console.status("[bold cyan]Fetching sequences...")
@@ -200,9 +200,7 @@ def stat_sequence(
             for item in requested:
                 handler = client.sequence_handler(item.locator)
                 if handler is None:
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Sequence '{item.locator}' not found."
-                    )
+                    print_message(f"Sequence '{item.locator}' not found.")
                     failed = True
                     continue
                 records.append(_sequence_record(handler))

@@ -1,9 +1,34 @@
 from typing import Any, Dict, List
 
 from rich.console import Console
+from rich.markup import escape
 
 console = Console()
 error_console = Console(stderr=True)
+
+
+def print_message(message: str) -> None:
+    """Print an error, a confirmation or a hint on stderr, as plain text.
+
+    Like the GitHub CLI, messages have no prefix such as `Error:` and no color.
+
+    Args:
+        message (str): The message, printed as is: square brackets are not
+            read as rich markup.
+    """
+    error_console.print(escape(message), highlight=False, soft_wrap=True)
+
+
+def print_warning(message: str) -> None:
+    """Print a warning on stderr, in yellow on a terminal.
+
+    Args:
+        message (str): The warning, printed as is: square brackets are not
+            read as rich markup.
+    """
+    error_console.print(
+        f"[yellow]{escape(message)}[/yellow]", highlight=False, soft_wrap=True
+    )
 
 
 def _flatten_metadata(data: Dict[str, Any], prefix: str = "") -> List[str]:

@@ -8,7 +8,7 @@ from mosaicolabs.profiles import (
     ProfileNotFoundError,
     ProfileStore,
 )
-from mosaicolabs_cli.utils.config import console, error_console
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
@@ -24,7 +24,7 @@ app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 def _fail(error: Exception) -> NoReturn:
-    error_console.print(f"[bold red]Error:[/bold red] {error}")
+    print_message(str(error))
     raise typer.Exit(code=1)
 
 
@@ -93,21 +93,18 @@ def add_profile(
             )
     else:
         if not host:
-            error_console.print(
-                "[bold red]Error:[/bold red] `--host` is strictly required in non-interactive mode."
-            )
+            print_message("--host is required with --no-interactive.")
             raise typer.Exit(code=1)
 
     if exists:
         if interactive:
             overwrite = typer.confirm(f"Profile '{name}' already exists. Overwrite?")
             if not overwrite:
-                console.print("[yellow]Operation aborted.[/yellow]")
+                print_message("Operation aborted.")
                 return
         elif not force:
-            error_console.print(
-                f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] already exists. "
-                f"Use `--force` to overwrite."
+            print_message(
+                f"Profile '{name}' already exists. Use --force to overwrite it."
             )
             raise typer.Exit(code=1)
 
@@ -125,13 +122,11 @@ def add_profile(
     except (ProfileError, ValueError) as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Profile [yellow]'{name}'[/yellow] saved to {store.path}"
+    print_message(
+        f"{'Updated' if exists else 'Created'} profile {name} in {store.path}"
     )
     if saved.default:
-        console.print(
-            f"Profile [yellow]'{name}'[/yellow] has been configured as your active default."
-        )
+        print_message(f"Default profile is now {name}")
 
 
 @app.command(name="remove", cls=MosaicoCommand)
@@ -148,9 +143,8 @@ def remove_profile(
     try:
         store.get(name)
     except ProfileNotFoundError:
-        error_console.print(
-            f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] does not exist. "
-            f"Use `mosaico profile ls` to see available profiles."
+        print_message(
+            f"Profile '{name}' does not exist. Run mosaico profile ls to list the profiles."
         )
         raise typer.Exit(code=1)
     except ProfileError as e:
@@ -159,7 +153,7 @@ def remove_profile(
     if not force:
         confirm = typer.confirm(f"Are you sure you want to delete profile '{name}'?")
         if not confirm:
-            console.print("[yellow]Operation aborted.[/yellow]")
+            print_message("Operation aborted.")
             return
 
     try:
@@ -167,14 +161,9 @@ def remove_profile(
     except ProfileError as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Profile [yellow]'{name}'[/yellow] removed."
-    )
+    print_message(f"Removed profile {name}")
     if promoted:
-        console.print(
-            f"[info]Notice:[/info] Deleted profile was the default. "
-            f"Profile [yellow]'{promoted.name}'[/yellow] has been automatically set as the new default."
-        )
+        print_message(f"Default profile is now {promoted.name}")
 
 
 _LS_FIELDS = [
@@ -207,9 +196,7 @@ def list_profiles(
         _fail(e)
 
     if not profiles:
-        error_console.print(
-            "[yellow]No profiles configured yet.[/yellow] Use `mosaico profile add` to create one."
-        )
+        print_message("no profiles configured; add one with mosaico profile add")
 
     records = [
         {"name": p.name, "host": p.host, "port": p.port, "default": p.default}
@@ -236,18 +223,15 @@ def set_default_profile(
     try:
         is_default = store.get(name).default
     except ProfileNotFoundError:
-        error_console.print(
-            f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] does not exist. "
-            f"Use `mosaico profile ls` to see available profiles."
+        print_message(
+            f"Profile '{name}' does not exist. Run mosaico profile ls to list the profiles."
         )
         raise typer.Exit(code=1)
     except ProfileError as e:
         _fail(e)
 
     if is_default:
-        console.print(
-            f"Profile [yellow]'{name}'[/yellow] is already set as the default."
-        )
+        print_message(f"Profile {name} is already the default")
         return
 
     try:
@@ -255,6 +239,4 @@ def set_default_profile(
     except ProfileError as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Switched active profile to [yellow]'{name}'[/yellow]."
-    )
+    print_message(f"Default profile is now {name}")

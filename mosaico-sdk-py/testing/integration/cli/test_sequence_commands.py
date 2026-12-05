@@ -140,7 +140,7 @@ class TestSequenceLs:
         )
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No sequences found" in result.stderr
+        assert "no sequences match your search" in result.stderr
 
     def test_ls_multiple_metadata_filters(
         self,
@@ -218,7 +218,7 @@ class TestSequenceLs:
         )
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No sequences found" in result.stderr
+        assert "no sequences match your search" in result.stderr
 
     def test_ls_created_before_epoch_excludes(
         self,
@@ -240,7 +240,7 @@ class TestSequenceLs:
         )
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No sequences found" in result.stderr
+        assert "no sequences match your search" in result.stderr
 
     def test_ls_created_before_far_future_includes(
         self,

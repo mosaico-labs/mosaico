@@ -8,7 +8,7 @@ from typing_extensions import Annotated
 
 from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import error_console, print_message
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
@@ -33,9 +33,9 @@ def _require_profile(ctx: typer.Context):
         return
     profile: MosaicoProfile = ctx.obj
     if not profile or not profile.host:
-        error_console.print(
-            "[bold red]Error:[/bold red] No default profile found. "
-            "Set a default profile or specify one using --profile."
+        print_message(
+            "No default profile found. Set a default profile or specify one "
+            "using --profile."
         )
         raise typer.Exit(code=1)
 
@@ -117,7 +117,7 @@ def list_topics(
             if metadata:
                 for md in metadata:
                     if "=" not in md:
-                        error_console.print(
+                        print_message(
                             f"Invalid metadata filter '{md}'. Expected format KEY=VALUE."
                         )
                         raise typer.Exit(code=1)
@@ -133,14 +133,14 @@ def list_topics(
                             _topic_record(f"{item.sequence.name}{topic.name}", handler)
                         )
                     else:
-                        error_console.print(
-                            f"[bold red]Error:[/bold red] Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
+                        print_message(
+                            f"Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
                         )
     finally:
         spinner.stop()
 
     if not records:
-        error_console.print("No topics found matching the criteria.")
+        print_message("no topics match your search")
 
     render(
         records,
@@ -173,7 +173,7 @@ def stat_topic(
     try:
         requested = read_handlers(handlers)
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
     spinner = error_console.status("[bold cyan]Fetching topics...")
@@ -197,9 +197,7 @@ def stat_topic(
                     sequence_name, topic_name = item.locator.split("/", 1)
                     handler = client.topic_handler(sequence_name, topic_name)
                 if handler is None:
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Topic '{item.locator}' not found."
-                    )
+                    print_message(f"Topic '{item.locator}' not found.")
                     failed = True
                     continue
                 records.append(_topic_record(item.locator, handler))
@@ -269,7 +267,7 @@ def mcat_topic(
     try:
         merged = _merge_ranges(read_handlers(handlers))
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
     with MosaicoClient.connect(
@@ -287,9 +285,7 @@ def mcat_topic(
 
             handler = client.topic_handler(sequence_name, topic_name)
             if not handler:
-                error_console.print(
-                    f"[bold red]Error:[/bold red] Topic '{name}' not found."
-                )
+                print_message(f"Topic '{name}' not found.")
                 continue
 
             # Handler triplets are closed [min, max] (first and last sample),

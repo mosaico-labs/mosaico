@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 import typer
 
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
@@ -52,9 +52,7 @@ class MosaicoRouter(MosaicoGroup):
                     result = subprocess.run([ext_binary] + args, env=env)
                     sys.exit(result.returncode)
                 except Exception as e:
-                    error_console.print(
-                        f"Error executing extension '{ext_binary}': {e}"
-                    )
+                    print_message(f"Cannot run extension '{ext_binary}': {e}")
                     sys.exit(1)
 
             return dynamic_extension
@@ -116,11 +114,9 @@ def list_extensions(
     extensions = discover_extensions()
 
     if not extensions:
-        error_console.print(
-            "[yellow]No external extensions discovered in your $PATH.[/yellow]"
-        )
-        error_console.print(
-            "To add an extension, place an executable named 'mosaico-<command>' in your PATH."
+        print_message(
+            "no extensions found in $PATH; an extension is an executable named "
+            "mosaico-<command>"
         )
 
     records = [

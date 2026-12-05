@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 import typer
 from typing_extensions import Annotated
 
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 
 # Exit code of a run interrupted by the user (128 + SIGINT)
@@ -147,9 +147,9 @@ def require_profile(ctx: typer.Context) -> MosaicoProfile:
     """Returns the resolved profile, exiting if it does not point to a server."""
     profile: MosaicoProfile = ctx.obj
     if not profile or not profile.host:
-        error_console.print(
-            "[bold red]Error:[/bold red] No default profile found. "
-            "Set a default profile or specify one using --profile."
+        print_message(
+            "No default profile found. Set a default profile or specify one "
+            "using --profile."
         )
         raise typer.Exit(code=1)
     return profile
@@ -239,5 +239,5 @@ def run_extractor(extractor) -> Any:
         RuntimeError,
         FileNotFoundError,
     ) as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)

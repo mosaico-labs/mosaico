@@ -15,7 +15,7 @@ from mosaicolabs_cli.utils.bridge import (
     LogLevelOpt,
     require_profile,
 )
-from mosaicolabs_cli.utils.config import console, error_console
+from mosaicolabs_cli.utils.config import print_message, print_warning
 from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.output import (
@@ -117,9 +117,7 @@ def _load_entry_point(name: str) -> Callable[[], None]:
     module_path = EXAMPLES[name].module
     entry_point = getattr(import_module(module_path), "main", None)
     if entry_point is None:
-        error_console.print(
-            f"[bold red]Error:[/bold red] No 'main' function found in {module_path}"
-        )
+        print_message(f"No 'main' function found in {module_path}")
         raise typer.Exit(code=1)
     return entry_point
 
@@ -130,12 +128,11 @@ def run_example(ctx: typer.Context, name: str, log_level: LogLevel) -> None:
     _configure(profile, log_level)
 
     target = f"{profile.host}:{profile.port}" + (" (TLS)" if profile.enable_tls else "")
-    console.print(f"[bold cyan]Launching example:[/bold cyan] {name}")
-    console.print(f"Target host: {target}\n")
+    print_message(f"Running example {name} against {target}")
     if profile.tls_cert_path:
-        error_console.print(
-            "[yellow]The examples don't support a custom CA certificate yet; "
-            "the profile's certificate path is ignored.[/yellow]"
+        print_warning(
+            "The examples don't support a custom CA certificate yet; "
+            "the profile's certificate path is ignored."
         )
 
     # The import runs inside the try: importing an example can fail too (a missing
@@ -147,11 +144,11 @@ def run_example(ctx: typer.Context, name: str, log_level: LogLevel) -> None:
     except KeyboardInterrupt:
         raise typer.Exit(code=EXIT_INTERRUPTED)
     except Exception as e:
-        error_console.print(f"[bold red]Execution failed:[/bold red] {e}")
+        print_message(f"Example {name} failed: {e}")
         if log_level is LogLevel.DEBUG:
             logging.exception("Detailed stack trace:")
         else:
-            error_console.print("Run with --log DEBUG for the full traceback.")
+            print_message("Run with --log DEBUG for the full traceback.")
         raise typer.Exit(code=1)
 
 
