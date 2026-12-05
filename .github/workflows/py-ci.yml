@@ -8,6 +8,7 @@ on:
       - "**.py"
       - "**/pyproject.toml"
       - "**/uv.lock"
+      - "proto/**/*.proto"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
       - "mosaico-sdk-py/**.md"
@@ -18,6 +19,7 @@ on:
       - "**.py"
       - "**/pyproject.toml"
       - "**/uv.lock"
+      - "proto/**/*.proto"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
       - "mosaico-sdk-py/**.md"
@@ -79,6 +81,7 @@ jobs:
           uv build mosaico-sdk-py
           wheels=(mosaico-sdk-py/dist/*.whl)
           uv run --isolated --no-project --with "${wheels[0]}" python -c 'import mosaicolabs'
+          uv run --isolated --no-project --with "${wheels[0]}" --with "protobuf==6.31.1" python -c 'import mosaicolabs; from mosaicolabs.proto.v1 import core_pb2, flight_pb2, query_pb2, requests_pb2, responses_pb2, time_pb2'
           uv run --isolated --no-project --with "${wheels[0]}" mosaico --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.examples --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_injector --help
