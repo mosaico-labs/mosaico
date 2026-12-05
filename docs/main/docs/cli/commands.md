@@ -40,10 +40,10 @@ mosaico sequence ls [OPTIONS]
 | Field | Type | Unit | Description |
 | :--- | --- | --- | :--- |
 | `locator` | str | | Sequence name. |
-| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
-| `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `timestamp_ns_min` | int | ns | Timestamp of the first message. |
 | `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `topics` | list | | Names of the topics. Only with `--long`. |
 | `user_metadata` | object | | User metadata. Only with `--long`. |
 
@@ -64,7 +64,7 @@ mosaico sequence ls --created-after 1704067200000000000 --metadata "vehicle=truc
 Sum the size of every sequence, skipping the header row:
 
 ```bash
-mosaico sequence ls -l -o tsv | awk -F'\t' 'NR>1 {s+=$2} END {print s}'
+mosaico sequence ls -l -o tsv | awk -F'\t' 'NR>1 {s+=$4} END {print s}'
 ```
 
 ### `stat`
@@ -109,10 +109,10 @@ mosaico topic ls [OPTIONS]
 | Field | Type | Unit | Description |
 | :--- | --- | --- | :--- |
 | `locator` | str | | Topic path, as `<sequence>/<topic>`. |
-| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
-| `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `timestamp_ns_min` | int | ns | Timestamp of the first message. |
 | `timestamp_ns_max` | int | ns | Timestamp of the last message. |
+| `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
+| `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `ontology` | str | | Ontology tag of the messages. Only with `--long`. |
 | `user_metadata` | object | | User metadata. Only with `--long`. |
 

@@ -118,8 +118,13 @@ class TestSequenceLs:
         )
         assert result.exit_code == 0
         header, row = result.stdout.splitlines()
-        assert header.split("\t")[:2] == ["locator", "size_bytes"]
-        locator, size_bytes = row.split("\t")[:2]
+        assert header.split("\t")[:4] == [
+            "locator",
+            "timestamp_ns_min",
+            "timestamp_ns_max",
+            "size_bytes",
+        ]
+        locator, _, _, size_bytes = row.split("\t")[:4]
         assert locator == UPLOADED_SEQUENCE_NAME
         assert int(size_bytes) > 0
 

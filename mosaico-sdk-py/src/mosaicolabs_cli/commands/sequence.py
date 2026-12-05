@@ -46,11 +46,9 @@ _LS_FIELDS = [
 ]
 
 _LONG_FIELDS = [
-    _LS_FIELDS[0],
+    *_LS_FIELDS,
     fields.SIZE_BYTES,
     fields.CREATED_NS,
-    fields.TIMESTAMP_NS_MIN,
-    fields.TIMESTAMP_NS_MAX,
     Field("topics", "list", "Names of the topics."),
     fields.USER_METADATA,
 ]
