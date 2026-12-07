@@ -23,8 +23,9 @@ from .metadata import LeRobotEpisode, LeRobotInfo
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    _DEFAULT_VIDEO_FILES_SIZE_IN_MB,
     LeRobotEpisodeStreamer,
-    _check_data_files_limit,
+    _check_files_limit,
 )
 from .reader import (
     _NESTED_NAME_SEP,
@@ -241,8 +242,8 @@ class LeRobotWriter:
                 `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size` or
                 `data_files_size_in_mb` is not greater than 0.
         """
-        _check_data_files_limit("chunks_size", info.chunks_size)
-        _check_data_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+        _check_files_limit("chunks_size", info.chunks_size)
+        _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
 
         self._info = info
         """The `info` of the exported dataset, giving the paths of its data files."""
@@ -260,6 +261,10 @@ class LeRobotWriter:
             info.data_files_size_in_mb or _DEFAULT_DATA_FILES_SIZE_IN_MB
         )
         """The size, in MB, beyond which a new data file is started."""
+        self._video_files_size_in_mb = (
+            info.video_files_size_in_mb or _DEFAULT_VIDEO_FILES_SIZE_IN_MB
+        )
+        """The size, in MB, beyond which a new video file is started."""
         self._current_index: int = 0
         """The `index` of the next row: its position in the exported dataset."""
         self._file_index: Tuple[int, int] = (0, 0)

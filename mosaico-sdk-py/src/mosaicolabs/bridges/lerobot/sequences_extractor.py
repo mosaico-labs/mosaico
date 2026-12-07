@@ -48,7 +48,7 @@ from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
     MosaicoToLeRobotLoader,
-    _check_data_files_limit,
+    _check_files_limit,
 )
 from .ui_lerobot import LeRobotProgressManager
 from .writer import LeRobotWriter
@@ -126,8 +126,8 @@ class LeRobotExtractorConfig:
         Raises:
             ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
         """
-        _check_data_files_limit("chunks_size", self.chunks_size)
-        _check_data_files_limit("data_files_size_in_mb", self.data_files_size_in_mb)
+        _check_files_limit("chunks_size", self.chunks_size)
+        _check_files_limit("data_files_size_in_mb", self.data_files_size_in_mb)
 
 
 # --- Main Extractor Class ---
