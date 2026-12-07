@@ -126,7 +126,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
     with client.sequence_create(
         sequence_name="csv_ingestion_test",
         metadata={"source": "manual_upload", "format": "csv"},
-        on_error=SessionLevelErrorPolicy.Delete  # Delete sequence on unhandled error
+        on_error=SessionLevelErrorPolicy.Abort  # Delete sequence on unhandled error
     ) as swriter:
         # Topic creation and data push happen inside this block...
         pass
@@ -136,7 +136,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 It is **mandatory** to use `SequenceWriter` inside its own **`with` context**. Using it outside will raise an exception.
 :::
 
-**Sequence-Level Error Handling**: The `on_error` policy is your first line of defense against partial or corrupt data reaching the platform. `SessionLevelErrorPolicy.Delete` instructs the daemon to remove the entire sequence if an **unhandled exception escapes the `with` block**. This is the safer default when you would rather have no data than incomplete data. `SessionLevelErrorPolicy.Report`, by contrast, keeps whatever records were successfully transmitted and marks the sequence with a failed status, allowing you to inspect what arrived before the error. Choose `Delete` when data integrity across the full session is critical; choose `Report` when partial data is still useful for debugging or analysis.
+**Sequence-Level Error Handling**: The `on_error` policy is your first line of defense against partial or corrupt data reaching the platform. `SessionLevelErrorPolicy.Abort` instructs the daemon to remove the entire sequence if an **unhandled exception escapes the `with` block**. This is the safer default when you would rather have no data than incomplete data. `SessionLevelErrorPolicy.Report`, by contrast, keeps whatever records were successfully transmitted and marks the sequence with a failed status, allowing you to inspect what arrived before the error. Choose `Abort` when data integrity across the full session is critical; choose `Report` when partial data is still useful for debugging or analysis.
 
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -285,7 +285,7 @@ def main():
         with client.sequence_create(
             sequence_name="csv_ingestion_test",
             metadata={"source": "manual_upload", "format": "csv"},
-            on_error=SessionLevelErrorPolicy.Delete
+            on_error=SessionLevelErrorPolicy.Abort
         ) as swriter:
             imu_twriter = swriter.topic_create(
                 topic_name="sensors/imu",

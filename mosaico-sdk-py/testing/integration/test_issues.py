@@ -22,7 +22,7 @@ def test_issue_660(mosaico_client: MosaicoClient):
     topic_name = "/custom_name/topic_w_binary_list"
 
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as seqw:
         tw = seqw.topic_create(topic_name, {}, CustomOntologyWithListBinary)
         assert tw is not None

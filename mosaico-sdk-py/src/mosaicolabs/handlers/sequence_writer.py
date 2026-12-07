@@ -90,7 +90,7 @@ class SequenceWriter(_BaseSessionWriter):
                             },
                         },
                     },
-                    on_error = SessionLevelErrorPolicy.Delete
+                    on_error = SessionLevelErrorPolicy.Abort
                     ) as seq_writer:
                         # Start creating topics and pushing data
                         # (2)!
@@ -171,17 +171,17 @@ class SequenceWriter(_BaseSessionWriter):
         # Apply policy upon exception caught in the context
         if (
             exc_type is not None
-            and self._config.on_error == SessionLevelErrorPolicy.Delete
+            and self._config.on_error == SessionLevelErrorPolicy.Abort
         ):
             self._logger.error(
                 f"Sequence writer for sequence {self._name} caught exception: '{exc_val}'."
-                f"Triggering `SessionLevelErrorPolicy.Delete`."
+                f"Triggering `SessionLevelErrorPolicy.Abort`."
             )
             # Delete the sequence
             self._sequence_delete()
 
     def _sequence_delete(self):
-        """Internal: Sends Delete command (Delete policy)."""
+        """Internal: Sends Delete command (Abort policy)."""
         if self._status != SequenceStatus.Finalized:
             try:
                 _do_action(

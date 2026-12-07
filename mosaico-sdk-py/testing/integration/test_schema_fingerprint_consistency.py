@@ -95,7 +95,7 @@ def test_schema_fingerprint_consistency_across_all_ontologies(
     sequence_name = "schema_fingerprint_consistency_seq"
 
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as seqw:
         for name, cls in ontology_classes.items():
             instance = make_dummy_instance(cls, overrides=_FIELD_OVERRIDES.get(name))

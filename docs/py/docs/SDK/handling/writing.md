@@ -32,7 +32,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
         sequence_name="mission_log_042", 
         # Custom metadata for this data sequence.
         metadata={"vehicle_id": "veh_sim_042", "driver_id": "drv_sim_017"}, # (1)!
-        on_error = SessionLevelErrorPolicy.Delete
+        on_error = SessionLevelErrorPolicy.Abort
         ) as seq_writer:
 
         # `seq_writer` is the writing handler of the new 'mission_log_042' sequence
@@ -47,10 +47,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
 ??? question "API Reference"
     [`mosaicolabs.enum.SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy].
 
-Configured when instantiating a new [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] via the `on_error` parameter, these policies dictate how the server handles a sequence if an unhandled exception bubbles up to the `SequenceWriter` context manager. By default, this policy is set to [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report], which means an error notification is sent to the server, allowing the platform to flag the sequence as failed while retaining whatever records were successfully transmitted before the error occurred. Alternatively, the [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete] policy will signal the server to physically remove the incomplete sequence and its associated topic directories, if any errors occurred.
+Configured when instantiating a new [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] via the `on_error` parameter, these policies dictate how the server handles a sequence if an unhandled exception bubbles up to the `SequenceWriter` context manager. By default, this policy is set to [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report], which means an error notification is sent to the server, allowing the platform to flag the sequence as failed while retaining whatever records were successfully transmitted before the error occurred. Alternatively, the [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort] policy will signal the server to physically remove the incomplete sequence and its associated topic directories, if any errors occurred.
 
 !!! info "Error Handling and API-Key"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete] policy is successfully executed by the server only if the API-Key has the `delete` permission. If this is not the case, the server will raise an error and the current writing Session will remain in an unlocked state.
+    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort] policy is successfully executed by the server only if the API-Key has the `delete` permission. If this is not the case, the server will raise an error and the current writing Session will remain in an unlocked state.
 
 
 An example schematic rationale for deciding between the two policies can be:
@@ -58,8 +58,8 @@ An example schematic rationale for deciding between the two policies can be:
 | Scenario | Recommended Policy | Rationale |
 | --- | --- | --- |
 | **Edge/Field Tests** | `SessionLevelErrorPolicy.Report` | Forensic value: "Partial data is better than no data" for crash analysis. |
-| **Automated CI/CD** | `SessionLevelErrorPolicy.Delete` | Platform hygiene: Prevents cluttering the catalog with junk data from failed runs. |
-| **Ground Truth Generation** | `SessionLevelErrorPolicy.Delete` | Integrity: Ensures only 100% verified, complete sequences enter the database. |
+| **Automated CI/CD** | `SessionLevelErrorPolicy.Abort` | Platform hygiene: Prevents cluttering the catalog with junk data from failed runs. |
+| **Ground Truth Generation** | `SessionLevelErrorPolicy.Abort` | Integrity: Ensures only 100% verified, complete sequences enter the database. |
 
 ## `TopicWriter`
 ??? question "API Reference"
@@ -181,7 +181,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
     seq_handler = client.sequence_handler("mission_log_042")
     # Update the sequence
     with seq_handler.update(
-        on_error = SessionLevelErrorPolicy.Delete # Relative to this session only
+        on_error = SessionLevelErrorPolicy.Abort # Relative to this session only
         ) as seq_updater:
             # Start creating topics and pushing data
             
@@ -191,7 +191,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
     Configured when instantiating a new [`SequenceUpdater`][mosaicolabs.handlers.SequenceUpdater] via the `on_error` parameter, the `SessionLevelErrorPolicy` policy dictates how the server handles the new writing Session if an unhandled exception bubbles up to the `SequenceUpdater` context manager. The [very same semantics](#sequence-level-error-handling) as the `SequenceWriter` apply. These policies are relative to the **current writing Session only**: the data already stored in the sequence with previous sessions is not affected and are kept as immutable data.
 
 !!! info "Error Handling and API-Key"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete] policy is successfully executed by the server only if the API-Key has the `delete` permission. If this is not the case, the server will raise an error and the current writing Session will remain in an unlocked state.
+    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort] policy is successfully executed by the server only if the API-Key has the `delete` permission. If this is not the case, the server will raise an error and the current writing Session will remain in an unlocked state.
 
 Once obtained, the `SequenceUpdater` can be used to create new topics and push data to them, in the very same way as explained in the [`TopicWriter` section](#topicwriter).
 

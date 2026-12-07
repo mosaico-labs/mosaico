@@ -62,7 +62,7 @@ class SequenceUpdater(_BaseSessionWriter):
                 seq_handler = client.sequence_handler("mission_log_042")
                 # Update the sequence
                 with seq_handler.update( # (1)!
-                    on_error = SessionLevelErrorPolicy.Delete
+                    on_error = SessionLevelErrorPolicy.Abort
                     ) as seq_updater:
                         # Start creating topics and pushing data
                         # (2)!

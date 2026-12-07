@@ -13,7 +13,7 @@ It handles the orchestration of:
 3.  **Transmission:** streaming the rows as Arrow record batches with `TopicWriter.push_batch`,
     each as large as possible within `MosaicoClient.max_batch_size_bytes`.
 4.  **Failures:** an episode that fails to be uploaded applies the `on_error` policy to its
-    sequence (by default `Delete`), without stopping the ingestion of the next episodes.
+    sequence (by default `Abort`), without stopping the ingestion of the next episodes.
 
 Typical usage as a script:
     $ mosaicolabs.lerobot_injector ./datasets/pusht --name pusht
@@ -89,9 +89,9 @@ class LeRobotInjectionConfig(InjectionConfigBase):
         update_if_exists (bool): Not used by the LeRobot bridge: ignored. Default: False.
         host (str): Hostname or IP of the Mosaico server. Defaults to "localhost".
         port (int): Port of the Mosaico server. Defaults to 6726.
-        on_error (SessionLevelErrorPolicy): Behavior when an episode fails to be uploaded (Delete
-            its partial sequence or Report the error). The next episodes are uploaded in any case.
-            Default: [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete]
+        on_error (SessionLevelErrorPolicy): Behavior when an episode fails to be uploaded (Abort
+            and delete its partial sequence, or Report the error). The next episodes are uploaded in any case.
+            Default: [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort]
         topics_on_error (Union[TopicLevelErrorPolicy, Dict[str, TopicLevelErrorPolicy]]): Behavior
             of the topic writers when a write fails: `Raise` fails the episode (which then applies
             `on_error`), `Ignore` drops the failed batch and keeps uploading the topic, `Finalize`
@@ -151,10 +151,10 @@ class LeRobotInjectionConfig(InjectionConfigBase):
     If None, all columns are loaded.
     """
 
-    on_error: SessionLevelErrorPolicy = SessionLevelErrorPolicy.Delete
+    on_error: SessionLevelErrorPolicy = SessionLevelErrorPolicy.Abort
     """
     The `SequenceWriter` `on_error` behavior when an episode fails to be uploaded (Report vs
-    Delete). Defaults to `Delete`: an episode that is not fully uploaded is not kept.
+    Abort). Defaults to `Abort`: an episode that is not fully uploaded is not kept.
     """
 
 
@@ -170,7 +170,7 @@ class LeRobotInjector:
     the episode. A single `LeRobotProgressManager` shows the progress of the whole dataset.
 
     An episode that fails to be uploaded, for any reason, exits its sequence with an error, so
-    that the sequence applies the `on_error` policy (by default `Delete`); the failure is logged
+    that the sequence applies the `on_error` policy (by default `Abort`); the failure is logged
     and counted in the UI, and the ingestion continues with the next episode. A summary of the
     failed episodes is logged at the end. A `KeyboardInterrupt` stops the whole ingestion.
 
@@ -355,7 +355,7 @@ class LeRobotInjector:
         Uploads an episode as its own sequence.
 
         Any error while uploading the episode is raised within the sequence, so that the sequence
-        applies its `on_error` policy (by default `Delete`: a partially uploaded episode is not
+        applies its `on_error` policy (by default `Abort`: a partially uploaded episode is not
         kept), and then logged: the episode is reported as failed, without stopping the ingestion.
         Write errors suppressed by an `Ignore` or `Finalize` topic policy do not fail the episode
         (see `_upload_batch`).

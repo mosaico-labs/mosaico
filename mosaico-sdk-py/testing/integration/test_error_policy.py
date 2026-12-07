@@ -83,7 +83,7 @@ def test_topic_level_error_policy_finalize(mosaico_client: MosaicoClient):
     # It is necessary to make the exception propagate until the SequenceWriter.__exit__
     # which triggers the delete condition
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as wseq:
         log.info("Expected one (1) error after this line...")
         twriter = wseq.topic_create(
@@ -132,7 +132,7 @@ def test_topic_level_error_policy_finalize_multi_topic(
     # It is necessary to make the exception propagate until the SequenceWriter.__exit__
     # which triggers the delete condition
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as wseq:
         log.info("Expected one (1) error after this line...")
         twriter_1 = wseq.topic_create(
@@ -201,7 +201,7 @@ def test_topic_level_error_policy_ignore(mosaico_client: MosaicoClient):
     # It is necessary to make the exception propagate until the SequenceWriter.__exit__
     # which triggers the delete condition
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as wseq:
         log.info("Expected one (1) error after this line...")
         twriter = wseq.topic_create(
@@ -248,7 +248,7 @@ def test_topic_level_error_policy_ignore_multi_topic(
     # It is necessary to make the exception propagate until the SequenceWriter.__exit__
     # which triggers the delete condition
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
     ) as wseq:
         log.info("Expected one (1) error after this line...")
         twriter_1 = wseq.topic_create(
@@ -319,7 +319,7 @@ def test_topic_level_error_policy_raise(mosaico_client: MosaicoClient):
         Exception, match="__exception_in_test__"
     ):  # The exception bubbles up to here
         with mosaico_client.sequence_create(
-            sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+            sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
         ) as wseq:
             log.info("Expected one (1) error after this line...")
             twriter = wseq.topic_create(
@@ -345,7 +345,7 @@ def test_sequence_abort(mosaico_client: MosaicoClient):
     # which triggers the delete condition
     with pytest.raises(Exception, match="__exception_in_test__"):
         with mosaico_client.sequence_create(
-            sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
+            sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
         ) as wseq:
             log.info("Expected one (1) error after this line...")
             wseq.topic_create(topic_name, {}, IMU)

@@ -85,7 +85,7 @@ class ROSInjectionConfig(InjectionConfigBase):
             the same name instead of raising an error. Default: False.
         host (str): Hostname or IP of the Mosaico server. Defaults to "localhost".
         port (int): Port of the Mosaico server. Defaults to 6726.
-        on_error (SessionLevelErrorPolicy): Behavior when an ingestion error occurs (Delete the partial sequence or Report the error).
+        on_error (SessionLevelErrorPolicy): Behavior when an ingestion error occurs (Abort and delete the partial sequence, or Report the error).
             Default: [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report]
         topics_on_error (Union[TopicLevelErrorPolicy, Dict[str, TopicLevelErrorPolicy]]): Behavior when a topic write fails.
             Default: [`TopicLevelErrorPolicy.Raise`][mosaicolabs.enum.TopicLevelErrorPolicy.Raise]
@@ -131,7 +131,7 @@ class ROSInjectionConfig(InjectionConfigBase):
             sequence_name="test_drive_01",
             metadata={"environment": "urban", "vehicle": "robot_alpha"},
             ros_distro=Stores.ROS2_FOXY,
-            on_error=SessionLevelErrorPolicy.Delete,
+            on_error=SessionLevelErrorPolicy.Abort,
             topics_on_error=TopicLevelErrorPolicy.Finalize,
         )
         ```

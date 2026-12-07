@@ -1,7 +1,7 @@
 ---
 title: Updating a Sequence
 sidebar_position: 12
-description: "How to add new Topics to a Sequence that has already been ingested and finalized, without re-uploading or touching existing data. Covers MosaicoClient.sequence_update() and SequenceHandler.update() as the two ways to obtain a SequenceUpdater, the read/write permission trade-off between them, SequenceUpdater.topic_create(), session-level error handling scoped to the update session only, verifying the update with reload(), and rolling back a single update session with session_delete()."
+description: "How to add new Topics to a Sequence that has already been ingested and finalized, without re-uploading or touching existing data. Covers MosaicoClient.sequence_update() and SequenceHandler.update() as the two ways to obtain a SequenceUpdater, the read/write permission trade-off between them, SequenceUpdater.topic_create(), session-level error handling scoped to the update session only, verifying the update with reload(), and rolling back a single update by deleting its Topics with topic_delete()."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -88,7 +88,7 @@ The Rust SDK is currently in development.
 </Tabs>
 
 :::info[Session-scoped error handling]
-`on_error` here works exactly like [`SessionLevelErrorPolicy`](./writing_single_topic.mdx#sequence-upload) on `SequenceWriter`, but the blast radius is smaller: it only governs the writing Session opened by this `.update()` call. `SessionLevelErrorPolicy.Delete` removes just the Topics created in *this* session if something goes wrong; the Topics from every previous session (`sensors/imu`, `sensors/gps`, `sensors/pressure`) are immutable and are never affected. The default is `SessionLevelErrorPolicy.Report`.
+`on_error` here works exactly like [`SessionLevelErrorPolicy`](./writing_single_topic.mdx#sequence-upload) on `SequenceWriter`, but the blast radius is smaller: it only governs the writing Session opened by this `.update()` call. `SessionLevelErrorPolicy.Abort` removes just the Topics created in *this* session if something goes wrong; the Topics from every previous session (`sensors/imu`, `sensors/gps`, `sensors/pressure`) are immutable and are never affected. The default is `SessionLevelErrorPolicy.Report`.
 :::
 
 `seq_updater.session_locator` identifies this specific writing Session (format `sequence_name:session_identifier`) — save it if you might need to roll back just this update later, as shown at the end of this guide.
@@ -165,15 +165,23 @@ The new Topic is queryable and readable through every mechanism covered elsewher
 
 ## Undoing an Update
 
-If an update turns out to be wrong — a bad estimation run, the wrong Topic name — you don't have to delete the entire Sequence to fix it. `MosaicoClient.session_delete()` permanently removes a single writing Session (and only the Topics it created), using the locator saved earlier:
+If an update turns out to be wrong — a bad estimation run, the wrong Topic name — you don't have to delete the entire Sequence to fix it. A finalized Session cannot be removed as a whole: delete the Topics it created, one by one, with `MosaicoClient.topic_delete()`. `seq_handler.sessions` lists the Topics of each Session:
 
 ```python title="Roll back just this update"
-    client.session_delete(session_locator)
+    seq_handler.reload()
+    for session in seq_handler.sessions:
+        if session.locator == session_locator:
+            for topic_name in session.topics:
+                client.topic_delete("multi_sensor_ingestion", topic_name)
 ```
 
+Deleting every Topic of a Session leaves the Session empty: it is still listed in `seq_handler.sessions`, with no Topics.
+
 :::warning
-This is destructive and immediate: every Topic created during that Session is deleted, with no undo. It never touches Topics created by other sessions. If connecting through an API-Key, this requires the `delete` permission.
+This is destructive and immediate: every deleted Topic is gone, with no undo. Topics created by other sessions are never touched. If connecting through an API-Key, this requires the `delete` permission.
 :::
+
+To discard an update while it is still in progress, use `SessionLevelErrorPolicy.Abort`: if an exception escapes the `with` block, the Session is aborted and the Topics it created are deleted.
 
 ## Full Example
 

@@ -7,7 +7,7 @@ from mosaicolabs.models.futures.laser import MultiEchoLaserScan
 def test_sending_MultiEchoLaserScan(mosaico_client: MosaicoClient):
     try:
         with mosaico_client.sequence_create(
-            "test_multi_echo_push", {}, on_error=SessionLevelErrorPolicy.Delete
+            "test_multi_echo_push", {}, on_error=SessionLevelErrorPolicy.Abort
         ) as seqw:
             tw = seqw.topic_create("/multi/echo", {}, MultiEchoLaserScan)
             assert tw is not None

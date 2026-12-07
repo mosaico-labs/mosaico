@@ -89,7 +89,7 @@ def inject_aggregator_sequence(host, port, tls_cert_path, api_key_manage, compre
         compression=compression,
     ) as client:
         with client.sequence_create(
-            SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Delete
+            SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Abort
         ) as seqw:
             for topic, samples in TOPICS.items():
                 tw = seqw.topic_create(topic, {}, Vector3d)
@@ -121,7 +121,7 @@ def inject_list_aggregator_sequence(
         compression=compression,
     ) as client:
         with client.sequence_create(
-            LIST_SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Delete
+            LIST_SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Abort
         ) as seqw:
             for topic, (samples, dt_ns) in JOINT_TOPICS.items():
                 tw = seqw.topic_create(topic, {}, RobotJoint)
@@ -175,7 +175,7 @@ def inject_list_edge_cases_sequence(
         compression=compression,
     ) as client:
         with client.sequence_create(
-            EDGE_SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Delete
+            EDGE_SEQUENCE_NAME, {}, SessionLevelErrorPolicy.Abort
         ) as seqw:
             for topic, samples in EDGE_JOINT_TOPICS.items():
                 tw = seqw.topic_create(topic, {}, RobotJoint)

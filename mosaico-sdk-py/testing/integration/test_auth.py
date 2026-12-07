@@ -85,7 +85,7 @@ def _test_write_fail(client: MosaicoClient):
     # Update a Sequence: must fail
     with pytest.raises(FlightUnauthorizedError):
         with client.sequence_update(
-            UPLOADED_SEQUENCE_NAME, SessionLevelErrorPolicy.Delete
+            UPLOADED_SEQUENCE_NAME, SessionLevelErrorPolicy.Abort
         ) as _:
             pass
 
@@ -102,15 +102,13 @@ def _test_write_pass(
     full_fledged_client.sequence_delete("authorized_sequence_create")
 
     # Update a Sequence: must pass
-    slocator = ""
     with write_enabled_client.sequence_update(
-        UPLOADED_SEQUENCE_NAME, SessionLevelErrorPolicy.Delete
+        UPLOADED_SEQUENCE_NAME, SessionLevelErrorPolicy.Abort
     ) as su:
-        slocator = su.session_locator
         su.topic_create("test_topic", {}, IMU)
         pass
 
-    full_fledged_client.session_delete(slocator)
+    full_fledged_client.topic_delete(UPLOADED_SEQUENCE_NAME, "test_topic")
 
 
 def _test_delete_fail(del_disabled_client: MosaicoClient):
@@ -133,7 +131,7 @@ def _test_delete_pass(
         with full_fledged_client.sequence_create(
             "tmp_sequence_create",
             {},
-            SessionLevelErrorPolicy.Delete,  # This can be done with Delete permissions
+            SessionLevelErrorPolicy.Abort,  # This can be done with delete permissions
         ) as sw:
             sw.topic_create("test_topic", {}, IMU)
             raise RuntimeError("__aborted_sequence_creation__")
@@ -285,7 +283,7 @@ def test_delete_policy(
             with client.sequence_create(
                 "unauthorized_sequence_abort",
                 {},
-                SessionLevelErrorPolicy.Delete,
+                SessionLevelErrorPolicy.Abort,
             ) as sw:
                 session_locator = sw._locator
                 sw.topic_create("test_topic", {}, IMU)

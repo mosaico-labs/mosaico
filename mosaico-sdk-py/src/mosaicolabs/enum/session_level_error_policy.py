@@ -30,9 +30,9 @@ class SessionLevelErrorPolicy(Enum):
         **deleted in a later moment** once debugging or triage is complete.
     """
 
-    Delete = "delete"
+    Abort = "abort"
     """
-    Abort the sequence and instruct the server to discard all data.
+    Abort the session and instruct the server to discard all data.
 
     This is the default "all-or-nothing" strategy. If a failure occurs, the 
     [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] or the 
@@ -45,4 +45,11 @@ class SessionLevelErrorPolicy(Enum):
         When the connection is established via the authorization middleware 
         (i.e. using an API Key), this policy is successfully executed by the 
         server only if the API Key has `delete` permission.
+    """
+
+    Delete = "abort"
+    """
+    Deprecated alias of [`Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort], kept so
+    that existing code keeps working: `SessionLevelErrorPolicy.Delete` is
+    `SessionLevelErrorPolicy.Abort`. Use `Abort` in new code.
     """

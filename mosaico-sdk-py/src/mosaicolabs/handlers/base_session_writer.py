@@ -204,9 +204,9 @@ class _BaseSessionWriter(ABC):
 
             # Apply the session-level error policy
             try:
-                if self._config.on_error == SessionLevelErrorPolicy.Delete:
+                if self._config.on_error == SessionLevelErrorPolicy.Abort:
                     # TODO: maybe convenient to explicitly deal with a possible "Unauthorized" error
-                    self._session_delete()
+                    self._session_abort()
                 else:
                     self._error_report(str(out_exc))
                     self._session_finalize()
@@ -357,14 +357,14 @@ class _BaseSessionWriter(ABC):
                     e,
                 )
 
-    def _session_delete(self):
-        """Internal: Sends Abort command (Delete policy)."""
+    def _session_abort(self):
+        """Internal: Sends Abort command (Abort policy)."""
         if self._status != SessionStatus.Finalized:
             try:
                 _do_action(
                     client=self._connection.flight_client,
-                    action=FlightAction.SESSION_DELETE,
-                    request=requests_pb2.ResourceLocator(locator=self._locator),
+                    action=FlightAction.SESSION_ABORT,
+                    request=requests_pb2.SessionAbort(session_uuid=self._uuid),
                     expected_type=None,
                 )
                 self._logger.info(

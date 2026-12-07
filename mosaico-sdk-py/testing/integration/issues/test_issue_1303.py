@@ -25,7 +25,7 @@ def test_neq_on_chunk_range_containing_value(mosaico_client: MosaicoClient):
     zero = Vector3d(x=0.0, y=0.0, z=0.0)
 
     with mosaico_client.sequence_create(
-        SEQUENCE_NAME, metadata={}, on_error=SessionLevelErrorPolicy.Delete
+        SEQUENCE_NAME, metadata={}, on_error=SessionLevelErrorPolicy.Abort
     ) as writer:
         tw = writer.topic_create(TOPIC_NAME, metadata={}, ontology_type=IMU)
         assert tw is not None
@@ -87,7 +87,7 @@ def test_neq_matches_any_different_sample(
     zero = Vector3d(x=0.0, y=0.0, z=0.0)
 
     with mosaico_client.sequence_create(
-        sequence_name, metadata={}, on_error=SessionLevelErrorPolicy.Delete
+        sequence_name, metadata={}, on_error=SessionLevelErrorPolicy.Abort
     ) as writer:
         tw = writer.topic_create(TOPIC_NAME, metadata={}, ontology_type=IMU)
         assert tw is not None

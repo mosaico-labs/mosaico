@@ -96,7 +96,7 @@ The Watchdog is driven by `WatchdogConfig`. Note that `mode` and `on_error` must
 | `WatchdogError.RETRY` | Try the file again up to `retry_number` more times, then quarantine it. |
 | `WatchdogError.RAISE` | Stop the Watchdog and re-raise the error from `run()`. |
 
-Each injection runs with [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete], so a failed injection leaves no partial sequence behind and a retry starts clean.
+Each injection runs with [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort], so a failed injection leaves no partial sequence behind and a retry starts clean.
 
 ### Practical Example: Programmatic Usage
 
