@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::num::NonZero;
 
 use mosaicod_core::error;
-use mosaicod_core::types::{LogFormat, LogLevel};
+use mosaicod_log as log;
 use url::Url;
 
 use crate::param::{Hidden, Param};
@@ -40,8 +40,8 @@ pub const DEFAULT_CLEANUP_RETENTION_DURATION: u32 = 86400;
 pub const DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL: u32 = 0;
 pub const DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE: NonZero<usize> =
     NonZero::new(256 * 1024 * 1024).unwrap(); // 256 MiB
-pub const DEFAULT_LOG_LEVEL: LogLevel = LogLevel::Warning;
-pub const DEFAULT_LOG_FORMAT: LogFormat = LogFormat::Pretty;
+pub const DEFAULT_LOG_LEVEL: log::Level = log::Level::Warning;
+pub const DEFAULT_LOG_FORMAT: log::Format = log::Format::Pretty;
 pub const DEFAULT_USAGE_REPORTING_ENABLED: bool = true;
 /// Mosaico's endpoint. Debug builds report to the local collector of `docker/devel`
 /// instead, so that development runs never mix with the data of real installations.
@@ -144,11 +144,11 @@ pub struct Params {
     pub parquet_in_memory_encoding_buffer_size: Param<usize>,
 
     /// Log verbosity level. Note: if `RUST_LOG` is set, it takes priority over this
-    /// (see [`mosaicod_core::types::init_logger`]).
-    pub log_level: Param<LogLevel>,
+    /// (see `mosaicod_log::init`).
+    pub log_level: Param<log::Level>,
 
     /// Log output format.
-    pub log_format: Param<LogFormat>,
+    pub log_format: Param<log::Format>,
 
     /// Host address the server listens on.
     pub host: Param<IpAddr>,

@@ -30,9 +30,6 @@ pub use session::*;
 mod instance;
 pub use instance::*;
 
-mod log;
-pub use log::*;
-
 mod listing;
 pub use listing::*;
 
