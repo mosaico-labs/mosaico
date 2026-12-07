@@ -332,3 +332,12 @@ The author, not the reviewer, resolves the comments of a review:
 
 > [!IMPORTANT]
 > Don't wait for the reviewer to notice your changes: a new review cycle starts **only** when you click **Re-request review**.
+
+#### Stale Pull Requests
+
+A Pull Request that hasn't been updated for a week is marked as stale. So that its changes don't get stuck, a maintainer can then take it over:
+
+- If its author hasn't signed the CLA, the maintainer always supersedes it with a new Pull Request
+- If its author has signed the CLA, the maintainer completes it by pushing the missing changes to its branch, if the author left **Allow edits by maintainers** checked on the Pull Request. Otherwise, or when the change is needed quickly, the maintainer supersedes it with a new Pull Request
+
+When the new Pull Request is merged, the maintainer closes the one it supersedes.
