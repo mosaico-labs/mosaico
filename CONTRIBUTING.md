@@ -258,23 +258,23 @@ The title follows the format `type(scope): description`.
 
 **Type:** what kind of change the PR makes.
 
-| Type       | Use it when the PR                                                                 |
-| ---------- | ---------------------------------------------------------------------------------- |
-| `feat`     | adds new functionality, or changes how existing functionality behaves for users    |
-| `fix`      | fixes a bug                                                                        |
-| `refactor` | restructures code without changing its behaviour                                   |
-| `perf`     | makes the code faster or lighter without changing its behaviour                    |
-| `test`     | adds, updates or removes tests, without changing the code under test               |
-| `docs`     | adds, updates or removes documentation, docstrings or comments                     |
-| `build`    | changes the build or the packaging, such as `Cargo.toml` or `pyproject.toml`       |
-| `ci`       | changes the CI workflows in `.github/`                                             |
-| `chore`    | does maintenance that fits none of the types above, such as a dependency update    |
+| Type       | Use it when the PR                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `feat`     | adds new functionality, or changes how existing functionality behaves for users                 |
+| `fix`      | fixes a bug                                                                                     |
+| `refactor` | restructures code without changing its behaviour                                                |
+| `perf`     | makes the code faster or lighter without changing its behaviour                                 |
+| `test`     | adds, updates or removes tests, without changing the code under test                            |
+| `docs`     | adds, updates or removes documentation, docstrings or comments                                  |
+| `build`    | changes how `mosaicod` is compiled or how the Python SDK is packaged, without changing the code |
+| `ci`       | changes the CI workflows in `.github/`                                                          |
+| `chore`    | does maintenance that fits none of the types above, such as a dependency update                 |
 
 A PR that fixes a bug or adds a feature includes its tests and docs, and still uses `fix` or `feat`: `test` and `docs` are for PRs that change only tests or only docs.
 
-**Scope:** the component the PR touches.
+**Scope:** the component the PR touches, or `deps` for dependency updates.
 
-| Scope        | Component                             |
+| Scope        | Use it for                            |
 | ------------ | ------------------------------------- |
 | `mosaicod`   | Backend                               |
 | `sdk-py`     | Python SDK                            |
@@ -282,16 +282,22 @@ A PR that fixes a bug or adds a feature includes its tests and docs, and still u
 | `cli`        | Command-line tool (`mosaicolabs_cli`) |
 | `docs`       | Documentation site (`docs/` folder)   |
 | `docker`     | Docker setup (`docker/` folder)       |
+| `deps`       | Dependency updates, in any component  |
 
-**Required scope:** the scope is required for `feat`, `fix`, `refactor`, `perf` and `test`. `docs`, `chore`, `ci` and `build` may omit it, since they often touch the whole repository rather than a single component. Add the scope when the change is limited to one or a few components.
+**Required scope:** the scope is required for `feat`, `fix`, `refactor`, `perf` and `test`. `docs`, `chore`, `ci` and `build` may omit it, since they often touch the whole repository rather than a single component. Add the scope when the change is limited to one or a few components, except for dependency updates (see below).
 
 `docs` can be both a type and a scope, with different meanings:
 
 - **`docs` without scope:** content changes not tied to a single component, e.g. `docs: add contributing page`
 - **`docs(<component>)`:** content changes limited to one component, e.g. `docs(mosaicod): fix typo in the API reference`
-- **`<type>(docs)`:** changes to the tooling of the documentation site (dependencies, build), not its content, e.g. `build(docs): build the Python API reference with MkDocs`
+- **`<type>(docs)`:** changes to how the documentation site is built, not to its pages, e.g. `build(docs): build the Python API reference with MkDocs`
 
-If the PR touches more than one component, list all the scopes separated by commas.
+If the PR touches more than one component, list all the scopes separated by commas, except for dependency updates.
+
+**Dependency updates:** a PR that only updates dependencies uses the `deps` scope alone, without the component:
+
+- `chore(deps)` for the dependencies of `mosaicod`, the SDKs, the docs and the Docker setup, e.g. `chore(deps): bump tokio`
+- `ci(deps)` for the GitHub Actions used by the CI, e.g. `ci(deps): bump actions/checkout`
 
 **Description:** starts with a lowercase letter, uses the imperative mood ("add", not "added") and doesn't end with a period. Keep it around 60 characters and put code identifiers in backticks.
 
@@ -303,7 +309,9 @@ Examples:
 - `fix(sdk-py): handle empty response`
 - `feat(mosaicod, sdk-py): expose dataset metadata`
 - `ci: validate PR title`
-- `chore(mosaicod): bump tokio`
+- `build(mosaicod): optimize release builds for size`
+- `chore: clean up the development scripts`
+- `chore(deps): bump tokio`
 
 ### Getting your PR reviewed
 
