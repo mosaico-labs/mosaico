@@ -43,6 +43,9 @@ dependencies = [
 cli = []
 
 [dependency-groups]
+bench = [
+    "pytest-benchmark>=5.3.1,<6.0.0",
+]
 dev = [
     "pytest>=8.4.2",
     "ruff>=0.15.8,<0.18.0",
@@ -51,6 +54,11 @@ dev = [
 
 [tool.uv]
 required-version = ">=0.13.1"
+
+[tool.pytest.ini_options]
+# `benchmarks/` runs only when named: it writes to the daemon on the SDK default port,
+# and its conftest.py also defines --host and --port.
+testpaths = ["testing"]
 
 [tool.hatch.build.targets.sdist]
 only-include = ["src/mosaicolabs", "src/mosaicolabs_cli"]

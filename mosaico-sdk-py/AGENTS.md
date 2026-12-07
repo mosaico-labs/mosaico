@@ -17,12 +17,15 @@ uv run --locked --only-group dev ruff check .
 
 uv run --locked --extra cli pytest testing -k unit             # unit tests, no daemon needed
 ../scripts/tests --full-stack                                  # integration tests against a real mosaicod
+
+uv run --locked --extra cli --group bench pytest benchmarks    # benchmarks against a running mosaicod
 ```
 
-- Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. There are no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
+- Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. `testing/` uses no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
 - Integration tests need a running daemon. `scripts/tests` starts one on port **6276**. The SDK and CLI default port is **6726**, so don't confuse the two.
 - There is no type checker in CI. The typing style below is enforced in review.
 - Add dependencies with `uv add` (or `uv add --dev`) and commit `pyproject.toml` and `uv.lock` together. Leave a comment next to any unusual pin to explain it.
+- The benchmarks run only by hand, never in CI or in `scripts/tests`: `testpaths` keeps a bare `pytest` on `testing/`, and `pytest .` fails because `testing/` and `benchmarks/` both define `--host` and `--port`. They need a release build of the daemon with normal logging, not `scripts/dev_env`. Usage is in `benchmarks/conftest.py`.
 
 ## Layout
 
@@ -36,7 +39,8 @@ uv run --locked --extra cli pytest testing -k unit             # unit tests, no 
   - `profiles/`: connection profiles (`~/.mosaico/config.toml`), shared with the CLI.
   - `proto/v1/`: generated protobuf code. Don't edit it, see the root `AGENTS.md`.
 - `src/mosaicolabs_cli/`: the Typer CLI (`mosaico` command).
-- `testing/`: all tests (`unit/`, `integration/`). **Never** add tests under `src/`.
+- `testing/`: unit and integration tests (`unit/`, `integration/`). **Never** add tests under `src/`.
+- `benchmarks/`: pytest-benchmark benchmarks of the SDK against a running daemon. The read benchmarks write the sequences they need once and leave them on the server, under names starting with `benchmark_`.
 
 ## Code style
 

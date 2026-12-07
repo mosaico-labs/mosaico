@@ -28,6 +28,7 @@ eggs/
 .coverage
 .tox/
 .pytest_cache/
+.benchmarks/
 htmlcov/
 test_results.xml
 assets/test-sequences/*
