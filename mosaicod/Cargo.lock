@@ -2808,6 +2808,7 @@ dependencies = [
  "mosaicod-hook",
  "mosaicod-instance-registry",
  "mosaicod-store",
+ "mosaicod-usage",
  "sqlx",
  "tokio",
  "tonic",
