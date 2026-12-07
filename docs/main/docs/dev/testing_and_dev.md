@@ -112,7 +112,7 @@ cargo deny --all-features --locked check bans licenses sources
 
 The internal crates are never published (`publish = false` in `[workspace.package]`), so `cargo deny` accepts their path dependencies without a version (`allow-wildcard-paths`). A new crate inherits it with `publish.workspace = true`.
 
-Every crate also inherits Cargo's `unused_dependencies` lint, set to `deny` in the workspace `Cargo.toml`. With stable Rust, as in CI, a dependency that a crate declares but never uses fails the build: remove it, or move it to `[dev-dependencies]` if only tests use it. Older Rust versions, such as the minimum supported 1.95, skip this check and print an "unused manifest key `lints.cargo`" warning for each `Cargo.toml`.
+Every crate also inherits Cargo's `unused_dependencies` lint, set to `deny` in the workspace `Cargo.toml`. A dependency that a crate declares but never uses fails the build: remove it, or move it to `[dev-dependencies]` if only tests use it.
 
 ### Security Advisories
 
