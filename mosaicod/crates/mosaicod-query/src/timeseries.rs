@@ -151,17 +151,15 @@ impl TimeseriesResult {
         mut self,
         ts_range: types::TimestampRange,
     ) -> Result<Self, Error> {
-        if !ts_range.start.is_unbounded() {
+        if let Some(start) = ts_range.start {
             self.data_frame = self.data_frame.filter(
-                col(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP)
-                    .gt_eq(lit(ts_range.start.as_i64())),
+                col(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP).gt_eq(lit(start.as_i64())),
             )?;
         }
 
-        if !ts_range.end.is_unbounded() {
+        if let Some(end) = ts_range.end {
             self.data_frame = self.data_frame.filter(
-                col(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP)
-                    .lt(lit(ts_range.end.as_i64())),
+                col(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP).lt(lit(end.as_i64())),
             )?;
         }
 
@@ -895,8 +893,8 @@ mod tests {
         let ts_range = res.timestamp_range().await.unwrap();
 
         if let Some(ts) = ts_range {
-            assert_eq!(ts.start, 10010.into());
-            assert_eq!(ts.end, 10020.into());
+            assert_eq!(ts.start, Some(10010.into()));
+            assert_eq!(ts.end, Some(10020.into()));
         }
     }
 
@@ -924,8 +922,8 @@ mod tests {
         let (row_count, range) = res.count_and_timestamp_range().await.unwrap();
         assert_eq!(row_count, 7);
         let range = range.unwrap();
-        assert_eq!(range.start, 10000.into());
-        assert_eq!(range.end, 10030.into());
+        assert_eq!(range.start, Some(10000.into()));
+        assert_eq!(range.end, Some(10030.into()));
 
         // Filtered to a range matching some rows (10010, 10015, 10020).
         let res = ts_gw
@@ -938,8 +936,8 @@ mod tests {
         let (row_count, range) = res.count_and_timestamp_range().await.unwrap();
         assert_eq!(row_count, 3);
         let range = range.unwrap();
-        assert_eq!(range.start, 10010.into());
-        assert_eq!(range.end, 10020.into());
+        assert_eq!(range.start, Some(10010.into()));
+        assert_eq!(range.end, Some(10020.into()));
 
         // Filtered to a range matching no rows.
         let res = ts_gw

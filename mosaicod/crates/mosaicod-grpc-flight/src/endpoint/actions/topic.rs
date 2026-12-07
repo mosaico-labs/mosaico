@@ -373,13 +373,15 @@ async fn intersect_cluster_streams(
         let mut idx = 0;
 
         for (i, c) in current_cluster.iter().enumerate() {
-            if min_end > c.timestamp_range.end.as_i64() {
-                min_end = c.timestamp_range.end.as_i64();
+            let end = c.timestamp_range.end.map_or(i64::MAX, i64::from);
+            if min_end > end {
+                min_end = end;
                 idx = i;
             }
 
-            if max_start < c.timestamp_range.start.as_i64() {
-                max_start = c.timestamp_range.start.as_i64();
+            let start = c.timestamp_range.start.map_or(i64::MIN, i64::from);
+            if max_start < start {
+                max_start = start;
             }
         }
 

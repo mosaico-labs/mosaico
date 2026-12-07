@@ -267,7 +267,7 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
     );
     assert_eq!(app_metadata.data_info.total_chunks, 0);
     assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert!(app_metadata.data_info.timestamp_range.is_none());
     assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
     assert!(app_metadata.metadata.properties.completed_at.is_none());
 
@@ -310,7 +310,7 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 
     assert_eq!(app_metadata.data_info.total_chunks, 0);
     assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert!(app_metadata.data_info.timestamp_range.is_none());
 
     // Check flight info for a locked topic with data.
     let topic_name = "test_sequence/my_topic";
@@ -359,9 +359,64 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 10000);
-    assert_eq!(ts_range.end.as_i64(), 10030);
+    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(10000.into()));
+    assert_eq!(ts_range.end, Some(10030.into()));
+
+    server.shutdown().await;
+}
+
+/// `i64::MIN` and `i64::MAX` are valid timestamps and are returned as the topic bounds.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_topic_flight_info_extreme_timestamps(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let sequence_name = "test_sequence";
+    let topic_name = &format!("{}/my_topic", sequence_name);
+
+    actions::sequence_create(&mut client, sequence_name, "")
+        .await
+        .unwrap();
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+    let uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
+        .await
+        .unwrap();
+
+    let batches = vec![clustering_test_batch(&[i64::MIN, 0, i64::MAX], &[1, 2, 3])];
+    actions::do_put(&mut client, &uuid, topic_name, batches, false)
+        .await
+        .unwrap();
+
+    let time_window = types::TimestampRange::ending_at(1.into());
+    let info = actions::get_flight_info(&mut client, topic_name, Some(time_window))
+        .await
+        .unwrap();
+    let app_metadata = marshal::flight::topic_info_from_bytes(
+        &info.endpoint.first().unwrap().clone().app_metadata,
+    )
+    .unwrap();
+
+    assert_eq!(app_metadata.data_info.total_row_count, 3);
+    assert_eq!(
+        app_metadata.data_info.timestamp_range,
+        Some(types::TimestampRange::between(
+            i64::MIN.into(),
+            i64::MAX.into()
+        ))
+    );
+
+    let time_window_info = app_metadata.time_window_info.unwrap();
+    assert_eq!(time_window_info.row_count, 2);
+    assert_eq!(
+        time_window_info.timestamp_range,
+        Some(types::TimestampRange::between(i64::MIN.into(), 0.into()))
+    );
 
     server.shutdown().await;
 }
@@ -415,7 +470,7 @@ async fn test_topic_flight_info_app_metadata_before_data(pool: sqlx::Pool<db::Da
 
     assert_eq!(app_metadata.data_info.total_chunks, 0);
     assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert!(app_metadata.data_info.timestamp_range.is_none());
 
     // ontology_tag and serialization_format are hard-coded by `actions::topic_create`'s
     // action body.
@@ -488,12 +543,12 @@ async fn test_topic_flight_info_time_window_no_data(pool: sqlx::Pool<db::Databas
     // Whole-topic stats are still all-zero/unbounded, same as without a time window.
     assert_eq!(app_metadata.data_info.total_chunks, 0);
     assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert!(app_metadata.data_info.timestamp_range.is_none());
 
     // A time window was requested, so `time_window_info` must be present, but with no data in it.
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
-    assert!(time_window_info.timestamp_range.is_unbounded());
+    assert!(time_window_info.timestamp_range.is_none());
 
     server.shutdown().await;
 }
@@ -562,9 +617,9 @@ async fn test_topic_flight_info_time_window_last_chunk(pool: sqlx::Pool<db::Data
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 5);
-    let ts_range: types::TimestampRange = time_window_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 20010);
-    assert_eq!(ts_range.end.as_i64(), 20030);
+    let ts_range: types::TimestampRange = time_window_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(20010.into()));
+    assert_eq!(ts_range.end, Some(20030.into()));
 
     server.shutdown().await;
 }
@@ -634,9 +689,9 @@ async fn test_topic_flight_info_time_window_overlaps_two_chunks(
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 6);
-    let ts_range: types::TimestampRange = time_window_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 10020);
-    assert_eq!(ts_range.end.as_i64(), 20010);
+    let ts_range: types::TimestampRange = time_window_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(10020.into()));
+    assert_eq!(ts_range.end, Some(20010.into()));
 
     server.shutdown().await;
 }
@@ -731,9 +786,9 @@ async fn test_topic_flight_info_app_metadata_with_data(pool: sqlx::Pool<db::Data
 
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 10000);
-    assert_eq!(ts_range.end.as_i64(), 10030);
+    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(10000.into()));
+    assert_eq!(ts_range.end, Some(10030.into()));
 
     // ontology_tag and serialization_format are hard-coded by `actions::topic_create`'s
     // action body.

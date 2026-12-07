@@ -225,9 +225,9 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 
     assert_eq!(ep_metadata.data_info.total_chunks, 1);
     assert_eq!(ep_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = ep_metadata.data_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 10000);
-    assert_eq!(ts_range.end.as_i64(), 10030);
+    let ts_range: types::TimestampRange = ep_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(10000.into()));
+    assert_eq!(ts_range.end, Some(10030.into()));
 
     server.shutdown().await;
 }
@@ -284,9 +284,9 @@ async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType
     // But the time-window-scoped info must reflect only the requested window (a single row).
     let time_window_info = ep_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 1);
-    let interval = time_window_info.timestamp_range;
-    assert_eq!(interval.start.as_i64(), 10015);
-    assert_eq!(interval.end.as_i64(), 10015);
+    let interval = time_window_info.timestamp_range.unwrap();
+    assert_eq!(interval.start, Some(10015.into()));
+    assert_eq!(interval.end, Some(10015.into()));
 
     server.shutdown().await;
 }
