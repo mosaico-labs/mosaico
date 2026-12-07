@@ -8,15 +8,9 @@ This section outlines the standard procedures for contributing to the project. I
 
 ## Branches
 
-### `main`
+`main` is the only long-lived branch. Every change to `mosaicod`, the SDK and the documentation is merged into `main` through a pull request. A pull request is merged into `main` only if the code still builds and all the tests pass. This way, a new release can be created from `main` at any time.
 
-The only long-lived branch. All finished work lands here via pull request, for `mosaicod`, the SDK and the documentation. `main` must be in a releasable state at all times: every merged PR leaves it buildable, tested and ready to be tagged as a release.
-
-### `issue/<num>`
-
-Short-lived branches for a single feature or bug fix. Always branched from `main`, merged back via PR, then deleted.
-
-Documentation ships with the code it describes. Every issue that changes a behavior, an API or a configuration includes the matching documentation changes in the same branch, so code and documentation are merged and released together.
+Every other branch is short-lived: it is created from `main`, merged back via pull request and then deleted. To learn how to name a branch, read [Creating a branch](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#creating-a-branch). To learn what a pull request must include, read [Opening Pull Requests](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#opening-pull-requests).
 
 ## Developing the Daemon
 
@@ -88,21 +82,15 @@ The current available prfiles are:
 
 ### Tests
 
-Daemon specific test can be executed with:
+The daemon tests need a PostgreSQL database. The following command starts a PostgreSQL database in Docker, runs the daemon tests against it, and removes the database when the tests end:
 
 ```bash
-cd mosaicod
-cargo test
+./scripts/tests --mosaicod
 ```
 
 ### Linting
 
-Ensure compliance with the project's style guidelines and static analysis rules before submitting a pull request
-
-```bash
-cd mosaicod
-cargo lint
-```
+Before opening a pull request, run the checks listed in [Checks to run locally before opening a PR](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#checks-to-run-locally-before-opening-a-pr). They are the same checks CI runs.
 
 ### Dependency Checks
 
@@ -122,16 +110,7 @@ The internal crates are never published (`publish = false` in `[workspace.packag
 
 ## Developing the Python SDK
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer, then set up the SDK with Python 3.11 or newer:
-
-```bash
-cd mosaico-sdk-py
-uv sync --locked
-uv run --locked pre-commit install
-uv run --locked mosaico --help
-```
-
-uv creates a local `.venv` and installs the SDK, the `mosaico` CLI, and development tools from `uv.lock`. An existing Poetry environment can be replaced by running the same sync command; Poetry is no longer required.
+Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
 
 Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Build distributable packages with `uv build` from the SDK directory.
 

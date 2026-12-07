@@ -2,27 +2,16 @@
 
 Python SDK and CLI. Read the root `AGENTS.md` first. This file adds what is specific to `mosaico-sdk-py/`.
 
-Python 3.11 or newer (CI tests 3.11 to 3.14). uv 0.13.1 or newer.
-
 ## Commands
 
-Run from `mosaico-sdk-py/`. Always keep `--locked`, and `--extra cli` so the CLI dependencies stay installed.
+Run from `mosaico-sdk-py/` and always keep `--locked`. The setup, with the required Python and uv versions, is in "Python SDK setup" in `CONTRIBUTING.md`, and the checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in the same file. CI tests Python 3.11 to 3.14.
 
-```bash
-uv sync --locked --extra cli
-uv run --locked --extra cli pre-commit install                # ruff check --fix + ruff format on commit
-
-uv run --locked --only-group dev ruff format --check .         # CI lint
-uv run --locked --only-group dev ruff check .
-
-uv run --locked --extra cli pytest testing -k unit             # unit tests, no daemon needed
-../scripts/tests --full-stack                                  # integration tests against a real mosaicod
-```
+The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. To run only the unit tests, which need no daemon, use `uv run --locked pytest testing -k unit`.
 
 - Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. There are no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
 - Integration tests need a running daemon. `scripts/tests` starts one on port **6276**. The SDK and CLI default port is **6726**, so don't confuse the two.
 - There is no type checker in CI. The typing style below is enforced in review.
-- Add dependencies with `uv add` (or `uv add --dev`) and commit `pyproject.toml` and `uv.lock` together. Leave a comment next to any unusual pin to explain it.
+- Add dependencies with `uv add` (or `uv add --dev`). Leave a comment next to any unusual pin to explain it.
 
 ## Layout
 
@@ -103,4 +92,4 @@ When you add or rename a public symbol:
 4. Update the narrative page in `docs/py/docs/SDK/` (and the CLI page in `docs/main/docs/cli/` for CLI changes) when users will notice the change.
 5. PR CI builds the API reference, and any warning fails CI, for example a docstring argument without a type. To run the same check before pushing: `cd ../docs/py && uv sync --locked && uv run --locked mkdocs build --strict`.
 
-Removing or renaming a public API is a breaking change for the SDK: mark the PR title with `!`.
+Removing or renaming a public API is a breaking change: see "Breaking changes" in the "Use conventional PR titles" section of `CONTRIBUTING.md`.
