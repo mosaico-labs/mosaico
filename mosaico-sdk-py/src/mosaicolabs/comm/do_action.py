@@ -209,6 +209,24 @@ class _DoActionSessionCreateResponse(_DoActionResponse):
 
 
 @dataclass
+class _DoActionSessionFinalizeResponse(_DoActionResponse):
+    """Response of the 'session_finalize' DoAction."""
+
+    actions: ClassVar[list[FlightAction]] = [
+        FlightAction.SESSION_FINALIZE,
+    ]
+    wire_type: ClassVar[Type[Message]] = responses_pb2.SessionFinalize
+    discarded: bool
+    """True if the session had no topics and the server deleted it instead of finalizing it."""
+
+    @classmethod
+    def from_proto(
+        cls, msg: responses_pb2.SessionFinalize
+    ) -> "_DoActionSessionFinalizeResponse":
+        return cls(discarded=msg.discarded)
+
+
+@dataclass
 class _DoActionTopicCreateResponse(_DoActionResponse):
     """Response containing the metadata of the 'topic_create' DoAction."""
 

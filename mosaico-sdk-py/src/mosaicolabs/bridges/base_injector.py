@@ -26,11 +26,36 @@ from typing import Dict, Optional, Union
 from mosaicolabs.enum import (
     SerializationFormat,
     SessionLevelErrorPolicy,
+    SessionStatus,
     TopicLevelErrorPolicy,
 )
 
 _DEFAULT_TOPIC_ON_ERROR = TopicLevelErrorPolicy.Raise
 _DEFAULT_SESSION_ON_ERROR = SessionLevelErrorPolicy.Report
+
+
+def _check_upload_status(status: SessionStatus, sequence_name: str) -> None:
+    """
+    Raises if the session of an upload did not end with its data stored.
+
+    Args:
+        status: The status of the session writer, after its `with` block.
+        sequence_name: The name of the uploaded sequence, used in the error message.
+
+    Raises:
+        RuntimeError: If the session ended in error, or was discarded because no topic
+            was uploaded.
+    """
+    if status == SessionStatus.Error:
+        raise RuntimeError(
+            f"`SequenceWriter` returned a `SequenceStatus.Error` status for "
+            f"sequence '{sequence_name}'. Upload might have failed!"
+        )
+    if status == SessionStatus.Discarded:
+        raise RuntimeError(
+            f"No topic was uploaded to sequence '{sequence_name}': "
+            "empty session discarded."
+        )
 
 
 class InjectionStatus(Enum):

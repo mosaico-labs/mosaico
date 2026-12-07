@@ -34,7 +34,6 @@ from mosaicolabs.enum import (
     TopicLevelErrorPolicy,
     TopicWriterStatus,
 )
-from mosaicolabs.enum.session_status import SessionStatus
 from mosaicolabs.handlers.base_session_writer import AnySessionWriter
 from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 
@@ -42,6 +41,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _check_upload_status,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -345,11 +345,7 @@ class MCAPInjector:
                             for mcap_msg, exc in mcap_loader:
                                 self._process_message(mcap_msg, exc, seq_writer, ui)
 
-                if seq_writer.session_status == SessionStatus.Error:
-                    raise RuntimeError(
-                        f"`SequenceWriter` returned a `SequenceStatus.Error` status for "
-                        f"sequence '{self._cfg.sequence_name}'. Upload might have failed!"
-                    )
+                _check_upload_status(seq_writer.session_status, self._cfg.sequence_name)
 
                 logger.info("Sequence upload completed successfully.")
 

@@ -51,7 +51,6 @@ where
             ErrorKind::TopicUploadInProgress(_) => Code::FailedPrecondition,
             ErrorKind::MissingDoPut(_) => Code::FailedPrecondition,
             ErrorKind::SessionAlreadyFinalized(_) => Code::FailedPrecondition,
-            ErrorKind::EmptySession(_) => Code::FailedPrecondition,
             ErrorKind::SequenceNotEmpty(_) => Code::FailedPrecondition,
             ErrorKind::UnsupportedStreamMessage => Code::Aborted,
             ErrorKind::UnsupportedLocator(_) => Code::InvalidArgument,
