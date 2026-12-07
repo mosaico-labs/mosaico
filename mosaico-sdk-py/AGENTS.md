@@ -76,7 +76,6 @@ def connect(cls, host: str, port: int) -> "MosaicoClient":
 
 ## Pitfalls
 
-- `mosaicolabs` must never import `typer` or anything else that only ships with the `cli` extra. CI imports the wheel without extras.
 - Don't remove or reorder the side-effect imports in `src/mosaicolabs/__init__.py` (`models.futures`, marked `!!DO NOT REMOVE!!`, and `bridges.ros.data_ontology`, marked `# isort: skip`). They register ontology types.
 - Two `Serializable` classes with the same name or `__ontology_tag__` raise `ValueError` at import. Give test ontologies unique names.
 - Bridges keep their metadata under a single reserved key (`_mcap_`, `_ros_`, `_lerobot_`, ...).
