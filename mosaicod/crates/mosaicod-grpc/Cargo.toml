@@ -10,6 +10,9 @@ license.workspace = true
 [lib]
 name = "mosaicod_grpc"
 
+[features]
+usage-reporting = ["dep:mosaicod-usage"]
+
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-grpc-common = { workspace = true }
@@ -20,6 +23,7 @@ mosaicod-instance-registry = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-ext = { workspace = true }
 mosaicod-hook = { workspace = true }
+mosaicod-usage = { workspace = true, optional = true }
 
 arrow-flight = { workspace = true }
 tonic = { workspace = true }

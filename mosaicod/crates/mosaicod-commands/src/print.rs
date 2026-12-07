@@ -3,6 +3,7 @@ use std::{net::IpAddr, time::Instant};
 use colored::Colorize;
 use mosaicod_core::{error::PublicError, types};
 use mosaicod_db as db;
+use mosaicod_log as log;
 use mosaicod_store as store;
 use tracing::error;
 
@@ -16,8 +17,8 @@ fn format_addr(is_loopback: bool, msg: String) {
 }
 
 /// Enable or disable colors based on the log format.
-pub fn set_colors(format: types::LogFormat) {
-    if matches!(format, types::LogFormat::Plain) {
+pub fn set_colors(format: log::Format) {
+    if matches!(format, log::Format::Plain) {
         colored::control::set_override(false);
     }
 }
