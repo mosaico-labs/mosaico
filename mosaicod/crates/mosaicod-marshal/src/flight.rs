@@ -144,11 +144,9 @@ pub fn topic_endpoint_app_metadata_to_bytes(read_info: &types::TopicReadInfo) ->
     proto_flight::TopicEndpointAppMetadata {
         locator: read_info.locator.to_string(),
         time_window: Some(proto_flight::TopicTimeWindow {
-            interval: if time_window.timestamp_range.is_unbounded() {
-                None
-            } else {
-                Some(super::timestamp_range_to_proto(time_window.timestamp_range))
-            },
+            interval: time_window
+                .timestamp_range
+                .map(super::timestamp_range_to_proto),
             row_count: time_window.row_count,
         }),
         ontology_tag: read_info.ontology_tag.clone(),
@@ -175,10 +173,7 @@ pub fn topic_endpoint_app_metadata_from_bytes(value: &[u8]) -> Result<types::Top
         ontology_tag: value.ontology_tag,
         serialization_format: super::try_format_from_i32(value.serialization_format)?,
         time_window: types::TopicTimeWindowInfo {
-            timestamp_range: time_window
-                .interval
-                .map(super::timestamp_range_from_proto)
-                .unwrap_or(types::TimestampRange::unbounded()),
+            timestamp_range: time_window.interval.map(super::timestamp_range_from_proto),
             row_count: time_window.row_count,
         },
     })
@@ -219,6 +214,7 @@ pub fn ticket_topic_from_bytes(v: &[u8]) -> Result<types::flight::TicketTopic, s
 // ////////////////////////////////////////////////////////////////////////////
 #[cfg(test)]
 mod tests {
+    use mosaicod_core::types;
     use mosaicod_proto::v1::time as proto_time;
     use prost::Message;
 
@@ -238,10 +234,9 @@ mod tests {
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
         assert_eq!(
-            dest.timestamp_range.as_ref().unwrap().start.as_i64(),
-            100000
+            dest.timestamp_range,
+            Some(types::TimestampRange::between(100000.into(), 110000.into()))
         );
-        assert_eq!(dest.timestamp_range.as_ref().unwrap().end.as_i64(), 110000);
     }
 
     /// Check that decoding is correct from a lower bounded info message.
@@ -259,10 +254,9 @@ mod tests {
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
         assert_eq!(
-            dest.timestamp_range.as_ref().unwrap().start.as_i64(),
-            100000
+            dest.timestamp_range,
+            Some(types::TimestampRange::starting_at(100000.into()))
         );
-        assert!(dest.timestamp_range.as_ref().unwrap().end.is_unbounded());
     }
 
     /// Check that decoding is correct from an upper bounded info message.
@@ -279,8 +273,10 @@ mod tests {
         let dest = super::get_flight_info_cmd(&cmd.encode_to_vec()).unwrap();
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
-        assert!(dest.timestamp_range.as_ref().unwrap().start.is_unbounded());
-        assert_eq!(dest.timestamp_range.as_ref().unwrap().end.as_i64(), 110000);
+        assert_eq!(
+            dest.timestamp_range,
+            Some(types::TimestampRange::ending_at(110000.into()))
+        );
     }
 
     /// Check that decoding is correct from a message without timestamp.
@@ -339,7 +335,7 @@ mod tests {
     #[test]
     fn topic_endpoint_app_metadata_round_trip() {
         let read_info = read_info(super::types::TopicTimeWindowInfo {
-            timestamp_range: super::types::TimestampRange::between(10.into(), 20.into()),
+            timestamp_range: Some(super::types::TimestampRange::between(10.into(), 20.into())),
             row_count: 3,
         });
 
@@ -350,15 +346,17 @@ mod tests {
         assert_eq!(decoded.ontology_tag, "imu");
         assert_eq!(decoded.serialization_format, super::types::Format::Ragged);
         assert_eq!(decoded.time_window.row_count, 3);
-        assert_eq!(decoded.time_window.timestamp_range.start.as_i64(), 10);
-        assert_eq!(decoded.time_window.timestamp_range.end.as_i64(), 20);
+        assert_eq!(
+            decoded.time_window.timestamp_range,
+            Some(super::types::TimestampRange::between(10.into(), 20.into()))
+        );
     }
 
-    /// A window with no data is sent without an interval, and decodes to an unbounded range.
+    /// A window with no data is sent without an interval, and decodes to no range.
     #[test]
     fn topic_endpoint_app_metadata_round_trip_without_data() {
         let read_info = read_info(super::types::TopicTimeWindowInfo {
-            timestamp_range: super::types::TimestampRange::unbounded(),
+            timestamp_range: None,
             row_count: 0,
         });
 
@@ -369,7 +367,7 @@ mod tests {
 
         let decoded = super::topic_endpoint_app_metadata_from_bytes(&bytes).unwrap();
         assert_eq!(decoded.time_window.row_count, 0);
-        assert!(decoded.time_window.timestamp_range.is_unbounded());
+        assert_eq!(decoded.time_window.timestamp_range, None);
     }
 
     /// App metadata without a serialization format is rejected.
