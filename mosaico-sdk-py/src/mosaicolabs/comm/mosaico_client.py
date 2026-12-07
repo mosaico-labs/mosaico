@@ -715,6 +715,7 @@ class MosaicoClient:
 
         This operation is destructive: the topic's data chunks and notifications are removed
         and cannot be recovered. It works on topics of both open and finalized sessions.
+        Deleting the last topic of a finalized session removes the session too.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method requires the

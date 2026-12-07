@@ -11,7 +11,7 @@ use mosaicod_marshal as marshal;
 use mosaicod_query as query;
 use mosaicod_rw::{self as rw, ToProperties};
 use mosaicod_store as store;
-use tracing::{trace, warn};
+use tracing::{info, trace, warn};
 
 use super::{Context, Error};
 
@@ -480,18 +480,30 @@ pub async fn delete(
     warn!("(data loss) deleting topic '{}'", locator);
     let mut tx = context.db.transaction().await?;
 
-    // Lock the session record to prevent races with session finalize.
+    // Lock the session record exclusively: it prevents races with session finalize and makes
+    // concurrent deletes of topics of the same session run one after the other, so the one
+    // deleting the last topic sees no topics left.
     let topic_record = db::topic_find_by_locator(&mut tx, locator).await?;
-    db::session_find_by_id(&mut tx, topic_record.session_id, db::RowLocking::Shared)
-        .await
-        .map_err(|e| match e {
-            db::Error::NotFound => {
-                core::Error::not_found(format!("session with id {}", topic_record.session_id))
-            }
-            _ => e.error(),
-        })?;
+    let session_record =
+        db::session_find_by_id(&mut tx, topic_record.session_id, db::RowLocking::Exclusive)
+            .await
+            .map_err(|e| match e {
+                db::Error::NotFound => {
+                    core::Error::not_found(format!("session with id {}", topic_record.session_id))
+                }
+                _ => e.error(),
+            })?;
 
     db::topic_delete(&mut tx, locator, allowed_data_loss).await?;
+
+    // A finalized session can no longer receive topics: once its last topic is gone it holds
+    // nothing, so it is removed too. An open session is kept, since topics can still be added.
+    if db::session_delete_if_finalized_and_empty(&mut tx, session_record.session_id).await? {
+        info!(
+            "deleted session '{}' together with its last topic",
+            session_record.locator()
+        );
+    }
 
     tx.commit().await?;
 
@@ -1177,5 +1189,106 @@ mod tests {
         let range = finalize_and_get_range(&context, &locator, writer).await;
         assert_eq!(range.start.as_i64(), 10);
         assert_eq!(range.end.as_i64(), 50);
+    }
+
+    /// Creates `test_sequence` with a session holding one topic for each name in `topics`.
+    /// If `finalized` is true, the session is marked as finalized directly in the database.
+    /// Returns the session id and the topic locators.
+    async fn create_session_with_topics(
+        context: &Context,
+        topics: &[&str],
+        finalized: bool,
+    ) -> (i32, Vec<types::TopicLocator>) {
+        let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
+        sequence::try_create(context, &seq_locator, None)
+            .await
+            .unwrap();
+        let (session_locator, session_uuid) =
+            session::try_create(context, seq_locator).await.unwrap();
+
+        let mut locators = Vec::new();
+        for topic in topics {
+            let locator = format!("test_sequence/{topic}")
+                .parse::<types::TopicLocator>()
+                .unwrap();
+            try_create(context, &locator, &session_uuid, dummy_ontology_metadata())
+                .await
+                .unwrap();
+            locators.push(locator);
+        }
+
+        let mut cx = context.db.connection();
+        let session_id = db::session_find_by_locator(&mut cx, &session_locator)
+            .await
+            .unwrap()
+            .session_id;
+        if finalized {
+            db::session_finalize(&mut cx, session_id, types::Timestamp::now().as_i64())
+                .await
+                .unwrap();
+        }
+
+        (session_id, locators)
+    }
+
+    async fn session_exists(context: &Context, session_id: i32) -> bool {
+        match db::session_find_by_id(
+            &mut context.db.connection(),
+            session_id,
+            db::RowLocking::None,
+        )
+        .await
+        {
+            Ok(_) => true,
+            Err(db::Error::NotFound) => false,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        }
+    }
+
+    /// Deleting the last topic of a finalized session removes the session too.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn topic_delete_last_topic_removes_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let (session_id, topics) = create_session_with_topics(&context, &["a", "b"], true).await;
+
+        delete(&context, &topics[0], types::allow_data_loss())
+            .await
+            .unwrap();
+        assert!(session_exists(&context, session_id).await);
+
+        delete(&context, &topics[1], types::allow_data_loss())
+            .await
+            .unwrap();
+        assert!(!session_exists(&context, session_id).await);
+    }
+
+    /// Deleting the last topic of an open session keeps the session: topics can still be added.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn topic_delete_last_topic_keeps_open_session(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let (session_id, topics) = create_session_with_topics(&context, &["a"], false).await;
+
+        delete(&context, &topics[0], types::allow_data_loss())
+            .await
+            .unwrap();
+        assert!(session_exists(&context, session_id).await);
+    }
+
+    /// Two concurrent deletes of the last two topics of a finalized session leave no session.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn topic_delete_concurrent_last_topics_remove_finalized_session(
+        pool: sqlx::Pool<db::DatabaseType>,
+    ) {
+        let context = test_context(pool);
+        let (session_id, topics) = create_session_with_topics(&context, &["a", "b"], true).await;
+
+        let (first, second) = futures::join!(
+            delete(&context, &topics[0], types::allow_data_loss()),
+            delete(&context, &topics[1], types::allow_data_loss()),
+        );
+        first.unwrap();
+        second.unwrap();
+
+        assert!(!session_exists(&context, session_id).await);
     }
 }

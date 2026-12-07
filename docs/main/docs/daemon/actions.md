@@ -26,7 +26,7 @@ Topics represent the individual sensor streams (e.g., `camera/front`, `gps`) con
 | Action | Description | Permission |
 | --- | --- | --- |
 | `topic_create` | Registers a new topic. | `write` |
-| `topic_delete` | Removes a specific topic from a sequence. | `delete` |
+| `topic_delete` | Removes a specific topic from a sequence. If it was the last topic of a finalized session, the session is removed too. | `delete` |
 
 ## Session Management
 

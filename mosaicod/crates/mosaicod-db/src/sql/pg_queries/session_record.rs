@@ -169,6 +169,37 @@ pub async fn session_abort_by_locator(
     Ok(())
 }
 
+/// Deletes the session with the given id, only if it has been finalized and has no topics left.
+///
+/// Returns `true` if the session was deleted, `false` if it is still open, still has topics or
+/// does not exist.
+///
+/// Lock the session row before calling this function, otherwise a concurrent `topic_delete` on
+/// the same session may see the session's last topics still in place and leave it behind.
+pub async fn session_delete_if_finalized_and_empty(
+    exe: &mut impl AsExec,
+    session_id: i32,
+) -> Result<bool, Error> {
+    trace!(
+        "deleting session (id=`{}`) if finalized and empty",
+        session_id
+    );
+
+    let result = sqlx::query!(
+        r#"
+            DELETE FROM session_t
+            WHERE session_id = $1
+              AND completion_unix_tstamp IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM topic_t WHERE session_id = $1)
+        "#,
+        session_id
+    )
+    .execute(exe.as_exec())
+    .await?;
+
+    Ok(result.rows_affected() != 0)
+}
+
 /// Find all topic associated with a session.
 pub async fn session_find_all_topics(
     exe: &mut impl AsExec,
@@ -216,7 +247,7 @@ mod tests {
     use crate::{
         UNREGISTERED,
         core::{DatabaseType, testing},
-        sequence_create,
+        sequence_create, topic_create, topic_delete,
     };
 
     #[sqlx::test]
@@ -258,5 +289,90 @@ mod tests {
         let err = session_create(&mut cx, &session_locator).await.unwrap_err();
 
         assert!(matches!(err, Error::NotFound));
+    }
+
+    /// Creates a session of `sequence` with one topic for each name in `topics`, and finalizes
+    /// it if `finalized` is true.
+    async fn create_session(
+        exe: &mut impl AsExec,
+        sequence: &types::SequenceLocator,
+        topics: &[&str],
+        finalized: bool,
+    ) -> schema::SessionRecord {
+        let session = session_create(exe, &types::SessionLocator::new(sequence.clone()))
+            .await
+            .unwrap();
+
+        for topic in topics {
+            topic_create(
+                exe,
+                &format!("{sequence}/{topic}").parse().unwrap(),
+                session.uuid(),
+                "",
+                "",
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        }
+
+        if finalized {
+            session_finalize(exe, session.session_id, types::Timestamp::now().as_i64())
+                .await
+                .unwrap();
+        }
+
+        session
+    }
+
+    async fn create_sequence(exe: &mut impl AsExec) -> types::SequenceLocator {
+        let locator: types::SequenceLocator = "my_sequence".parse().unwrap();
+        sequence_create(exe, &locator, &"/my/path/in/store".to_owned().into(), None)
+            .await
+            .unwrap();
+        locator
+    }
+
+    async fn session_exists(exe: &mut impl AsExec, session_id: i32) -> bool {
+        match session_find_by_id(exe, session_id, RowLocking::None).await {
+            Ok(_) => true,
+            Err(Error::NotFound) => false,
+            Err(e) => panic!("unexpected error: {e:?}"),
+        }
+    }
+
+    #[sqlx::test]
+    async fn test_session_delete_if_finalized_and_empty(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+
+        let sequence = create_sequence(&mut cx).await;
+        let finalized_empty = create_session(&mut cx, &sequence, &["a"], true).await;
+        topic_delete(
+            &mut cx,
+            &format!("{sequence}/a").parse().unwrap(),
+            types::allow_data_loss(),
+        )
+        .await
+        .unwrap();
+        let finalized_with_topics = create_session(&mut cx, &sequence, &["b"], true).await;
+        let open_empty = create_session(&mut cx, &sequence, &[], false).await;
+
+        assert!(
+            session_delete_if_finalized_and_empty(&mut cx, finalized_empty.session_id)
+                .await
+                .unwrap()
+        );
+        assert!(!session_exists(&mut cx, finalized_empty.session_id).await);
+
+        for kept in [&finalized_with_topics, &open_empty] {
+            assert!(
+                !session_delete_if_finalized_and_empty(&mut cx, kept.session_id)
+                    .await
+                    .unwrap()
+            );
+            assert!(session_exists(&mut cx, kept.session_id).await);
+        }
     }
 }

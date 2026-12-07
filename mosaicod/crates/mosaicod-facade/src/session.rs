@@ -4,7 +4,8 @@
 //! This provides a mechanism for versioning or snapshotting data.
 //!
 //! Multiple sessions can occur in parallel for the same sequence. Once a session is
-//! finalized, all data associated with it becomes immutable.
+//! finalized, no topic can be added to it and its topics can no longer be modified, but they
+//! can still be deleted: deleting the last one removes the session too.
 
 use mosaicod_core::error::PublicError;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
