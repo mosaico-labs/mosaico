@@ -41,4 +41,4 @@ def test_issue_660(mosaico_client: MosaicoClient):
     for msg in streamer:
         assert issubclass(msg.data.__class_type__, CustomOntologyWithListBinary)
 
-    mosaico_client.sequence_delete(sequence_name)
+    mosaico_client.sequence_delete(sequence_name, recursive=True)

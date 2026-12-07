@@ -203,11 +203,13 @@ fn parse_locator(name: String) -> Result<types::SequenceLocator, Error> {
         .map_err(|_| Error::BadData(format!("invalid sequence locator in DB `{name}`")))
 }
 
-/// Deletes a sequence record from the database by its name.
+/// Deletes a sequence record from the database by its name, together with its notifications.
 ///
-/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently removes the record
-/// from the database without checking if it's referenced elsewhere.
-/// Improper use can lead to data inconsistency or loss.
+/// Returns [`Error::NotFound`] if the sequence does not exist, and
+/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
+///
+/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
+/// removes the record from the database.
 pub async fn sequence_delete_by_locator(
     exe: &mut impl AsExec,
     loc: &types::SequenceLocator,
@@ -225,11 +227,13 @@ pub async fn sequence_delete_by_locator(
     Ok(())
 }
 
-/// Deletes a sequence record from the database by its id.
+/// Deletes a sequence record from the database by its id, together with its notifications.
 ///
-/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently removes the record
-/// from the database without checking if it's referenced elsewhere.
-/// Improper use can lead to data inconsistency or loss.
+/// Returns [`Error::NotFound`] if the sequence does not exist, and
+/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
+///
+/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
+/// removes the record from the database.
 pub async fn sequence_delete_by_id(
     exe: &mut impl AsExec,
     sequence_id: i32,

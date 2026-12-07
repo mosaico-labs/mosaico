@@ -43,7 +43,7 @@ def _push(client: MosaicoClient, sequence_name: str, topics: dict):
 def _delete_sequences(client: MosaicoClient):
     for sname in (SEQUENCE_NAME, SINGLE_MSG_SEQUENCE_NAME):
         try:
-            client.sequence_delete(sname)
+            client.sequence_delete(sname, recursive=True)
         except Exception:
             pass  # the sequence does not exist
 

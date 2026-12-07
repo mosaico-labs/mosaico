@@ -333,6 +333,15 @@ async fn test_sequence_delete(pool: sqlx::Pool<db::DatabaseType>) {
 
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
+    // The finalized session blocks the delete until its last topic is deleted, which removes
+    // the session too.
+    let res = actions::sequence_delete(&mut client, sequence_name).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
+
+    actions::topic_delete(&mut client, topic_name)
+        .await
+        .unwrap();
+
     actions::sequence_delete(&mut client, sequence_name)
         .await
         .unwrap();
@@ -459,8 +468,17 @@ async fn test_sequence_delete_with_active_session(pool: sqlx::Pool<db::DatabaseT
         .unwrap();
     assert!(session_uuid.is_valid());
 
+    // An open session blocks the delete, even without topics.
     let res = actions::sequence_delete(&mut client, sequence_name).await;
-    assert!(res.is_ok());
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
+
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
+        .await
+        .unwrap();
+
+    actions::sequence_delete(&mut client, sequence_name)
+        .await
+        .unwrap();
 
     let res = actions::sequence_delete(&mut client, sequence_name).await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
@@ -469,7 +487,7 @@ async fn test_sequence_delete_with_active_session(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_delete_cascades(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_delete_keeps_finalized_data(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -496,18 +514,19 @@ async fn test_sequence_delete_cascades(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    actions::sequence_delete(&mut client, sequence_name)
+    // The delete fails and the sequence, its session and its topic are all still there.
+    let res = actions::sequence_delete(&mut client, sequence_name).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
+
+    actions::get_flight_info(&mut client, sequence_name, None)
+        .await
+        .unwrap();
+    actions::get_flight_info(&mut client, topic_name, None)
         .await
         .unwrap();
 
-    let res = actions::get_flight_info(&mut client, topic_name, None).await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
-
-    let res = actions::topic_delete(&mut client, topic_name).await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
-
     let res = actions::session_abort_by_uuid(&mut client, &session_uuid).await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::FailedPrecondition);
 
     server.shutdown().await;
 }

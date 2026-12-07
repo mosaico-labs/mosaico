@@ -105,6 +105,8 @@ pub enum ErrorKind {
     TopicUploadInProgress(String),
     #[error("Session `{0} is empty.`")]
     EmptySession(String),
+    #[error("Sequence `{0}` is not empty: abort its open sessions and delete its topics first.")]
+    SequenceNotEmpty(String),
     #[error("{0} is not a valid {1} locator")]
     LocatorKindMismatch(String, String),
     #[error("{0} is not a valid locator")]
@@ -183,6 +185,10 @@ impl Error {
 
     pub fn empty_session(locator: String) -> Self {
         Self(ErrorKind::EmptySession(locator))
+    }
+
+    pub fn sequence_not_empty(locator: String) -> Self {
+        Self(ErrorKind::SequenceNotEmpty(locator))
     }
 
     pub fn stream_error(err: impl std::error::Error) -> Self {

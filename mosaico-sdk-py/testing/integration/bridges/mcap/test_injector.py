@@ -18,7 +18,9 @@ def test_mcap_injection_succeds(
         )
         is True
     )
-    mosaico_client.sequence_delete(default_mcap_protobuf_injector_config.sequence_name)
+    mosaico_client.sequence_delete(
+        default_mcap_protobuf_injector_config.sequence_name, recursive=True
+    )
 
     # 2) jsonschema only mcap
     # default_mcap_jsonschema_injector_config.sequence_name = Path(mcap_jsonschema_file).stem
@@ -34,4 +36,6 @@ def test_mcap_injection_succeds(
         mosaico_client.sequence_exists(default_mcap_mixed_injector_config.sequence_name)
         is True
     )
-    mosaico_client.sequence_delete(default_mcap_mixed_injector_config.sequence_name)
+    mosaico_client.sequence_delete(
+        default_mcap_mixed_injector_config.sequence_name, recursive=True
+    )

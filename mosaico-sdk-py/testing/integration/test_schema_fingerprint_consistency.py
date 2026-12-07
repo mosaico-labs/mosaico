@@ -121,7 +121,7 @@ def test_schema_fingerprint_consistency_across_all_ontologies(
             )
 
     # Free resources before asserting, so a failure doesn't leak the sequence.
-    mosaico_client.sequence_delete(sequence_name)
+    mosaico_client.sequence_delete(sequence_name, recursive=True)
 
     assert not mismatches, "Schema fingerprint mismatches found:\n" + "\n".join(
         mismatches

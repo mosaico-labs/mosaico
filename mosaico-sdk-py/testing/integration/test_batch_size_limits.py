@@ -62,7 +62,7 @@ def test_topic_writer_splits_oversized_uploads_into_multiple_batches(
     received = {msg.timestamp_ns: msg.data.data for msg in streamer}
     assert received == {i: payloads[i] for i in range(num_records)}
 
-    mosaico_client.sequence_delete(sequence_name)
+    mosaico_client.sequence_delete(sequence_name, recursive=True)
 
 
 def test_topic_writer_drops_single_record_exceeding_server_limit(
@@ -150,4 +150,4 @@ def test_topic_writer_drops_single_record_exceeding_server_limit(
     assert streamer.msg_count == 2
     assert {msg.timestamp_ns for msg in streamer} == {0, 2}
 
-    mosaico_client.sequence_delete(sequence_name)
+    mosaico_client.sequence_delete(sequence_name, recursive=True)

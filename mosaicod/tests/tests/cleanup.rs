@@ -163,7 +163,10 @@ async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    // Deleting the sequence must delete all its topics as well.
+    // Aborting the open session deletes its topic, then the sequence can be deleted.
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
+        .await
+        .unwrap();
     actions::sequence_delete(&mut client, sequence_name)
         .await
         .unwrap();
@@ -252,6 +255,9 @@ async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
     // In the store we should have 1 file for each sequence + 2 files for each topic.
     assert_eq!(server.store.list("", None).await.unwrap().len(), 6);
 
+    actions::session_abort_by_uuid(&mut client, &session1_uuid)
+        .await
+        .unwrap();
     actions::sequence_delete(&mut client, sequence1_name)
         .await
         .unwrap();

@@ -91,7 +91,7 @@ def test_unmodeled_ingestion_retrieval(mosaico_client: MosaicoClient):
         assert all(data.raw_data["gyro"][item] > 0 for item in ("x", "y", "z"))
 
     # Free resources
-    mosaico_client.sequence_delete("unmodeled_seq")
+    mosaico_client.sequence_delete("unmodeled_seq", recursive=True)
 
 
 # --- Schema-variant scenario ---
@@ -270,8 +270,8 @@ def test_unmodeled_schema_variant_ingestion_and_retrieval(
     assert all(q.sequence.name in (seq_v1, seq_v2) for q in query_resp)
 
     # Free resources
-    mosaico_client.sequence_delete(seq_v1)
-    mosaico_client.sequence_delete(seq_v2)
+    mosaico_client.sequence_delete(seq_v1, recursive=True)
+    mosaico_client.sequence_delete(seq_v2, recursive=True)
 
 
 def test_bug_pastring_tostringview(mosaico_client: MosaicoClient):
@@ -326,7 +326,7 @@ def test_bug_pastring_tostringview(mosaico_client: MosaicoClient):
         assert not issubclass(camera_info_msg.data.__class_type__, Unmodeled)
 
     # Free resources
-    mosaico_client.sequence_delete(camera_info_sequence_name)
+    mosaico_client.sequence_delete(camera_info_sequence_name, recursive=True)
 
 
 def test_bug_pabyte_tobyteview(mosaico_client: MosaicoClient):
@@ -373,7 +373,7 @@ def test_bug_pabyte_tobyteview(mosaico_client: MosaicoClient):
         assert not issubclass(camera_info_msg.data.__class_type__, Unmodeled)
 
     # Free resources
-    mosaico_client.sequence_delete(camera_compressed_sequence_name)
+    mosaico_client.sequence_delete(camera_compressed_sequence_name, recursive=True)
 
 
 def test_bug_dict_turned_into_list_of_tuple(mosaico_client: MosaicoClient):
@@ -435,4 +435,4 @@ def test_bug_dict_turned_into_list_of_tuple(mosaico_client: MosaicoClient):
         assert isinstance(data.raw_data.get("known_positions"), dict)
 
     # Deleting sequence
-    mosaico_client.sequence_delete(sequence_name)
+    mosaico_client.sequence_delete(sequence_name, recursive=True)

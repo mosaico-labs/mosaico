@@ -214,7 +214,11 @@ pub async fn info(
     Ok(res)
 }
 
-/// Deletes a sequence and all its associated sessions and topics from the database.
+/// Deletes a sequence and its notifications from the database.
+///
+/// The sequence must have no sessions, open or finalized: it fails with
+/// [`core::ErrorKind::SequenceNotEmpty`] otherwise, and with [`core::ErrorKind::NotFound`] if the
+/// sequence does not exist.
 ///
 /// The [`types::DataLossToken`] is required since this function will lead to data loss.
 pub async fn delete(
@@ -223,7 +227,17 @@ pub async fn delete(
     allow_data_loss: types::DataLossToken,
 ) -> Result<()> {
     let mut cx = context.db.connection();
-    db::sequence_delete_by_locator(&mut cx, locator, allow_data_loss).await?;
+
+    // The database refuses to delete a sequence that still has sessions, also when one is
+    // created concurrently, so no lock or separate check is needed.
+    db::sequence_delete_by_locator(&mut cx, locator, allow_data_loss)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            db::Error::ForeignKeyViolation => core::Error::sequence_not_empty(locator.to_string()),
+            _ => e.error(),
+        })?;
+
     Ok(())
 }
 
@@ -381,5 +395,140 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    fn assert_kind(err: core::Error, expected: fn(&core::ErrorKind) -> bool) {
+        assert!(expected(err.kind()), "{err:?}");
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn sequence_delete_not_found(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let seq_locator = "ghost_sequence".parse().unwrap();
+
+        let err = delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap_err()
+            .error();
+        assert_kind(err, |k| matches!(k, core::ErrorKind::NotFound(_)));
+    }
+
+    /// An open session blocks the delete even without topics: deleting the sequence must not
+    /// remove an upload in progress.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn sequence_delete_fails_with_open_session(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
+        try_create(&context, &seq_locator, None).await.unwrap();
+        let (_, session_uuid) = session::try_create(&context, seq_locator.clone())
+            .await
+            .unwrap();
+
+        let err = delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap_err()
+            .error();
+        assert_kind(err, |k| matches!(k, core::ErrorKind::SequenceNotEmpty(_)));
+
+        session::abort(
+            &context,
+            &types::SessionAbortTarget::Uuid(session_uuid),
+            types::allow_data_loss(),
+        )
+        .await
+        .unwrap();
+
+        delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap();
+    }
+
+    /// A finalized session blocks the delete until its topics are deleted, which removes it too.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn sequence_delete_fails_with_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
+        try_create(&context, &seq_locator, None).await.unwrap();
+        let (session_locator, session_uuid) = session::try_create(&context, seq_locator.clone())
+            .await
+            .unwrap();
+
+        let topic_locator: types::TopicLocator = "test_sequence/topic".parse().unwrap();
+        topic::try_create(
+            &context,
+            &topic_locator,
+            &session_uuid,
+            types::TopicOntologyMetadata::new("dummy".to_owned(), types::Format::Default, None),
+        )
+        .await
+        .unwrap();
+
+        let mut cx = context.db.connection();
+        let session_id = db::session_find_by_locator(&mut cx, &session_locator)
+            .await
+            .unwrap()
+            .session_id;
+        db::session_finalize(&mut cx, session_id, types::Timestamp::now().as_i64())
+            .await
+            .unwrap();
+
+        let err = delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap_err()
+            .error();
+        assert_kind(err, |k| matches!(k, core::ErrorKind::SequenceNotEmpty(_)));
+
+        topic::delete(&context, &topic_locator, types::allow_data_loss())
+            .await
+            .unwrap();
+
+        delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap();
+    }
+
+    /// The notifications of a sequence do not block its delete and are removed with it.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn sequence_delete_removes_notifications(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool.clone());
+        let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
+        try_create(&context, &seq_locator, None).await.unwrap();
+        notify(&context, &seq_locator, NotificationType::Error, "message")
+            .await
+            .unwrap();
+
+        delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap();
+
+        let notifications: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sequence_notification_t")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(notifications, 0);
+    }
+
+    /// A session created concurrently with the delete either blocks it, or fails because the
+    /// sequence is gone: the delete never succeeds while leaving a session behind.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn sequence_delete_concurrent_session_create(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
+        try_create(&context, &seq_locator, None).await.unwrap();
+
+        let (deleted, created) = futures::join!(
+            delete(&context, &seq_locator, types::allow_data_loss()),
+            session::try_create(&context, seq_locator.clone()),
+        );
+
+        match (deleted, created) {
+            (Ok(()), Err(err)) => {
+                assert_kind(err.error(), |k| matches!(k, core::ErrorKind::NotFound(_)))
+            }
+            (Err(err), Ok(_)) => assert_kind(err.error(), |k| {
+                matches!(k, core::ErrorKind::SequenceNotEmpty(_))
+            }),
+            (deleted, created) => panic!("unexpected outcome: {deleted:?}, {created:?}"),
+        }
     }
 }

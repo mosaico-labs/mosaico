@@ -106,7 +106,7 @@ def inject_aggregator_sequence(host, port, tls_cert_path, api_key_manage, compre
 
         yield
 
-        client.sequence_delete(SEQUENCE_NAME)
+        client.sequence_delete(SEQUENCE_NAME, recursive=True)
 
 
 @pytest.fixture(scope="module")
@@ -160,7 +160,7 @@ def inject_list_aggregator_sequence(
 
         yield
 
-        client.sequence_delete(LIST_SEQUENCE_NAME)
+        client.sequence_delete(LIST_SEQUENCE_NAME, recursive=True)
 
 
 @pytest.fixture(scope="module")
@@ -217,7 +217,7 @@ def inject_list_edge_cases_sequence(
 
         yield
 
-        client.sequence_delete(EDGE_SEQUENCE_NAME)
+        client.sequence_delete(EDGE_SEQUENCE_NAME, recursive=True)
 
 
 def _query_topics(

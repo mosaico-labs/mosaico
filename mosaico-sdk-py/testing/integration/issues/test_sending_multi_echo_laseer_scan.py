@@ -25,6 +25,6 @@ def test_sending_MultiEchoLaserScan(mosaico_client: MosaicoClient):
             tw.push(Message(timestamp_ns=1234567, data=model))
 
     except Exception:
-        mosaico_client.sequence_delete("test_multi_echo_push")
+        mosaico_client.sequence_delete("test_multi_echo_push", recursive=True)
         raise
-    mosaico_client.sequence_delete("test_multi_echo_push")
+    mosaico_client.sequence_delete("test_multi_echo_push", recursive=True)

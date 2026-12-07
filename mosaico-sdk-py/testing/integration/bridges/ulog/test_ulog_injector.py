@@ -49,7 +49,7 @@ def test_ulog_injection(mosaico_client, ulog_config, monkeypatch):
         )
     finally:
         if mosaico_client.sequence_exists(sequence_name):
-            mosaico_client.sequence_delete(sequence_name)
+            mosaico_client.sequence_delete(sequence_name, recursive=True)
 
 
 def test_ulog_dry_run_and_unsupported_update(ulog_config):

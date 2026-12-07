@@ -40,7 +40,7 @@ def test_valid_msgtype(mosaico_client):
     assert adapter and adapter.ontology_data_type() is Pose
     assert rosmsg_type is not None and rosmsg_type == "geometry_msgs/msg/PoseStamped"
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 def test_invalid_msgtype(mosaico_client):
@@ -72,7 +72,7 @@ def test_invalid_msgtype(mosaico_client):
     )
     assert resolution.adapter is None
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 def test_no_msgtype_fallback_to_default_adapter(mosaico_client):
@@ -110,7 +110,7 @@ def test_no_msgtype_fallback_to_default_adapter(mosaico_client):
         rosmsg_type is not None and rosmsg_type == adapter.get_default_ros_msg()
     )  # Here you need to get the default since there are no info on topic's metadata
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 class NotAdaptedClass(Serializable): ...
@@ -149,7 +149,7 @@ def test_no_adapter_available(mosaico_client):
     assert resolution.native_msg_type is None
     assert resolution.status is TopicStatus.NOT_IN_TYPESTORE
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 def test_not_adapted_msgtype_fallack_to_default_adapter(
@@ -187,7 +187,7 @@ def test_not_adapted_msgtype_fallack_to_default_adapter(
         rosmsg_type is not None and rosmsg_type == adapter.get_default_ros_msg()
     )  # Here you need to get the default since topic metadata hints to a non existing adapter but the ontology tag is adapted and can fallback to default
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 UnmodeledFlowSensor = resolve_ontology_class(
@@ -262,7 +262,7 @@ def test_unmodeled_adapter(mosaico_client):
     assert adapter.get_default_ros_msg() == "custom_msgs/msg/MyFluidPressure"
     assert rosmsg_type == "custom_msgs/msg/MyFluidPressure"
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 UnmodeledTemperature = resolve_ontology_class(
@@ -339,7 +339,7 @@ def test_unmodeled_adapter_with_existing_ontology_tag(mosaico_client):
     assert adapter.get_default_ros_msg() == "custom_msgs/msg/MyFluidTemperature"
     assert rosmsg_type == "custom_msgs/msg/MyFluidTemperature"
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 UnmodeledImu = resolve_ontology_class(
@@ -432,7 +432,7 @@ def test_unmodeled_adapter_with_nested_msgdef(mosaico_client):
     assert adapter.get_default_ros_msg() == "custom_msgs/msg/CustomImu"
     assert rosmsg_type == "custom_msgs/msg/CustomImu"
 
-    mosaico_client.sequence_delete(ros_sequence_name)
+    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
 
 
 # Issue #824: the message at exactly 'timestamp_ns_max' must not be dropped
@@ -490,4 +490,4 @@ def test_time_window_includes_last_message(
 
         assert tstamps == expected_tstamps
     finally:
-        mosaico_client.sequence_delete(ros_sequence_name)
+        mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
