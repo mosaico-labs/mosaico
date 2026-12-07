@@ -228,6 +228,9 @@ Run `./scripts/tests --help` for the other test suites.
 1. **Push** the branch, to your fork if you made one, and open a **Pull Request** against `main`. If it addresses an Issue, write `Close #<issue-number>` in its description, e.g. `Close #123`
 2. Ensure all automated checks pass before requesting a review. See [Checks to run locally before opening a PR](#checks-to-run-locally-before-opening-a-pr) to run them locally
 
+> [!NOTE]
+> If you are a first-time contributor, meaning that none of your Pull Requests has been merged into Mosaico yet, none of the automated checks start on their own. GitHub marks them as awaiting approval, and they start only after a maintainer reviews your changes and clicks the **Approve Workflow** button. After your first Pull Request is merged, your next Pull Requests no longer need this approval: their checks start as soon as you open or update them.
+
 #### Draft or ready?
 
 A PR that is still a work in progress is opened as a draft. Mark it as ready for review when the whole change is complete.
