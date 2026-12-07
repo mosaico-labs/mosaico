@@ -18,6 +18,11 @@ message SessionCreate {
   string locator = 2;
 }
 
+message SessionFinalize {
+  // True if the session had no topics: it was deleted instead of being finalized.
+  bool discarded = 1;
+}
+
 message NotificationItem {
   string name = 1;
   string notification_type = 2;

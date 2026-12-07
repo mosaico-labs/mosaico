@@ -16,6 +16,7 @@ from mosaicolabs.comm.connection import ConnectionContext
 from mosaicolabs.comm.do_action import (
     _do_action,
     _DoActionSessionCreateResponse,
+    _DoActionSessionFinalizeResponse,
     _DoActionTopicCreateResponse,
 )
 from mosaicolabs.enum import (
@@ -310,16 +311,20 @@ class _BaseSessionWriter(ABC):
         self._check_entered()
         if self._status == SessionStatus.Pending:
             try:
-                _do_action(
+                act_resp = _do_action(
                     client=self._connection.flight_client,
                     action=FlightAction.SESSION_FINALIZE,
                     request=requests_pb2.SessionUuid(session_uuid=self._uuid),
-                    expected_type=None,
+                    expected_type=_DoActionSessionFinalizeResponse,
                 )
-                self._status = SessionStatus.Finalized
-                self._logger.info(
-                    f"Session {self._locator}, sequence '{self._name}' finalized successfully."
-                )
+                if act_resp is not None and act_resp.discarded:
+                    self._status = SessionStatus.Discarded
+                    self._logger.warning(self._discarded_message())
+                else:
+                    self._status = SessionStatus.Finalized
+                    self._logger.info(
+                        f"Session {self._locator}, sequence '{self._name}' finalized successfully."
+                    )
                 return
             except Exception as e:
                 # _do_action raised: re-raise
@@ -329,6 +334,13 @@ class _BaseSessionWriter(ABC):
                     f"Error sending 'finalize' action for session {self._locator}, sequence '{self._name}'. Server state may be inconsistent.",
                     e,
                 )
+
+    def _discarded_message(self) -> str:
+        """Internal: the warning logged when the server discards the session."""
+        return (
+            f"Session {self._locator}, sequence '{self._name}' has no topics: "
+            "the server discarded it instead of finalizing it."
+        )
 
     def _error_report(self, err: str):
         """Internal: Sends error report to server."""
@@ -359,7 +371,7 @@ class _BaseSessionWriter(ABC):
 
     def _session_abort(self):
         """Internal: Sends Abort command (Delete policy)."""
-        if self._status != SessionStatus.Finalized:
+        if self._status not in (SessionStatus.Finalized, SessionStatus.Discarded):
             try:
                 _do_action(
                     client=self._connection.flight_client,

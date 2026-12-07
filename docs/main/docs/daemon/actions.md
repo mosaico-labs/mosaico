@@ -35,7 +35,7 @@ Uploading data to the platform is made through sessions. Within a session it is 
 | Action             | Description                                                                                                                                                                | Permission |
 |--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------| ---------- |
 | `session_create`   | Start a new upload session.                                                                                                                                                | `write`    |
-| `session_finalize` | Moves the session status from *uploading* to *archived*. This action locks the session, marking it as immutable. Once finalized, no further data can be added or modified. | `write`    |
+| `session_finalize` | Moves the session status from *uploading* to *archived*. This action locks the session, marking it as immutable. Once finalized, no further data can be added or modified. A session with no topics holds nothing to keep: it is deleted instead, and the response reports it as `discarded`. | `write`    |
 | `session_abort`    | Aborts a session that has not been finalized, removing it and all its topics. The session is given either by the UUID returned by `session_create` or by its locator. A finalized session cannot be aborted: its data is removed by deleting its topics. | `delete`   |
 
 ## Notification System

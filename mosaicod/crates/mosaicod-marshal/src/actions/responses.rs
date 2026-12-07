@@ -15,6 +15,7 @@ pub use mosaicod_proto::v1::responses::ResourceUuid;
 // Session
 // ########
 pub use mosaicod_proto::v1::responses::SessionCreate;
+pub use mosaicod_proto::v1::responses::SessionFinalize;
 
 pub fn notification_item<L: Locator>(value: types::Notification<L>) -> ResponseNotificationItem {
     ResponseNotificationItem {

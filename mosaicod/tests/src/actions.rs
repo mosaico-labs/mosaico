@@ -104,10 +104,11 @@ pub async fn session_create(
     key.ok_or_else(|| tonic::Status::internal("Unable to return key"))
 }
 
+/// Finalizes the session. Returns true if the session had no topics and was discarded.
 pub async fn session_finalize(
     client: &mut Client,
     session_uuid: &types::Uuid,
-) -> Result<(), tonic::Status> {
+) -> Result<bool, tonic::Status> {
     let action = action(
         "session_finalize",
         &requests::SessionUuid {
@@ -117,12 +118,15 @@ pub async fn session_finalize(
 
     let mut stream = client.do_action(action).await?.into_inner();
 
+    let mut discarded = None;
     while let Some(result) = stream.message().await? {
         dbg!(&result);
-        assert!(result.body.is_empty());
+        let r = responses::SessionFinalize::decode(result.body.as_ref())
+            .map_err(|e| tonic::Status::internal(format!("failed to decode response: {e}")))?;
+        discarded = Some(r.discarded);
     }
 
-    Ok(())
+    discarded.ok_or_else(|| tonic::Status::internal("Unable to return response"))
 }
 
 /// Send an action to abort an open session, given its UUID.

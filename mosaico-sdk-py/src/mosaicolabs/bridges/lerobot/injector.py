@@ -39,7 +39,6 @@ from mosaicolabs.enum import (
     TopicLevelErrorPolicy,
     TopicWriterStatus,
 )
-from mosaicolabs.enum.session_status import SessionStatus
 from mosaicolabs.handlers.base_session_writer import AnySessionWriter
 from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 
@@ -47,6 +46,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _check_upload_status,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -410,11 +410,7 @@ class LeRobotInjector:
                     self._upload_batch(msg, seq_writer)
                     ui.advance_all_topics(msg.column_names, msg.n_rows)
 
-            if seq_writer.session_status == SessionStatus.Error:
-                raise RuntimeError(
-                    f"`SequenceWriter` returned a `SequenceStatus.Error` status for "
-                    f"sequence '{sequence_name}'. Upload might have failed!"
-                )
+            _check_upload_status(seq_writer.session_status, sequence_name)
 
         except Exception as e:
             # A failed episode does not stop the ingestion: its sequence, if
