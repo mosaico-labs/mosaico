@@ -46,7 +46,7 @@ def test_sequence_writer_bad_metadata(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "new-sequence-bad-metadata",
             metadata="{",  # type: ignore
-            on_error=SessionLevelErrorPolicy.Abort,
+            on_error=SessionLevelErrorPolicy.Delete,
         ) as _:
             pass
 
@@ -56,7 +56,7 @@ def test_topic_writer_bad_metadata(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "new-sequence",
             metadata={},
-            on_error=SessionLevelErrorPolicy.Abort,
+            on_error=SessionLevelErrorPolicy.Delete,
         ) as sw:
             sw.topic_create(
                 "new-topic",
@@ -67,7 +67,7 @@ def test_topic_writer_bad_metadata(mosaico_client: MosaicoClient):
 
 def test_sequence_writer_not_in_context(mosaico_client: MosaicoClient):
     swriter = mosaico_client.sequence_create(
-        "new-sequence", metadata={}, on_error=SessionLevelErrorPolicy.Abort
+        "new-sequence", metadata={}, on_error=SessionLevelErrorPolicy.Delete
     )
     assert swriter.status == SequenceStatus.Null
     with pytest.raises(
@@ -94,7 +94,7 @@ def test_sequence_invalid_char_in_name(
             ValueError, match="does not begin with a letter or a number"
         ):
             with mosaico_client.sequence_create(
-                invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+                invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
             ) as _:
                 pass
 
@@ -104,7 +104,7 @@ def test_sequence_invalid_char_in_name(
     # which triggers the report condition
     with pytest.raises(ValueError, match="Sequence name contains invalid characters"):
         with mosaico_client.sequence_create(
-            invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+            invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
         ) as _:
             pass
 
@@ -114,7 +114,7 @@ def test_sequence_invalid_char_in_name(
     # which triggers the report condition
     with pytest.raises(ValueError, match="Sequence name contains invalid characters"):
         with mosaico_client.sequence_create(
-            invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+            invalid_sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
         ) as _:
             pass
 
@@ -126,7 +126,7 @@ def test_sequence_empty_name(mosaico_client: MosaicoClient):
         ValueError, match="Empty sequence name"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "", {}, on_error=SessionLevelErrorPolicy.Abort
+            "", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as _:
             pass
 
@@ -134,7 +134,7 @@ def test_sequence_empty_name(mosaico_client: MosaicoClient):
         ValueError, match="does not begin with a letter or a number"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "/", {}, on_error=SessionLevelErrorPolicy.Abort
+            "/", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as _:
             pass
 
@@ -146,7 +146,7 @@ def test_sequence_startswith_double_slash(mosaico_client: MosaicoClient):
         ValueError, match="Malformed sequence name"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "//sequence-name", {}, on_error=SessionLevelErrorPolicy.Abort
+            "//sequence-name", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as _:
             pass
 
@@ -162,7 +162,7 @@ def test_topic_invalid_char_in_name(mosaico_client: MosaicoClient, non_alphanum:
     # which triggers the report condition
     with pytest.raises(ValueError, match="does not begin with a letter or a number"):
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create(invalid_topic_name, {}, IMU)
 
@@ -172,7 +172,7 @@ def test_topic_invalid_char_in_name(mosaico_client: MosaicoClient, non_alphanum:
     # which triggers the report condition
     with pytest.raises(ValueError, match="Topic name contains invalid characters"):
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create(invalid_topic_name, {}, IMU)
 
@@ -182,7 +182,7 @@ def test_topic_invalid_char_in_name(mosaico_client: MosaicoClient, non_alphanum:
     # which triggers the report condition
     with pytest.raises(ValueError, match="Topic name contains invalid characters"):
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create(invalid_topic_name, {}, IMU)
 
@@ -194,7 +194,7 @@ def test_topic_empty_name(mosaico_client: MosaicoClient):
         ValueError, match="Empty topic name"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create("", {}, IMU)
 
@@ -202,7 +202,7 @@ def test_topic_empty_name(mosaico_client: MosaicoClient):
         ValueError, match="does not begin with a letter or a number"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create("/", {}, IMU)
 
@@ -214,7 +214,7 @@ def test_topic_startswith_double_slash(mosaico_client: MosaicoClient):
         ValueError, match="Malformed topic name"
     ):  # triggers pathlib.path exception
         with mosaico_client.sequence_create(
-            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Abort
+            "new-sequence", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             sw.topic_create("//invalid/topic/name", {}, IMU)
 
@@ -248,7 +248,7 @@ def test_topic_push_not_serializable(mosaico_client: MosaicoClient):
     # to make the test successfull (do not fail after raised exception)
     with pytest.raises(ChildProcessError):
         with mosaico_client.sequence_create(
-            "test-seq-not-seerializable", {}, on_error=SessionLevelErrorPolicy.Abort
+            "test-seq-not-seerializable", {}, on_error=SessionLevelErrorPolicy.Delete
         ) as sw:
             # This must fail: type is not serializable
             tw = sw.topic_create("test-topic-unregistered", {}, ontology_type)  # type: ignore (disable pylance complaining)
@@ -309,7 +309,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -322,7 +322,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -335,7 +335,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -348,7 +348,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -361,7 +361,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -374,7 +374,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -387,7 +387,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -400,7 +400,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -413,7 +413,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -426,7 +426,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -439,7 +439,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -452,7 +452,7 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass
 
@@ -465,6 +465,6 @@ def test_sequence_invalid_metadata_key(mosaico_client: MosaicoClient):
         with mosaico_client.sequence_create(
             "seq_invalid_metadata_keys",
             invalid_metadata,
-            SessionLevelErrorPolicy.Abort,
+            SessionLevelErrorPolicy.Delete,
         ):
             pass

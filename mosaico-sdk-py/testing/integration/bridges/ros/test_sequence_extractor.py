@@ -168,7 +168,7 @@ def test_valid_msgtype(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         s_writer.topic_create(ros_topic_name, topic_with_ros_metadata, Pose)
 

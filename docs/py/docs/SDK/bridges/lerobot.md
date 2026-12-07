@@ -74,7 +74,7 @@ The accepted episodes are renumbered from `0`, in the order of the sequences. It
 3. **Upload**: for each remaining episode, creates its sequence with its metadata, then pushes the `/timeseries` batches followed by the batches of each camera, one camera at a time. Each topic is created on its first batch.
 4. **Summary**: once every episode is processed, logs the list of the episodes that failed.
 
-An episode that fails to upload does not stop the ingestion. Its sequence applies the `on_error` policy, which by default (`SessionLevelErrorPolicy.Abort`) deletes the partial sequence, and the next episode is processed.
+An episode that fails to upload does not stop the ingestion. Its sequence applies the `on_error` policy, which by default (`SessionLevelErrorPolicy.Delete`) deletes the partial sequence, and the next episode is processed.
 
 `run()` returns an `InjectionStatus` (from `mosaicolabs.bridges.base_injector`):
 
@@ -107,7 +107,7 @@ An episode whose data or video file is missing, or whose number of rows in its d
 | `column_names` | `None` (all columns) | Glob patterns on the image, video and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
 | `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block. |
 | `topic_metadata` | `None` | Mapping of exact Mosaico topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata for that topic. |
-| `on_error` | `SessionLevelErrorPolicy.Abort` | What happens to the sequence of an episode that fails to upload: `Abort` and delete it, or `Report` the error and keep it. |
+| `on_error` | `SessionLevelErrorPolicy.Delete` | What happens to the sequence of an episode that fails to upload: `Delete` it or `Report` the error and keep it. |
 | `dry_run` | `False` | Report the columns, topics and sequences that would be ingested and the episodes that would be skipped, without connecting to the server. |
 
 `topics_on_error` takes Mosaico topic names as keys, like `topic_metadata`. With `TopicLevelErrorPolicy.Raise` (the default) a write error fails the episode; with `Ignore` or `Finalize` the episode completes, but its sequence may miss some batches.
@@ -271,7 +271,7 @@ mosaico inject lerobot ./datasets/pusht \
 mosaico inject lerobot ./datasets/pusht --name pusht --dry-run
 ```
 
-The CLI always uses the default `on_error` policy (`Abort`) and the default `topics_on_error` policy (`Raise`). If any episode is skipped or fails, the command still processes every other episode, then exits with code `1`.
+The CLI always uses the default `on_error` policy (`Delete`) and the default `topics_on_error` policy (`Raise`). If any episode is skipped or fails, the command still processes every other episode, then exits with code `1`.
 
 !!! note "Development script"
     The SDK also installs the `mosaicolabs.lerobot_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, `--column-names` takes several patterns after a single flag, and `--log` defaults to `WARNING`. It also adds the dataset folder name to the sequence metadata under the `lerobot_dataset` key. Run `mosaicolabs.lerobot_injector -h` for details.

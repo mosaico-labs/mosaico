@@ -82,7 +82,7 @@ class InjectionConfigBase:
             the same name instead of raising an error. Default: False.
         host (str): Hostname or IP of the Mosaico server. Defaults to "localhost".
         port (int): Port of the Mosaico server. Defaults to 6726.
-        on_error (SessionLevelErrorPolicy): Behavior when an ingestion error occurs (Abort and delete the partial sequence, or Report the error).
+        on_error (SessionLevelErrorPolicy): Behavior when an ingestion error occurs (Delete the partial sequence or Report the error).
             Default: [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report]
         topics_on_error (Union[TopicLevelErrorPolicy, Dict[str, TopicLevelErrorPolicy]]): Behavior when a topic write fails.
             Default: [`TopicLevelErrorPolicy.Raise`][mosaicolabs.enum.TopicLevelErrorPolicy.Raise]
@@ -181,7 +181,7 @@ class InjectionConfigBase:
 
     on_error: SessionLevelErrorPolicy = _DEFAULT_SESSION_ON_ERROR
     """
-    The `SequenceWriter` `on_error` behavior when a sequence write fails (Report vs Abort).
+    The `SequenceWriter` `on_error` behavior when a sequence write fails (Report vs Delete).
     Default is `SessionLevelErrorPolicy.Report`.
     """
 

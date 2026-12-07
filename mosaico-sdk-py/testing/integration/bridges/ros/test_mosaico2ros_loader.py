@@ -24,7 +24,7 @@ def test_valid_msgtype(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         s_writer.topic_create(ros_topic_name, topic_with_ros_metadata, Pose)
 
@@ -51,7 +51,7 @@ def test_invalid_msgtype(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         s_writer.topic_create(ros_topic_name, topic_with_ros_metadata, Pose)
 
@@ -83,7 +83,7 @@ def test_no_msgtype_fallback_to_default_adapter(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(ros_topic_name, topic_with_ros_metadata, Pose)
 
@@ -125,7 +125,7 @@ def test_no_adapter_available(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(
             ros_topic_name, topic_with_ros_metadata, NotAdaptedClass
@@ -161,7 +161,7 @@ def test_not_adapted_msgtype_fallack_to_default_adapter(
     topic_with_ros_metadata = {"_ros_": {"msgtype": "not-helpful-msgtype"}}
 
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(ros_topic_name, topic_with_ros_metadata, Pose)
 
@@ -229,7 +229,7 @@ def test_unmodeled_adapter(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(
             ros_topic_name, fluid_pressure_metadata, UnmodeledFlowSensor
@@ -304,7 +304,7 @@ def test_unmodeled_adapter_with_existing_ontology_tag(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(
             ros_topic_name, fluid_pressure_metadata, UnmodeledTemperature
@@ -399,7 +399,7 @@ def test_unmodeled_adapter_with_nested_msgdef(mosaico_client):
 
     # Writing topic
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(ros_topic_name, imu_metadata, UnmodeledImu)
 
@@ -463,7 +463,7 @@ def test_time_window_includes_last_message(
     ros_topic_name = "/car/pose"
 
     with mosaico_client.sequence_create(
-        ros_sequence_name, {}, SessionLevelErrorPolicy.Abort
+        ros_sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as s_writer:
         t_writer = s_writer.topic_create(ros_topic_name, {}, Pose)
         for ts in _TIME_WINDOW_TSTAMPS:

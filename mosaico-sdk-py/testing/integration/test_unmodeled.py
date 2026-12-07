@@ -40,7 +40,7 @@ UnmodeledGyro = make_unmodeled_ontology_class(
 def test_unmodeled_ingestion_retrieval(mosaico_client: MosaicoClient):
     # -- Test ingestion --
     with mosaico_client.sequence_create(
-        "unmodeled_seq", {}, on_error=SessionLevelErrorPolicy.Abort
+        "unmodeled_seq", {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seqw:
         # Create a new topic and attach the unmodeled ontology as it was a default one
         tw = seqw.topic_create("/sensors/gyro/no_schema", {}, UnmodeledGyro)
@@ -159,7 +159,7 @@ def test_unmodeled_schema_variant_ingestion_and_retrieval(
 
     # -- Ingest "bag 1" (schema v1) into its own sequence --
     with mosaico_client.sequence_create(
-        seq_v1, {}, on_error=SessionLevelErrorPolicy.Abort
+        seq_v1, {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seqw:
         tw = seqw.topic_create(topic_name, {}, ClsV1)
         assert tw is not None
@@ -178,7 +178,7 @@ def test_unmodeled_schema_variant_ingestion_and_retrieval(
 
     # -- Ingest "bag 2" (schema v2, extra 'humidity' field) into a separate sequence --
     with mosaico_client.sequence_create(
-        seq_v2, {}, on_error=SessionLevelErrorPolicy.Abort
+        seq_v2, {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seqw:
         tw = seqw.topic_create(topic_name, {}, ClsV2)
         assert tw is not None
@@ -299,7 +299,7 @@ def test_bug_pastring_tostringview(mosaico_client: MosaicoClient):
     camera_info_topic_name = "/front/camera"
     # -- Test ingestion --
     with mosaico_client.sequence_create(
-        camera_info_sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+        camera_info_sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seqw:
         # Create a new topic and attach the unmodeled ontology as it was a default one
         tw = seqw.topic_create(camera_info_topic_name, {}, CameraInfo)
@@ -346,7 +346,7 @@ def test_bug_pabyte_tobyteview(mosaico_client: MosaicoClient):
     camera_compressed_topic_name = "/front/camera/raw"
     # -- Test ingestion --
     with mosaico_client.sequence_create(
-        camera_compressed_sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+        camera_compressed_sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seqw:
         # Create a new topic and attach the unmodeled ontology as it was a default one
         tw = seqw.topic_create(camera_compressed_topic_name, {}, CompressedImage)
@@ -397,7 +397,7 @@ def test_bug_dict_turned_into_list_of_tuple(mosaico_client: MosaicoClient):
 
     # Writing data
     with mosaico_client.sequence_create(
-        sequence_name, {}, on_error=SessionLevelErrorPolicy.Abort
+        sequence_name, {}, on_error=SessionLevelErrorPolicy.Delete
     ) as seq_writer:
         top_writer = seq_writer.topic_create("car_position", {}, UnmodeledPosition)
 

@@ -50,7 +50,7 @@ class SessionWriterConfig(WriterConfig):
     Determines the terminal behavior when an exception occurs during the ingestion 
     lifecycle.
     
-    * If set to [`SessionLevelErrorPolicy.Abort`][mosaicolabs.enum.SessionLevelErrorPolicy.Abort], the 
+    * If set to [`SessionLevelErrorPolicy.Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete], the 
         system purges all data from the failed sequence.
     * If set to [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report], the 
         system retains the partial data in an **unlocked** state for debugging.

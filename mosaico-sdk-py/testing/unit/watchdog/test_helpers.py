@@ -96,7 +96,7 @@ def test_create_configs(factory, cfg_cls):
     # Fixed Watchdog policy
     assert cfg.update_if_exists is False
     assert cfg.dry_run is False
-    assert cfg.on_error is SessionLevelErrorPolicy.Abort
+    assert cfg.on_error is SessionLevelErrorPolicy.Delete
     assert cfg.topics_on_error is TopicLevelErrorPolicy.Raise
 
 

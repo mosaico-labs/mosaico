@@ -88,7 +88,7 @@ The Rust SDK is currently in development.
 </Tabs>
 
 :::info[Session-scoped error handling]
-`on_error` here works exactly like [`SessionLevelErrorPolicy`](./writing_single_topic.mdx#sequence-upload) on `SequenceWriter`, but the blast radius is smaller: it only governs the writing Session opened by this `.update()` call. `SessionLevelErrorPolicy.Abort` removes just the Topics created in *this* session if something goes wrong; the Topics from every previous session (`sensors/imu`, `sensors/gps`, `sensors/pressure`) are immutable and are never affected. The default is `SessionLevelErrorPolicy.Report`.
+`on_error` here works exactly like [`SessionLevelErrorPolicy`](./writing_single_topic.mdx#sequence-upload) on `SequenceWriter`, but the blast radius is smaller: it only governs the writing Session opened by this `.update()` call. `SessionLevelErrorPolicy.Delete` removes just the Topics created in *this* session if something goes wrong; the Topics from every previous session (`sensors/imu`, `sensors/gps`, `sensors/pressure`) are immutable and are never affected. The default is `SessionLevelErrorPolicy.Report`.
 :::
 
 `seq_updater.session_locator` identifies this specific writing Session (format `sequence_name:session_identifier`) — save it if you might need to roll back just this update later, as shown at the end of this guide.
@@ -181,7 +181,7 @@ Deleting every Topic of a Session leaves the Session empty: it is still listed i
 This is destructive and immediate: every deleted Topic is gone, with no undo. Topics created by other sessions are never touched. If connecting through an API-Key, this requires the `delete` permission.
 :::
 
-To discard an update while it is still in progress, use `SessionLevelErrorPolicy.Abort`: if an exception escapes the `with` block, the Session is aborted and the Topics it created are deleted.
+To discard an update while it is still in progress, use `SessionLevelErrorPolicy.Delete`: if an exception escapes the `with` block, the Session is aborted and the Topics it created are deleted.
 
 ## Full Example
 

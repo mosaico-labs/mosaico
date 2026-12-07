@@ -595,7 +595,7 @@ class MosaicoClient:
                             },
                         },
                     },
-                    on_error = SessionLevelErrorPolicy.Abort
+                    on_error = SessionLevelErrorPolicy.Delete
                     ) as seq_writer:
                         # Start creating topics and pushing data...
                         # (1)!
@@ -654,7 +654,7 @@ class MosaicoClient:
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Resume writing into an existing sequence
                 with client.sequence_update("mission_log_042",
-                        on_error = SessionLevelErrorPolicy.Abort
+                        on_error = SessionLevelErrorPolicy.Delete
                     ) as seq_updater:
                         # Start creating topics and pushing data
                         # (1)!

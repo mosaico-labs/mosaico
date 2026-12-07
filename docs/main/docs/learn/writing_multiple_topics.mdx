@@ -125,7 +125,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
     with client.sequence_create(
         sequence_name="multi_sensor_ingestion",
         metadata={"mission": "alpha_test", "environment": "laboratory"},
-        on_error=SessionLevelErrorPolicy.Abort
+        on_error=SessionLevelErrorPolicy.Delete
     ) as swriter:
         pass  # Steps 3 and 4 here
 ```
@@ -134,7 +134,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 It is **mandatory** to use `SequenceWriter` inside its own `with` context. Using it outside will raise an exception.
 :::
 
-**Sequence-Level Error Handling**: `SessionLevelErrorPolicy.Abort` vs `Report` works exactly as described in [Writing a Single Topic](./writing_single_topic.mdx#sequence-upload). In multi-topic ingestion, the stakes of a session-level abort are higher: a crash late in the GPS ingestion phase could discard IMU data that was uploaded cleanly. This makes per-topic error containment (covered in the next section) especially important.
+**Sequence-Level Error Handling**: `SessionLevelErrorPolicy.Delete` vs `Report` works exactly as described in [Writing a Single Topic](./writing_single_topic.mdx#sequence-upload). In multi-topic ingestion, the stakes of a session-level abort are higher: a crash late in the GPS ingestion phase could discard IMU data that was uploaded cleanly. This makes per-topic error containment (covered in the next section) especially important.
 
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -303,7 +303,7 @@ def main():
         with client.sequence_create(
             sequence_name="multi_sensor_ingestion",
             metadata={"mission": "alpha_test", "environment": "laboratory"},
-            on_error=SessionLevelErrorPolicy.Abort
+            on_error=SessionLevelErrorPolicy.Delete
         ) as swriter:
             imu_twriter = swriter.topic_create(topic_name="sensors/imu", metadata={"sensor_id": "accel_01"}, ontology_type=IMU, on_error=TopicLevelErrorPolicy.Ignore)
             gps_twriter = swriter.topic_create(topic_name="sensors/gps", metadata={"sensor_id": "gps_01"}, ontology_type=GPS, on_error=TopicLevelErrorPolicy.Ignore)

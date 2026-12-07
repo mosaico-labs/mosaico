@@ -204,7 +204,7 @@ class _BaseSessionWriter(ABC):
 
             # Apply the session-level error policy
             try:
-                if self._config.on_error == SessionLevelErrorPolicy.Abort:
+                if self._config.on_error == SessionLevelErrorPolicy.Delete:
                     # TODO: maybe convenient to explicitly deal with a possible "Unauthorized" error
                     self._session_abort()
                 else:
@@ -358,7 +358,7 @@ class _BaseSessionWriter(ABC):
                 )
 
     def _session_abort(self):
-        """Internal: Sends Abort command (Abort policy)."""
+        """Internal: Sends Abort command (Delete policy)."""
         if self._status != SessionStatus.Finalized:
             try:
                 _do_action(

@@ -124,7 +124,7 @@ def main():
             with client.sequence_create(
                 sequence_name="mcap_ingestion",
                 metadata={"mission": "alpha_test"},
-                on_error=SessionLevelErrorPolicy.Abort
+                on_error=SessionLevelErrorPolicy.Delete
             ) as swriter:
                 for schema, channel, message in reader.iter_messages():
                     twriter = swriter.get_topic_writer(channel.topic)
@@ -265,7 +265,7 @@ def main():
             with client.sequence_create(
                 sequence_name="mcap_ingestion",
                 metadata={"mission": "alpha_test"},
-                on_error=SessionLevelErrorPolicy.Abort
+                on_error=SessionLevelErrorPolicy.Delete
             ) as swriter:
                 for schema, channel, message in reader.iter_messages():
                     twriter = swriter.get_topic_writer(channel.topic)

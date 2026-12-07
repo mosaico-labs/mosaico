@@ -25,7 +25,7 @@ def test_query_ontology_nested_string(
 
     # Ingest a test sequence with a String ontology
     with mosaico_client.sequence_create(
-        "test_sequence_query_nested_string", {}, SessionLevelErrorPolicy.Abort
+        "test_sequence_query_nested_string", {}, SessionLevelErrorPolicy.Delete
     ) as seqw:
         # Create a new topic and attach the unmodeled ontology as it was a default one
         tw = seqw.topic_create("/topic/vector", {}, Vector3d)
@@ -132,7 +132,7 @@ def test_query_ontology_same_field_predicates(
     sequence_name = "test_sequence_query_same_field_predicates"
 
     with mosaico_client.sequence_create(
-        sequence_name, {}, SessionLevelErrorPolicy.Abort
+        sequence_name, {}, SessionLevelErrorPolicy.Delete
     ) as seqw:
         for topic_name, x in [("/topic/low", 0.0), ("/topic/high", 10.0)]:
             tw = seqw.topic_create(topic_name, {}, Vector3d)

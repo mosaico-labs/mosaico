@@ -54,7 +54,7 @@ def test_sequence_update_on_error_report(
     mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_report")
 
 
-def test_sequence_update_on_error_abort(
+def test_sequence_update_on_error_delete(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Make sure data are available on the server
 ):
@@ -62,7 +62,7 @@ def test_sequence_update_on_error_abort(
     # Sequence must exist
     assert seqhandler is not None
     with pytest.raises(RuntimeError, match="__inner_exception__"):
-        with seqhandler.update(on_error=SessionLevelErrorPolicy.Abort) as seq_updater:
+        with seqhandler.update(on_error=SessionLevelErrorPolicy.Delete) as seq_updater:
             seq_updater.topic_create(
                 "test_topic_delete",
                 {},
