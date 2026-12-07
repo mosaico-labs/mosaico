@@ -94,9 +94,13 @@ Before opening a pull request, run the checks listed in [Checks to run locally b
 
 ### Dependency Checks
 
-The `cargo-deny` workflow runs [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) on every pull request. It checks the whole dependency tree, including the crates that other crates pull in, and fails on `*` version requirements, licenses that `mosaicod/deny.toml` doesn't allow, and crates from sources other than crates.io. Crates that appear in several versions are only reported.
+When a pull request changes a `Cargo.toml` file, `mosaicod/Cargo.lock` or `mosaicod/deny.toml`, CI runs [`cargo deny`](https://embarkstudios.github.io/cargo-deny/) on the whole dependency tree of *mosaicod*, including the crates that other crates pull in. The check fails on the pull request when:
 
-A failure shows up as a failed check on the pull request.
+- a dependency has a `*` version requirement
+- a crate has a license that `mosaicod/deny.toml` doesn't allow
+- a crate comes from a source other than crates.io
+
+Crates that appear in several versions are reported, but they don't fail the check.
 
 To run the same check locally:
 

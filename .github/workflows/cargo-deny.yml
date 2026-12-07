@@ -1,17 +1,22 @@
-name: cargo-deny
+name: mosaicod
 
 # Checks mosaicod's whole dependency tree with `cargo deny`: `*` version requirements,
-# licenses and sources (duplicate crates are only reported). It runs on every PR, not only
-# on Cargo changes, because the allowed licenses and sources are policy and a transitive
-# update can break them.
+# licenses and sources (duplicate crates are only reported). Every change to the tree,
+# transitive updates included, goes through a manifest or `Cargo.lock`, so the check runs
+# only when one of them, `deny.toml` or this workflow changes.
 # PRs are the only way a dependency changes, so a failed check on the PR is enough.
 on:
   pull_request:
     branches: ["main"]
+    paths:
+      - ".github/workflows/cargo-deny.yml"
+      - "mosaicod/**/Cargo.toml"
+      - "mosaicod/Cargo.lock"
+      - "mosaicod/deny.toml"
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: cargo-deny-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,7 +24,7 @@ permissions:
 
 jobs:
   cargo-deny:
-    name: "Rust dependencies (cargo deny)"
+    name: "Check dependencies"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
