@@ -1,10 +1,17 @@
 [package]
 name = "tests"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+autotests = false
+
+# All the integration tests are compiled into a single binary, see `tests/main.rs`.
+[[test]]
+name = "integration"
+path = "tests/main.rs"
 
 
 [dependencies]
@@ -16,6 +23,7 @@ mosaicod-grpc = { workspace = true }
 mosaicod-grpc-common = { workspace = true }
 mosaicod-facade = { workspace = true }
 mosaicod-hook = { workspace = true }
+mosaicod-instance-registry = { workspace = true, features = ["testing"] }
 mosaicod-query = { workspace = true }
 mosaicod-ext = { workspace = true, features = ["testing"] }
 mosaicod-marshal = { workspace = true}
@@ -26,20 +34,18 @@ mosaicod-rw = { workspace = true}
 arrow-flight = { workspace = true }
 prost = { workspace = true }
 tonic = { workspace = true }
+tonic-health = { workspace = true }
 sqlx = { workspace = true }
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
 tokio-util = { workspace = true }
 serde_json = { workspace = true }
-serde = { workspace = true }
 rand = { workspace = true }
 futures = { workspace = true }
 arrow = { workspace = true, features = ["prettyprint"] }
 url = { workspace = true }
-tower = { workspace = true }
 ulid = { workspace = true }
 chrono = { workspace = true }
 httpmock = { workspace = true }
 
 [dev-dependencies]
 mosaicod-marshal = { workspace = true }
-tracing-subscriber = { workspace = true }

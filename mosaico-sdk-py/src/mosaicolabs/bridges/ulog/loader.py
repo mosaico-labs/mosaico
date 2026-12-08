@@ -8,8 +8,12 @@ adapter per topic and then yields the data to the injector, one whole topic at a
          -> _valid_rows       (timestamp policy)
          -> _to_arrow_arrays  (flat columns -> nested Arrow arrays)
          -> RecordBatch       (timestamp_ns + payload), chunk by chunk -> ULogInjector
+
+`MosaicoToULogLoader` is the opposite direction: it streams a Mosaico sequence for the
+extraction to `.ulg`.
 """
 
+import heapq
 from pathlib import Path
 from typing import Dict, Iterator, List, NamedTuple, Optional, Tuple, Union
 
@@ -17,13 +21,14 @@ import numpy as np
 import pyarrow as pa
 from pyulog import ULog
 
+from mosaicolabs import TopicHandler
 from mosaicolabs.enum.serialization_format import SerializationFormat
 from mosaicolabs.logging_config import get_logger
 from mosaicolabs.models.core import Message
 from mosaicolabs.models.core.helpers import resolve_ontology_class
 
 from ..helpers import _filter_from_list, _fit_batch
-from ..loader_base import AdaptedLoader
+from ..loader_base import AdaptedLoader, MosaicoLoader, TopicResolution
 from ..protocols.ulog.converter import ULogSchemaConverter
 from ..topic_status import TopicStatus
 from .adapter_base import ULogAdapterBase, ULogSchemaMetadata, ULogSequenceMetadata
@@ -337,8 +342,13 @@ class ULogLoader(AdaptedLoader[ULogAdapterBase]):
     def sequence_metadata(self) -> ULogSequenceMetadata:
         """
         Returns the file-level ULog content to store as sequence metadata, under the
-        reserved `_ulog_` key: info, info multiple (with their types), initial and default
-        parameters, ingestion stats and, when the log carries a GPS time, the UTC offset.
+        reserved `_ulog_` key: the start time of the header, info, info multiple (with
+        their types), initial and default parameters, ingestion stats and, when the log
+        carries a GPS time, the UTC offset.
+
+        `start_timestamp_ns` is the start time in the header of the file. pyulog gives it
+        to a dropout or a changed parameter that comes before any data row, and it can be
+        later than the first rows (PX4 logs the last samples taken before it).
 
         `utc_offset_ns`, added to a `timestamp_ns` of the sequence (which counts from
         the boot of the vehicle), gives UTC epoch nanoseconds (see `_utc_offset_ns`). The
@@ -357,6 +367,7 @@ class ULogLoader(AdaptedLoader[ULogAdapterBase]):
         u = self._ulog
         first, last = self._time_range_ns()
         fields = {
+            "start_timestamp_ns": u.start_timestamp * 1000,
             "info": u.msg_info_dict,
             # NOTE: private pyulog attributes, pinned by pyulog<1.3; needed to write back
             "info_types": u._msg_info_dict_types,
@@ -438,3 +449,96 @@ class ULogLoader(AdaptedLoader[ULogAdapterBase]):
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
+
+
+# --- Extraction: Mosaico -> .ulg ---
+
+
+def _by_first_timestamp(readers: dict) -> Iterator[Tuple[str, pa.RecordBatch]]:
+    """
+    Yields the Arrow batches of the topics as `(topic, RecordBatch)` pairs, sorted by the
+    timestamp of their first row. At the same timestamp the order of the topics is kept.
+
+    The rows of each topic come in time order, so whoever receives a batch knows that no
+    row still to come is earlier than its first one (see `ULogFileWriter.write`).
+
+    Memory: one batch per topic is held at a time.
+
+    Args:
+        readers (dict): For each topic, the reader returning its next `RecordBatch`, in
+            time order, from `_fetch_next_batch()` (`None` at the end).
+    """
+
+    def batches(topic, reader):
+        while (batch := reader._fetch_next_batch()) is not None:
+            if batch.num_rows:
+                yield topic, batch
+
+    return heapq.merge(
+        *(batches(topic, reader) for topic, reader in readers.items()),
+        key=lambda item: item[1].column("timestamp_ns")[0].as_py(),
+    )
+
+
+class MosaicoToULogLoader(MosaicoLoader[ULogAdapterBase]):
+    """
+    Streams a Mosaico sequence for the extraction to `.ulg`, in Arrow batches.
+
+    The mirror image of `ULogLoader`: the sequence handling comes from `MosaicoLoader`,
+    the ULog-specific parts are the `_ulog_` metadata, the adapter resolution and the
+    iteration, which yields the Arrow batches of the topics sorted by first timestamp
+    (see `_by_first_timestamp`) instead of one decoded message at a time.
+    """
+
+    SCHEMA_METADATA = ULogSchemaMetadata
+    """Topics ingested by the ULog bridge carry their bookkeeping under the `_ulog_` key."""
+
+    def __iter__(self) -> Iterator[Tuple[str, pa.RecordBatch]]:
+        """
+        Yields `(topic, RecordBatch)` pairs sorted by first timestamp (see
+        `_by_first_timestamp`), each batch holding `timestamp_ns` plus the payload.
+        """
+        # NOTE: the batch access the SDK keeps for its analytical modules, used here to
+        # avoid building one `Message` per row
+        return _by_first_timestamp(super().__iter__()._as_batch_provider())
+
+    def _resolve_topic(
+        self, t_handler: TopicHandler
+    ) -> TopicResolution[ULogAdapterBase]:
+        """
+        Resolves the adapter of a topic from its `_ulog_` metadata: a hand-written adapter
+        if the format has one (none for now), else an `UnmodeledAdapter` for the ontology
+        stored on the server.
+
+        Args:
+            t_handler (TopicHandler): The topic handler to resolve.
+
+        Returns:
+            TopicResolution[ULogAdapterBase]: The adapter and the ULog format name, or a
+                `TopicStatus.MALFORMED_METADATA` rejection if `_ulog_` is missing or invalid.
+        """
+        try:
+            metadata = ULogSchemaMetadata.from_dict(t_handler.user_metadata)
+        except (TypeError, ValueError) as e:
+            return TopicResolution.rejected(TopicStatus.MALFORMED_METADATA, str(e))
+
+        message_name = metadata.fields["message_name"]
+        adapter = ULogBridge.get_default_adapter(
+            message_name
+        ) or UnmodeledAdapter.get_or_create(
+            resolve_ontology_class(
+                ontology_tag=t_handler.ontology_tag,
+                schema=t_handler.ontology_schema,
+                serialization_format=SerializationFormat(
+                    t_handler.serialization_format
+                ),
+            )
+        )
+        return TopicResolution.accepted(adapter, message_name)
+
+    def sequence_metadata(self) -> dict:
+        """
+        Returns the `_ulog_` block of the sequence metadata, where the ingestion stored
+        the file-level ULog records (see `ULogLoader.sequence_metadata`).
+        """
+        return ULogSequenceMetadata.extract(self._resolve_sequence().user_metadata)

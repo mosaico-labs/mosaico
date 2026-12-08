@@ -1,4 +1,3 @@
-#![allow(unused_crate_dependencies)]
 use std::sync::Arc;
 
 use arrow::array::{ArrayRef, Int64Array, RecordBatch};

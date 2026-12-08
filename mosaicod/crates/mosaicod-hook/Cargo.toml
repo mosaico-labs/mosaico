@@ -1,6 +1,7 @@
 [package]
 name = "mosaicod-hook"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
@@ -17,6 +18,7 @@ mosaicod-marshal = { workspace = true }
 
 bytes = { workspace = true }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }

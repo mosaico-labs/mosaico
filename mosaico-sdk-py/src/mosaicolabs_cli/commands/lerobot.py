@@ -112,6 +112,22 @@ def extract(
             ),
         ),
     ] = False,
+    chunks_size: Annotated[
+        int,
+        typer.Option(
+            "--chunks-size",
+            min=1,
+            help="Maximum number of data files of each chunk-XXX folder.",
+        ),
+    ] = 1000,
+    data_files_size_in_mb: Annotated[
+        int,
+        typer.Option(
+            "--data-files-size-in-mb",
+            min=1,
+            help="Approximate size, in MB, beyond which a new data file is started.",
+        ),
+    ] = 100,
     log_level: LogLevelOpt = LogLevel.INFO,
 ) -> None:
     """
@@ -134,6 +150,8 @@ def extract(
         sequence_names=sequence_names,
         dataset_name=dataset_name,
         overwrite=overwrite,
+        chunks_size=chunks_size,
+        data_files_size_in_mb=data_files_size_in_mb,
         log_level=log_level.value,
         **connection_kwargs(profile),
     )

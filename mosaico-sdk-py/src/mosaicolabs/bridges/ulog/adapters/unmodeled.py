@@ -34,6 +34,11 @@ class UnmodeledAdapter(ULogAdapterBase[UnmodeledT]):
         return batch
 
     @classmethod
+    def to_native_batch(cls, batch: pa.RecordBatch, **kwargs: Any) -> pa.RecordBatch:
+        # Nothing to convert back either
+        return batch
+
+    @classmethod
     def get_or_create(cls, ontology_type: Type[UnmodeledT]) -> Type["UnmodeledAdapter"]:
         """Returns the adapter for `ontology_type`, creating and registering it on first use."""
         # "<format>", or "<format>__<schema fingerprint>" for a schema variant

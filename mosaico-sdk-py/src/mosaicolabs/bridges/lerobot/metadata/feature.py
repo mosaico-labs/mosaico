@@ -11,6 +11,9 @@ _FRAME_INDEX_COLUMN = "frame_index"
 _EPISODE_INDEX_COLUMN = "episode_index"
 _TASK_INDEX_COLUMN = "task_index"
 
+_DEFAULT_TOLERANCE_S = 1e-4
+"""The LeRobot default (`LeRobotDataset(tolerance_s=1e-4)`), for timestamps and video frames."""
+
 
 _MAX_ARRAY_DIMENSIONS = 5
 """The maximum number of dimensions of a feature value."""

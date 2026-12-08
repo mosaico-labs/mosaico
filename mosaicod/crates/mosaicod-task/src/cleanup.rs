@@ -3,7 +3,7 @@
 
 use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
-use mosaicod_instance_registry::instance_heartbeat_loop;
+use mosaicod_instance_registry::InstanceHeartbeat;
 use mosaicod_os::local_hostname;
 use mosaicod_store as store;
 use tokio_util::sync::CancellationToken;
@@ -97,11 +97,10 @@ impl Cleanup {
         // exits (e.g. one-shot mode) without having to cancel `shutdown_notifier` itself, which
         // the caller may still be relying on for other purposes.
         let heartbeat_shutdown = shutdown_notifier.child_token();
-        let heartbeat_handle = tokio::spawn(instance_heartbeat_loop(
-            self.db.clone(),
-            instance.instance_id,
-            heartbeat_shutdown.clone(),
-        ));
+        let heartbeat_handle = tokio::spawn(
+            InstanceHeartbeat::new(self.db.clone(), instance.instance_id)
+                .run(heartbeat_shutdown.clone()),
+        );
 
         loop {
             let cleanup_res = self.try_cleanup(&shutdown_notifier).await;
@@ -649,9 +648,6 @@ mod tests {
         let db_clone = (*context.db).clone();
         let store_clone = (*context.store).clone();
 
-        // This should simulate the internal time used by the first do_cleanup() to check against retention_duration.
-        let now_unix_ts = chrono::Utc::now().timestamp();
-
         let handle_cleanup_task = tokio::spawn(async move {
             let cleanup = Cleanup::new(db_clone, store_clone)
                 .with_time_interval(time_interval)
@@ -678,6 +674,10 @@ mod tests {
         );
 
         let first_cleanup_log = cleanup_history.last().unwrap();
+
+        // The time the first pass checked the markers against. The log keeps it in whole
+        // seconds, like the markers' times, so checking against it gives the pass's results.
+        let now_unix_ts = first_cleanup_log.start_datetime().timestamp();
 
         let test_marked_seqs_1st_cleanup = test_stats
             .0

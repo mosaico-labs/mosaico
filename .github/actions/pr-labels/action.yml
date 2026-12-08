@@ -1,0 +1,126 @@
+name: PR labels
+description: >-
+  Updates the labels of a PR from its current title. After a title edit, the
+  action also removes the labels that came only from the old title. Needs a
+  token with `pull-requests: write`.
+
+inputs:
+  number:
+    description: Number of the PR.
+    required: true
+  head-sha:
+    description: >-
+      Latest commit of the PR when its title was checked. If the PR has newer
+      commits, the labels are not updated.
+    required: true
+  old-title:
+    description: Title before the edit, empty when the title was not edited.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/github-script@v9
+      env:
+        NUMBER: ${{ inputs.number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        OLD_TITLE: ${{ inputs.old-title }}
+      with:
+        script: |
+          // Labels for each type. `feat`, `fix` and `build` have no matching label
+          const typeLabels = {
+            docs: ['documentation'],
+            refactor: ['refactoring'],
+            perf: ['performance'],
+            test: ['tests'],
+            chore: ['chore'],
+            ci: ['ci'],
+          }
+
+          // Labels for each scope, with the component and its language
+          const scopeLabels = {
+            'mosaicod': ['mosaicod', 'rust'],
+            'sdk-py': ['sdk', 'python'],
+            'sdk-rust': ['sdk', 'rust'],
+            // The CLI is part of the Python SDK
+            'cli': ['sdk', 'python'],
+            'deps': ['dependencies'],
+            'docker': ['docker'],
+            'docs': ['documentation'],
+          }
+
+          // Labels of a title, e.g. `feat(mosaicod, sdk-py)!: add x` gives
+          // `mosaicod`, `rust`, `sdk`, `python` and `breaking`. The new title is
+          // always valid, but the old one might be invalid, so it can give none
+          function labelsFrom(title) {
+            // Matches the prefix before the subject, e.g. `feat(mosaicod, sdk-py)!:`,
+            // where the scopes and `!` are optional
+            const titlePattern = /^(?<type>\w+)(?:\((?<scopes>[^)]*)\))?(?<breaking>!)?:/
+            const match = title.match(titlePattern)
+
+            if (!match) return new Set()
+
+            // From `feat(mosaicod, sdk-py)!:`, `type` is `feat`, `scopes` is
+            // `mosaicod, sdk-py` and `breaking` is `!`. A title without scopes
+            // gets an empty `scopes`, so it adds no scope labels below
+            const { type, scopes = '', breaking } = match.groups
+
+            // Multiple scopes are comma separated
+            const labelsFromScopes = scopes.split(',')
+              .flatMap(scope => scopeLabels[scope.trim()] ?? [])
+
+            // A set, so labels shared by several scopes are added once
+            const labels = new Set([...(typeLabels[type] ?? []), ...labelsFromScopes])
+
+            // `!` marks a breaking change
+            if (breaking) labels.add('breaking')
+
+            return labels
+          }
+
+          // The inputs can come from a PR, so the number is checked and the
+          // current title and labels are read from the API. The old title can
+          // only remove labels listed above
+          const { NUMBER, HEAD_SHA, OLD_TITLE } = process.env
+          if (!/^[1-9][0-9]*$/.test(NUMBER)) {
+            core.setFailed(`Invalid PR number: ${NUMBER}`)
+            return
+          }
+          const number = Number(NUMBER)
+
+          const { data: pr } = await github.rest.pulls.get({
+            ...context.repo,
+            pull_number: number,
+          })
+
+          // The title must have been validated on the latest commit of this PR,
+          // so a PR cannot change the labels of another one
+          if (pr.head.sha !== HEAD_SHA) {
+            core.notice(`PR #${number} has moved on from ${HEAD_SHA}, skipping`)
+            return
+          }
+
+          const labels = labelsFrom(pr.title)
+
+          // When the title is edited, remove the labels that only the old title
+          // gave, e.g. `mosaicod` and `rust` when `ci(mosaicod):` becomes `ci:`.
+          // Every other label is kept
+          const current = new Set(pr.labels.map(label => label.name))
+          for (const label of labelsFrom(OLD_TITLE)) {
+            if (!labels.has(label) && current.has(label)) {
+              await github.rest.issues.removeLabel({
+                ...context.repo,
+                issue_number: number,
+                name: label,
+              })
+            }
+          }
+
+          // Add the labels to the ones already on the PR
+          if (labels.size > 0) {
+            await github.rest.issues.addLabels({
+              ...context.repo,
+              issue_number: number,
+              labels: [...labels],
+            })
+          }

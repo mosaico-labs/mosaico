@@ -1,6 +1,7 @@
 [package]
 name = "mosaicod-config"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
@@ -14,7 +15,9 @@ testing = []
 
 [dependencies]
 mosaicod-core = { workspace = true }
+mosaicod-log = { workspace = true }
 etcetera = { workspace = true }
 serde = { workspace = true }
 serde-aux = { version = "4.7.0", default-features = false }
 toml = { version = "1.1.5", default-features = false, features = ["serde", "parse"] }
+url = { workspace = true }

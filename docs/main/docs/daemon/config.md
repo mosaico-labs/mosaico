@@ -97,6 +97,7 @@ format = "pretty"
 
 [usage_reporting]
 enabled = true
+endpoint = "https://telemetry.mosaico.dev/v1/logs"
 ```
 
 The table below maps each config key to the [environment variable](env.md) it corresponds to, for cross-reference.
@@ -139,6 +140,7 @@ The table below maps each config key to the [environment variable](env.md) it co
 | `logging.level` | [`MOSAICOD_LOG_LEVEL`](env.md#mosaicod-log-level) |
 | `logging.format` | [`MOSAICOD_LOG_FORMAT`](env.md#mosaicod-log-format) |
 | `usage_reporting.enabled` | [`MOSAICOD_USAGE_REPORTING_ENABLED`](env.md#mosaicod-usage-reporting-enabled) |
+| `usage_reporting.endpoint` | [`MOSAICOD_USAGE_REPORTING_ENDPOINT`](env.md#mosaicod-usage-reporting-endpoint) |
 
 </div>
 

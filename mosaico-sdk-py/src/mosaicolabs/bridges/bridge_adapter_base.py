@@ -44,7 +44,7 @@ class BridgeAdapterBase(ABC, Generic[T, NativeMsgT]):
         Translates a native message instance into a Mosaico Message.
 
         Args:
-            msg: The source native message yielded by the bridge's loader.
+            msg (NativeMsgT): The source native message yielded by the bridge's loader.
 
         Returns:
             Message: A Mosaico Message object containing the instantiated ontology data.

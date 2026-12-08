@@ -14,7 +14,7 @@ The **MCAP Bridge** module serves as the bidirectional gateway between [MCAP](ht
 The core philosophy of the module is the same as the [ROS Bridge](ros.md): **"Adaptation, Not Just Parsing."** Every message is translated into the **Mosaico Ontology** rather than stored as an opaque payload. Since an MCAP file can carry any schema, the bridge cannot ship adapters for them in advance: by default, every channel is translated into an [`Unmodeled`][mosaicolabs.models.core.unmodeled.Unmodeled] ontology generated at runtime from the schema embedded in the file. Specific schemas can then be mapped onto built-in or custom ontologies by writing a [custom adapter](#extending-the-bridge-custom-adapters).
 
 !!! example "Try-It Out"
-    You can experiment yourself the MCAP Bridge ingestion via the **[MCAP Ingestion](https://docs.mosaico.dev/examples/MCAP/mcap_ingestion) Example**.
+    You can try out the MCAP Bridge ingestion yourself via the **[MCAP Ingestion](https://docs.mosaico.dev/examples/MCAP/mcap_ingestion) Example**.
 
 ## Architecture
 
@@ -57,6 +57,7 @@ The JSON mapping does not always produce what the Arrow schema of the topic expe
 | --- | --- | --- |
 | `int64` family (`int64`, `uint64`, `sint64`, `fixed64`, `sfixed64`) | May be a string | Coerced to a Python `int` |
 | `google.protobuf.Timestamp` | RFC 3339 string | Converted to a `{"seconds", "nanos"}` struct |
+| `google.protobuf.Duration` | Decimal seconds string with an `s` suffix (e.g. `"0.200s"`) | Converted to a `{"seconds", "nanos"}` struct |
 | `bytes` | Base64 string | Decoded back to raw `bytes` |
 | `oneof` members, singular messages | Omitted when unset | Filled with `None` |
 
@@ -326,7 +327,7 @@ A topic whose `_mcap_` block is missing one of the schema or channel fields, or 
 
 #### CLI Usage
 
-MCAP files can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs[cli]"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject mcap --help`.
+MCAP files can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject mcap --help`.
 
 ```bash
 # Basic Usage

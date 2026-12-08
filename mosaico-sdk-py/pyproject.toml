@@ -24,23 +24,23 @@ dependencies = [
     "rich>=14.3.3,<16.0.0",
     "rosbags>=0.11.2,<0.12.0",
     "typing-extensions>=4.15.0,<5.0.0",
-    "av>=17.0.0,<18.0.0",
+    "av>=17.0.0,<19.0.0",
     "click>=8.3.1,<9.0.0",
     "mcap-protobuf-support>=0.5.4,<0.7.0",
     "mcap>=1.4.0,<2.0.0",
     # ULog bridge reads pyulog private attributes (info types): keep the minor pinned
-    "pyulog>=1.2.4,<1.4",
+    "pyulog>=1.2.4,<1.5",
     # protobuf < 5.27 fails to import on Python 3.14
     "protobuf>=4.25.0; python_version < '3.14'",
     "protobuf>=5.27.0; python_version >= '3.14'",
     # mosaicolabs.profiles writes TOML; tomllib only reads
     "tomli-w>=1.0.0,<2.0.0",
+    "typer>=0.25.1,<0.30.0",
 ]
 
 [project.optional-dependencies]
-cli = [
-    "typer>=0.25.1,<0.30.0",
-]
+# Empty: the CLI ships with the base install. Kept so `mosaicolabs[cli]` still resolves.
+cli = []
 
 [dependency-groups]
 dev = [
@@ -52,8 +52,11 @@ dev = [
 [tool.uv]
 required-version = ">=0.13.1"
 
-[tool.uv.build-backend]
-module-name = ["mosaicolabs", "mosaicolabs_cli"]
+[tool.hatch.build.targets.sdist]
+only-include = ["src/mosaicolabs", "src/mosaicolabs_cli"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mosaicolabs", "src/mosaicolabs_cli"]
 
 [tool.ruff]
 line-length = 88
@@ -71,6 +74,8 @@ select = ["E", "F", "I"]
 ignore = ["COM812", "E501"]
 
 [tool.ruff.format]
+# Ruff also formats the Python code blocks in Markdown files: AGENTS.md is left out.
+exclude = ["AGENTS.md"]
 skip-magic-trailing-comma = false
 quote-style = "double"
 indent-style = "space"
@@ -84,8 +89,8 @@ combine-as-imports = true
 # Since you're using rosbags, relying on its abilities to read ROS messages is the standard approach.
 
 [build-system]
-requires = ["uv_build>=0.13.1,<0.14.0"]
-build-backend = "uv_build"
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
 
 [project.scripts]
 "mosaicolabs.ros_injector" = "mosaicolabs.bridges.ros.injector:ros_injector"
@@ -95,6 +100,7 @@ build-backend = "uv_build"
 "mosaicolabs.ros_sequence_extractor" = "mosaicolabs.bridges.ros.sequence_extractor:ros_sequence_extractor"
 "mosaicolabs.mcap_sequence_extractor" = "mosaicolabs.bridges.mcap.sequence_extractor:mcap_sequence_extractor"
 "mosaicolabs.lerobot_extractor" = "mosaicolabs.bridges.lerobot.sequences_extractor:lerobot_sequences_extractor"
+"mosaicolabs.ulog_sequence_extractor" = "mosaicolabs.bridges.ulog.sequence_extractor:ulog_sequence_extractor"
 "mosaicolabs.watchdog" = "mosaicolabs.watchdog.watchdog:main"
 "mosaicolabs.examples" = "mosaicolabs.examples.cli:run_example_cli"
 "mosaico" = "mosaicolabs_cli.main:app"

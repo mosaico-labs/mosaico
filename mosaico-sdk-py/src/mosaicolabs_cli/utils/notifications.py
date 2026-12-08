@@ -1,15 +1,14 @@
 """Shared implementation of the `sequence notification` and `topic notification` commands."""
 
-import csv
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Hashable, List, Optional
 
 import typer
-from rich.table import Table
 
-from mosaicolabs_cli.utils.config import OutputFormat, console, error_console
+from mosaicolabs_cli.utils.config import console, error_console
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.output import Field, OutputFormat, render, resolve_output
 
 if TYPE_CHECKING:
     from mosaicolabs import MosaicoClient
@@ -77,6 +76,14 @@ def resolve_locators(
     return resolved, from_stdin
 
 
+_NOTIFICATION_FIELDS = [
+    Field("locator", "str", "Resource locator"),
+    Field("type", "str", "Notification type"),
+    Field("created", "str", "Creation time, ISO 8601"),
+    Field("message", "str", "Notification message"),
+]
+
+
 def _connect(profile: MosaicoProfile) -> "MosaicoClient":
     from mosaicolabs import MosaicoClient
 
@@ -130,32 +137,19 @@ def list_notifications(
     finally:
         spinner.stop()
 
-    if not output:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
-
-    if output == OutputFormat.TABLE:
-        if not rows:
-            console.print("No notifications found.")
-        else:
-            table = Table(
-                title=f"Mosaico {target.kind.capitalize()} Notifications",
-                title_style="bold magenta",
-                header_style="bold cyan",
-                box=None,
-                padding=(0, 2),
-            )
-            table.add_column("Locator", style="bold white", no_wrap=True)
-            table.add_column("Type", style="red")
-            table.add_column("Created", style="green")
-            table.add_column("Message", style="white")
-            for row in rows:
-                table.add_row(*row)
-            console.print(table)
+    output = resolve_output(output)
+    if output == OutputFormat.TABLE and not rows:
+        console.print("No notifications found.")
     else:
-        # The locator comes first so the output can be piped into `purge`.
-        writer = csv.writer(sys.stdout, lineterminator="\n")
-        writer.writerows(rows)
-        sys.stdout.flush()
+        render(
+            [
+                dict(zip(("locator", "type", "created", "message"), row))
+                for row in rows
+            ],
+            _NOTIFICATION_FIELDS,
+            output,
+            title=f"Mosaico {target.kind.capitalize()} Notifications",
+        )
 
     if failed:
         raise typer.Exit(code=1)

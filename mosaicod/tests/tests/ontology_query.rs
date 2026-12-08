@@ -1,4 +1,3 @@
-#![allow(unused_crate_dependencies)]
 use std::sync::Arc;
 
 use arrow::array::ArrayRef;
@@ -414,7 +413,7 @@ async fn query_topics_by_aggregator(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_ontology_neq_excludes_range_containing_value(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_ontology_neq_includes_range_containing_value(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -435,7 +434,8 @@ async fn test_ontology_neq_excludes_range_containing_value(pool: sqlx::Pool<db::
     )
     .await;
 
-    // neq 5: value 5 is inside topic_a's range [1,7] -> excluded; 5 < 100 so topic_b matches
+    // neq 5: topic_a's range [1,7] contains 5, but its other values match -> included;
+    // 5 < 100 so topic_b matches
     let items = actions::query(
         &mut client,
         proto_query::Filter {
@@ -447,8 +447,8 @@ async fn test_ontology_neq_excludes_range_containing_value(pool: sqlx::Pool<db::
     .unwrap();
     let locators = topic_locators(&items);
     assert!(
-        !locators.contains(&format!("{seq}/topic_a")),
-        "topic_a should be excluded (value 5 is in range [1,7])"
+        locators.contains(&format!("{seq}/topic_a")),
+        "topic_a should be included (values other than 5 in range [1,7])"
     );
     assert!(
         locators.contains(&format!("{seq}/topic_b")),
@@ -985,15 +985,18 @@ async fn test_ontology_neq_boundary_values(pool: sqlx::Pool<db::DatabaseType>) {
         .await;
 
     let seq = "seq_neq_boundary";
-    // topic_a: [5, 10]  both boundaries are candidates for $neq
+    // topic_a: [5, 10], topic_b: every value is 7 (min = max = 7)
     setup_topics(
         &mut client,
         seq,
-        vec![("topic_a", int_batch(10_000, &[5, 6, 7, 8, 9, 10]))],
+        vec![
+            ("topic_a", int_batch(10_000, &[5, 6, 7, 8, 9, 10])),
+            ("topic_b", int_batch(20_000, &[7, 7, 7])),
+        ],
     )
     .await;
 
-    // neq 5: is in [5,10] -> excluded
+    // neq 5: equal to topic_a's min, but its other values match -> included
     let items = actions::query(
         &mut client,
         proto_query::Filter {
@@ -1004,11 +1007,11 @@ async fn test_ontology_neq_boundary_values(pool: sqlx::Pool<db::DatabaseType>) {
     .await
     .unwrap();
     assert!(
-        topic_locators(&items).is_empty(),
-        "topic_a should be excluded ($neq min=5, p=5 is in range)"
+        topic_locators(&items).contains(&format!("{seq}/topic_a")),
+        "topic_a should be included ($neq min=5, values 6..=10 match)"
     );
 
-    // neq 10: is in [5,10] -> excluded
+    // neq 10: equal to topic_a's max, but its other values match -> included
     let items = actions::query(
         &mut client,
         proto_query::Filter {
@@ -1019,8 +1022,8 @@ async fn test_ontology_neq_boundary_values(pool: sqlx::Pool<db::DatabaseType>) {
     .await
     .unwrap();
     assert!(
-        topic_locators(&items).is_empty(),
-        "topic_a should be excluded ($neq max=10, p=10 is in range)"
+        topic_locators(&items).contains(&format!("{seq}/topic_a")),
+        "topic_a should be included ($neq max=10, values 5..=9 match)"
     );
 
     // neq 4 : range [5,10] -> included
@@ -1053,19 +1056,24 @@ async fn test_ontology_neq_boundary_values(pool: sqlx::Pool<db::DatabaseType>) {
         "topic_a should be included ($neq 11, range [5,10] is entirely below 11)"
     );
 
-    // neq 8: range [5,10] -> excluded
+    // neq 7: topic_a has values other than 7 -> included; every value of topic_b is 7 -> excluded
     let items = actions::query(
         &mut client,
         proto_query::Filter {
-            ontology: Some(filter::ontology_filter([("mock.value", filter::ne(8))])),
+            ontology: Some(filter::ontology_filter([("mock.value", filter::ne(7))])),
             ..Default::default()
         },
     )
     .await
     .unwrap();
+    let locators = topic_locators(&items);
     assert!(
-        !topic_locators(&items).contains(&format!("{seq}/topic_a")),
-        "topic_a should not be included ($neq 8, range [5,10])"
+        locators.contains(&format!("{seq}/topic_a")),
+        "topic_a should be included ($neq 7, range [5,10] has other values)"
+    );
+    assert!(
+        !locators.contains(&format!("{seq}/topic_b")),
+        "topic_b should be excluded ($neq 7, every value is 7)"
     );
 
     server.shutdown().await;

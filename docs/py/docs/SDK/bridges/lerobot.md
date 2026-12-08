@@ -3,7 +3,7 @@ title: LeRobot
 description: LeRobot-Mosaico Bridge
 ---
 
-The **LeRobot Bridge** module maps [LeRobot](https://github.com/huggingface/lerobot) episodes to Mosaico sequences and back. `LeRobotInjector` **ingests** a LeRobot v3.0 dataset folder into the Mosaico Data Platform, one episode to one sequence. `LeRobotSequencesExtractor` **exports** sequences to a LeRobot v3.0 dataset folder, one sequence to one episode. The dataset files are read and written with `pyarrow`, and the `lerobot` package is optional.
+The **LeRobot Bridge** module maps [LeRobot](https://github.com/huggingface/lerobot) episodes to Mosaico sequences and back. `LeRobotInjector` **ingests** a LeRobot v3.0 dataset folder into the Mosaico Data Platform, one episode to one sequence. `LeRobotSequencesExtractor` **exports** sequences to a LeRobot v3.0 dataset folder, one sequence to one episode. The dataset files are read and written with `pyarrow`, the video files are decoded with `av`, and the `lerobot` package is optional.
 
 !!! info "API-Keys"
     When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the LeRobot Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission. The LeRobot Export only reads sequences, and needs at least the `read` permission.
@@ -11,9 +11,9 @@ The **LeRobot Bridge** module maps [LeRobot](https://github.com/huggingface/lero
 !!! warning "Supported datasets"
     Only the LeRobot dataset format `v3.0` is supported: a dataset whose `codebase_version` in `meta/info.json` is anything else is refused.
 
-    Camera data is ingested only when it is recorded as images (`dtype: image`, embedded in the data files). Video features (`dtype: video`, stored under `videos/`) are not supported yet: they are skipped with a warning, so a dataset recorded with video loses its camera data, and only its other features are ingested. LeRobot records cameras as video by default: to ingest them, record the dataset as images (`--dataset.video=false` with `lerobot-record`, or `use_videos=False` in `LeRobotDataset.create()`).
+    Camera data is ingested whether it is recorded as images (`dtype: image`, embedded in the data files) or as video (`dtype: video`, stored under `videos/`). Mosaico has no video ontology yet, so each video frame is decoded and pushed as a `png` image, like the frames of an image feature (see [The Adaptation Layer](#the-adaptation-layer-lerobotreader-lerobotwriter)). The export does not write video yet: to export camera data, record the dataset as images (`--dataset.video=false` with `lerobot-record`, or `use_videos=False` in `LeRobotDataset.create()`).
 
-    The export only reads sequences ingested by the LeRobot Bridge, because it rebuilds the dataset from their `_lerobot_` metadata: any other sequence is dropped with a warning (see [Reading Back the Sequences](#reading-back-the-sequences-mosaicotolerobotloader)). A sequence ingested from a dataset recorded with video holds no camera data, so its exported episode has none either.
+    The export only reads sequences ingested by the LeRobot Bridge, because it rebuilds the dataset from their `_lerobot_` metadata: any other sequence is dropped with a warning (see [Reading Back the Sequences](#reading-back-the-sequences-mosaicotolerobotloader)). A sequence ingested from a dataset recorded with video holds its camera frames as images, but its exported episode has no camera data: the video features are dropped on export.
 
 ## Architecture
 
@@ -30,24 +30,25 @@ Each direction has its own loader:
 
 **`LeRobotLoader`** is the abstraction layer over the dataset folder. It reads the folder with `pyarrow`, without the `lerobot` package, and opens it lazily, on first access. It reads:
 
-* **`meta/info.json`** (required): the format version, the frame rate (`fps`), the features, the number of episodes and the template of the data file paths.
-* **`meta/episodes/**/*.parquet`** (required): one row per episode, with its `length`, its `tasks`, the data file holding it and, when present, its per-feature statistics.
+* **`meta/info.json`** (required): the format version, the frame rate (`fps`), the features, the number of episodes and the templates of the data and video file paths.
+* **`meta/episodes/**/*.parquet`** (required): one row per episode, with its `length`, its `tasks`, the data and video files holding it and, when present, its per-feature statistics.
 * **`meta/tasks.parquet`** (required): the dataset tasks, in task index order.
 * **`data/`**: the Parquet files holding the frames. A file can hold several episodes: only the rows of the episode being ingested are kept.
+* **`videos/`**: the `.mp4` files of the video features. A file can hold several episodes back to back: only the time range of the episode being ingested is decoded.
 
 The per-episode statistics (the `stats/<feature>/<stat>` columns of `meta/episodes`) are stored as queryable sequence metadata. The dataset-wide statistics of `meta/stats.json` are not stored: the file is optional, but if present it must hold a JSON object, otherwise the dataset cannot be opened (see [Metadata: Reserved Keys & Custom Fields](#metadata-reserved-keys-custom-fields)).
 
-Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, in episode index order. Each episode becomes the sequence `<sequence_name>_episode_<episode index>`, with the episode index zero-padded to 6 digits (e.g. `pusht_episode_000042`). If `sequence_name` is empty, the name of the dataset folder is used. The episode loader streams its episode as batches: the `/timeseries` batches first, then the batches of each camera, one camera at a time. Only the data file holding the episode is opened, and only the columns of the topic being read: the images are never loaded while the timeseries are read.
+Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, in episode index order. Each episode becomes the sequence `<sequence_name>_episode_<episode index>`, with the episode index zero-padded to 6 digits (e.g. `pusht_episode_000042`). If `sequence_name` is empty, the name of the dataset folder is used. The episode loader streams its episode as batches: the `/timeseries` batches first, then the batches of each camera, one camera at a time. Only the data file holding the episode is opened, and only the columns of the topic being read: the images are never loaded while the timeseries are read. The frames of a video feature are decoded from the video file holding the episode.
 
-* **Responsibilities:** reading the `meta/` and `data/` folders, column filtering (supporting glob patterns like `observation.images.*`), and splitting the dataset into episodes.
-* **Error Handling:** columns excluded by `column_names` are reported as `Filtered` in the dry-run report, and video features are skipped with a warning. A dataset that cannot be opened (a missing `meta/` file, an unsupported version, malformed metadata) raises an `IOError`, and a filter that leaves no column raises a `RuntimeError`: both stop the run. A read error inside an episode is not raised by the loader: it is returned with the batch, the remaining batches of that topic are skipped, and the injector fails that episode only.
+* **Responsibilities:** reading the `meta/`, `data/` and `videos/` folders, column filtering (supporting glob patterns like `observation.images.*`), and splitting the dataset into episodes.
+* **Error Handling:** columns excluded by `column_names` are reported as `Filtered` in the dry-run report. A dataset that cannot be opened (a missing `meta/` file, an unsupported version, malformed metadata) raises an `IOError`, and a filter that leaves no column raises a `RuntimeError`: both stop the run. A read error inside an episode is not raised by the loader: it is returned with the batch, the remaining batches of that topic are skipped, and the injector fails that episode only.
 
 !!! note "Column names and topic names"
     `column_names` refers to the LeRobot feature names (e.g. `observation.images.front`), while `topic_metadata` and `topics_on_error` refer to the Mosaico topic names (e.g. `/observation/images/front`, `/timeseries`).
 
 #### Reading Back the Sequences (`MosaicoToLeRobotLoader`)
 
-**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info` and the episode `tasks`. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
+**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info` and the episode `tasks`. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset, with the `chunks_size` and `data_files_size_in_mb` given to the loader (LeRobot's defaults otherwise) in place of those of the source dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
 
 A sequence is **dropped** with a warning, and the export goes on without it, if:
 
@@ -93,7 +94,7 @@ Before any upload, the `timestamp` column of every episode is checked, with a to
 * consecutive timestamps `1 / fps` apart;
 * the first timestamp at `0`.
 
-An episode whose data file is missing, or whose number of rows in that file differs from its `length` in `meta/episodes`, is reported as unreadable. Each skipped episode is logged as a warning with the problems found, and is counted among the failed episodes.
+An episode whose data or video file is missing, or whose number of rows in its data file differs from its `length` in `meta/episodes`, is reported as unreadable. A video feature whose number of frames in the episode differs from its number of rows is reported too. Each skipped episode is logged as a warning with the problems found, and is counted among the failed episodes.
 
 #### Configuring the Ingestion
 
@@ -103,7 +104,7 @@ An episode whose data file is missing, or whose number of rows in that file diff
 | :--- | :--- | :--- |
 | `file_path` | required | Root folder of the LeRobot v3.0 dataset. |
 | `sequence_name` | `""` | Prefix of the sequence names. If empty, the name of the dataset folder is used. |
-| `column_names` | `None` (all columns) | Glob patterns on the image and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
+| `column_names` | `None` (all columns) | Glob patterns on the image, video and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
 | `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block. |
 | `topic_metadata` | `None` | Mapping of exact Mosaico topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata for that topic. |
 | `on_error` | `SessionLevelErrorPolicy.Delete` | What happens to the sequence of an episode that fails to upload: `Delete` it or `Report` the error and keep it. |
@@ -167,12 +168,13 @@ Inside each sequence, the data columns are split into topics:
 
 | Data column | Mosaico topic | Ontology |
 | :--- | :--- | :--- |
-| Each image feature (e.g. `observation.images.front`) | Its own topic, with dots turned into slashes (e.g. `/observation/images/front`) | `CompressedImage` |
+| Each image or video feature (e.g. `observation.images.front`) | Its own topic, with dots turned into slashes (e.g. `/observation/images/front`) | `CompressedImage` |
 | Every other feature (e.g. `action`, `observation.state`, `task_index`) | `/timeseries`, all together | `Unmodeled`, with tag `LeRobotTimeseries` |
 
 The `timestamp` column gives the time of every message: LeRobot stores it in seconds from the start of the episode, and the bridge converts it to integer nanoseconds, rounded. The timestamps of a sequence therefore start at `0`, not at the wall-clock time of the recording.
 
 * **Images** are pushed as they are stored in the data files, without decoding them: `data` holds the image file content, `format` the lowercase extension of the image file name (e.g. `png`), and `header` is null. A frame without an image gets empty `data`.
+* **Videos** are decoded from the video file holding the episode, between its `from_timestamp` and `to_timestamp` in `meta/episodes`, and each frame is pushed as a `png` image. The frames take, in order, the timestamps of the episode rows in the data file.
 * **Timeseries** are pushed as a single struct per frame. The Mosaico server rejects field names containing `.`, so dotted feature names are nested: `observation.state` and `observation.force` become the fields `state` and `force` of the struct `observation`. A name that is both a feature and the prefix of another one (e.g. `observation` and `observation.state`) cannot be nested, and the dataset cannot be opened.
 
 #### Rebuilding the Data Columns
@@ -187,7 +189,7 @@ On export, `LeRobotWriter` applies the same mapping in reverse. Each slice strea
 | Each image feature | Its own topic: `data` becomes the image bytes, and the path is rebuilt as LeRobot names embedded images, `frame-<frame index>.<format>` (e.g. `frame-000012.png`). A frame ingested with empty `data` is null. |
 | Every other feature | Its field in `/timeseries`, un-nested: the field `state` of the struct `observation` becomes `observation.state`. |
 
-The episodes are written to a single data file and their metadata to a single episodes file (chunk `0`, file `0`), at the paths given by the `data_path` template of the reference `info`.
+The episodes are written one after the other to the data files, at the paths given by the `data_path` template of the reference `info`. As in LeRobot, a new data file is started before an episode that would make the current one exceed `data_files_size_in_mb`, and a new chunk once a chunk holds `chunks_size` files. Both limits can be set in `LeRobotExtractorConfig` (LeRobot's defaults otherwise, 100 MB and 1000 files), and are written to `meta/info.json`. As in LeRobot, the size limit is approximate: the size of a data file is read while it is still being written, and the size of the next episode is estimated from the average size of the rows, so a data file can end up slightly larger than `data_files_size_in_mb`. An episode is never split across two data files. The metadata of the episodes are written to a single episodes file (chunk `0`, file `0`).
 
 #### Columns That Are Not Ingested
 
@@ -226,8 +228,8 @@ For example, exporting the sequences `sharpie_episode_000003` (episode `tasks`: 
 
 Every sequence created by the bridge carries a reserved `_lerobot_` block, encapsulated by `LeRobotSchemaMetadata`. Topics carry no `_lerobot_` metadata. The block holds:
 
-* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, the video features, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
-* `info`: the content of `meta/info.json`, without the features dropped on ingestion (the video features and the columns excluded by `column_names`).
+* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
+* `info`: the content of `meta/info.json`, without the columns excluded by `column_names`.
 * `source_file`: the name of the dataset folder.
 
 The dataset-wide statistics of `meta/stats.json` are not stored: only the per-episode ones, in `episode.stats`.
@@ -251,7 +253,7 @@ On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and t
 
 #### CLI Usage
 
-LeRobot datasets can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs[cli]"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject lerobot --help`, and is described in the [CLI reference](https://docs.mosaico.dev/cli/commands#lerobot).
+LeRobot datasets can be injected from the terminal with the `mosaico` CLI (installed with `pip install "mosaicolabs"`), which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico inject lerobot --help`, and is described in the [CLI reference](https://docs.mosaico.dev/cli/commands#lerobot).
 
 ```bash
 # Basic Usage: one sequence per episode, named pusht_episode_000000, pusht_episode_000001, ...
@@ -310,6 +312,8 @@ Errors are not a status: `run()` raises them.
 | `sequence_names` | required | The sequences to export, one episode each, in episode order. |
 | `dataset_name` | `"LeRobotDataset"` | Name of the dataset folder, created under `saving_path`. |
 | `overwrite` | `False` | Replace the dataset folder if it already exists. Only an empty folder or a LeRobot dataset is replaced. |
+| `chunks_size` | `1000` | Maximum number of data files of each `chunk-XXX` folder. |
+| `data_files_size_in_mb` | `100` | Size, in MB, beyond which a new data file is started (approximate, see [Rebuilding the Data Columns](#rebuilding-the-data-columns)). |
 
 #### Practical Example: Programmatic Usage
 
@@ -378,10 +382,10 @@ If any sequence is dropped, the command still exports every other sequence, then
 
 ### Known Issues & Limitations
 
-* **Video features**: skipped with a warning. Only images embedded in the data files are ingested, and the export writes no `videos/` folder.
+* **Video features**: ingested as `png` images, one per frame, since Mosaico has no video ontology yet. The export drops them with a warning and writes no `videos/` folder.
 * **Format version**: only LeRobot `v3.0` datasets are supported.
 * **Feature shapes**: a non-image feature must be a scalar `(1,)`, a vector `(n,)` or an array of 2 to 5 dimensions; any other shape stops the dataset from being opened.
 * **Frame position**: `index`, `frame_index` and `episode_index` are not stored as data (see [Columns That Are Not Ingested](#columns-that-are-not-ingested)).
 * **Row size**: a single frame (e.g. one image) larger than the maximum batch size accepted by the server fails its episode.
-* **Export output**: every episode goes to a single data file and a single episodes file, and the original image file names are not kept (they are rebuilt as `frame-<frame index>.<format>`).
+* **Export output**: the metadata of every episode go to a single episodes file, and the original image file names are not kept (they are rebuilt as `frame-<frame index>.<format>`).
 * **Interrupted export**: a killed export leaves a hidden temporary folder next to the output folder (see [Core Workflow Execution](#core-workflow-execution-run_1)).

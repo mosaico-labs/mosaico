@@ -266,6 +266,12 @@ fn build_params(env: &Env, cfg: &ConfigFile, skip_db_config: bool) -> error::Pub
 
         // usage reporting
         usage_reporting_enabled,
+        usage_reporting_endpoint: Param::optional(
+            "MOSAICOD_USAGE_REPORTING_ENDPOINT",
+            env,
+            cfg.usage_reporting.endpoint.clone(),
+            DEFAULT_USAGE_REPORTING_ENDPOINT.parse().unwrap(),
+        )?,
     };
 
     params.validate()?;
@@ -278,7 +284,7 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr};
     use std::num::NonZero;
 
-    use mosaicod_core::types::{LogFormat, LogLevel};
+    use mosaicod_log as log;
 
     use super::*;
 
@@ -385,11 +391,12 @@ mod tests {
                 retention_duration: Some(3600),
             },
             logging: LoggingConfig {
-                level: Some(LogLevel::Debug),
-                format: Some(LogFormat::Json),
+                level: Some(log::Level::Debug),
+                format: Some(log::Format::Json),
             },
             usage_reporting: UsageReportingConfig {
                 enabled: Some(false),
+                endpoint: Some("http://collector.example:4318/v1/logs".parse().unwrap()),
             },
         };
 
@@ -444,10 +451,14 @@ mod tests {
         assert_eq!(p.cleanup_time_interval.value, 120);
         assert_eq!(p.cleanup_retention_duration.value, 3600);
 
-        assert_eq!(p.log_level.value, LogLevel::Debug);
-        assert_eq!(p.log_format.value, LogFormat::Json);
+        assert_eq!(p.log_level.value, log::Level::Debug);
+        assert_eq!(p.log_format.value, log::Format::Json);
 
         assert!(!p.usage_reporting_enabled.value);
+        assert_eq!(
+            p.usage_reporting_endpoint.value.as_str(),
+            "http://collector.example:4318/v1/logs"
+        );
     }
 
     #[test]

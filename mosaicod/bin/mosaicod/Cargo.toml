@@ -1,15 +1,22 @@
 [package]
 name = "mosaicod"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "mosaicod"
 
+[features]
+default = ["usage-reporting"]
+usage-reporting = ["mosaicod-commands/usage-reporting"]
+
 [dependencies]
 mosaicod-build = { workspace = true }
 mosaicod-commands = { workspace = true }
+mosaicod-log = { workspace = true  }
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
 

@@ -91,7 +91,8 @@ class TestExtensionLsCommand:
         monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(config))
         result = runner.invoke(app, ["extension", "ls"])
         assert result.exit_code == 0
-        assert "No external extensions" in result.output
+        assert result.stdout == ""
+        assert "No external extensions" in result.stderr
 
     def test_ls_with_extensions(self, fake_path, monkeypatch, tmp_path):
         config = tmp_path / "cfg.toml"
@@ -101,3 +102,15 @@ class TestExtensionLsCommand:
         result = runner.invoke(app, ["extension", "ls"])
         assert result.exit_code == 0
         assert "myext" in result.output
+
+    def test_ls_tsv(self, fake_path, monkeypatch, tmp_path):
+        config = tmp_path / "cfg.toml"
+        config.write_text('[dev]\nhost = "localhost"\ndefault = true\n')
+        monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(config))
+        _create_executable(fake_path, "mosaico-myext")
+        result = runner.invoke(app, ["extension", "ls", "-o", "tsv"])
+        assert result.exit_code == 0
+        assert result.stdout.splitlines() == [
+            "name\tbinary\tpath",
+            f"myext\tmosaico-myext\t{fake_path / 'mosaico-myext'}",
+        ]

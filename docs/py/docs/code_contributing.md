@@ -18,7 +18,7 @@ cd mosaico/mosaico-sdk-py
 Install dependencies **and** register the pre-commit hooks in a single step:
 
 ```bash
-uv sync --locked --extra cli && uv run --locked --extra cli pre-commit install
+uv sync --locked && uv run --locked pre-commit install
 ```
 
 The second command installs the Git hook under `.git/hooks/pre-commit`, wiring it to the rules defined in `.pre-commit-config.yaml`. From that point on, every `git commit` will automatically run **Ruff** (linting and formatting) against your staged files — the commit is blocked if any check fails, keeping the codebase consistently clean.
@@ -38,10 +38,10 @@ You can trigger the hooks on demand without committing:
 
 ```bash
 # Run on all files
-uv run --locked --extra cli pre-commit run --all-files
+uv run --locked pre-commit run --all-files
 
 # Run on staged files only
-uv run --locked --extra cli pre-commit run
+uv run --locked pre-commit run
 ```
 
 ## Verify the hook is installed
@@ -52,4 +52,4 @@ After setup, confirm the hook is in place:
 ls ../.git/hooks/pre-commit
 ```
 
-You should see the file present. If it is missing, re-run `uv run --locked --extra cli pre-commit install`.
+You should see the file present. If it is missing, re-run `uv run --locked pre-commit install`.

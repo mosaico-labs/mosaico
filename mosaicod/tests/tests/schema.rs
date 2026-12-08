@@ -1,5 +1,3 @@
-#![allow(unused_crate_dependencies)]
-
 //! Schema related testing functions
 use std::collections::HashMap;
 use std::sync::Arc;

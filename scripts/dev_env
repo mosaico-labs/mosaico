@@ -15,6 +15,7 @@ MOSAICOD_DB_URL="postgresql://postgres:password@localhost:6543/mosaico"
 # Configure storage
 MOSAICOD_STORE_ENDPOINT="file:///tmp"
 MOSAICOD_STORE_BUCKET="mosaico-dev-env"
+MOSAICOD_USAGE_REPORTING_ENABLED=false
 
 # This flag should be always `true`, otherwise a running database with live migration
 # is required to compile the code (and also we need to reinstall sqlx at each run).
@@ -42,6 +43,7 @@ export SQLX_OFFLINE
 export MOSAICOD_DB_URL
 export MOSAICOD_STORE_ENDPOINT
 export MOSAICOD_STORE_BUCKET
+export MOSAICOD_USAGE_REPORTING_ENABLED
 export RUST_BACKTRACE
 
 
@@ -203,7 +205,7 @@ cat << EOF
 EOF
 
         # Configure CLI profile with the generated API key
-        MOSAICO_CMD=(uv run --directory "${MOSAICO_CLI_PATH}" --locked --extra cli mosaico)
+        MOSAICO_CMD=(uv run --directory "${MOSAICO_CLI_PATH}" --locked mosaico)
 
         echo "${DIM}Configuring CLI profile 'dev'...${RESET}"
         # Remove existing dev profile (ignore errors if it doesn't exist)
@@ -230,7 +232,7 @@ EOF
 
         # Configure CLI profile with TLS cert (if not already done by --api-key)
         if ! $ENABLE_API_KEY; then
-            MOSAICO_CMD=(uv run --directory "${MOSAICO_CLI_PATH}" --locked --extra cli mosaico)
+            MOSAICO_CMD=(uv run --directory "${MOSAICO_CLI_PATH}" --locked mosaico)
 
             echo "${DIM}Configuring CLI profile 'dev' (TLS)...${RESET}"
             "${MOSAICO_CMD[@]}" profile remove dev --force 2>/dev/null || true

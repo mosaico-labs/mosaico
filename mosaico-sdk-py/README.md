@@ -112,7 +112,7 @@ with MosaicoClient.connect(host="localhost", port=6726) as client:
 
 ### Command Line
 
-Install the `mosaico` CLI with `pip install "mosaicolabs[cli]"`, set up a connection profile (`mosaico profile add dev`), then move ROS bags and MCAP files in and out of the platform:
+Install the `mosaico` CLI with `pip install "mosaicolabs"`, set up a connection profile (`mosaico profile add dev`), then move ROS bags and MCAP files in and out of the platform:
 
 ```bash
 # Inject a ROS bag (MCAP, db3 or legacy .bag) or an MCAP file into a new sequence
@@ -129,7 +129,7 @@ mosaico extract mcap my_test_run --mcap-path ./exports
 We provide pre-built examples to help you explore the SDK capabilities. They run through the `mosaico` CLI and connect to the server of your active connection profile, so install the CLI and create a profile first (see [Command Line](#command-line)):
 
 ```bash
-pip install "mosaicolabs[cli]"
+pip install "mosaicolabs"
 mosaico profile add dev
 
 # List all available examples

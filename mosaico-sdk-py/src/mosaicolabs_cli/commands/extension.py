@@ -3,14 +3,20 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
 
 import click
 import typer
-from rich.table import Table
 from typer.core import TyperGroup
 
-from mosaicolabs_cli.utils.config import OutputFormat, console, error_console
+from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.output import (
+    Field,
+    NoHeaderOption,
+    OutputOption,
+    fields_help,
+    render,
+    resolve_output,
+)
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -90,50 +96,38 @@ def discover_extensions() -> dict[str, str]:
     return dict(sorted(extensions.items()))
 
 
-@app.command(name="ls")
-def list_extensions(
-    output: Optional[OutputFormat] = typer.Option(
-        None,
-        "--output",
-        help="Force the output format. Automatically inferred if omitted.",
-    ),
-):
-    """
-    List all installed external extensions discovered in the system $PATH.
-    """
+_LS_FIELDS = [
+    Field("name", "str", "Extension name, used as `mosaico <name>`."),
+    Field("binary", "str", "Name of the executable."),
+    Field("path", "str", "Absolute path of the executable."),
+]
 
+
+@app.command(
+    name="ls", help="List the extensions found in $PATH.\n\n" + fields_help(_LS_FIELDS)
+)
+def list_extensions(
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
+):
     extensions = discover_extensions()
 
     if not extensions:
-        console.print(
+        error_console.print(
             "[yellow]No external extensions discovered in your $PATH.[/yellow]"
         )
-        console.print(
+        error_console.print(
             "To add an extension, place an executable named 'mosaico-<command>' in your PATH."
         )
-        return
 
-    if output is None:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
-
-    if output == OutputFormat.TABLE:
-        table = Table(
-            title="Mosaico Installed Extensions",
-            title_style="bold magenta",
-            header_style="bold cyan",
-            box=None,
-            padding=(0, 2),
-        )
-        table.add_column("Extension", style="bold white", width=15)
-        table.add_column("Binary Name", style="yellow", width=20)
-        table.add_column("Absolute Path", style="green", width=50)
-
-        for name, binary_path in extensions.items():
-            binary_name = f"mosaico-{name}"
-            table.add_row(name, binary_name, binary_path)
-
-        console.print(table)
-
-    elif output == OutputFormat.CSV:
-        for name, binary_path in extensions.items():
-            print(f"{name},mosaico-{name},{binary_path}")
+    records = [
+        {"name": name, "binary": f"mosaico-{name}", "path": path}
+        for name, path in extensions.items()
+    ]
+    render(
+        records,
+        _LS_FIELDS,
+        resolve_output(output),
+        header=not no_header,
+        title="Mosaico Installed Extensions",
+    )
