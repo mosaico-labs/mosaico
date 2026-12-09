@@ -14,9 +14,9 @@ If you have found a bug, see [Proposing a change](#proposing-a-change) to decide
 
 For most changes, let us know what you'd like to change before you start writing code. This way we can agree on the approach early, avoid two people working on the same thing, and make sure your time is well spent. Depending on the change, you'll open a Pull Request directly, an Issue, an RFC or a Discussion.
 
-If no Issue exists for the change and you are fixing it now, open a Pull Request directly (see [Implementing a change](#implementing-a-change)). The same procedure applies to small changes, such as typos, broken links and dependency updates.
+If no Issue exists for the change, the change doesn't need an RFC and you are fixing it now, open a Pull Request directly (see [Implementing a change](#implementing-a-change)). The same procedure applies to small changes, such as typos, broken links and dependency updates.
 
-Open an Issue instead when you want to report a problem that you won't fix yourself, or when the work will be done later (see [Opening Issues](#opening-issues)). Anyone can then propose to work on it. If your change is large enough to need its own design, start from an RFC (see [Opening RFCs](#opening-rfcs)).
+Open an Issue instead when you want to report a problem that you won't fix yourself, or when the work will be done later (see [Opening Issues](#opening-issues)). Anyone can then propose to work on it. If your change needs a design of its own, start from an RFC (see [Opening RFCs](#opening-rfcs)).
 
 If you have a question rather than a change to propose, open a Discussion (see [Opening Discussions](#opening-discussions)).
 
@@ -30,8 +30,8 @@ If you have a question rather than a change to propose, open a Discussion (see [
 #### One Issue, one problem
 
 - An Issue describes **one** bug, **one** feature or **one** task
-- If an Issue involves more than one component, split it into [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues), one for each component
-- Large pieces of work that need a design, such as a new bridge, start from an RFC instead. Once the RFC is approved, its implementation is described in a parent Issue, with one sub-issue for each component involved (see [Opening RFCs](#opening-rfcs))
+- If an Issue involves more than one component, split it into [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues), one for each component. An Issue that implements an RFC is split by the parts of the RFC instead (see [Opening RFCs](#opening-rfcs))
+- Some changes need an RFC before an Issue can be opened. [Opening RFCs](#opening-rfcs) lists the changes that need one
 
 #### Give it a meaningful title
 
@@ -49,7 +49,7 @@ Examples:
 
 #### Describe the real problem
 
-The body explains the actual problem and what the Issue is going to solve. Pick the parts that fit the Issue type, skip the rest.
+The body explains the actual problem and what the Issue is going to solve. Pick the parts that fit the Issue type, skip the rest. An RFC implementation Issue is the exception: it must contain all of its parts.
 
 **Bug**
 
@@ -73,20 +73,42 @@ Work that doesn't change the behaviour for users: CI, docs, refactoring, tests, 
 
 - **What and why:** what needs to be done and why it's needed
 
+**RFC implementation**
+
+An Issue that implements an approved RFC starts with a link to the RFC, for example:
+
+```markdown
+Designed in [RFC 0003](https://github.com/mosaico-labs/rfcs/blob/main/text/0003-my-feature.md).
+```
+
+Then describe the work to do. If the Issue has sub-issues, each sub-issue describes the part of the RFC it implements. If it has none, the Issue describes the whole RFC, after the link. In both cases, the description contains:
+
+- **RFC sections:** links to the sections of the RFC that describe this work
+- **Plan:** how you will implement this work
+- **Implementation Questions:** your answers to the questions in the Implementation Questions section of the RFC that concern this work
+
 > [!TIP]
 > Paste logs and errors as text in a code block, not as screenshots: text can be searched and copied.
 > Long logs or PoCs go in a collapsible `<details>` block.
 
 ### Opening RFCs
 
-An RFC (Request for Comments) describes the design of a large change to Mosaico: the problem, how the change works, its drawbacks and its open questions. RFCs live in the [`rfcs`](https://github.com/mosaico-labs/rfcs) repository, where anyone can comment on a design until the maintainers approve it.
+An RFC (Request for Comments) is a high-level design of a change to Mosaico: the problem it solves, how it works, its drawbacks and its open questions. RFCs live in the [`rfcs`](https://github.com/mosaico-labs/rfcs) repository, where anyone can comment on a design until it is approved.
 
-Write an RFC for:
+Write an RFC when the design:
 
-- a feature that substantially changes several parts of Mosaico, such as `mosaicod`, the SDK and the documentation
-- a deep change to a single component, which must be discussed first so that it doesn't break anything
+- spans several parts of Mosaico at once, such as the SDK, the protocol, `mosaicod`, the store and the database
+- changes a single component considerably, such as a new serialization format, a new store layout or a new database schema
+- is too long or too complex for a single Issue
+- needs several Issues just to explain the idea, even without describing the code
 
-The [RFC process](https://github.com/mosaico-labs/rfcs/blob/main/README.md) explains how to write an RFC and how the maintainers approve it.
+The [RFC process](https://github.com/mosaico-labs/rfcs/blob/main/README.md) explains how to write an RFC and how it is approved.
+
+Once an RFC is approved, anyone can implement it, not only its author:
+
+1. Open an Issue that links the RFC (see [RFC implementation](#describe-the-real-problem))
+2. If the RFC has an **Implementation Parts** section, add one sub-issue to the Issue for each part listed in it. If the RFC has no such section, sub-issues are optional. Add them only if smaller pieces would make the work easier
+3. Open one Pull Request for each sub-issue. If the Issue has no sub-issues, open a single Pull Request for the whole Issue. To open them, follow [Implementing a change](#implementing-a-change)
 
 > [!IMPORTANT]
 > Most changes don't need an RFC, and a bug never does: open an Issue instead.
