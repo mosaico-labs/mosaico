@@ -25,6 +25,7 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let resource = common::strings(&resource_logs.resource.as_ref().unwrap().attributes);
     assert_eq!(resource["service.name"], "mosaicod");
     assert_eq!(resource["service.version"], default::version());
+    assert_eq!(resource["mosaicod.edition"], common::EDITION);
     assert_eq!(resource["service.namespace"], installation_id.to_string());
     assert_eq!(
         resource["mosaicod.installation_id"],

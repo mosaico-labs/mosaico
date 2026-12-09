@@ -7,8 +7,8 @@
 //! [`UsageReporter`].
 //!
 //! Every event is one [log record], whose event name says its kind
-//! (`mosaicod.identity`, …). Every record carries the installation ID and the instance ID
-//! as attributes of its [resource].
+//! (`mosaicod.identity`, …). Every record carries the edition, the installation ID and the
+//! instance ID as attributes of its [resource].
 //!
 //! It is kept apart from the rest of mosaicod's logging and from any OpenTelemetry setup
 //! the customer runs:

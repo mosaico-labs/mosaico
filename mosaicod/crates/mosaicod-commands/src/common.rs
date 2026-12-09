@@ -113,6 +113,7 @@ pub fn init_usage_reporting(
         rt.handle(),
         usage::Config {
             endpoint: params.usage_reporting_endpoint.value.clone(),
+            edition: params.edition,
             installation_id,
             instance_id,
         },
