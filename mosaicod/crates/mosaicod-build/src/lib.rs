@@ -7,7 +7,7 @@ pub const BUILD_ARCH: &str = env!("MOSAICOD_BUILD_ARCH");
 
 pub const SEMVER: &str = env!("CARGO_PKG_VERSION");
 /// The version and commit of this build, e.g. `0.10.0-dev (904d7de5)`. See
-/// [`version::current`].
+/// [`version::describe`].
 pub const VERSION: &str = env!("MOSAICOD_VERSION");
 pub const BUILD_TIME: &str = env!("MOSAICOD_BUILD_TIME");
 

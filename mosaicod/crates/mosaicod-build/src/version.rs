@@ -6,13 +6,13 @@
 
 use std::{env, process::Command};
 
-/// Returns `version` followed by the commit being built, e.g. `0.10.0-dev (904d7de5)`. A release
-/// is a commit with the `v<version>` tag.
+/// Describes the build of `version` with [`format()`], e.g. `0.10.0-dev (904d7de5)`. The build is a
+/// release if the commit being built has the `v<version>` tag.
 ///
-/// `version` is that of the package whose build script calls this, which passes
-/// `env!("CARGO_PKG_VERSION")`: read here, it would be the version of this crate.
+/// A build script passes `env!("CARGO_PKG_VERSION")`, the version of its own package. This crate
+/// can't read it, since it would get its own version.
 #[must_use]
-pub fn current(version: &str) -> String {
+pub fn describe(version: &str) -> String {
     println!("cargo::rerun-if-env-changed=GIT_HASH");
     println!("cargo::rerun-if-env-changed=GIT_TAG");
 
