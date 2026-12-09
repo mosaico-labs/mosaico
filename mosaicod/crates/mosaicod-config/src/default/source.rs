@@ -13,14 +13,18 @@ pub struct DefaultConfig {
     edition: &'static str,
 }
 
-impl DefaultConfig {
-    /// `edition` names the build of the binary, e.g. `oss`, and is read as
-    /// [`Params::edition`].
-    pub fn new(edition: &'static str) -> Self {
+impl Default for DefaultConfig {
+    fn default() -> Self {
         Self {
             skip_db_config: false,
-            edition,
+            edition: "oss",
         }
+    }
+}
+
+impl DefaultConfig {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Doesn't require `MOSAICOD_DB_URL`.
@@ -28,8 +32,15 @@ impl DefaultConfig {
     pub fn testing() -> Self {
         Self {
             skip_db_config: true,
-            edition: "test",
+            ..Self::default()
         }
+    }
+
+    /// Sets the edition of the binary, read as [`Params::edition`]. Without this call it is
+    /// `oss`.
+    pub fn with_edition(mut self, edition: &'static str) -> Self {
+        self.edition = edition;
+        self
     }
 }
 

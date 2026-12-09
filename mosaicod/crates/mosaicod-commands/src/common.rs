@@ -146,7 +146,7 @@ fn build_config(
 
     if config.get::<default::Params>().is_none() {
         Err(core::Error::internal(Some(
-            "no config source builds mosaicod's parameters: add `DefaultConfig::new(edition)` \
+            "no config source builds mosaicod's parameters: add `DefaultConfig::new()` \
              to the `ConfigBuilder`"
                 .to_owned(),
         )))?;

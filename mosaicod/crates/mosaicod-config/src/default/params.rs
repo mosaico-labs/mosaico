@@ -55,8 +55,8 @@ pub const DEFAULT_USAGE_REPORTING_ENDPOINT: &str = if cfg!(debug_assertions) {
 #[derive(Debug)]
 pub struct Params {
     /// The build of mosaicod that is running, sent with usage reports. It isn't
-    /// configurable: each binary names its own in
-    /// [`DefaultConfig::new`](super::DefaultConfig::new).
+    /// configurable: a binary built on these crates sets its own with
+    /// [`DefaultConfig::with_edition`](super::DefaultConfig::with_edition).
     pub edition: &'static str,
 
     /// Maximum incoming message size (in bytes) accepted by the gRPC protocol.
