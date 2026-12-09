@@ -11,6 +11,7 @@ pub const SEMVER: &str = env!("CARGO_PKG_VERSION");
 pub const VERSION: &str = env!("MOSAICOD_VERSION");
 pub const BUILD_TIME: &str = env!("MOSAICOD_BUILD_TIME");
 
+#[must_use]
 pub fn version_description() -> &'static str {
     concat!(
         "version ",

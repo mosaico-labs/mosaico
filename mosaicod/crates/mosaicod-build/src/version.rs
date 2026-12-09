@@ -8,6 +8,11 @@ use std::{env, process::Command};
 
 /// Returns the version of the package whose build script calls it, followed by its commit, e.g.
 /// `0.10.0-dev (904d7de5)`. A release is a commit with the `v<version>` tag.
+///
+/// # Panics
+///
+/// Outside a build script, where cargo doesn't set `CARGO_PKG_VERSION`.
+#[must_use]
 pub fn current() -> String {
     println!("cargo::rerun-if-env-changed=GIT_HASH");
     println!("cargo::rerun-if-env-changed=GIT_TAG");
@@ -24,6 +29,7 @@ pub fn current() -> String {
 /// Formats a version followed by its commit. Builds that aren't a release (e.g. the nightly or
 /// a local build of main) get `-dev`, so they can't be mistaken for the release with the same
 /// version.
+#[must_use]
 pub fn format(version: &str, is_release: bool, commit: &str) -> String {
     let commit = commit.get(..8).unwrap_or("undefined");
     let suffix = if is_release { "" } else { "-dev" };
