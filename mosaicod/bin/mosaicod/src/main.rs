@@ -11,7 +11,7 @@ use cli::Cli;
 use mosaicod_config::{ConfigBuilder, default::DefaultConfig};
 
 fn main() -> ExitCode {
-    let config = ConfigBuilder::new().add_conf(DefaultConfig::new());
+    let config = ConfigBuilder::new().add_conf(DefaultConfig::new("oss"));
 
     mosaicod_commands::start(config, Cli::parse())
 }

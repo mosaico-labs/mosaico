@@ -93,7 +93,7 @@ impl Env {
 ///
 /// ```ignore
 /// let config = ConfigBuilder::new()
-///     .add_conf(DefaultConfig::new())
+///     .add_conf(DefaultConfig::new("oss"))
 ///     .build(config_path)?;
 ///
 /// set_config(config)?;
@@ -579,12 +579,12 @@ mod tests {
 
     #[test]
     fn unknown_section_is_reported_before_missing_values() {
-        // `DefaultConfig::new()` requires `MOSAICOD_DB_URL`, which is missing here: the
+        // `DefaultConfig::new` requires `MOSAICOD_DB_URL`, which is missing here: the
         // unknown section must still be the error reported, as it's found first.
         let kind = error_kind(build(
             "mosaicod_test_builder_unknown_first.toml",
             "[extra]\nlevel = 3\n",
-            ConfigBuilder::new().add_conf(DefaultConfig::new()),
+            ConfigBuilder::new().add_conf(DefaultConfig::new("oss")),
         ));
 
         assert!(

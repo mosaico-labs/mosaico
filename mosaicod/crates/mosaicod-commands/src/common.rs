@@ -113,6 +113,7 @@ pub fn init_usage_reporting(
         rt.handle(),
         usage::Config {
             endpoint: params.usage_reporting_endpoint.value.clone(),
+            edition: params.edition,
             installation_id,
             instance_id,
         },
@@ -145,7 +146,7 @@ fn build_config(
 
     if config.get::<default::Params>().is_none() {
         Err(core::Error::internal(Some(
-            "no config source builds mosaicod's parameters: add `DefaultConfig::new()` \
+            "no config source builds mosaicod's parameters: add `DefaultConfig::new(edition)` \
              to the `ConfigBuilder`"
                 .to_owned(),
         )))?;

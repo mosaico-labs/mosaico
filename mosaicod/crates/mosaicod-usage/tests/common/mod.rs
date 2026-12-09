@@ -11,6 +11,9 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue, any_value};
 use prost::Message;
 
+/// The edition of every reporter these tests build.
+pub(crate) const EDITION: &str = "test";
+
 /// Hands a new reporter to `emit`, which drops it, and returns the body of the one request
 /// the endpoint got. The request must also meet `when`, or the endpoint answers `404` and
 /// the test fails.
@@ -37,6 +40,7 @@ pub(crate) fn report(
         rt.handle(),
         Config {
             endpoint: endpoint.url("/v1/logs").parse().unwrap(),
+            edition: EDITION,
             installation_id,
             instance_id,
         },
