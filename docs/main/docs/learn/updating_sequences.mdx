@@ -165,7 +165,7 @@ The new Topic is queryable and readable through every mechanism covered elsewher
 
 ## Undoing an Update
 
-If an update turns out to be wrong — a bad estimation run, the wrong Topic name — you don't have to delete the entire Sequence to fix it. A finalized Session cannot be removed as a whole: delete the Topics it created, one by one, with `MosaicoClient.topic_delete()`. `seq_handler.sessions` lists the Topics of each Session:
+If an update turns out to be wrong (a bad estimation run, the wrong Topic name, ...) you don't have to delete the entire Sequence to fix it. A finalized Session cannot be removed as a whole: delete the Topics it created, one by one, with `MosaicoClient.topic_delete()`. `seq_handler.sessions` lists the Topics of each Session:
 
 ```python title="Roll back just this update"
     seq_handler.reload()
