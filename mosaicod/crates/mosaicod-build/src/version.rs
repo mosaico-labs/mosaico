@@ -6,24 +6,22 @@
 
 use std::{env, process::Command};
 
-/// Returns the version of the package whose build script calls it, followed by its commit, e.g.
-/// `0.10.0-dev (904d7de5)`. A release is a commit with the `v<version>` tag.
+/// Returns `version` followed by the commit being built, e.g. `0.10.0-dev (904d7de5)`. A release
+/// is a commit with the `v<version>` tag.
 ///
-/// # Panics
-///
-/// Outside a build script, where cargo doesn't set `CARGO_PKG_VERSION`.
+/// `version` is that of the package whose build script calls this, which passes
+/// `env!("CARGO_PKG_VERSION")`: read here, it would be the version of this crate.
 #[must_use]
-pub fn current() -> String {
+pub fn current(version: &str) -> String {
     println!("cargo::rerun-if-env-changed=GIT_HASH");
     println!("cargo::rerun-if-env-changed=GIT_TAG");
 
-    let version = env::var("CARGO_PKG_VERSION").unwrap();
     let commit = env_or_git("GIT_HASH", &["rev-parse", "HEAD"]).unwrap_or_default();
     let release_tag = format!("v{version}");
     let tags = env_or_git("GIT_TAG", &["tag", "--points-at", "HEAD"]).unwrap_or_default();
     let is_release = tags.lines().any(|tag| tag.trim() == release_tag);
 
-    format(&version, is_release, &commit)
+    format(version, is_release, &commit)
 }
 
 /// Formats a version followed by its commit. Builds that aren't a release (e.g. the nightly or

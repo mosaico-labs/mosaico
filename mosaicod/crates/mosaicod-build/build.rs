@@ -23,5 +23,6 @@ fn main() {
     let build_time = Utc::now().to_rfc2822();
     println!("cargo:rustc-env=MOSAICOD_BUILD_TIME={build_time}");
 
-    println!("cargo:rustc-env=MOSAICOD_VERSION={}", version::current());
+    let version = version::current(env!("CARGO_PKG_VERSION"));
+    println!("cargo:rustc-env=MOSAICOD_VERSION={version}");
 }
