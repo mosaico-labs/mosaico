@@ -11,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -53,6 +54,14 @@ _BYTES_PER_MB = 1024**2
 
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
+
+_VIDEO_CODEC_OPTIONS = {
+    "g": "2",
+    "crf": "30",
+    "preset": "12",
+    "svtav1-params": "fast-decode=0",
+}
+"""The options of the `libsvtav1` encoder, LeRobot's defaults."""
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -204,6 +213,33 @@ def _tmp_path(data_path: Path) -> Path:
     return data_path.with_name(data_path.name + _TMP_SUFFIX)
 
 
+class VideoEncoder:
+    """
+    Encodes decoded images (`CompressedImage.to_image()`) into a video stream at a certain FPS rate.
+    The frame size is taken from the first image.
+    """
+
+    def __init__(
+        self, container, fps=30, codec="libsvtav1", pix_fmt="yuv420p", options=None
+    ):
+        self.stream = container.add_stream(
+            codec, rate=fps, options=options or _VIDEO_CODEC_OPTIONS
+        )
+        self.stream.pix_fmt = pix_fmt
+
+    def encode(self, image):
+        rgb = image.convert("RGB")
+        frame = av.VideoFrame.from_image(rgb)
+
+        if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
+            self.stream.width, self.stream.height = image.width, image.height
+
+        return self.stream.encode(frame)
+
+    def flush(self):
+        return self.stream.encode()
+
+
 class LeRobotWriter:
     """
     Writes the data of the episodes of an exported LeRobot dataset to its data parquet files.
@@ -271,6 +307,8 @@ class LeRobotWriter:
         """The `chunk_index` and `file_index` of the current data file."""
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
+        self._video_writers: Dict[str, av.container.OutputContainer] = {}
+        """The writer of the current video file of each camera, by feature key, once open."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
 
