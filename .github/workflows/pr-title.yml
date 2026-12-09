@@ -62,6 +62,22 @@ jobs:
             test
           requireScope: true
 
+      - name: Use the deps scope alone
+        if: ${{ contains(steps.lint.outputs.scope, 'deps') && steps.lint.outputs.scope != 'deps' }}
+        env:
+          SCOPE: ${{ steps.lint.outputs.scope }}
+        run: |
+          echo "::error::The scope \"$SCOPE\" combines \`deps\` with other scopes. A dependency update uses \`deps\` alone, e.g. \`chore(deps): bump tokio\`."
+          exit 1
+
+      - name: Use the deps scope with chore or ci
+        if: ${{ steps.lint.outputs.scope == 'deps' && !contains(fromJSON('["chore", "ci"]'), steps.lint.outputs.type) }}
+        env:
+          TYPE: ${{ steps.lint.outputs.type }}
+        run: |
+          echo "::error::The type \"$TYPE\" can't be used with \`deps\`. A dependency update uses \`chore(deps)\`, or \`ci(deps)\` for the GitHub Actions."
+          exit 1
+
   update-labels:
     name: "Update labels"
     # Runs only once `validate-title` succeeds, so it is skipped for invalid
