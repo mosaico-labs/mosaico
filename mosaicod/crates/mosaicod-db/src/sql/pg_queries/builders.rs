@@ -344,21 +344,29 @@ impl query::CompileClause for FilterChunksByTopicMapper {
     {
         let clause = match op {
             query::Op::In(items) => {
+                // Each item is expected to be an integer
+                // holding the primary key of a topic (`topic_t.topic_id`).
                 if items.is_empty() {
                     return Ok(query::CompiledClause::empty());
                 }
 
-                // Generate placeholders and collect values
-                let values: Vec<query::Value> = items.into_iter().map(Into::into).collect();
-                let placeholders: Vec<String> =
-                    values.iter().map(|_| self.consume_placeholder()).collect();
+                // Collect topic_id
+                let values: Vec<query::Integer> = items
+                    .into_iter()
+                    .map(|v| match v.into() {
+                        query::Value::Integer(id) => Ok(id),
+                        _ => Err(query::Error::unsupported_op(
+                            "Topic filter expects integer topic ids".into(),
+                        )),
+                    })
+                    .collect::<Result<_, _>>()?;
 
                 let clause = format!(
-                    "SELECT chunk_id FROM chunk_t WHERE chunk_t.topic_id IN ({})",
-                    placeholders.join(", ")
+                    "SELECT chunk_id FROM chunk_t WHERE chunk_t.topic_id = ANY({})",
+                    self.consume_placeholder()
                 );
 
-                query::CompiledClause::new(clause, values)
+                query::CompiledClause::new(clause, vec![query::Value::IntegerArray(values)])
             }
             _ => {
                 return Err(query::Error::unsupported_op(
