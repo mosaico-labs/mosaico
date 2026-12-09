@@ -12,7 +12,7 @@ from mosaicolabs.bridges.base_injector import InjectionStatus
 from mosaicolabs.bridges.lerobot import LeRobotInjectionConfig, LeRobotInjector
 from mosaicolabs.bridges.lerobot.mosaico_loader import MosaicoToLeRobotLoader
 from testing.integration.config import UPLOADED_SEQUENCE_NAME
-from testing.unit.bridges.lerobot.config import EPISODE_LENGTHS, VIDEO_COLUMN_NAME
+from testing.unit.bridges.lerobot.config import EPISODE_LENGTHS
 
 SEQUENCE_PREFIX = "lerobot_export"
 
@@ -90,7 +90,6 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
             sum(lengths),
         )
         assert loader.info.splits == {"train": "0:2"}
-        assert VIDEO_COLUMN_NAME not in [f.key for f in loader.info.features]
         assert sorted(loader.topics) == sorted([*TOPIC_NAMES, VIDEO_TOPIC_NAME])
 
 

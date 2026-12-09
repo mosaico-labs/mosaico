@@ -88,8 +88,7 @@ def _unpack_sequence(
 def _check_topics(sequence: SequenceHandler, info: LeRobotInfo) -> None:
     """
     Checks that a sequence has the topics the data of its episode is rebuilt from (see
-    `LeRobotWriter`): the timeseries topic, and a topic per image feature. The video features
-    are not exported yet.
+    `LeRobotWriter`): the timeseries topic, and a topic per image feature or video feature.
 
     Args:
         sequence (SequenceHandler): The sequence of the episode.
@@ -99,7 +98,9 @@ def _check_topics(sequence: SequenceHandler, info: LeRobotInfo) -> None:
         ValueError: If a topic is missing from the sequence.
     """
     required = {_TIMESERIES_MSCO_TOPIC_NAME} | {
-        _dotted_name_to_topic_name(f.key) for f in info.features if f.is_image()
+        _dotted_name_to_topic_name(f.key)
+        for f in info.features
+        if f.is_image() or f.is_video()
     }
     missing = sorted(required - set(sequence.topics))
     if missing:
