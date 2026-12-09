@@ -50,6 +50,7 @@ You can push data into Mosaico through two primary pathways, both designed to en
 * [ROS Bridge](SDK/bridges/ros.md): ROS 1 bags (`.bag`) and ROS 2 bags (`.mcap`, `.db3`).
 * [MCAP Bridge](SDK/bridges/mcap.md): self-describing MCAP files whose schemas are encoded with `protobuf`.
 * [LeRobot Bridge](SDK/bridges/lerobot.md): LeRobot v3.0 datasets.
+* [ULog Bridge](SDK/bridges/ulog.md): PX4 ULog files (`.ulg`).
 
 
 <figure markdown="span">

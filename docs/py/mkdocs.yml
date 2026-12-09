@@ -64,6 +64,7 @@ nav:
         - SDK/bridges/mcap.md
         - SDK/bridges/ml.md
         - SDK/bridges/ros.md
+        - SDK/bridges/ulog.md
     - SDK/watchdog.md
     - SDK/hook.md
   - API Reference:
@@ -113,6 +114,11 @@ nav:
                 - SDK/API_reference/bridges/mcap/adapters/unmodeled.md
         - LeRobot-Bridge:
             - SDK/API_reference/bridges/lerobot/lerobot.md
+        - ULog-Bridge:
+            - SDK/API_reference/bridges/ulog/ulog.md
+            - Adapters:
+                - SDK/API_reference/bridges/ulog/adapters/base.md
+                - SDK/API_reference/bridges/ulog/adapters/unmodeled.md
     - SDK/API_reference/watchdog.md
     - SDK/API_reference/hook.md
 extra_css:

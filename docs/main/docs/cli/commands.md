@@ -1,7 +1,7 @@
 ---
 title: Commands
 sidebar_position: 1
-description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS/MCAP/LeRobot injection and ROS/MCAP extraction, and the SDK examples, with the handler format used to pipe results between them."
+description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS, MCAP, LeRobot, and PX4 ULog injection and extraction, and the SDK examples, with the handler format used to pipe results between them."
 ---
 
 The `mosaico` command line tool gives you terminal access to the platform catalog: listing and inspecting sequences and topics, and streaming raw message data, without writing any Python.
@@ -178,7 +178,7 @@ mosaico topic mcat "my_sequence/imu,1700000000000000000,1700003600000000000" | j
 
 ## `mosaico inject`
 
-Injects a ROS bag, an MCAP file or a LeRobot dataset. A ROS bag or an MCAP file becomes one new sequence. A LeRobot dataset becomes one new sequence per episode. The server is reached through the active connection profile, except with `--dry-run`, which never connects.
+Injects a ROS bag, an MCAP file, a LeRobot dataset, or a PX4 ULog file. A ROS bag, an MCAP file, or a ULog file becomes one new sequence. A LeRobot dataset becomes one new sequence per episode. The server is reached through the active connection profile, except with `--dry-run`, which never connects.
 
 ### `ros`
 
@@ -268,9 +268,36 @@ mosaico inject lerobot \
   ./datasets/pusht
 ```
 
+### `ulog`
+
+Injects a PX4 ULog file with a lowercase `.ulg` extension into one new sequence.
+
+```bash
+mosaico inject ulog --name SEQUENCE_NAME [OPTIONS] ULOG_PATH
+```
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `-n`, `--name <NAME>` | required | Name of the target sequence. |
+| `-t`, `--topics <PATTERN>` | all topics | Topic filter, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
+| `--metadata <JSON\|FILE>` | | Sequence metadata, as a JSON object or the path to a JSON file. |
+| `--topic-metadata <JSON\|FILE>` | | Mapping of exact topic name to metadata, as a JSON object or the path to a JSON file. |
+| `--dry-run` | | Report which topics would be ingested or rejected. No connection profile is required. |
+| `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
+
+Each pair of a ULog format and instance ID becomes a topic such as `/sensor_accel/0`. Timestamps are stored in nanoseconds since the vehicle booted. See the [ULog Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/ulog/) page for the full mapping and UTC offset.
+
+The command exits with `0` on completion or after a dry run, `1` on a fatal error, and `130` when interrupted.
+
+#### Examples
+
+```bash
+mosaico inject ulog --name flight_01 --topics '/sensor_accel/*' --dry-run ./flight_01.ulg
+```
+
 ## `mosaico extract`
 
-Extracts a sequence as a ROS bag or an MCAP file, or a set of sequences as a LeRobot dataset. The server is reached through the active connection profile.
+Extracts one sequence as a ROS bag, an MCAP file, or a PX4 ULog file. It can also export a set of sequences as a LeRobot dataset. The server is reached through the active connection profile.
 
 ### `ros`
 
@@ -346,6 +373,37 @@ mosaico extract lerobot \
   --saving-path ./exports \
   --name pusht \
   pusht_episode_000000 pusht_episode_000001
+```
+
+### `ulog`
+
+Extracts a sequence ingested with [`inject ulog`](#ulog) and writes it as a PX4 ULog file at `<ULOG_PATH>/<SEQUENCE_NAME>/<SEQUENCE_NAME>.ulg`.
+
+```bash
+mosaico extract ulog [OPTIONS] SEQUENCE_NAME
+```
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `--ulog-path <PATH>` | `.` | Directory where to save the ULog file. |
+| `-t`, `--topics <PATTERN>` | all topics | Topic filter, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
+| `--start-timestamp-ns <TIMESTAMP>` | | Inclusive lower bound in nanoseconds since the vehicle booted. |
+| `--end-timestamp-ns <TIMESTAMP>` | | Exclusive upper bound in nanoseconds since the vehicle booted. |
+| `--overwrite` | | Delete the existing sequence output directory before writing the new file. |
+| `--dry-run` | | Connect to the server and report which topics would be extracted or rejected, without changing the output path. |
+| `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
+
+Topics without valid `_ulog_` metadata are rejected. The output file is written under a temporary name and renamed on completion. See the [ULog Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/ulog/) page for details.
+
+The command exits with `0` on completion or after a dry run and `1` on errors such as a missing sequence or an existing output directory without `--overwrite`.
+
+#### Examples
+
+```bash
+mosaico extract ulog \
+  --ulog-path ./exports \
+  --start-timestamp-ns 1000000000 --end-timestamp-ns 3000000000 \
+  flight_01
 ```
 
 :::note
