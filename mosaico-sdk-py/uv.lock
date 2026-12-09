@@ -357,15 +357,15 @@ wheels = [
 
 [[package]]
 name = "mcap"
-version = "1.6.0"
+version = "1.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lz4" },
     { name = "zstandard" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ca/6a/5039c5204c30478a27c9bd28ef2b5d1e947cae35b2636fae786ff777c1c6/mcap-1.6.0.tar.gz", hash = "sha256:d9aa1d9706ada964740536c7598b735a5aab677493d52c2be59fbd7467ec5664", size = 25657, upload-time = "2026-10-19T17:48:51.008Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/2a/6460d5ef74579cbd65b4b7caa767d41b93eb28b40617ccd5bb652cc35d96/mcap-1.7.0.tar.gz", hash = "sha256:330bb88af45f0f82e0af35806fe6a9f07dc32bad1a891f08ad6fa20bd7109a95", size = 37036, upload-time = "2026-12-02T19:40:28.421Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/15/fa7ff687a128ec51084a48fb1e039b247a9add47b974c125278d97f370be/mcap-1.6.0-py3-none-any.whl", hash = "sha256:7cd37fba2cf51d033f2139ca837d2ed3024dcec3cd9f8ecdf3d4d15930df6e17", size = 21955, upload-time = "2026-10-19T17:48:49.61Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/e9/964210a03ee2b43cae1cac77e4ec5158b89c151876b660dabaa160864bcd/mcap-1.7.0-py3-none-any.whl", hash = "sha256:472c93a96511a24342b1b6c70fe3021a555de27c1d91ecfd3c6a2e2fb9ba37b3", size = 26669, upload-time = "2026-12-02T19:40:27.192Z" },
 ]
 
 [[package]]
