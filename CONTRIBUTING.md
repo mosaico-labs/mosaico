@@ -22,6 +22,10 @@ If you have a question rather than a change to propose, open a Discussion (see [
 
 ### Opening Issues
 
+[Open an Issue](https://github.com/mosaico-labs/mosaico/issues/new/choose) with one of the three forms: **Bug report**, **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). The form sets the Issue type, adds the `triage` label and asks for the fields described in [Describe the real problem](#describe-the-real-problem).
+
+Always use one of the forms. Blank Issues are meant for maintainers. If you still need to open one, start it by explaining why none of the forms fits your case, otherwise we will close it.
+
 #### Search before opening an Issue
 
 - Check that there isn't already an Issue (open or closed) or a Discussion on the same topic, even if it covers it more broadly or only in part
@@ -47,35 +51,54 @@ Examples:
 - ❌ `Upload broken`
 - ❌ `Fix the bug in the SDK`
 
+#### Choose the kind of Issue
+
+Every Issue is a bug, a feature or a task, the default [Issue types](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/managing-issue-types) of GitHub. To choose, first ask whether something in Mosaico doesn't work. If so, the Issue is a bug. If not, ask whether users of `mosaicod`, the SDK or the CLI will notice the change. If they will, the Issue is a feature, otherwise it's a task.
+
+- **Bug:** something in Mosaico doesn't work, such as an error, a crash, a wrong result or a feature that stopped working
+- **Feature:** a new feature or an improvement that users can notice and use
+- **Task:** the work doesn't change the behaviour for users, such as CI, docs, refactoring, tests, dependencies and chores
+
+Some cases that are easy to confuse:
+
+- Mosaico does something different from what the docs say. If the docs are right and Mosaico is wrong, open a bug. If Mosaico is right and the docs are wrong, open a task to fix the docs
+- Mosaico works as designed, but you think it should work differently. Open a feature, not a bug, even if the current behaviour looks wrong to you
+- Mosaico uses a dependency that needs an update. If the current version breaks something in Mosaico, open a bug. Otherwise, open a task
+
 #### Describe the real problem
 
-The body explains the actual problem and what the Issue is going to solve. Pick the parts that fit the Issue type, skip the rest. An RFC implementation Issue is the exception: it must contain all of its parts.
+The body explains the actual problem and what the Issue is going to solve. Every form guides you through it in two steps:
+
+1. In **Components**, choose the parts of Mosaico the Issue involves, such as `mosaicod`, the SDK or the CLI
+2. Fill in the other fields of the form. See below for the fields of each form
+
+Some fields are required, so you can't create the Issue until you fill them in. The others are optional: leave them empty when they don't fit your Issue, such as **Logs** when there is no error message.
 
 **Bug**
 
 - **What happens:** a short description of the bug
 - **How to reproduce:** steps and/or a minimal code sample (a failing test is even better)
-- **What you expected:** the behaviour you expected instead
+- **What you expected:** what Mosaico should have done instead, such as the result or the output you expected
+- **Logs:** the logs and the errors, pasted as text (optional)
 - **Environment:** Mosaico version (shared by `mosaicod` and the SDK), Python version, OS and anything else that matters (only if relevant)
 - **Possible fix:** where you think the problem is, or how it could be solved (optional)
 
 **Feature**
 
-New functionality, or a change to how existing functionality behaves, that users of `mosaicod`, the SDK or the CLI can notice and use.
-
-- **Problem or use case:** what problem the feature solves, or how it will be used
-- **Proposal:** what you want to happen
+- **Use case:** how you would use the feature, and why you need it
+- **Proposal:** what the feature should do (an example, such as a code sample or a command, helps)
 - **Alternatives:** other solutions you have considered (optional)
 
 **Task**
 
-Work that doesn't change the behaviour for users: CI, docs, refactoring, tests, dependencies, chores.
-
-- **What and why:** what needs to be done and why it's needed
+- **What needs to be done:** the work to do, and the result you expect once it's done
+- **Why:** why the work is needed, and what happens if it isn't done
 
 **RFC implementation**
 
-An Issue that implements an approved RFC starts with a link to the RFC, for example:
+Open the Issue of an approved RFC, and each of its sub-issues, with the form that fits its content, usually **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). Write what follows in **Proposal** for a feature, or in **What needs to be done** for a task.
+
+That field starts with a link to the RFC, for example:
 
 ```markdown
 Designed in [RFC 0003](https://github.com/mosaico-labs/rfcs/blob/main/text/0003-my-feature.md).
@@ -90,6 +113,22 @@ Then describe the work to do. If the Issue has sub-issues, each sub-issue descri
 > [!TIP]
 > Paste logs and errors as text in a code block, not as screenshots: text can be searched and copied.
 > Long logs or PoCs go in a collapsible `<details>` block.
+
+#### How Issues are triaged
+
+When you open an Issue with a form, the form adds the `triage` label to it. This label tells maintainers that nobody has reviewed the Issue yet. A maintainer then analyzes it:
+
+1. Checks that it isn't a duplicate, that it describes the problem well enough to work on it and that its Issue type (Bug, Feature or Task) is right
+2. Starting from what the reporter chose in the form, checks which parts of Mosaico are involved, such as `mosaicod` or the SDK, and adds a label for each of them
+3. Sets its [Priority field](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-and-managing-issue-fields) to Urgent, High, Medium or Low
+4. Removes the `triage` label
+
+During these steps, the maintainer may also:
+
+- Leave a comment on the Issue to ask you for more details, if something is missing or unclear
+- Close the Issue if it's a duplicate, or if it's a question that belongs in a [Discussion](#opening-discussions)
+
+Only maintainers set the priority of an Issue, so please don't ask them to raise or change it.
 
 ### Opening RFCs
 

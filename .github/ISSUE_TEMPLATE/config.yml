@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question
+    url: https://github.com/mosaico-labs/mosaico/discussions
+    about: Ask how to use Mosaico in a Discussion.
+  - name: Security vulnerability
+    url: https://github.com/mosaico-labs/mosaico/security/advisories/new
+    about: Report security vulnerabilities privately, never in a public Issue.
+  - name: RFC
+    url: https://github.com/mosaico-labs/rfcs
+    about: Propose the design of a large change to Mosaico.

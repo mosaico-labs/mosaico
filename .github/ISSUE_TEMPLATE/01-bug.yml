@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in Mosaico doesn't work.
+type: Bug
+labels: [triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when something in Mosaico doesn't work: an error, a crash, a wrong result or a feature that stopped working.
+
+        - If you want a new feature or an improvement, use the **Feature request** form
+        - If the work doesn't change the behaviour for users, such as a refactoring, a CI change or a docs fix, use the **Task** form
+
+        Before opening an Issue, check that there isn't already one on the same topic. Give it a title that describes the problem, not the solution. See [Opening Issues](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#opening-issues) for more details.
+
+        The Issue gets the `triage` label until a maintainer reviews it.
+  - type: dropdown
+    id: components
+    attributes:
+      label: Components
+      description: The parts of Mosaico where the bug happens.
+      multiple: true
+      options:
+        - mosaicod
+        - Python SDK
+        - CLI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happens
+    attributes:
+      label: What happens
+      description: A short description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: how-to-reproduce
+    attributes:
+      label: How to reproduce
+      description: Steps and/or a minimal code sample. A failing test is even better.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What Mosaico should have done instead, such as the result or the output you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Logs and errors, pasted as text. They are formatted as code automatically.
+      render: text
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: The Mosaico version, the Python version, the OS, how you run mosaicod (binary, Docker image) and anything else that matters.
+  - type: textarea
+    id: possible-fix
+    attributes:
+      label: Possible fix
+      description: Where you think the problem is, or how it could be solved.
