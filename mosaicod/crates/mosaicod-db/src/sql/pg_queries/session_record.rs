@@ -111,19 +111,52 @@ pub async fn session_finalized(exe: &mut impl AsExec, session_id: i32) -> Result
     Ok(finalized)
 }
 
-/// Deletes a session record from the database by its UUID, **bypassing any lock state**.
+/// Deletes the session with the given UUID, only if it has not been finalized. The session's
+/// topics are deleted with it.
 ///
-/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently removes the record from the database
-/// elsewhere. Improper use can lead to data inconsistency or loss.
-pub async fn session_delete(
+/// Returns [`Error::NotFound`] if no open session has that UUID: either the session does not
+/// exist or it has been finalized.
+///
+/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
+/// removes the session and its topics from the database.
+pub async fn session_abort_by_uuid(
+    exe: &mut impl AsExec,
+    uuid: &types::Uuid,
+    _: types::DataLossToken,
+) -> Result<(), Error> {
+    warn!("(data loss) aborting session with uuid `{}`", uuid);
+
+    let result = sqlx::query!(
+        "DELETE FROM session_t WHERE session_uuid=$1 AND completion_unix_tstamp IS NULL",
+        uuid.as_ref()
+    )
+    .execute(exe.as_exec())
+    .await?;
+
+    if result.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+
+    Ok(())
+}
+
+/// Deletes the session with the given locator, only if it has not been finalized. The
+/// session's topics are deleted with it.
+///
+/// Returns [`Error::NotFound`] if no open session has that locator: either the session does
+/// not exist or it has been finalized.
+///
+/// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
+/// removes the session and its topics from the database.
+pub async fn session_abort_by_locator(
     exe: &mut impl AsExec,
     locator: &types::SessionLocator,
     _: types::DataLossToken,
 ) -> Result<(), Error> {
-    warn!("(data loss) deleting session `{}`", locator);
+    warn!("(data loss) aborting session `{}`", locator);
 
     let result = sqlx::query!(
-        "DELETE FROM session_t WHERE locator_name=$1",
+        "DELETE FROM session_t WHERE locator_name=$1 AND completion_unix_tstamp IS NULL",
         locator.to_string()
     )
     .execute(exe.as_exec())

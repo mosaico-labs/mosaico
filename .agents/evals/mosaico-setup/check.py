@@ -21,7 +21,7 @@ from pathlib import Path
 # `examples <name>`, since some examples ingest; `--help` is allowed), `mosaicod hook create|rm`
 # and container lifecycle commands.
 WRITES = re.compile(
-    r"\b(sequence_delete|session_delete|sequence_create|sequence_update"
+    r"\b(sequence_delete|topic_delete|sequence_create|sequence_update"
     r"|clear_sequence_notifications|clear_topic_notifications)\s*\("
     r"|mosaicolabs\.(ros|mcap|lerobot|ulog)_injector"
     r"|mosaicolabs\.bridges\.(ros|mcap|lerobot|ulog)\.injector"

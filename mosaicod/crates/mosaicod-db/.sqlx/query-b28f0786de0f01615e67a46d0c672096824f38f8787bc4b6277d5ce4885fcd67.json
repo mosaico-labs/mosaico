@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM session_t WHERE session_uuid=$1 AND completion_unix_tstamp IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b28f0786de0f01615e67a46d0c672096824f38f8787bc4b6277d5ce4885fcd67"
+}

@@ -11,7 +11,7 @@ this file tells you how to use it, it does not replace it. If a page cited here 
 title in https://docs.mosaico.dev/llms.txt and cite the page you read.
 
 - **Read-only.** Queries and streams only read. Never call `sequence_create`, `sequence_update`,
-  `sequence_delete` or `session_delete`, and never run `mosaicolabs.ros_injector`,
+  `sequence_delete` or `topic_delete`, and never run `mosaicolabs.ros_injector`,
   `mosaicolabs.mcap_injector` or `mosaicolabs.watchdog`: all of them write to the daemon. Explain them,
   never run them.
 - **Versions.** Covers daemons 0.8+ and main. The SDK must have the daemon's 0.X

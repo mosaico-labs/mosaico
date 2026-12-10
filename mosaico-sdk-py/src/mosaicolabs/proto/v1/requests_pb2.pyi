@@ -38,6 +38,14 @@ class SequenceCreate(_message.Message):
     user_metadata: bytes
     def __init__(self, locator: _Optional[str] = ..., user_metadata: _Optional[bytes] = ...) -> None: ...
 
+class SessionAbort(_message.Message):
+    __slots__ = ["session_locator", "session_uuid"]
+    SESSION_LOCATOR_FIELD_NUMBER: _ClassVar[int]
+    SESSION_UUID_FIELD_NUMBER: _ClassVar[int]
+    session_locator: str
+    session_uuid: str
+    def __init__(self, session_uuid: _Optional[str] = ..., session_locator: _Optional[str] = ...) -> None: ...
+
 class SessionUuid(_message.Message):
     __slots__ = ["session_uuid"]
     SESSION_UUID_FIELD_NUMBER: _ClassVar[int]

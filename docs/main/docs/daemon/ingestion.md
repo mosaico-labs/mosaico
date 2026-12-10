@@ -105,7 +105,7 @@ session_finalize(ss_uuid)
 ```
 
 During finalization, all resources are consolidated and archived. 
-Alternatively, you can call [`session_delete(ss_uuid)`](actions.md#session-management) to discard the upload. Or call [`sequence_delete(sq_uuid)`](actions.md#sequence-management) to discard the entire sequence if you want to start over.
+Alternatively, before finalizing, you can call [`session_abort(ss_uuid)`](actions.md#session-management) to discard the upload. Or call [`sequence_delete(sq_uuid)`](actions.md#sequence-management) to discard the entire sequence if you want to start over.
 
 :::note
     UUIDs are employed throughout the protocol to prevent contentious uploads. For instance, if two users attempt to create a resource with the same name simultaneously, the system ensures only one successfully receives a UUID. This identifier acts as a *token of authority*, ensuring that subsequent `do_put` or `finalize` operations are performed only by the user who initiated the resource.
@@ -158,8 +158,8 @@ do_put(t1_uuid, data_stream)
 t2_uuid = topic_create(ss_uuid, "my_sequence/topic/2", metadata)
 do_put(t2_uuid, data_stream)
 
-# Delete the session to discard all uploaded topics data
-session_delete(ss_uuid)
+# Abort the session (before finalizing it) to discard all uploaded topics data
+session_abort(ss_uuid)
 
 # You can delete the dangling sequence since there are no data associated
 # or avoid deletion and start a new session to upload new data with a `session_create`
@@ -167,7 +167,7 @@ sequence_delete()
 ```
 
 :::warning 
-    If **API key management** is enabled, the `sequence_delete` and `session_delete` actions require a key with at least `delete` privileges.
+    If **API key management** is enabled, the `sequence_delete` and `session_abort` actions require a key with at least `delete` privileges.
 :::
 
 ## Chunking & Indexing Strategy

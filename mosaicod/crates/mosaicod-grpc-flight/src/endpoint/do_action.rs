@@ -76,8 +76,10 @@ pub async fn do_action(
                 .await?
                 .into_stream()
         }
-        ActionRequest::SessionDelete(data) => {
-            session::delete(ctx, data.locator).await?.into_stream()
+        ActionRequest::SessionAbort(data) => {
+            session::abort(ctx, requests::session_abort_target(data)?)
+                .await?
+                .into_stream()
         }
 
         // Topic
@@ -145,7 +147,7 @@ fn has_permissions(action: &ActionRequest, perm: &Permissions) -> bool {
         ActionRequest::SequenceNotificationPurge(_) => perm.can_delete(),
         ActionRequest::TopicDelete(_) => perm.can_delete(),
         ActionRequest::TopicNotificationPurge(_) => perm.can_delete(),
-        ActionRequest::SessionDelete(_) => perm.can_delete(),
+        ActionRequest::SessionAbort(_) => perm.can_delete(),
 
         ActionRequest::Query(_) => perm.can_read(),
         ActionRequest::SequenceNotificationList(_) => perm.can_read(),

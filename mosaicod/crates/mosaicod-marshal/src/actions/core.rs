@@ -82,8 +82,9 @@ pub enum ActionRequest {
     /// Finalizes the upload session.
     SessionFinalize(requests::SessionUuid),
 
-    /// Deletes the selected session.
-    SessionDelete(requests::ResourceLocator),
+    /// Aborts an open session, given its UUID or its locator, deleting it together with all
+    /// its topics.
+    SessionAbort(requests::SessionAbort),
 
     /// Perform a query in the system.
     Query(Box<requests::Query>),
@@ -113,7 +114,7 @@ impl std::fmt::Display for ActionRequest {
             Self::TopicFilterIntersect(_) => write!(f, "TopicFilterIntersect"),
             Self::SessionCreate(_) => write!(f, "SessionCreate"),
             Self::SessionFinalize(_) => write!(f, "SessionFinalize"),
-            Self::SessionDelete(_) => write!(f, "SessionDelete"),
+            Self::SessionAbort(_) => write!(f, "SessionAbort"),
             Self::Query(_) => write!(f, "Query"),
             Self::Info(_) => write!(f, "Info"),
         }
@@ -146,7 +147,7 @@ impl ActionRequest {
 
             "session_create" => parse_action_req!(SessionCreate, body),
             "session_finalize" => parse_action_req!(SessionFinalize, body),
-            "session_delete" => parse_action_req!(SessionDelete, body),
+            "session_abort" => parse_action_req!(SessionAbort, body),
 
             "query" => parse_action_req!(Query, body),
 
@@ -177,7 +178,7 @@ pub enum ActionResponse {
     /// Returns the response key associated with the session just created.
     SessionCreate(responses::SessionCreate),
     SessionFinalize(()),
-    SessionDelete(()),
+    SessionAbort(()),
 
     Query(responses::Query),
 
@@ -197,7 +198,7 @@ impl ActionResponse {
             | Self::TopicNotificationCreate(())
             | Self::TopicNotificationPurge(())
             | Self::SessionFinalize(())
-            | Self::SessionDelete(()) => vec![],
+            | Self::SessionAbort(()) => vec![],
 
             Self::SequenceNotificationList(r) | Self::TopicNotificationList(r) => r.encode_to_vec(),
             Self::TopicCreate(r) => r.encode_to_vec(),
@@ -284,8 +285,8 @@ impl ActionResponse {
         Self::SessionFinalize(())
     }
 
-    pub fn session_delete() -> Self {
-        Self::SessionDelete(())
+    pub fn session_abort() -> Self {
+        Self::SessionAbort(())
     }
 
     pub fn query(groups: core::types::SequenceTopicGroupSet) -> Self {

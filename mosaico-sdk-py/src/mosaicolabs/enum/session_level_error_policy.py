@@ -46,3 +46,9 @@ class SessionLevelErrorPolicy(Enum):
         (i.e. using an API Key), this policy is successfully executed by the 
         server only if the API Key has `delete` permission.
     """
+
+    Abort = "delete"
+    """
+    Alias of [`Delete`][mosaicolabs.enum.SessionLevelErrorPolicy.Delete]:
+    `SessionLevelErrorPolicy.Abort` is `SessionLevelErrorPolicy.Delete`.
+    """

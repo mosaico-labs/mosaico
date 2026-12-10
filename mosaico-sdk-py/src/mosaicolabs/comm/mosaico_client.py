@@ -709,42 +709,50 @@ class MosaicoClient:
             )
             raise
 
-    def session_delete(self, locator: str):
+    def topic_delete(self, sequence_name: str, topic_name: str):
         """
-        Permanently deletes a session and all its associated data from the server.
+        Permanently deletes a topic and all its data from the server.
 
-        This operation is destructive and triggers a cascading deletion of all underlying
-        resources, including all topics and data chunks stored in the session.
-        Once executed, all storage occupied by the session is freed.
+        This operation is destructive: the topic's data chunks and notifications are removed
+        and cannot be recovered. It works on topics of both open and finalized sessions.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method requires the
             `delete` permission.
 
         Args:
-            locator (str): The unique locator identifier of the session to remove.
-                The locator format is the complete '`sequence_name`:`session_identifier`'.
-                Obtaining the locator, is possible via:
-
-                * the [`SequenceUpdater.session_locator`][mosaicolabs.handlers.SequenceUpdater.session_locator]
-                    property, when updating a sequence, or;
-                * [`SequenceHandler.sessions`][mosaicolabs.handlers.SequenceHandler.sessions] property and then the
-                    related [`Session.locator`][mosaicolabs.models.platform.Session.locator] property.
+            sequence_name (str): The name of the sequence the topic belongs to.
+            topic_name (str): The name of the topic to delete (e.g., "/front/imu").
 
         Raises:
-            Exception: If any error occurs during session deletion.
+            Exception: If the topic does not exist or any other error occurs during deletion.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                client.topic_delete("mission_alpha", "/front/imu")
+            ```
         """
+        topic_resource_name = pack_topic_resource_name(sequence_name, topic_name)
         try:
             _do_action(
                 client=self._connection.flight_client,
-                action=FlightAction.SESSION_DELETE,
-                request=requests_pb2.ResourceLocator(locator=locator),
+                action=FlightAction.TOPIC_DELETE,
+                request=requests_pb2.ResourceLocator(locator=topic_resource_name),
                 expected_type=None,
             )
 
+            # The cached handlers of the topic and of its sequence are now stale.
+            self._remove_from_topic_handlers_cache(
+                topic_resource_name=topic_resource_name
+            )
+            self._remove_from_sequence_handlers_cache(sequence_name=sequence_name)
+
         except Exception as e:
             logger.error(
-                f"Server error (do_action) while asking for Session '{locator}' deletion, '{e}'"
+                f"Server error (do_action) while asking for Topic '{topic_resource_name}' deletion, '{e}'"
             )
             raise
 

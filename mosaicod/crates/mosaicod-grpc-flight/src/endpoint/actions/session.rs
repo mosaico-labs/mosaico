@@ -47,16 +47,15 @@ pub async fn finalize(
     Ok(ActionResponse::session_finalize())
 }
 
-pub async fn delete(
+pub async fn abort(
     ctx: &facade::Context,
-    session_locator: String,
+    session: types::SessionAbortTarget,
 ) -> grpc_common::Result<ActionResponse> {
-    warn!("deleting session `{}`", session_locator);
+    warn!("aborting {}", session);
 
-    let locator = session_locator.parse::<types::SessionLocator>()?;
-    facade::session::delete(ctx, &locator, types::allow_data_loss()).await?;
+    facade::session::abort(ctx, &session, types::allow_data_loss()).await?;
 
-    warn!("session `{}` deleted", session_locator);
+    warn!("{} aborted", session);
 
-    Ok(ActionResponse::session_delete())
+    Ok(ActionResponse::session_abort())
 }
