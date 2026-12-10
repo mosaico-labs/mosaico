@@ -182,17 +182,17 @@ def _next_file_index(
     chunk_index: int, file_index: int, chunks_size: int
 ) -> Tuple[int, int]:
     """
-    Returns the data file after the one at `chunk_index` and `file_index`, as LeRobot numbers
-    them: the next file of the chunk, or the first file of the next chunk once the chunk holds
-    `chunks_size` files.
+    Returns the data or video file after the one at `chunk_index` and `file_index`, as LeRobot
+    numbers them: the next file of the chunk, or the first file of the next chunk once the
+    chunk holds `chunks_size` files.
 
     Args:
-        chunk_index (int): The chunk of the current data file.
-        file_index (int): The current data file in its chunk.
+        chunk_index (int): The chunk of the current file.
+        file_index (int): The current file in its chunk.
         chunks_size (int): The maximum number of files of a chunk.
 
     Returns:
-        Tuple[int, int]: The `chunk_index` and `file_index` of the next data file.
+        Tuple[int, int]: The `chunk_index` and `file_index` of the next file.
     """
     if file_index == chunks_size - 1:
         return chunk_index + 1, 0
@@ -222,10 +222,15 @@ class VideoEncoder:
     def __init__(
         self, container, fps=30, codec="libsvtav1", pix_fmt="yuv420p", options=None
     ):
+        self.container = container
         self.stream = container.add_stream(
             codec, rate=fps, options=options or _VIDEO_CODEC_OPTIONS
         )
         self.stream.pix_fmt = pix_fmt
+        self.frames = 0
+        """The number of frames muxed into the container."""
+        self.size_in_bytes = 0
+        """The size of the frames muxed into the container: the file on disk lags behind it."""
 
     def encode(self, image):
         rgb = image.convert("RGB")
@@ -234,10 +239,20 @@ class VideoEncoder:
         if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
             self.stream.width, self.stream.height = image.width, image.height
 
-        return self.stream.encode(frame)
+        self._mux(self.stream.encode(frame))
 
     def flush(self):
         return self.stream.encode()
+
+    def close(self):
+        """Muxes the frames still buffered in the codec, then closes the container."""
+        self._mux(self.flush())
+        self.container.close()
+
+    def _mux(self, packets):
+        self.container.mux(packets)
+        self.frames += len(packets)
+        self.size_in_bytes += sum(p.size for p in packets)
 
 
 class LeRobotWriter:
@@ -280,6 +295,7 @@ class LeRobotWriter:
         """
         _check_files_limit("chunks_size", info.chunks_size)
         _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+        _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
 
         self._info = info
         """The `info` of the exported dataset, giving the paths of its data files."""
@@ -303,19 +319,30 @@ class LeRobotWriter:
         """The size, in MB, beyond which a new video file is started."""
         self._current_index: int = 0
         """The `index` of the next row: its position in the exported dataset."""
-        self._file_index: Tuple[int, int] = (0, 0)
+        self._data_index: Tuple[int, int] = (0, 0)
         """The `chunk_index` and `file_index` of the current data file."""
+        self._video_index: Dict[str, Tuple[int, int]] = {
+            f.key: (0, 0) for f in info.features if f.is_video()
+        }
+        """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
-        self._video_writers: Dict[str, av.container.OutputContainer] = {}
-        """The writer of the current video file of each camera, by feature key, once open."""
+        self._video_encoders: Dict[str, VideoEncoder] = {}
+        """The encoder of the current video file of each camera, by feature key, once open."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
 
     def _data_path(self) -> Path:
         """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
-        chunk_index, file_index = self._file_index
+        chunk_index, file_index = self._data_index
         return self._info.get_path_to_data(self._root, chunk_index, file_index)
+
+    def _video_path(self, video_key: str) -> Path:
+        """Returns the path of the current video file of `video_key` (see `LeRobotInfo.get_path_to_video`)."""
+        chunk_index, file_index = self._video_index[video_key]
+        return self._info.get_path_to_video(
+            self._root, video_key, chunk_index, file_index
+        )
 
     def _close_file(self, save: bool) -> None:
         """
@@ -338,6 +365,68 @@ class LeRobotWriter:
             _tmp_path(data_path).replace(data_path)
         else:
             _tmp_path(data_path).unlink(missing_ok=True)
+
+    def _close_videos(self, save: bool) -> None:
+        """
+        Closes the current video file of each camera (see `VideoEncoder.close`): an mp4 file
+        cannot be read until its encoder is flushed and its container closed.
+
+        Args:
+            save (bool): Whether to rename the temporary files to the video files, or to
+                delete them.
+        """
+        for video_key in list(self._video_encoders):
+            self._close_video(video_key, save)
+
+    def _close_video(self, video_key: str, save: bool) -> None:
+        """Closes the current video file of `video_key` (see `_close_videos`)."""
+        self._video_encoders.pop(video_key).close()
+
+        video_path = self._video_path(video_key)
+        if save:
+            # Atomic: the video file is never seen half-written
+            _tmp_path(video_path).replace(video_path)
+        else:
+            _tmp_path(video_path).unlink(missing_ok=True)
+
+    def _get_or_create_encoders(self, length: int) -> Dict[str, VideoEncoder]:
+        """
+        Returns the encoder of the video file of the next episode for each camera, as
+        `_get_or_create_writer` chooses the data file: the current video file, unless its
+        size, plus the average size of its frames times `length`, would reach
+        `video_files_size_in_mb`. Each camera starts its next file on its own.
+
+        The size is the one of the frames muxed so far (see `VideoEncoder.size_in_bytes`):
+        the frames still buffered in the codec are not counted, so the limit is approximate.
+
+        Args:
+            length (int): The number of frames of the next episode.
+
+        Returns:
+            Dict[str, VideoEncoder]: The encoder of each camera, by feature key, writing to the
+                temporary file of its video file (see `_tmp_path`).
+        """
+        for video_key in self._video_index:
+            encoder = self._video_encoders.get(video_key)
+            if encoder is not None and encoder.frames > 0:
+                size_in_mb = encoder.size_in_bytes / _BYTES_PER_MB
+                size_per_frame = size_in_mb / encoder.frames
+
+                if size_in_mb + size_per_frame * length >= self._video_files_size_in_mb:
+                    self._close_video(video_key, save=True)
+                    self._video_index[video_key] = _next_file_index(
+                        *self._video_index[video_key], self._chunks_size
+                    )
+
+            if video_key not in self._video_encoders:
+                video_path = self._video_path(video_key)
+                video_path.parent.mkdir(parents=True, exist_ok=True)
+                container = av.open(str(_tmp_path(video_path)), "w", format="mp4")
+                self._video_encoders[video_key] = VideoEncoder(
+                    container, fps=self._info.fps
+                )
+
+        return self._video_encoders
 
     def _get_or_create_writer(self, length: int) -> pq.ParquetWriter:
         """
@@ -364,8 +453,8 @@ class LeRobotWriter:
 
             if size_in_mb + size_per_row * length >= self._data_files_size_in_mb:
                 self._close_file(save=True)
-                self._file_index = _next_file_index(
-                    *self._file_index, self._chunks_size
+                self._data_index = _next_file_index(
+                    *self._data_index, self._chunks_size
                 )
 
         if self._file_writer is None:
@@ -546,7 +635,7 @@ class LeRobotWriter:
             )
         self._file_rows += episode.length
 
-        chunk_index, file_index = self._file_index
+        chunk_index, file_index = self._data_index
         return replace(
             episode, data_chunk_index=chunk_index, data_file_index=file_index
         )
@@ -560,6 +649,7 @@ class LeRobotWriter:
             save_files (bool): Whether to keep the current data file, or to delete it.
         """
         self._close_file(save=save_files)
+        self._close_videos(save=save_files)
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""
