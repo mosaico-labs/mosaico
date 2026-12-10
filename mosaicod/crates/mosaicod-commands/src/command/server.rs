@@ -35,15 +35,15 @@ fn tls_config() -> grpc::TlsConfig {
 
 impl Execute for Server {
     fn execute(self, ctx: &Context) -> Result<()> {
-        server(self, ctx.is_json_output)
+        server(self, ctx.is_json_output, ctx.grpc_layer.clone())
     }
 }
 
 /// Start mosaicod server.
 ///
 /// If `json_log` is enabled logs will be formatted in JSON format and startup info
-/// are hidden.
-fn server(args: Server, json_format: bool) -> Result<()> {
+/// are hidden. `grpc_layer` goes around the gRPC services, see [`Context::grpc_layer`].
+fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> Result<()> {
     info!("startup multi-threaded runtime");
     let rt = common::init_runtime()?;
 
@@ -84,6 +84,10 @@ fn server(args: Server, json_format: bool) -> Result<()> {
 
     if params.gzip_enabled.value {
         server.options.gzip(true);
+    }
+
+    if let Some(layer) = grpc_layer {
+        server.options.layer(layer);
     }
 
     // (cabba) NOTE: maybe we need to return a more specific error ?

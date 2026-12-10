@@ -26,9 +26,10 @@ mosaicod-hook = { workspace = true }
 mosaicod-usage = { workspace = true, optional = true }
 
 arrow-flight = { workspace = true }
+http = { workspace = true }
 tonic = { workspace = true }
 tonic-health = { workspace = true }
-tower = { workspace = true }
+tower = { workspace = true, features = ["util"] }
 tokio = { workspace = true, features = ["sync"] }
 tracing = { workspace = true }
 
