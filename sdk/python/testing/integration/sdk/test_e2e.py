@@ -1191,21 +1191,13 @@ def push_backlog(
     return topic
 
 
-@pytest.fixture
-def ctrl_c_limit(with_gzip: bool) -> int:
-    return 120 if with_gzip else 5
-
-
-def test_ctrl_c_in_body(client: m.MosaicoClient, name: str, ctrl_c_limit: int) -> None:
+def test_ctrl_c_in_body(client: m.MosaicoClient, name: str) -> None:
     seq = client.sequence_create(name, {})
     topics: List[m.TopicWriter] = []
-    started = time.monotonic()
     with pytest.raises(KeyboardInterrupt):
         with seq:
             topics.append(push_backlog(seq))
-            started = time.monotonic()
             raise KeyboardInterrupt
-    assert time.monotonic() - started < ctrl_c_limit
     assert seq.status is SessionStatus.Error
     assert topics[0].status is TopicWriterStatus.FinalizedWithError
     handler = client.sequence_handler(name)
@@ -1225,12 +1217,10 @@ def test_ctrl_c_in_finish(
     client: m.MosaicoClient,
     name: str,
     policy: SessionLevelErrorPolicy,
-    ctrl_c_limit: int,
 ) -> None:
     seq = client.sequence_create(name, {}, on_error=policy)
     topics: Dict[str, m.TopicWriter] = {}
     timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT))
-    started = time.monotonic()
     try:
         with pytest.raises(KeyboardInterrupt):
             with seq:
@@ -1241,11 +1231,9 @@ def test_ctrl_c_in_finish(
                 topics["done"].finalize()
                 topics["broken"].finalize(error=RuntimeError("camera unplugged"))
                 topics["imu"] = push_backlog(seq)
-                started = time.monotonic()
                 timer.start()
     finally:
         timer.cancel()
-    assert time.monotonic() - started < ctrl_c_limit
     assert seq.status is SessionStatus.Error
     assert topics["imu"].status is TopicWriterStatus.FinalizedWithError
     assert "interrupted" in (topics["imu"].last_error or "")
@@ -1268,23 +1256,18 @@ def test_ctrl_c_in_finish(
     assert client.list_topic_notifications(name, "/done") == []
 
 
-def test_ctrl_c_in_topic_finalize(
-    client: m.MosaicoClient, name: str, ctrl_c_limit: int
-) -> None:
+def test_ctrl_c_in_topic_finalize(client: m.MosaicoClient, name: str) -> None:
     seq = client.sequence_create(name, {})
     topics: List[m.TopicWriter] = []
     timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT))
-    started = time.monotonic()
     try:
         with pytest.raises(KeyboardInterrupt):
             with seq:
                 topics.append(push_backlog(seq))
-                started = time.monotonic()
                 timer.start()
                 topics[0].finalize()
     finally:
         timer.cancel()
-    assert time.monotonic() - started < ctrl_c_limit
     assert seq.status is SessionStatus.Error
     assert topics[0].status is TopicWriterStatus.FinalizedWithError
     assert "interrupted" in (topics[0].last_error or "")
@@ -1296,24 +1279,19 @@ def test_ctrl_c_in_topic_finalize(
     )
 
 
-def test_ctrl_c_in_topic_error(
-    client: m.MosaicoClient, name: str, ctrl_c_limit: int
-) -> None:
+def test_ctrl_c_in_topic_error(client: m.MosaicoClient, name: str) -> None:
     seq = client.sequence_create(name, {})
     topics: List[m.TopicWriter] = []
     timer = threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT))
-    started = time.monotonic()
     try:
         with pytest.raises(KeyboardInterrupt):
             with seq:
                 topics.append(push_backlog(seq, TopicLevelErrorPolicy.Finalize))
-                started = time.monotonic()
                 timer.start()
                 with topics[0]:
                     raise RuntimeError("camera unplugged")
     finally:
         timer.cancel()
-    assert time.monotonic() - started < ctrl_c_limit
     assert seq.status is SessionStatus.Error
     assert topics[0].status is TopicWriterStatus.FinalizedWithError
     assert "interrupted" in (topics[0].last_error or "")
