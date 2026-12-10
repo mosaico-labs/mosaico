@@ -8,3 +8,4 @@ description: API Reference for Data Retrieval
 ::: mosaicolabs.platform.ResourceItemError
 ::: mosaicolabs.handlers.SequenceDataStreamer
 ::: mosaicolabs.handlers.TopicDataStreamer
+::: mosaicolabs.handlers.TopicBatchStreamer

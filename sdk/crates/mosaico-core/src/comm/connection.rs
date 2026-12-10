@@ -1,0 +1,1471 @@
+use std::error::Error as StdError;
+use std::ffi::OsString;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use arrow_flight::flight_service_client::FlightServiceClient;
+use arrow_flight::{Action, Criteria, FlightData, FlightDescriptor, FlightInfo, PutResult, Ticket};
+use arrow_ipc::CompressionType;
+use arrow_ipc::writer::IpcWriteOptions;
+use arrow_schema::Schema;
+use futures::Stream;
+use hyper_util::client::legacy::connect::dns::GaiResolver;
+use prost::Message;
+use prost::bytes::Bytes;
+use rustls::CertificateError;
+use tokio::sync::OnceCell;
+use tokio::time::Instant;
+use tonic::codec::CompressionEncoding;
+use tonic::metadata::{Ascii, MetadataValue};
+use tonic::service::Interceptor;
+use tonic::service::interceptor::InterceptedService;
+use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint};
+use tonic::{Request, Status, Streaming};
+
+use super::action::ActionKind;
+use super::proto;
+use crate::comm::budget::WriteBudget;
+use crate::error::{Error, ErrorKind, Result};
+use crate::scope::Scope;
+
+const CONNECT_RETRY: Duration = Duration::from_millis(25);
+const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
+const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(60);
+const STREAM_WINDOW: u32 = 16 << 20;
+const CONNECTION_WINDOW: u32 = i32::MAX as u32;
+const READ_WINDOWS: u32 = 1 << 30;
+const MAX_FRAME_SIZE: u32 = (1 << 24) - 1;
+const MIN_STREAM_WINDOW: u32 = 2 << 20;
+const MID_STREAM_WINDOW: u32 = 8 << 20;
+const LOW_RTT: Duration = Duration::from_millis(2);
+const MID_RTT: Duration = Duration::from_millis(10);
+const RTT_PROBES: usize = 5;
+const MIN_READ_WINDOW: u32 = 64 << 10;
+const LANE_STREAMS: usize = 64;
+const API_KEY_HEADER: &str = "mosaico-api-key-token";
+const TLS_CERT_ENV: &str = "MOSAICO_TLS_CERT_FILE";
+const API_KEY_ENV: &str = "MOSAICO_API_KEY";
+
+type Client = FlightServiceClient<InterceptedService<Channel, ApiKey>>;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Compression {
+    #[default]
+    None,
+    Lz4,
+    Zstd,
+    Gzip,
+}
+
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct ConnectOptions {
+    pub host: String,
+    pub port: u16,
+    pub tls: bool,
+    pub tls_cert: Option<Vec<u8>>,
+    pub api_key: Option<String>,
+    pub compression: Compression,
+    pub connect_timeout: Duration,
+    pub read_window_size: Option<u32>,
+    pub max_streams_per_connection: Option<u32>,
+}
+
+impl std::fmt::Debug for ConnectOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectOptions")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls", &self.tls)
+            .field("tls_cert", &self.tls_cert.as_ref().map(Vec::len))
+            .field("api_key", &self.api_key.as_ref().map(|_| "***"))
+            .field("compression", &self.compression)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("read_window_size", &self.read_window_size)
+            .field(
+                "max_streams_per_connection",
+                &self.max_streams_per_connection,
+            )
+            .finish()
+    }
+}
+
+impl ConnectOptions {
+    pub fn new(host: impl Into<String>, port: u16) -> Self {
+        Self {
+            host: host.into(),
+            port,
+            tls: false,
+            tls_cert: None,
+            api_key: None,
+            compression: Compression::None,
+            connect_timeout: DEFAULT_CONNECT_TIMEOUT,
+            read_window_size: None,
+            max_streams_per_connection: None,
+        }
+    }
+
+    pub fn tls(mut self, tls: bool) -> Self {
+        self.tls = tls;
+        self
+    }
+
+    pub fn tls_cert(mut self, pem: Vec<u8>) -> Self {
+        self.tls_cert = Some(pem);
+        self
+    }
+
+    pub fn api_key(mut self, key: impl Into<String>) -> Self {
+        self.api_key = Some(key.into());
+        self
+    }
+
+    pub fn compression(mut self, compression: Compression) -> Self {
+        self.compression = compression;
+        self
+    }
+
+    pub fn connect_timeout(mut self, timeout: Duration) -> Self {
+        self.connect_timeout = timeout;
+        self
+    }
+
+    pub fn read_window_size(mut self, bytes: u32) -> Self {
+        self.read_window_size = Some(bytes);
+        self
+    }
+
+    pub fn max_streams_per_connection(mut self, streams: u32) -> Self {
+        self.max_streams_per_connection = Some(streams);
+        self
+    }
+
+    pub fn from_env(host: impl Into<String>, port: u16) -> Result<Self> {
+        Self::new(host, port).with_env(|name| std::env::var_os(name))
+    }
+
+    fn with_env(mut self, var: impl Fn(&str) -> Option<OsString>) -> Result<Self> {
+        if let Some(path) = var(TLS_CERT_ENV) {
+            if path.is_empty() {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!("{TLS_CERT_ENV} cannot be empty"),
+                ));
+            }
+            let pem = std::fs::read(&path).map_err(|e| {
+                Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!(
+                        "cannot read the tls certificate from {}",
+                        path.to_string_lossy()
+                    ),
+                )
+                .with_source(e)
+            })?;
+            self = self.tls(true).tls_cert(pem);
+        }
+        if let Some(key) = var(API_KEY_ENV) {
+            let key = key.into_string().map_err(|_| {
+                Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!("{API_KEY_ENV} must contain only visible ASCII characters"),
+                )
+            })?;
+            if !key.is_empty() {
+                self = self.api_key(key);
+            }
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ServerInfo {
+    pub version: String,
+    pub semver: SemVerItem,
+    pub config: ServerConfig,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SemVerItem {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+    pub pre: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ServerConfig {
+    pub grpc_max_decode_message_size: u64,
+    pub grpc_max_encode_message_size: u64,
+    pub grpc_target_encode_message_size: u64,
+}
+
+impl ServerInfo {
+    pub fn max_batch_size_bytes(&self) -> u64 {
+        let limit = self.config.grpc_max_decode_message_size;
+        limit - limit.div_ceil(10)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_limit(limit: u64) -> Self {
+        Self {
+            version: String::new(),
+            semver: SemVerItem::default(),
+            config: ServerConfig {
+                grpc_max_decode_message_size: limit,
+                grpc_max_encode_message_size: limit,
+                grpc_target_encode_message_size: limit,
+            },
+        }
+    }
+}
+
+#[derive(Clone)]
+struct ApiKey(Option<MetadataValue<Ascii>>);
+
+impl ApiKey {
+    fn new(key: Option<&str>) -> Result<Self> {
+        let Some(key) = key.filter(|key| !key.is_empty()) else {
+            return Ok(Self(None));
+        };
+        let invalid = || {
+            Error::new(
+                ErrorKind::InvalidArgument,
+                "api_key must contain only visible ASCII characters",
+            )
+        };
+        if !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(invalid());
+        }
+        MetadataValue::try_from(key)
+            .map(|value| Self(Some(value)))
+            .map_err(|_| invalid())
+    }
+}
+
+impl Interceptor for ApiKey {
+    fn call(&mut self, mut request: Request<()>) -> std::result::Result<Request<()>, Status> {
+        if let Some(key) = &self.0 {
+            request.metadata_mut().insert(API_KEY_HEADER, key.clone());
+        }
+        Ok(request)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Connection {
+    client: Client,
+    info: ServerInfo,
+    write_options: IpcWriteOptions,
+    scope: Scope,
+    budget: Arc<WriteBudget>,
+    readers: Arc<Readers>,
+    lease: Option<Arc<Lease>>,
+}
+
+struct Readers {
+    endpoint: Endpoint,
+    channel: Channel,
+    api_key: ApiKey,
+    compression: Compression,
+    probe_timeout: Duration,
+    fixed_window: Option<u32>,
+    max_streams: usize,
+    min_window: OnceCell<u32>,
+    main: Lane,
+    lanes: Mutex<Vec<Lane>>,
+}
+
+#[derive(Default)]
+struct LaneUse {
+    bytes: AtomicU64,
+    streams: AtomicUsize,
+}
+
+#[derive(Clone)]
+struct Lane {
+    window: u32,
+    client: Client,
+    used: Arc<LaneUse>,
+}
+
+impl Lane {
+    fn new(window: u32, client: Client) -> Self {
+        Self {
+            window,
+            client,
+            used: Arc::default(),
+        }
+    }
+
+    fn has_room(&self, bytes: u64, streams: usize, max_streams: usize) -> bool {
+        self.used.bytes.load(Ordering::Acquire) + bytes <= u64::from(READ_WINDOWS)
+            && self.used.streams.load(Ordering::Acquire) + streams <= max_streams
+    }
+
+    fn lease(&self, bytes: u64, streams: usize) -> Lease {
+        self.used.bytes.fetch_add(bytes, Ordering::AcqRel);
+        self.used.streams.fetch_add(streams, Ordering::AcqRel);
+        Lease {
+            used: self.used.clone(),
+            bytes,
+            streams,
+        }
+    }
+}
+
+pub(crate) struct Lease {
+    used: Arc<LaneUse>,
+    bytes: u64,
+    streams: usize,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        self.used.bytes.fetch_sub(self.bytes, Ordering::AcqRel);
+        self.used.streams.fetch_sub(self.streams, Ordering::AcqRel);
+    }
+}
+
+impl Connection {
+    pub(crate) async fn connect(options: ConnectOptions) -> Result<Self> {
+        if options.connect_timeout.is_zero() {
+            return Err(Error::new(
+                ErrorKind::InvalidArgument,
+                "connect_timeout must be above zero",
+            ));
+        }
+        let api_key = ApiKey::new(options.api_key.as_deref())?;
+        let fixed_window = check_read_window(options.read_window_size)?;
+        let max_streams = check_max_streams(options.max_streams_per_connection)?;
+        let write_options = write_options(options.compression)?;
+        let tls = options.tls || options.tls_cert.is_some();
+        let scheme = if tls { "https" } else { "http" };
+        let address = format!("{scheme}://{}:{}", options.host, options.port);
+        let mut endpoint = Endpoint::from_shared(address.clone()).map_err(|e| {
+            Error::new(
+                ErrorKind::InvalidArgument,
+                format!("invalid address {address}"),
+            )
+            .with_source(e)
+        })?;
+        if tls {
+            let config = ClientTlsConfig::new().domain_name(options.host.clone());
+            let config = match &options.tls_cert {
+                Some(cert) => config.ca_certificate(Certificate::from_pem(cert)),
+                None => config.with_native_roots(),
+            };
+            endpoint = endpoint.tls_config(config).map_err(|e| {
+                Error::new(ErrorKind::InvalidArgument, "invalid TLS configuration").with_source(e)
+            })?;
+        }
+        let endpoint = configure(endpoint, options.connect_timeout, KEEPALIVE_INTERVAL);
+        let channel = open_channel(&endpoint);
+        let info = wait_for_info(
+            &channel,
+            &api_key,
+            options.compression,
+            &address,
+            options.connect_timeout,
+            options.tls_cert.is_some(),
+        )
+        .await?;
+        let client = flight_client(channel.clone(), &api_key, &info, options.compression);
+        let readers = Arc::new(Readers {
+            endpoint: endpoint.clone(),
+            channel: channel.clone(),
+            api_key: api_key.clone(),
+            compression: options.compression,
+            probe_timeout: options.connect_timeout,
+            fixed_window,
+            max_streams,
+            min_window: OnceCell::new(),
+            main: Lane::new(STREAM_WINDOW, client.clone()),
+            lanes: Mutex::new(Vec::new()),
+        });
+        let scope = Scope::root();
+        if fixed_window.is_none() {
+            let token = scope.token();
+            let probe = readers.clone();
+            tokio::spawn(async move {
+                token.run_until_closed(probe.min_window()).await;
+            });
+        }
+        Ok(Self {
+            client,
+            budget: Arc::new(WriteBudget::for_server(&info)),
+            info,
+            write_options,
+            scope,
+            readers,
+            lease: None,
+        })
+    }
+
+    pub(crate) async fn readers(&self, streams: usize) -> Vec<Connection> {
+        if streams == 0 || self.scope.is_closed() {
+            return vec![self.clone()];
+        }
+        let readers = &self.readers;
+        let window = match readers.fixed_window {
+            Some(window) => fixed_window(streams, window),
+            None if streams < 2 => STREAM_WINDOW,
+            None => {
+                let token = self.scope.token();
+                let Some(min) = token.run_until_closed(readers.min_window()).await else {
+                    return vec![self.clone()];
+                };
+                stream_window(streams, min)
+            }
+        };
+        let mut lanes = readers.lanes.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.scope.is_closed() {
+            return vec![self.clone()];
+        }
+        let mut groups = Vec::new();
+        let mut left = streams;
+        while left > 0 {
+            let count = left.min(readers.max_streams);
+            left -= count;
+            let bytes = u64::from(window) * count as u64;
+            let lane = self.lane(&mut lanes, Some(window), bytes, count);
+            groups.push(self.leased(&lane, bytes, count));
+        }
+        groups
+    }
+
+    pub(crate) async fn reader(&self) -> Connection {
+        self.readers(1).await.swap_remove(0)
+    }
+
+    pub(crate) fn long_stream(&self) -> Connection {
+        if self.scope.is_closed() {
+            return self.clone();
+        }
+        let mut lanes = self
+            .readers
+            .lanes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.scope.is_closed() {
+            return self.clone();
+        }
+        let lane = self.lane(&mut lanes, None, 0, 1);
+        self.leased(&lane, 0, 1)
+    }
+
+    fn lane(&self, lanes: &mut Vec<Lane>, window: Option<u32>, bytes: u64, streams: usize) -> Lane {
+        let readers = &self.readers;
+        let found = std::iter::once(&readers.main)
+            .chain(lanes.iter())
+            .find(|lane| {
+                window.is_none_or(|window| lane.window == window)
+                    && lane.has_room(bytes, streams, readers.max_streams)
+            })
+            .cloned();
+        found.unwrap_or_else(|| {
+            let window = window.unwrap_or(STREAM_WINDOW);
+            let endpoint = readers.endpoint.clone().initial_stream_window_size(window);
+            let client = flight_client(
+                open_channel(&endpoint),
+                &readers.api_key,
+                &self.info,
+                readers.compression,
+            );
+            let lane = Lane::new(window, client);
+            lanes.push(lane.clone());
+            lane
+        })
+    }
+
+    fn leased(&self, lane: &Lane, bytes: u64, streams: usize) -> Connection {
+        Self {
+            client: lane.client.clone(),
+            lease: Some(Arc::new(lane.lease(bytes, streams))),
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn leased_streams(&self) -> usize {
+        self.lease.as_ref().map_or(0, |lease| lease.streams)
+    }
+
+    pub(crate) fn lease(&self) -> Option<Arc<Lease>> {
+        self.lease.clone()
+    }
+
+    pub(crate) fn write_budget(&self) -> &Arc<WriteBudget> {
+        &self.budget
+    }
+
+    pub(crate) fn info(&self) -> &ServerInfo {
+        &self.info
+    }
+
+    pub(crate) fn write_options(&self) -> &IpcWriteOptions {
+        &self.write_options
+    }
+
+    pub(crate) fn address(&self) -> String {
+        self.readers.endpoint.uri().to_string()
+    }
+
+    pub(crate) fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    pub(crate) fn close(&self) {
+        self.scope.close();
+        self.readers
+            .lanes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    pub(crate) fn same_client(&self, other: &Connection) -> bool {
+        self.scope.same(&other.scope)
+    }
+
+    pub(crate) fn ensure_open(&self) -> Result<()> {
+        if self.scope.is_closed() {
+            return Err(Error::closed("client"));
+        }
+        Ok(())
+    }
+
+    async fn call<T>(&self, call: impl Future<Output = Result<T>>) -> Result<T> {
+        self.ensure_open()?;
+        self.scope.token().run(call, "client").await
+    }
+
+    pub(crate) async fn get_flight_info(&self, descriptor: FlightDescriptor) -> Result<FlightInfo> {
+        self.call(async {
+            let response = self.client.clone().get_flight_info(descriptor).await?;
+            Ok(response.into_inner())
+        })
+        .await
+    }
+
+    pub(crate) async fn get_schema(&self, descriptor: FlightDescriptor) -> Result<Schema> {
+        let response = self
+            .call(async { Ok(self.client.clone().get_schema(descriptor).await?) })
+            .await?;
+        Schema::try_from(&response.into_inner())
+            .map_err(|e| Error::new(ErrorKind::Protocol, "invalid schema response").with_source(e))
+    }
+
+    pub(crate) async fn do_get(&self, ticket: Ticket) -> Result<Streaming<FlightData>> {
+        self.call(async {
+            let response = self.client.clone().do_get(ticket).await?;
+            Ok(response.into_inner())
+        })
+        .await
+    }
+
+    pub(crate) async fn do_put(
+        &self,
+        data: impl Stream<Item = FlightData> + Send + 'static,
+    ) -> Result<Streaming<PutResult>> {
+        self.call(async {
+            let response = self.client.clone().do_put(data).await?;
+            Ok(response.into_inner())
+        })
+        .await
+    }
+
+    pub(crate) async fn list_flights(&self, criteria: Criteria) -> Result<Vec<FlightInfo>> {
+        self.call(async {
+            let response = self.client.clone().list_flights(criteria).await?;
+            let mut stream = response.into_inner();
+            let mut infos = Vec::new();
+            while let Some(info) = stream.message().await? {
+                infos.push(info);
+            }
+            Ok(infos)
+        })
+        .await
+    }
+
+    pub(crate) async fn do_action(&self, action: ActionKind, body: Vec<u8>) -> Result<Vec<Bytes>> {
+        self.call(each_body(self.client.clone(), action, body, Ok))
+            .await
+    }
+
+    pub(crate) async fn do_action_each<T>(
+        &self,
+        action: ActionKind,
+        body: Vec<u8>,
+        mut decode: impl FnMut(&[u8]) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        self.call(each_body(self.client.clone(), action, body, |body| {
+            decode(&body)
+        }))
+        .await
+    }
+
+    pub(crate) async fn action<R: Message + Default>(
+        &self,
+        action: ActionKind,
+        request: &impl Message,
+    ) -> Result<R> {
+        let body = self
+            .do_action(action, request.encode_to_vec())
+            .await?
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::new(ErrorKind::Protocol, format!("empty '{action}' response")))?;
+        R::decode(body).map_err(|e| {
+            Error::new(ErrorKind::Protocol, format!("invalid '{action}' response")).with_source(e)
+        })
+    }
+
+    pub(crate) async fn action_empty(
+        &self,
+        action: ActionKind,
+        request: &impl Message,
+    ) -> Result<()> {
+        self.do_action(action, request.encode_to_vec()).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn notify_error(
+        &self,
+        action: ActionKind,
+        locator: &str,
+        msg: String,
+    ) -> Result<()> {
+        let request = proto::requests::NotificationCreate {
+            locator: locator.to_owned(),
+            notification_type: "error".to_owned(),
+            msg,
+        };
+        self.action_empty(action, &request).await
+    }
+}
+
+impl Readers {
+    async fn min_window(&self) -> u32 {
+        *self
+            .min_window
+            .get_or_init(|| async { self.rtt().await.map_or(MID_STREAM_WINDOW, rtt_window) })
+            .await
+    }
+
+    async fn rtt(&self) -> Option<Duration> {
+        let deadline = Instant::now().checked_add(self.probe_timeout)?;
+        let mut best: Option<Duration> = None;
+        for _ in 0..RTT_PROBES {
+            let started = Instant::now();
+            let probe = read_info(&self.channel, &self.api_key, self.compression);
+            match tokio::time::timeout_at(deadline, probe).await {
+                Ok(Ok(_)) => {
+                    let rtt = started.elapsed();
+                    best = Some(best.map_or(rtt, |best| best.min(rtt)));
+                }
+                Ok(Err(_)) => {}
+                Err(_) => break,
+            }
+        }
+        best
+    }
+}
+
+fn rtt_window(rtt: Duration) -> u32 {
+    if rtt < LOW_RTT {
+        MIN_STREAM_WINDOW
+    } else if rtt < MID_RTT {
+        MID_STREAM_WINDOW
+    } else {
+        STREAM_WINDOW
+    }
+}
+
+fn check_read_window(window: Option<u32>) -> Result<Option<u32>> {
+    match window {
+        Some(bytes) if !(MIN_READ_WINDOW..=READ_WINDOWS).contains(&bytes) => Err(Error::new(
+            ErrorKind::InvalidArgument,
+            format!("read_window_size must be between 64 KiB and 1 GiB, not {bytes} bytes"),
+        )),
+        window => Ok(window),
+    }
+}
+
+fn check_max_streams(streams: Option<u32>) -> Result<usize> {
+    match streams {
+        None => Ok(LANE_STREAMS),
+        Some(0) => Err(Error::new(
+            ErrorKind::InvalidArgument,
+            "max_streams_per_connection must be at least 1",
+        )),
+        Some(streams) => Ok(usize::try_from(streams).unwrap_or(usize::MAX)),
+    }
+}
+
+fn fixed_window(streams: usize, window: u32) -> u32 {
+    let streams = u32::try_from(streams.max(1)).unwrap_or(u32::MAX);
+    let cap = (READ_WINDOWS / streams).max(1);
+    if window <= cap {
+        window
+    } else {
+        1 << cap.ilog2()
+    }
+}
+
+fn stream_window(streams: usize, min: u32) -> u32 {
+    let streams = u32::try_from(streams.max(1)).unwrap_or(u32::MAX);
+    let share = (STREAM_WINDOW / streams).max(min);
+    let window = share.min(READ_WINDOWS / streams).max(1);
+    1 << window.ilog2()
+}
+
+fn write_options(compression: Compression) -> Result<IpcWriteOptions> {
+    let codec = match compression {
+        Compression::None | Compression::Gzip => None,
+        Compression::Lz4 => Some(CompressionType::LZ4_FRAME),
+        Compression::Zstd => Some(CompressionType::ZSTD),
+    };
+    IpcWriteOptions::default()
+        .try_with_compression(codec)
+        .map_err(|e| {
+            Error::new(ErrorKind::InvalidArgument, "invalid IPC compression").with_source(e)
+        })
+}
+
+#[cfg(test)]
+impl Connection {
+    pub(crate) fn offline(max_message_size: u64) -> Self {
+        Self::offline_at(max_message_size, 1)
+    }
+
+    pub(crate) fn offline_at(max_message_size: u64, port: u16) -> Self {
+        let info = ServerInfo::with_limit(max_message_size);
+        let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
+        let api_key = ApiKey(None);
+        let channel = open_channel(&endpoint);
+        let client = flight_client(channel.clone(), &api_key, &info, Compression::None);
+        Self {
+            client: client.clone(),
+            budget: Arc::new(WriteBudget::for_server(&info)),
+            info,
+            write_options: write_options(Compression::None).unwrap(),
+            scope: Scope::root(),
+            readers: Arc::new(Readers {
+                endpoint,
+                channel,
+                api_key,
+                compression: Compression::None,
+                probe_timeout: Duration::from_millis(50),
+                fixed_window: None,
+                max_streams: LANE_STREAMS,
+                min_window: OnceCell::new(),
+                main: Lane::new(STREAM_WINDOW, client),
+                lanes: Mutex::new(Vec::new()),
+            }),
+            lease: None,
+        }
+    }
+
+    pub(crate) fn with_fixed_window(self, window: u32) -> Self {
+        let mut readers = Arc::into_inner(self.readers).unwrap();
+        readers.fixed_window = Some(window);
+        Self {
+            readers: Arc::new(readers),
+            ..self
+        }
+    }
+
+    pub(crate) fn with_max_streams(self, streams: usize) -> Self {
+        let mut readers = Arc::into_inner(self.readers).unwrap();
+        readers.max_streams = streams;
+        Self {
+            readers: Arc::new(readers),
+            ..self
+        }
+    }
+
+    pub(crate) fn with_min_window(self, min: u32) -> Self {
+        self.readers.min_window.set(min).unwrap();
+        self
+    }
+
+    pub(crate) fn reader_windows(&self) -> Vec<u32> {
+        let mut windows: Vec<u32> = self
+            .readers
+            .lanes
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|lane| lane.window)
+            .collect();
+        windows.sort_unstable();
+        windows
+    }
+
+    pub(crate) fn main_committed(&self) -> u64 {
+        self.readers.main.used.bytes.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn lane_streams(&self) -> Vec<usize> {
+        let lanes = self.readers.lanes.lock().unwrap();
+        std::iter::once(&self.readers.main)
+            .chain(lanes.iter())
+            .map(|lane| lane.used.streams.load(Ordering::Acquire))
+            .collect()
+    }
+}
+
+async fn each_body<T>(
+    mut client: Client,
+    action: ActionKind,
+    body: Vec<u8>,
+    mut each: impl FnMut(Bytes) -> Result<T>,
+) -> Result<Vec<T>> {
+    let response = client.do_action(Action::new(action.as_str(), body)).await?;
+    let mut results = response.into_inner();
+    let mut items = Vec::new();
+    while let Some(result) = results.message().await? {
+        items.push(each(result.body)?);
+    }
+    Ok(items)
+}
+
+async fn read_info(
+    channel: &Channel,
+    api_key: &ApiKey,
+    compression: Compression,
+) -> Result<ServerInfo> {
+    let client = FlightServiceClient::with_interceptor(channel.clone(), api_key.clone());
+    let client = compressed(client, compression);
+    let body = each_body(client, ActionKind::Info, Vec::new(), Ok)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::new(ErrorKind::Protocol, "empty info response"))?;
+    let info = proto::responses::ServerInfo::decode(body)
+        .map_err(|e| Error::new(ErrorKind::Protocol, "invalid info response").with_source(e))?;
+    let config = info
+        .config
+        .ok_or_else(|| Error::new(ErrorKind::Protocol, "info response without server config"))?;
+    if config.grpc_max_decode_message_size == 0 || config.grpc_max_encode_message_size == 0 {
+        return Err(Error::new(
+            ErrorKind::Protocol,
+            "info response with a zero message size limit",
+        ));
+    }
+    let semver = info.semver.unwrap_or_default();
+    Ok(ServerInfo {
+        version: info.version,
+        semver: SemVerItem {
+            major: semver.major,
+            minor: semver.minor,
+            patch: semver.patch,
+            pre: Some(semver.pre).filter(|pre| !pre.is_empty()),
+        },
+        config: ServerConfig {
+            grpc_max_decode_message_size: config.grpc_max_decode_message_size,
+            grpc_max_encode_message_size: config.grpc_max_encode_message_size,
+            grpc_target_encode_message_size: config.grpc_target_encode_message_size,
+        },
+    })
+}
+
+async fn wait_for_info(
+    channel: &Channel,
+    api_key: &ApiKey,
+    compression: Compression,
+    address: &str,
+    timeout: Duration,
+    custom_ca: bool,
+) -> Result<ServerInfo> {
+    let deadline = Instant::now().checked_add(timeout).ok_or_else(|| {
+        Error::new(
+            ErrorKind::InvalidArgument,
+            format!("timeout too large: {timeout:?}"),
+        )
+    })?;
+    let mut last = None;
+    loop {
+        match tokio::time::timeout_at(deadline, read_info(channel, api_key, compression)).await {
+            Ok(Ok(info)) => return Ok(info),
+            Ok(Err(e)) if e.kind() == ErrorKind::Connection => {
+                if let Some(problem) = invalid_certificate(&e) {
+                    let message = match certificate_hint(problem, custom_ca) {
+                        Some(hint) => format!("cannot connect to {address}: {hint}"),
+                        None => format!("cannot connect to {address}"),
+                    };
+                    return Err(Error::new(ErrorKind::Connection, message).with_source(e));
+                }
+                last = Some(e);
+            }
+            Ok(Err(e)) => return Err(e),
+            Err(_) => break,
+        }
+        if Instant::now() + CONNECT_RETRY >= deadline {
+            break;
+        }
+        tokio::time::sleep(CONNECT_RETRY).await;
+    }
+    let error = Error::new(
+        ErrorKind::Connection,
+        format!("cannot connect to {address} within {timeout:?}"),
+    );
+    Err(match last {
+        Some(e) => error.with_source(e),
+        None => error,
+    })
+}
+
+fn invalid_certificate<'a>(error: &'a (dyn StdError + 'static)) -> Option<&'a CertificateError> {
+    let mut next = Some(error);
+    while let Some(error) = next {
+        let tls = error.downcast_ref::<rustls::Error>().or_else(|| {
+            error
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::get_ref)
+                .and_then(|inner| inner.downcast_ref::<rustls::Error>())
+        });
+        if let Some(rustls::Error::InvalidCertificate(problem)) = tls {
+            return Some(problem);
+        }
+        next = error.source();
+    }
+    None
+}
+
+fn certificate_hint(problem: &CertificateError, custom_ca: bool) -> Option<&'static str> {
+    match problem {
+        CertificateError::UnknownIssuer if custom_ca => Some(
+            "the server certificate is not signed by the given CA certificate; \
+             pass the certificate of the CA that signed it, not the server certificate",
+        ),
+        CertificateError::UnknownIssuer => Some(
+            "the server certificate is not signed by a CA trusted by the system; \
+             pass the certificate of the CA that signed it, \
+             or make the server send its full certificate chain",
+        ),
+        CertificateError::NotValidForNameContext { presented, .. } if presented.is_empty() => Some(
+            "the server certificate has no subjectAltName; \
+             the host name is checked against subjectAltName, not against CN",
+        ),
+        CertificateError::Other(other) if other.to_string() == "CaUsedAsEndEntity" => Some(
+            "the server certificate is a CA certificate (CA:TRUE) and cannot identify a server; \
+             the server needs a certificate with CA:FALSE",
+        ),
+        _ => None,
+    }
+}
+
+fn configure(endpoint: Endpoint, connect_timeout: Duration, keepalive: Duration) -> Endpoint {
+    endpoint
+        .connect_timeout(connect_timeout)
+        .http2_keep_alive_interval(keepalive)
+        .keep_alive_timeout(KEEPALIVE_TIMEOUT)
+        .keep_alive_while_idle(true)
+        .initial_stream_window_size(STREAM_WINDOW)
+        .initial_connection_window_size(CONNECTION_WINDOW)
+        .max_frame_size(MAX_FRAME_SIZE)
+}
+
+fn to_usize(size: u64) -> usize {
+    usize::try_from(size).unwrap_or(usize::MAX)
+}
+
+fn open_channel(endpoint: &Endpoint) -> Channel {
+    let connector = super::socket::connector(GaiResolver::new(), endpoint.get_connect_timeout());
+    endpoint.connect_with_connector_lazy(connector)
+}
+
+fn flight_client(
+    channel: Channel,
+    api_key: &ApiKey,
+    info: &ServerInfo,
+    compression: Compression,
+) -> Client {
+    let client = FlightServiceClient::with_interceptor(channel, api_key.clone())
+        .max_decoding_message_size(to_usize(info.config.grpc_max_encode_message_size))
+        .max_encoding_message_size(to_usize(info.config.grpc_max_decode_message_size));
+    compressed(client, compression)
+}
+
+fn compressed(client: Client, compression: Compression) -> Client {
+    match compression {
+        Compression::Gzip => client
+            .send_compressed(CompressionEncoding::Gzip)
+            .accept_compressed(CompressionEncoding::Gzip),
+        Compression::None | Compression::Lz4 | Compression::Zstd => client,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let vars: Vec<(String, OsString)> = vars
+            .iter()
+            .map(|(name, value)| (name.to_string(), OsString::from(value)))
+            .collect();
+        move |name| {
+            vars.iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        }
+    }
+
+    #[test]
+    fn env_without_vars() {
+        let options = ConnectOptions::new("localhost", 6726)
+            .with_env(env(&[]))
+            .unwrap();
+        assert!(!options.tls);
+        assert!(options.tls_cert.is_none());
+        assert!(options.api_key.is_none());
+    }
+
+    #[test]
+    fn env_cert_and_key() {
+        let path = std::env::temp_dir().join(format!("mosaico-env-{}.pem", std::process::id()));
+        std::fs::write(&path, b"pem").unwrap();
+        let options = ConnectOptions::new("localhost", 6726)
+            .with_env(env(&[
+                ("MOSAICO_TLS_CERT_FILE", path.to_str().unwrap()),
+                ("MOSAICO_API_KEY", "key"),
+            ]))
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(options.tls);
+        assert_eq!(options.tls_cert.as_deref(), Some(&b"pem"[..]));
+        assert_eq!(options.api_key.as_deref(), Some("key"));
+    }
+
+    #[test]
+    fn env_empty_values() {
+        let options = ConnectOptions::new("localhost", 6726)
+            .with_env(env(&[("MOSAICO_API_KEY", "")]))
+            .unwrap();
+        assert!(options.api_key.is_none());
+        let err = ConnectOptions::new("localhost", 6726)
+            .with_env(env(&[("MOSAICO_TLS_CERT_FILE", "")]))
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[test]
+    fn env_missing_cert() {
+        let err = ConnectOptions::new("localhost", 6726)
+            .with_env(env(&[(
+                "MOSAICO_TLS_CERT_FILE",
+                "/nonexistent/mosaico.pem",
+            )]))
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[test]
+    fn connect_options_builder() {
+        let options = ConnectOptions::new("localhost", 6726)
+            .tls(true)
+            .tls_cert(b"pem".to_vec())
+            .api_key("key")
+            .compression(Compression::Zstd)
+            .connect_timeout(Duration::from_secs(3))
+            .read_window_size(4 << 20)
+            .max_streams_per_connection(32);
+        assert!(options.tls);
+        assert_eq!(options.tls_cert.as_deref(), Some(&b"pem"[..]));
+        assert_eq!(options.api_key.as_deref(), Some("key"));
+        assert_eq!(options.compression, Compression::Zstd);
+        assert_eq!(options.connect_timeout, Duration::from_secs(3));
+        assert_eq!(options.read_window_size, Some(4 << 20));
+        assert_eq!(options.max_streams_per_connection, Some(32));
+    }
+
+    #[test]
+    fn debug_hides_api_key() {
+        let options = ConnectOptions::new("h", 1)
+            .api_key("secret-key")
+            .tls_cert(vec![0; 3]);
+        let shown = format!("{options:?}");
+        assert!(!shown.contains("secret-key"), "{shown}");
+        assert!(shown.contains("api_key: Some(\"***\")"), "{shown}");
+        assert!(shown.contains("tls_cert: Some(3)"), "{shown}");
+    }
+
+    #[test]
+    fn rtt_thresholds() {
+        let mib = 1 << 20;
+        let windows: Vec<u32> = [0.0, 0.18, 1.99, 2.0, 6.0, 9.99, 10.0, 50.0]
+            .into_iter()
+            .map(|ms| rtt_window(Duration::from_secs_f64(ms / 1e3)))
+            .collect();
+        assert_eq!(windows, [2, 2, 2, 8, 8, 8, 16, 16].map(|w: u32| w * mib));
+    }
+
+    #[test]
+    fn window_by_streams() {
+        let mib = 1 << 20;
+        let windows = |min: u32| -> Vec<u32> {
+            [0, 1, 2, 3, 4, 5, 8, 9, 64, 65, 1000]
+                .into_iter()
+                .map(|k| stream_window(k, min * mib) / mib)
+                .collect()
+        };
+        assert_eq!(windows(2), [16, 16, 8, 4, 4, 2, 2, 2, 2, 2, 1]);
+        assert_eq!(windows(8), [16, 16, 8, 8, 8, 8, 8, 8, 8, 8, 1]);
+        assert_eq!(windows(16), [16, 16, 16, 16, 16, 16, 16, 16, 16, 8, 1]);
+    }
+
+    #[test]
+    fn windows_fit_connection() {
+        for min in [MIN_STREAM_WINDOW, MID_STREAM_WINDOW, STREAM_WINDOW] {
+            for streams in [64, 65, 130, 513, 4096, 65_536] {
+                let window = u64::from(stream_window(streams, min));
+                assert!(
+                    window * streams as u64 <= u64::from(READ_WINDOWS),
+                    "{min} {streams}"
+                );
+            }
+        }
+        assert_eq!(stream_window(64, STREAM_WINDOW), STREAM_WINDOW);
+        assert_eq!(stream_window(130, STREAM_WINDOW), 4 << 20);
+    }
+
+    #[tokio::test]
+    async fn readers_shared_per_window() {
+        let connection = Connection::offline(1 << 20).with_min_window(2 << 20);
+        for streams in [1, 2, 3, 4, 5, 9, 2] {
+            connection.readers(streams).await;
+        }
+        assert_eq!(connection.reader_windows(), [2 << 20, 4 << 20, 8 << 20]);
+        let copy = connection.clone();
+        copy.readers(12).await;
+        assert_eq!(connection.reader_windows().len(), 3);
+        connection.close();
+        assert!(copy.reader_windows().is_empty());
+        copy.readers(4).await;
+        assert!(copy.reader_windows().is_empty());
+    }
+
+    #[tokio::test]
+    async fn full_connection_opens_another() {
+        let connection = Connection::offline(1 << 20).with_min_window(16 << 20);
+        let merge = connection.readers(64).await;
+        assert_eq!(connection.main_committed(), u64::from(READ_WINDOWS));
+        let single = connection.readers(1).await;
+        assert_eq!(connection.reader_windows(), [STREAM_WINDOW]);
+        drop(merge);
+        assert_eq!(connection.main_committed(), 0);
+        let again = connection.readers(1).await;
+        assert_eq!(connection.main_committed(), u64::from(STREAM_WINDOW));
+        assert_eq!(connection.reader_windows(), [STREAM_WINDOW]);
+        drop((single, again));
+        assert_eq!(connection.main_committed(), 0);
+    }
+
+    #[tokio::test]
+    async fn high_rtt_main_connection() {
+        let connection = Connection::offline(1 << 20).with_min_window(16 << 20);
+        connection.readers(8).await;
+        assert!(connection.reader_windows().is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_probe_mid_window() {
+        let connection = Connection::offline(1 << 20);
+        connection.readers(8).await;
+        assert_eq!(connection.reader_windows(), [MID_STREAM_WINDOW]);
+        assert_eq!(
+            connection.readers.min_window.get(),
+            Some(&MID_STREAM_WINDOW)
+        );
+    }
+
+    #[tokio::test]
+    async fn zero_timeout_refused() {
+        let options = ConnectOptions::new("127.0.0.1", 1).connect_timeout(Duration::ZERO);
+        let error = Connection::connect(options).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{error}");
+    }
+
+    #[test]
+    fn read_window_bounds() {
+        assert_eq!(check_read_window(None).unwrap(), None);
+        for bytes in [MIN_READ_WINDOW, 4 << 20, READ_WINDOWS] {
+            assert_eq!(check_read_window(Some(bytes)).unwrap(), Some(bytes));
+        }
+        for bytes in [0, MIN_READ_WINDOW - 1, READ_WINDOWS + 1] {
+            let err = check_read_window(Some(bytes)).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+        }
+    }
+
+    #[test]
+    fn fixed_window_cap() {
+        let mib = 1 << 20;
+        assert_eq!(fixed_window(1, 3 * mib), 3 * mib);
+        assert_eq!(fixed_window(16, 4 * mib), 4 * mib);
+        assert_eq!(fixed_window(3, READ_WINDOWS), 256 * mib);
+        assert_eq!(fixed_window(300, 4 * mib), 2 * mib);
+        for streams in [1, 2, 3, 300, 65_536] {
+            let window = u64::from(fixed_window(streams, READ_WINDOWS));
+            assert!(window * streams as u64 <= u64::from(READ_WINDOWS));
+        }
+    }
+
+    #[tokio::test]
+    async fn fixed_window_lanes() {
+        let connection = Connection::offline(1 << 20).with_fixed_window(4 << 20);
+        for streams in [1, 2, 8] {
+            connection.readers(streams).await;
+        }
+        assert_eq!(connection.reader_windows(), [4 << 20]);
+        assert!(connection.readers.min_window.get().is_none());
+        let full = Connection::offline(1 << 20).with_fixed_window(STREAM_WINDOW);
+        full.readers(4).await;
+        assert!(full.reader_windows().is_empty());
+    }
+
+    #[test]
+    fn max_streams_bounds() {
+        assert_eq!(check_max_streams(None).unwrap(), LANE_STREAMS);
+        assert_eq!(check_max_streams(Some(1)).unwrap(), 1);
+        let err = check_max_streams(Some(0)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn merge_split_lanes() {
+        let connection = Connection::offline(1 << 20).with_fixed_window(2 << 20);
+        let groups = connection.readers(150).await;
+        let sizes: Vec<usize> = groups.iter().map(Connection::leased_streams).collect();
+        assert_eq!(sizes, [64, 64, 22]);
+        assert_eq!(connection.lane_streams(), [0, 64, 64, 22]);
+        drop(groups);
+        assert_eq!(connection.lane_streams(), [0, 0, 0, 0]);
+    }
+
+    #[tokio::test]
+    async fn writers_spill_lanes() {
+        let connection = Connection::offline(1 << 20).with_max_streams(4);
+        let single = connection.reader().await;
+        let writers: Vec<Connection> = (0..9).map(|_| connection.long_stream()).collect();
+        assert_eq!(connection.lane_streams(), [4, 4, 2]);
+        assert_eq!(connection.main_committed(), u64::from(STREAM_WINDOW));
+        drop(single);
+        let again = connection.long_stream();
+        assert_eq!(connection.lane_streams(), [4, 4, 2]);
+        drop((writers, again));
+        assert_eq!(connection.lane_streams(), [0, 0, 0]);
+    }
+
+    async fn limited_server(listener: tokio::net::TcpListener, limit: u32) {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut conn = h2::server::Builder::new()
+                    .max_concurrent_streams(limit)
+                    .handshake::<_, bytes::Bytes>(socket)
+                    .await
+                    .unwrap();
+                while let Some(Ok((request, mut respond))) = conn.accept().await {
+                    tokio::spawn(async move {
+                        let action = request.uri().path().ends_with("/DoAction");
+                        let mut body = request.into_body();
+                        let response = http::Response::builder()
+                            .header("content-type", "application/grpc")
+                            .body(())
+                            .unwrap();
+                        if action {
+                            while let Some(Ok(chunk)) = body.data().await {
+                                let _ = body.flow_control().release_capacity(chunk.len());
+                            }
+                        }
+                        let mut send = respond.send_response(response, false).unwrap();
+                        if !action {
+                            std::future::pending::<()>().await;
+                        }
+                        let mut trailers = http::HeaderMap::new();
+                        trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+                        let _ = send.send_trailers(trailers);
+                    });
+                }
+            });
+        }
+    }
+
+    async fn fill_lanes(connection: &Connection) -> Result<usize> {
+        connection.do_action(ActionKind::Info, Vec::new()).await?;
+        let mut held = Vec::new();
+        for _ in 0..20 {
+            let writer = connection.long_stream();
+            let put = writer.do_put(futures::stream::pending()).await?;
+            held.push((writer, Some(put), None));
+        }
+        for group in connection.readers(20).await {
+            for _ in 0..group.leased_streams() {
+                let get = group.do_get(Ticket::new("t")).await?;
+                held.push((group.clone(), None, Some(get)));
+            }
+        }
+        connection.do_action(ActionKind::Info, Vec::new()).await?;
+        Ok(held.len())
+    }
+
+    #[tokio::test]
+    async fn stream_limit_no_hang() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(limited_server(listener, 8));
+        let connection = Connection::offline_at(1 << 20, port)
+            .with_max_streams(6)
+            .with_min_window(2 << 20);
+        let opened = tokio::time::timeout(Duration::from_secs(10), fill_lanes(&connection))
+            .await
+            .expect("a stream waited for a free slot")
+            .unwrap();
+        assert_eq!(opened, 40);
+        let streams = connection.lane_streams();
+        assert!(streams.iter().all(|&n| n <= 6), "{streams:?}");
+    }
+
+    #[tokio::test]
+    async fn close_cancels_rpc() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(limited_server(listener, 8));
+        let connection = Connection::offline_at(1 << 20, port);
+        let stuck = connection.clone();
+        let call = tokio::spawn(async move {
+            stuck
+                .get_flight_info(FlightDescriptor::new_cmd(Vec::new()))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        connection.close();
+        let err = tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("close did not cancel the call")
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Closed);
+    }
+
+    fn frame(kind: u8, flags: u8, stream: u32, body: &[u8]) -> Vec<u8> {
+        let len = u32::try_from(body.len()).unwrap().to_be_bytes();
+        let mut out = vec![len[1], len[2], len[3], kind, flags];
+        out.extend_from_slice(&stream.to_be_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+
+    async fn count_idle_pings(listener: tokio::net::TcpListener, want: usize) -> usize {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut preface = [0u8; 24];
+        socket.read_exact(&mut preface).await.unwrap();
+        socket.write_all(&frame(4, 0, 0, &[])).await.unwrap();
+        let mut open = 0usize;
+        let mut pings = 0;
+        while pings < want {
+            let mut head = [0u8; 9];
+            if socket.read_exact(&mut head).await.is_err() {
+                break;
+            }
+            let len = usize::from(head[0]) << 16 | usize::from(head[1]) << 8 | usize::from(head[2]);
+            let mut body = vec![0; len];
+            socket.read_exact(&mut body).await.unwrap();
+            let stream = u32::from_be_bytes([head[5], head[6], head[7], head[8]]) & 0x7fff_ffff;
+            match (head[3], head[4] & 1) {
+                (4, 0) => socket.write_all(&frame(4, 1, 0, &[])).await.unwrap(),
+                (1, _) => {
+                    open += 1;
+                    let cancel = 8u32.to_be_bytes();
+                    socket
+                        .write_all(&frame(3, 0, stream, &cancel))
+                        .await
+                        .unwrap();
+                }
+                (6, 0) if open > 0 => {
+                    pings += 1;
+                    socket.write_all(&frame(6, 1, 0, &body)).await.unwrap();
+                }
+                _ => {}
+            }
+        }
+        pings
+    }
+
+    #[tokio::test]
+    async fn idle_keepalive_pings() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(count_idle_pings(listener, 3));
+        let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
+        let endpoint = configure(endpoint, Duration::from_secs(1), Duration::from_millis(50));
+        let info = ServerInfo::with_limit(1 << 20);
+        let mut client = flight_client(
+            open_channel(&endpoint),
+            &ApiKey(None),
+            &info,
+            Compression::None,
+        );
+        let refused = client
+            .get_flight_info(FlightDescriptor::new_cmd(Vec::new()))
+            .await;
+        assert!(refused.is_err());
+        let pings = tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pings, 3);
+    }
+
+    #[test]
+    fn max_batch_size_bytes() {
+        for (limit, want) in [
+            (4_194_304, 3_774_873),
+            (52_428_800, 47_185_920),
+            (536_870_912, 483_183_820),
+            (u64::MAX, 16_602_069_666_338_596_453),
+        ] {
+            let info = ServerInfo::with_limit(limit);
+            assert_eq!(info.max_batch_size_bytes(), want, "limit {limit}");
+        }
+    }
+
+    #[test]
+    fn certificate_errors() {
+        let failure = |problem: CertificateError| {
+            let tls = rustls::Error::InvalidCertificate(problem);
+            let io = std::io::Error::new(std::io::ErrorKind::InvalidData, tls);
+            Error::from(Status::from_error(Box::new(io)))
+        };
+        let issuer = failure(CertificateError::UnknownIssuer);
+        let problem = invalid_certificate(&issuer).unwrap();
+        let hint = certificate_hint(problem, true).unwrap();
+        assert!(hint.contains("not the server certificate"), "{hint}");
+        let hint = certificate_hint(problem, false).unwrap();
+        assert!(hint.contains("trusted by the system"), "{hint}");
+        let no_names = failure(CertificateError::NotValidForNameContext {
+            expected: rustls::pki_types::ServerName::try_from("localhost").unwrap(),
+            presented: Vec::new(),
+        });
+        let hint = certificate_hint(invalid_certificate(&no_names).unwrap(), true).unwrap();
+        assert!(hint.contains("subjectAltName"), "{hint}");
+        let expired = failure(CertificateError::Expired);
+        assert_eq!(
+            certificate_hint(invalid_certificate(&expired).unwrap(), true),
+            None
+        );
+        let refused = Error::from(Status::unavailable("refused"));
+        assert!(invalid_certificate(&refused).is_none());
+    }
+}

@@ -6,7 +6,7 @@ description: MCAP-Mosaico Bridge
 The **MCAP Bridge** module serves as the bidirectional gateway between [MCAP](https://mcap.dev/) files and the Mosaico Data Platform: **ingesting** MCAP files into Mosaico sequences (via [`MCAPInjector`][mosaicolabs.bridges.mcap.MCAPInjector]), and **extracting** Mosaico sequences back out as MCAP files (via [`MCAPSequenceExtractor`][mosaicolabs.bridges.mcap.MCAPSequenceExtractor]). MCAP is a self-describing container: every channel points to a schema record that embeds the full definition of its messages. The bridge relies on this to ingest message types it has never seen before, without requiring any message definition or generated code up front.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the MCAP Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
+    When the client connects with an [API-Key](../client.md#2-authentication-api-key), the MCAP Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
 
 !!! warning "Supported schema encodings"
     The MCAP Bridge currently supports channels whose schema is encoded with `protobuf`. To ingest MCAP files recorded as ROS 2 bags, use the [ROS Bridge](ros.md) instead. See [Supported Schema Encodings](#supported-schema-encodings) for details.

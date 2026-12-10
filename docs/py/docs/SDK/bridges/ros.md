@@ -6,7 +6,7 @@ description: ROS-Mosaico Bridge
 The **ROS Bridge** module serves as the bidirectional gateway between ROS (Robot Operating System) data and the Mosaico Data Platform: **ingesting** ROS bag files into Mosaico sequences (via [`RosbagInjector`][mosaicolabs.bridges.ros.RosbagInjector]), and **extracting** Mosaico sequences back out as ROS bag files (via [`ROSSequenceExtractor`][mosaicolabs.bridges.ros.ROSSequenceExtractor]). Its primary function is to solve the interoperability challenges associated with ROS bag files—specifically format fragmentation (ROS 1 `.bag` vs. ROS 2 `.mcap`/`.db3`) and the lack of strict schema enforcement in custom message definitions.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the ROS Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
+    When the client connects with an [API-Key](../client.md#2-authentication-api-key), the ROS Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
 
 
 The core philosophy of the module is **"Adaptation, Not Just Parsing."** Rather than simply extracting raw dictionaries from ROS messages, the bridge actively translates them into the standardized **Mosaico Ontology**. For example, a [`geometry_msgs/Pose`](https://docs.ros2.org/foxy/api/geometry_msgs/msg/Pose.html) is validated, normalized, and instantiated as a strongly-typed [`mosaicolabs.models.data.Pose`][mosaicolabs.models.data.Pose] object before ingestion.

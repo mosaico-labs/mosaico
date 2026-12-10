@@ -66,7 +66,7 @@ with MosaicoClient.connect(
     api_key=MY_API_KEY,
     enable_tls=True
 ) as client:
-    print(f"Connected to version: {client.version()}")
+    print(f"Connected to version: {client.info().version}")
     sequences = client.list_sequences()
 ```
 </TabItem>
@@ -86,6 +86,8 @@ The Rust SDK is currently in development.
 
 Use this when the daemon uses a self-signed certificate or an internal CA certificate that is not in your system's default trust store. Same as Option 1, but pass `tls_cert_path` pointing to the server's CA certificate instead of `enable_tls=True` — the SDK enables TLS automatically whenever a certificate path is provided.
 
+`tls_cert_path` must be the certificate of the CA that signed the server certificate, not the server certificate itself: a server certificate signed by a CA is refused when it is passed here. The server certificate must also list the host name you connect to in its subject alternative names (the common name is not checked), and it must not be a CA certificate. `openssl req -x509` makes CA certificates unless told otherwise, so a self-signed certificate made that way is refused. The certificates made by the steps in [TLS](../daemon/tls.md) meet these rules.
+
 <Tabs>
 <TabItem value="python" label="Python" default>
 ```python title="One-way TLS with a custom CA certificate"
@@ -95,7 +97,7 @@ with MosaicoClient.connect(
     api_key=MY_API_KEY,
     tls_cert_path="/etc/mosaico/certs/server_ca.pem"
 ) as client:
-    print(f"Connected to version: {client.version()}")
+    print(f"Connected to version: {client.info().version}")
     sequences = client.list_sequences()
 ```
 </TabItem>

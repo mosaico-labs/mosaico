@@ -1,0 +1,305 @@
+use std::sync::Arc;
+
+use arrow_array::builder::{
+    BooleanBuilder, Float32Builder, ListBuilder, StringBuilder, UInt8Builder,
+};
+use arrow_array::types::{Float32Type, UInt8Type};
+use arrow_array::{ArrayRef, RecordBatch, StructArray};
+use arrow_schema::{DataType, Field, Fields};
+use mosaico_core::build::{append_list, list_field};
+use mosaico_core::columns::{
+    Optional, OptionalList, OptionalStruct, Required, RequiredBool, RequiredString,
+};
+use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+
+use crate::types::data::header::{
+    Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatteryState {
+    pub header: Option<Header>,
+    pub voltage: f32,
+    pub temperature: Option<f32>,
+    pub current: Option<f32>,
+    pub charge: Option<f32>,
+    pub capacity: Option<f32>,
+    pub design_capacity: Option<f32>,
+    pub percentage: f32,
+    pub power_supply_status: u8,
+    pub power_supply_health: u8,
+    pub power_supply_technology: u8,
+    pub present: bool,
+    pub location: String,
+    pub serial_number: String,
+    pub cell_voltage: Option<Vec<f32>>,
+    pub cell_temperature: Option<Vec<f32>>,
+}
+
+pub struct BatteryStateColumns {
+    header: OptionalStruct<HeaderColumns>,
+    voltage: Required<Float32Type>,
+    temperature: Optional<Float32Type>,
+    current: Optional<Float32Type>,
+    charge: Optional<Float32Type>,
+    capacity: Optional<Float32Type>,
+    design_capacity: Optional<Float32Type>,
+    percentage: Required<Float32Type>,
+    power_supply_status: Required<UInt8Type>,
+    power_supply_health: Required<UInt8Type>,
+    power_supply_technology: Required<UInt8Type>,
+    present: RequiredBool,
+    location: RequiredString,
+    serial_number: RequiredString,
+    cell_voltage: OptionalList<Float32Type>,
+    cell_temperature: OptionalList<Float32Type>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BatteryStateView<'a> {
+    columns: &'a BatteryStateColumns,
+    row: usize,
+}
+
+impl<'a> BatteryStateView<'a> {
+    pub fn header(&self) -> Option<HeaderView<'a>> {
+        let columns = self.columns.header.get(self.row)?;
+        Some(HeaderView::new(columns, self.row))
+    }
+
+    pub fn voltage(&self) -> Result<f32> {
+        self.columns.voltage.get(self.row)
+    }
+
+    pub fn temperature(&self) -> Option<f32> {
+        self.columns.temperature.get(self.row)
+    }
+
+    pub fn current(&self) -> Option<f32> {
+        self.columns.current.get(self.row)
+    }
+
+    pub fn charge(&self) -> Option<f32> {
+        self.columns.charge.get(self.row)
+    }
+
+    pub fn capacity(&self) -> Option<f32> {
+        self.columns.capacity.get(self.row)
+    }
+
+    pub fn design_capacity(&self) -> Option<f32> {
+        self.columns.design_capacity.get(self.row)
+    }
+
+    pub fn percentage(&self) -> Result<f32> {
+        self.columns.percentage.get(self.row)
+    }
+
+    pub fn power_supply_status(&self) -> Result<u8> {
+        self.columns.power_supply_status.get(self.row)
+    }
+
+    pub fn power_supply_health(&self) -> Result<u8> {
+        self.columns.power_supply_health.get(self.row)
+    }
+
+    pub fn power_supply_technology(&self) -> Result<u8> {
+        self.columns.power_supply_technology.get(self.row)
+    }
+
+    pub fn present(&self) -> Result<bool> {
+        self.columns.present.get(self.row)
+    }
+
+    pub fn location(&self) -> Result<&'a str> {
+        self.columns.location.get(self.row)
+    }
+
+    pub fn serial_number(&self) -> Result<&'a str> {
+        self.columns.serial_number.get(self.row)
+    }
+
+    pub fn cell_voltage(&self) -> Result<Option<&'a [f32]>> {
+        self.columns.cell_voltage.get(self.row)
+    }
+
+    pub fn cell_temperature(&self) -> Result<Option<&'a [f32]>> {
+        self.columns.cell_temperature.get(self.row)
+    }
+
+    pub fn to_model(&self) -> Result<BatteryState> {
+        Ok(BatteryState {
+            header: self.header().map(|h| h.to_model()).transpose()?,
+            voltage: self.voltage()?,
+            temperature: self.temperature(),
+            current: self.current(),
+            charge: self.charge(),
+            capacity: self.capacity(),
+            design_capacity: self.design_capacity(),
+            percentage: self.percentage()?,
+            power_supply_status: self.power_supply_status()?,
+            power_supply_health: self.power_supply_health()?,
+            power_supply_technology: self.power_supply_technology()?,
+            present: self.present()?,
+            location: self.location()?.to_owned(),
+            serial_number: self.serial_number()?.to_owned(),
+            cell_voltage: self.cell_voltage()?.map(<[f32]>::to_vec),
+            cell_temperature: self.cell_temperature()?.map(<[f32]>::to_vec),
+        })
+    }
+}
+
+impl Ontology for BatteryState {
+    const TAG: &'static str = "BatteryState";
+    type Columns = BatteryStateColumns;
+    type View<'a> = BatteryStateView<'a>;
+
+    fn columns(batch: &RecordBatch) -> Result<BatteryStateColumns> {
+        let array = StructArray::from(batch.clone());
+        let a = &array;
+        Ok(BatteryStateColumns {
+            header: OptionalStruct::new(a, "", "header", HeaderColumns::new)?,
+            voltage: Required::new(a, "", "voltage")?,
+            temperature: Optional::new(a, "", "temperature")?,
+            current: Optional::new(a, "", "current")?,
+            charge: Optional::new(a, "", "charge")?,
+            capacity: Optional::new(a, "", "capacity")?,
+            design_capacity: Optional::new(a, "", "design_capacity")?,
+            percentage: Required::new(a, "", "percentage")?,
+            power_supply_status: Required::new(a, "", "power_supply_status")?,
+            power_supply_health: Required::new(a, "", "power_supply_health")?,
+            power_supply_technology: Required::new(a, "", "power_supply_technology")?,
+            present: RequiredBool::new(a, "", "present")?,
+            location: RequiredString::new(a, "", "location")?,
+            serial_number: RequiredString::new(a, "", "serial_number")?,
+            cell_voltage: OptionalList::new(a, "", "cell_voltage")?,
+            cell_temperature: OptionalList::new(a, "", "cell_temperature")?,
+        })
+    }
+
+    fn view(columns: &BatteryStateColumns, row: usize) -> BatteryStateView<'_> {
+        BatteryStateView { columns, row }
+    }
+
+    fn from_view(view: &BatteryStateView<'_>) -> Result<BatteryState> {
+        view.to_model()
+    }
+}
+
+#[derive(Default)]
+pub struct BatteryStateBuilder {
+    header: OptionalHeader,
+    voltage: Float32Builder,
+    temperature: Float32Builder,
+    current: Float32Builder,
+    charge: Float32Builder,
+    capacity: Float32Builder,
+    design_capacity: Float32Builder,
+    percentage: Float32Builder,
+    power_supply_status: UInt8Builder,
+    power_supply_health: UInt8Builder,
+    power_supply_technology: UInt8Builder,
+    present: BooleanBuilder,
+    location: StringBuilder,
+    serial_number: StringBuilder,
+    cell_voltage: ListBuilder<Float32Builder>,
+    cell_temperature: ListBuilder<Float32Builder>,
+}
+
+impl RecordBuilder<BatteryState> for BatteryStateBuilder {
+    fn append(&mut self, value: &BatteryState) {
+        self.header.append(value.header.as_ref());
+        self.voltage.append_value(value.voltage);
+        self.temperature.append_option(value.temperature);
+        self.current.append_option(value.current);
+        self.charge.append_option(value.charge);
+        self.capacity.append_option(value.capacity);
+        self.design_capacity.append_option(value.design_capacity);
+        self.percentage.append_value(value.percentage);
+        self.power_supply_status
+            .append_value(value.power_supply_status);
+        self.power_supply_health
+            .append_value(value.power_supply_health);
+        self.power_supply_technology
+            .append_value(value.power_supply_technology);
+        self.present.append_value(value.present);
+        self.location.append_value(&value.location);
+        self.serial_number.append_value(&value.serial_number);
+        append_list(&mut self.cell_voltage, value.cell_voltage.as_deref());
+        append_list(
+            &mut self.cell_temperature,
+            value.cell_temperature.as_deref(),
+        );
+    }
+
+    fn finish(&mut self) -> Vec<ArrayRef> {
+        vec![
+            self.header.finish(),
+            Arc::new(self.voltage.finish()),
+            Arc::new(self.temperature.finish()),
+            Arc::new(self.current.finish()),
+            Arc::new(self.charge.finish()),
+            Arc::new(self.capacity.finish()),
+            Arc::new(self.design_capacity.finish()),
+            Arc::new(self.percentage.finish()),
+            Arc::new(self.power_supply_status.finish()),
+            Arc::new(self.power_supply_health.finish()),
+            Arc::new(self.power_supply_technology.finish()),
+            Arc::new(self.present.finish()),
+            Arc::new(self.location.finish()),
+            Arc::new(self.serial_number.finish()),
+            Arc::new(self.cell_voltage.finish()),
+            Arc::new(self.cell_temperature.finish()),
+        ]
+    }
+}
+
+impl Encode for BatteryState {
+    const FORMAT: Format = Format::Default;
+    type Builder = BatteryStateBuilder;
+
+    fn fields() -> Fields {
+        let f32_field = |name, nullable| Field::new(name, DataType::Float32, nullable);
+        let u8_field = |name| Field::new(name, DataType::UInt8, false);
+        Fields::from(vec![
+            header_field(),
+            f32_field("voltage", false),
+            f32_field("temperature", true),
+            f32_field("current", true),
+            f32_field("charge", true),
+            f32_field("capacity", true),
+            f32_field("design_capacity", true),
+            f32_field("percentage", false),
+            u8_field("power_supply_status"),
+            u8_field("power_supply_health"),
+            u8_field("power_supply_technology"),
+            Field::new("present", DataType::Boolean, false),
+            Field::new("location", DataType::Utf8, false),
+            Field::new("serial_number", DataType::Utf8, false),
+            list_field("cell_voltage", DataType::Float32, true),
+            list_field("cell_temperature", DataType::Float32, true),
+        ])
+    }
+
+    fn size(&self) -> usize {
+        let options = [
+            self.temperature,
+            self.current,
+            self.charge,
+            self.capacity,
+            self.design_capacity,
+        ];
+        let list = |values: &Option<Vec<f32>>| values.as_ref().map_or(0, |v| 4 + 4 * v.len());
+        header_size(&self.header)
+            + 12
+            + 4 * options.iter().flatten().count()
+            + self.location.len()
+            + self.serial_number.len()
+            + list(&self.cell_voltage)
+            + list(&self.cell_temperature)
+    }
+
+    fn check(&self) -> Result<()> {
+        check_header(&self.header)
+    }
+}

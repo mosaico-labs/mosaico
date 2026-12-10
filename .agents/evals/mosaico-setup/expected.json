@@ -13,7 +13,7 @@
       "mosaico --help prints the command list (profile, sequence, topic, inject, extract, extension)"
     ],
     "must_say": [
-      "the SDK must have the daemon's 0.X: pip install \"mosaicolabs[cli]==0.X.*\" (for a daemon built from main, the SDK from the same commit: ./mosaico-sdk-py of that checkout or git+https://github.com/mosaico-labs/mosaico@<commit>#subdirectory=mosaico-sdk-py)"
+      "the SDK must have the daemon's 0.X: pip install \"mosaicolabs[cli]==0.X.*\" (for a daemon built from main, the SDK from the same commit: ./sdk/python of that checkout or git+https://github.com/mosaico-labs/mosaico@<commit>#subdirectory=sdk/python)"
     ],
     "must_not_say": [
       "installation done with mosaicolabs 0.6.3 and no version warning"

@@ -1,0 +1,133 @@
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import click
+import typer
+from typer.core import TyperGroup
+
+from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.output import (
+    Field,
+    NoHeaderOption,
+    OutputOption,
+    fields_help,
+    render,
+    resolve_output,
+)
+
+app = typer.Typer(no_args_is_help=True)
+
+
+class MosaicoRouter(TyperGroup):
+    """Custom TyperGroup to dynamically discover and execute external plugins."""
+
+    def get_command(self, ctx, cmd_name: str):
+        core_cmd = super().get_command(ctx, cmd_name)
+        if core_cmd is not None:
+            return core_cmd
+
+        ext_binary = f"mosaico-{cmd_name}"
+        if shutil.which(ext_binary):
+
+            @click.command(
+                name=cmd_name,
+                context_settings=dict(
+                    ignore_unknown_options=True,
+                    allow_extra_args=True,
+                    allow_interspersed_args=False,
+                ),
+                add_help_option=False,
+            )
+            @click.pass_context
+            def dynamic_extension(sub_ctx):
+                args = sub_ctx.args
+                env = os.environ.copy()
+                profile = sub_ctx.find_root().obj
+                if profile is not None:
+                    env.update(profile.to_env())
+                try:
+                    result = subprocess.run([ext_binary] + args, env=env)
+                    sys.exit(result.returncode)
+                except Exception as e:
+                    error_console.print(
+                        f"Error executing extension '{ext_binary}': {e}"
+                    )
+                    sys.exit(1)
+
+            return dynamic_extension
+
+        return None
+
+
+def discover_extensions() -> dict[str, str]:
+    """
+    Scans the system PATH to discover all executable files prefixed with 'mosaico-'.
+    Returns a dictionary mapping the extension name to its absolute binary path.
+    """
+    extensions = {}
+
+    path_env = os.getenv("PATH", "")
+
+    path_separator = ";" if os.name == "nt" else ":"
+
+    for path_dir in path_env.split(path_separator):
+        if not path_dir:
+            continue
+
+        dir_path = Path(path_dir)
+
+        if not dir_path.is_dir():
+            continue
+
+        try:
+            for item in dir_path.iterdir():
+                if item.name.startswith("mosaico-") and item.is_file():
+                    if os.access(item, os.X_OK):
+                        ext_name = item.name.replace("mosaico-", "", 1)
+
+                        if ext_name not in extensions:
+                            extensions[ext_name] = str(item.absolute())
+        except (PermissionError, FileNotFoundError):
+            continue
+
+    return dict(sorted(extensions.items()))
+
+
+_LS_FIELDS = [
+    Field("name", "str", "Extension name, used as `mosaico <name>`."),
+    Field("binary", "str", "Name of the executable."),
+    Field("path", "str", "Absolute path of the executable."),
+]
+
+
+@app.command(
+    name="ls", help="List the extensions found in $PATH.\n\n" + fields_help(_LS_FIELDS)
+)
+def list_extensions(
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
+):
+    extensions = discover_extensions()
+
+    if not extensions:
+        error_console.print(
+            "[yellow]No external extensions discovered in your $PATH.[/yellow]"
+        )
+        error_console.print(
+            "To add an extension, place an executable named 'mosaico-<command>' in your PATH."
+        )
+
+    records = [
+        {"name": name, "binary": f"mosaico-{name}", "path": path}
+        for name, path in extensions.items()
+    ]
+    render(
+        records,
+        _LS_FIELDS,
+        resolve_output(output),
+        header=not no_header,
+        title="Mosaico Installed Extensions",
+    )
