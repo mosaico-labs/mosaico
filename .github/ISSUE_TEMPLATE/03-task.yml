@@ -1,0 +1,45 @@
+name: Task
+description: Work that doesn't change the behaviour for users, such as CI, docs or refactoring.
+type: Task
+labels: [triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for work that doesn't change the behaviour for users: CI, docs, refactoring, tests, dependencies and chores.
+
+        - If something in Mosaico doesn't work, use the **Bug report** form
+        - If you want a new feature or an improvement, use the **Feature request** form
+
+        Before opening an Issue, check that there isn't already one on the same topic. Give it a title that describes the problem, not the solution. See [Opening Issues](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#opening-issues) for more details.
+
+        The Issue gets the `triage` label until a maintainer reviews it.
+  - type: dropdown
+    id: components
+    attributes:
+      label: Components
+      description: The parts of Mosaico the work involves.
+      multiple: true
+      options:
+        - mosaicod
+        - Python SDK
+        - CLI
+        - CI
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs to be done
+      description: The work to do, and the result you expect once it's done.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Why the work is needed, and what happens if it isn't done.
+    validations:
+      required: true

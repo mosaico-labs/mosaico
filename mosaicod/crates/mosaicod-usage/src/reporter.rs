@@ -86,6 +86,7 @@ impl UsageReporter {
                 // namespace, and registry IDs are only unique within an installation.
                 KeyValue::new("service.namespace", installation_id.clone()),
                 KeyValue::new("service.version", default::version()),
+                KeyValue::new("mosaicod.edition", config.edition),
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
                 KeyValue::new("mosaicod.installation_id", installation_id),
             ])

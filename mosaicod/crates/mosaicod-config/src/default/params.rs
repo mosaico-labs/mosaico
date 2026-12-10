@@ -54,6 +54,11 @@ pub const DEFAULT_USAGE_REPORTING_ENDPOINT: &str = if cfg!(debug_assertions) {
 /// Required and configurables parameters of mosaico.
 #[derive(Debug)]
 pub struct Params {
+    /// The build of mosaicod that is running, sent with usage reports. It isn't
+    /// configurable: a binary built on these crates sets its own with
+    /// [`DefaultConfig::with_edition`](super::DefaultConfig::with_edition).
+    pub edition: &'static str,
+
     /// Maximum incoming message size (in bytes) accepted by the gRPC protocol.
     /// The server's outgoing message size is fixed at [`GRPC_MSG_MAX_SIZE_BYTES`]
     /// regardless of this value, so lowering this param can never make previously-accepted
@@ -298,6 +303,7 @@ mod tests {
     /// fields can be overridden to exercise a single validation rule at a time.
     fn valid_params() -> Params {
         Params {
+            edition: "test",
             grpc_max_decode_message_size: param(GRPC_MSG_MIN_SIZE_BYTES),
             grpc_target_encode_message_size: param(DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE),
             max_concurrent_chunk_queries: param(DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES),

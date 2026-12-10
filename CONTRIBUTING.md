@@ -14,13 +14,17 @@ If you have found a bug, see [Proposing a change](#proposing-a-change) to decide
 
 For most changes, let us know what you'd like to change before you start writing code. This way we can agree on the approach early, avoid two people working on the same thing, and make sure your time is well spent. Depending on the change, you'll open a Pull Request directly, an Issue, an RFC or a Discussion.
 
-If no Issue exists for the change and you are fixing it now, open a Pull Request directly (see [Implementing a change](#implementing-a-change)). The same procedure applies to small changes, such as typos, broken links and dependency updates.
+If no Issue exists for the change, the change doesn't need an RFC and you are fixing it now, open a Pull Request directly (see [Implementing a change](#implementing-a-change)). The same procedure applies to small changes, such as typos, broken links and dependency updates.
 
-Open an Issue instead when you want to report a problem that you won't fix yourself, or when the work will be done later (see [Opening Issues](#opening-issues)). Anyone can then propose to work on it. If your change is large enough to need its own design, start from an RFC (see [Opening RFCs](#opening-rfcs)).
+Open an Issue instead when you want to report a problem that you won't fix yourself, or when the work will be done later (see [Opening Issues](#opening-issues)). Anyone can then propose to work on it. If your change needs a design of its own, start from an RFC (see [Opening RFCs](#opening-rfcs)).
 
 If you have a question rather than a change to propose, open a Discussion (see [Opening Discussions](#opening-discussions)).
 
 ### Opening Issues
+
+[Open an Issue](https://github.com/mosaico-labs/mosaico/issues/new/choose) with one of the three forms: **Bug report**, **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). The form sets the Issue type, adds the `triage` label and asks for the fields described in [Describe the real problem](#describe-the-real-problem).
+
+Always use one of the forms. Blank Issues are meant for maintainers. If you still need to open one, start it by explaining why none of the forms fits your case, otherwise we will close it.
 
 #### Search before opening an Issue
 
@@ -30,8 +34,8 @@ If you have a question rather than a change to propose, open a Discussion (see [
 #### One Issue, one problem
 
 - An Issue describes **one** bug, **one** feature or **one** task
-- If an Issue involves more than one component, split it into [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues), one for each component
-- Large pieces of work that need a design, such as a new bridge, start from an RFC instead. Once the RFC is approved, its implementation is described in a parent Issue, with one sub-issue for each component involved (see [Opening RFCs](#opening-rfcs))
+- If an Issue involves more than one component, split it into [sub-issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues), one for each component. An Issue that implements an RFC is split by the parts of the RFC instead (see [Opening RFCs](#opening-rfcs))
+- Some changes need an RFC before an Issue can be opened. [Opening RFCs](#opening-rfcs) lists the changes that need one
 
 #### Give it a meaningful title
 
@@ -47,46 +51,103 @@ Examples:
 - ❌ `Upload broken`
 - ❌ `Fix the bug in the SDK`
 
+#### Choose the kind of Issue
+
+Every Issue is a bug, a feature or a task, the default [Issue types](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/managing-issue-types) of GitHub. To choose, first ask whether something in Mosaico doesn't work. If so, the Issue is a bug. If not, ask whether users of `mosaicod`, the SDK or the CLI will notice the change. If they will, the Issue is a feature, otherwise it's a task.
+
+- **Bug:** something in Mosaico doesn't work, such as an error, a crash, a wrong result or a feature that stopped working
+- **Feature:** a new feature or an improvement that users can notice and use
+- **Task:** the work doesn't change the behaviour for users, such as CI, docs, refactoring, tests, dependencies and chores
+
+Some cases that are easy to confuse:
+
+- Mosaico does something different from what the docs say. If the docs are right and Mosaico is wrong, open a bug. If Mosaico is right and the docs are wrong, open a task to fix the docs
+- Mosaico works as designed, but you think it should work differently. Open a feature, not a bug, even if the current behaviour looks wrong to you
+- Mosaico uses a dependency that needs an update. If the current version breaks something in Mosaico, open a bug. Otherwise, open a task
+
 #### Describe the real problem
 
-The body explains the actual problem and what the Issue is going to solve. Pick the parts that fit the Issue type, skip the rest.
+The body explains the actual problem and what the Issue is going to solve. Every form guides you through it in two steps:
+
+1. In **Components**, choose the parts of Mosaico the Issue involves, such as `mosaicod`, the SDK or the CLI
+2. Fill in the other fields of the form. See below for the fields of each form
+
+Some fields are required, so you can't create the Issue until you fill them in. The others are optional: leave them empty when they don't fit your Issue, such as **Logs** when there is no error message.
 
 **Bug**
 
 - **What happens:** a short description of the bug
 - **How to reproduce:** steps and/or a minimal code sample (a failing test is even better)
-- **What you expected:** the behaviour you expected instead
+- **What you expected:** what Mosaico should have done instead, such as the result or the output you expected
+- **Logs:** the logs and the errors, pasted as text (optional)
 - **Environment:** Mosaico version (shared by `mosaicod` and the SDK), Python version, OS and anything else that matters (only if relevant)
 - **Possible fix:** where you think the problem is, or how it could be solved (optional)
 
 **Feature**
 
-New functionality, or a change to how existing functionality behaves, that users of `mosaicod`, the SDK or the CLI can notice and use.
-
-- **Problem or use case:** what problem the feature solves, or how it will be used
-- **Proposal:** what you want to happen
+- **Use case:** how you would use the feature, and why you need it
+- **Proposal:** what the feature should do (an example, such as a code sample or a command, helps)
 - **Alternatives:** other solutions you have considered (optional)
 
 **Task**
 
-Work that doesn't change the behaviour for users: CI, docs, refactoring, tests, dependencies, chores.
+- **What needs to be done:** the work to do, and the result you expect once it's done
+- **Why:** why the work is needed, and what happens if it isn't done
 
-- **What and why:** what needs to be done and why it's needed
+**RFC implementation**
+
+Open the Issue of an approved RFC, and each of its sub-issues, with the form that fits its content, usually **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). Write what follows in **Proposal** for a feature, or in **What needs to be done** for a task.
+
+That field starts with a link to the RFC, for example:
+
+```markdown
+Designed in [RFC 0003](https://github.com/mosaico-labs/rfcs/blob/main/text/0003-my-feature.md).
+```
+
+Then describe the work to do. If the Issue has sub-issues, each sub-issue describes the part of the RFC it implements. If it has none, the Issue describes the whole RFC, after the link. In both cases, the description contains:
+
+- **RFC sections:** links to the sections of the RFC that describe this work
+- **Plan:** how you will implement this work
+- **Implementation Questions:** your answers to the questions in the Implementation Questions section of the RFC that concern this work
 
 > [!TIP]
 > Paste logs and errors as text in a code block, not as screenshots: text can be searched and copied.
 > Long logs or PoCs go in a collapsible `<details>` block.
 
+#### How Issues are triaged
+
+When you open an Issue with a form, the form adds the `triage` label to it. This label tells maintainers that nobody has reviewed the Issue yet. A maintainer then analyzes it:
+
+1. Checks that it isn't a duplicate, that it describes the problem well enough to work on it and that its Issue type (Bug, Feature or Task) is right
+2. Starting from what the reporter chose in the form, checks which parts of Mosaico are involved, such as `mosaicod` or the SDK, and adds a label for each of them
+3. Sets its [Priority field](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-and-managing-issue-fields) to Urgent, High, Medium or Low
+4. Removes the `triage` label
+
+During these steps, the maintainer may also:
+
+- Leave a comment on the Issue to ask you for more details, if something is missing or unclear
+- Close the Issue if it's a duplicate, or if it's a question that belongs in a [Discussion](#opening-discussions)
+
+Only maintainers set the priority of an Issue, so please don't ask them to raise or change it.
+
 ### Opening RFCs
 
-An RFC (Request for Comments) describes the design of a large change to Mosaico: the problem, how the change works, its drawbacks and its open questions. RFCs live in the [`rfcs`](https://github.com/mosaico-labs/rfcs) repository, where anyone can comment on a design until the maintainers approve it.
+An RFC (Request for Comments) is a high-level design of a change to Mosaico: the problem it solves, how it works, its drawbacks and its open questions. RFCs live in the [`rfcs`](https://github.com/mosaico-labs/rfcs) repository, where anyone can comment on a design until it is approved.
 
-Write an RFC for:
+Write an RFC when the design:
 
-- a feature that substantially changes several parts of Mosaico, such as `mosaicod`, the SDK and the documentation
-- a deep change to a single component, which must be discussed first so that it doesn't break anything
+- spans several parts of Mosaico at once, such as the SDK, the protocol, `mosaicod`, the store and the database
+- changes a single component considerably, such as a new serialization format, a new store layout or a new database schema
+- is too long or too complex for a single Issue
+- needs several Issues just to explain the idea, even without describing the code
 
-The [RFC process](https://github.com/mosaico-labs/rfcs/blob/main/README.md) explains how to write an RFC and how the maintainers approve it.
+The [RFC process](https://github.com/mosaico-labs/rfcs/blob/main/README.md) explains how to write an RFC and how it is approved.
+
+Once an RFC is approved, anyone can implement it, not only its author:
+
+1. Open an Issue that links the RFC (see [RFC implementation](#describe-the-real-problem))
+2. If the RFC has an **Implementation Parts** section, add one sub-issue to the Issue for each part listed in it. If the RFC has no such section, sub-issues are optional. Add them only if smaller pieces would make the work easier
+3. Open one Pull Request for each sub-issue. If the Issue has no sub-issues, open a single Pull Request for the whole Issue. To open them, follow [Implementing a change](#implementing-a-change)
 
 > [!IMPORTANT]
 > Most changes don't need an RFC, and a bug never does: open an Issue instead.
@@ -261,23 +322,23 @@ The title follows the format `type(scope): description`.
 
 **Type:** what kind of change the PR makes.
 
-| Type       | Use it when the PR                                                                 |
-| ---------- | ---------------------------------------------------------------------------------- |
-| `feat`     | adds new functionality, or changes how existing functionality behaves for users    |
-| `fix`      | fixes a bug                                                                        |
-| `refactor` | restructures code without changing its behaviour                                   |
-| `perf`     | makes the code faster or lighter without changing its behaviour                    |
-| `test`     | adds, updates or removes tests, without changing the code under test               |
-| `docs`     | adds, updates or removes documentation, docstrings or comments                     |
-| `build`    | changes the build or the packaging, such as `Cargo.toml` or `pyproject.toml`       |
-| `ci`       | changes the CI workflows in `.github/`                                             |
-| `chore`    | does maintenance that fits none of the types above, such as a dependency update    |
+| Type       | Use it when the PR                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| `feat`     | adds new functionality, or changes how existing functionality behaves for users                 |
+| `fix`      | fixes a bug                                                                                     |
+| `refactor` | restructures code without changing its behaviour                                                |
+| `perf`     | makes the code faster or lighter without changing its behaviour                                 |
+| `test`     | adds, updates or removes tests, without changing the code under test                            |
+| `docs`     | adds, updates or removes documentation, docstrings or comments                                  |
+| `build`    | changes how `mosaicod` is compiled or how the Python SDK is packaged, without changing the code |
+| `ci`       | changes the CI workflows in `.github/`                                                          |
+| `chore`    | does maintenance that fits none of the types above, such as a dependency update                 |
 
 A PR that fixes a bug or adds a feature includes its tests and docs, and still uses `fix` or `feat`: `test` and `docs` are for PRs that change only tests or only docs.
 
-**Scope:** the component the PR touches.
+**Scope:** the component the PR touches, or `deps` for dependency updates.
 
-| Scope        | Component                             |
+| Scope        | Use it for                            |
 | ------------ | ------------------------------------- |
 | `mosaicod`   | Backend                               |
 | `sdk-py`     | Python SDK                            |
@@ -285,16 +346,22 @@ A PR that fixes a bug or adds a feature includes its tests and docs, and still u
 | `cli`        | Command-line tool (`mosaicolabs_cli`) |
 | `docs`       | Documentation site (`docs/` folder)   |
 | `docker`     | Docker setup (`docker/` folder)       |
+| `deps`       | Dependency updates, in any component  |
 
-**Required scope:** the scope is required for `feat`, `fix`, `refactor`, `perf` and `test`. `docs`, `chore`, `ci` and `build` may omit it, since they often touch the whole repository rather than a single component. Add the scope when the change is limited to one or a few components.
+**Required scope:** the scope is required for `feat`, `fix`, `refactor`, `perf` and `test`. `docs`, `chore`, `ci` and `build` may omit it, since they often touch the whole repository rather than a single component. Add the scope when the change is limited to one or a few components, except for dependency updates (see below).
 
 `docs` can be both a type and a scope, with different meanings:
 
 - **`docs` without scope:** content changes not tied to a single component, e.g. `docs: add contributing page`
 - **`docs(<component>)`:** content changes limited to one component, e.g. `docs(mosaicod): fix typo in the API reference`
-- **`<type>(docs)`:** changes to the tooling of the documentation site (dependencies, build), not its content, e.g. `build(docs): build the Python API reference with MkDocs`
+- **`<type>(docs)`:** changes to how the documentation site is built, not to its pages, e.g. `build(docs): build the Python API reference with MkDocs`
 
-If the PR touches more than one component, list all the scopes separated by commas.
+If the PR touches more than one component, list all the scopes separated by commas, except for dependency updates.
+
+**Dependency updates:** a PR that only updates dependencies uses the `deps` scope alone, without the component:
+
+- `chore(deps)` for the dependencies of `mosaicod`, the SDKs, the docs and the Docker setup, e.g. `chore(deps): bump tokio`
+- `ci(deps)` for the GitHub Actions used by the CI, e.g. `ci(deps): bump actions/checkout`
 
 **Description:** starts with a lowercase letter, uses the imperative mood ("add", not "added") and doesn't end with a period. Keep it around 60 characters and put code identifiers in backticks.
 
@@ -306,7 +373,9 @@ Examples:
 - `fix(sdk-py): handle empty response`
 - `feat(mosaicod, sdk-py): expose dataset metadata`
 - `ci: validate PR title`
-- `chore(mosaicod): bump tokio`
+- `build(mosaicod): optimize release builds for size`
+- `chore: clean up the development scripts`
+- `chore(deps): bump tokio`
 
 ### Getting your PR reviewed
 

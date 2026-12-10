@@ -8,9 +8,18 @@ use crate::param::Param;
 
 /// Source of mosaicod's own parameters: the `[server]`, `[database]`, ... sections of
 /// `config.toml` and the `MOSAICOD_*` env vars. Builds [`Params`].
-#[derive(Default)]
 pub struct DefaultConfig {
     skip_db_config: bool,
+    edition: &'static str,
+}
+
+impl Default for DefaultConfig {
+    fn default() -> Self {
+        Self {
+            skip_db_config: false,
+            edition: "oss",
+        }
+    }
 }
 
 impl DefaultConfig {
@@ -23,7 +32,15 @@ impl DefaultConfig {
     pub fn testing() -> Self {
         Self {
             skip_db_config: true,
+            ..Self::default()
         }
+    }
+
+    /// Sets the edition of the binary, read as [`Params::edition`]. Without this call it is
+    /// `oss`.
+    pub fn with_edition(mut self, edition: &'static str) -> Self {
+        self.edition = edition;
+        self
     }
 }
 
@@ -32,13 +49,18 @@ impl ConfigSource for DefaultConfig {
     type Output = Params;
 
     fn build(self, sections: ConfigFile, env: &Env) -> error::PublicResult<Params> {
-        build_params(env, &sections, self.skip_db_config)
+        build_params(env, &sections, self.skip_db_config, self.edition)
     }
 }
 
 /// Builds and validates [`Params`], with precedence env var > `config.toml` > hard-coded
 /// default for each field.
-fn build_params(env: &Env, cfg: &ConfigFile, skip_db_config: bool) -> error::PublicResult<Params> {
+fn build_params(
+    env: &Env,
+    cfg: &ConfigFile,
+    skip_db_config: bool,
+    edition: &'static str,
+) -> error::PublicResult<Params> {
     // An explicit value always wins and startup only fails when nothing is set and detection fails too.
     let default_parallelism = Param::required(
         "MOSAICOD_DEFAULT_PARALLELISM",
@@ -70,6 +92,7 @@ fn build_params(env: &Env, cfg: &ConfigFile, skip_db_config: bool) -> error::Pub
 
     let params = Params {
         // general
+        edition,
         grpc_max_decode_message_size,
         grpc_target_encode_message_size,
         max_concurrent_chunk_queries: Param::optional(
@@ -293,7 +316,7 @@ mod tests {
     // `Env::ignored()` makes these deterministic regardless of ambient `MOSAICOD_*`
     // variables set in the developer's shell or CI.
     fn params_from(config_file: ConfigFile) -> Params {
-        build_params(&Env::ignored(), &config_file, true).unwrap()
+        build_params(&Env::ignored(), &config_file, true, "test").unwrap()
     }
 
     #[test]
@@ -400,13 +423,14 @@ mod tests {
             },
         };
 
-        let p = build_params(&Env::ignored(), &config_file, false);
+        let p = build_params(&Env::ignored(), &config_file, false, "custom");
 
         let _ = std::fs::remove_file(&password_path);
         let _ = std::fs::remove_file(&secret_key_path);
 
         let p = p.unwrap();
 
+        assert_eq!(p.edition, "custom");
         assert_eq!(p.host.value, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
         assert_eq!(p.port.value.get(), 1234);
         assert!(p.gzip_enabled.value);

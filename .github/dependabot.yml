@@ -9,7 +9,7 @@ updates:
       - "ci"
       - "github actions"
     commit-message:
-      prefix: "ci"
+      prefix: "ci(deps)"
 
   - package-ecosystem: "cargo"
     directory: "/mosaicod"
@@ -20,7 +20,7 @@ updates:
       - "mosaicod"
       - "rust"
     commit-message:
-      prefix: "chore(mosaicod)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "uv"
     directory: "/mosaico-sdk-py"
@@ -31,7 +31,7 @@ updates:
       - "sdk"
       - "python"
     commit-message:
-      prefix: "chore(sdk-py)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "uv"
     directory: "/docs/py"
@@ -42,7 +42,7 @@ updates:
       - "documentation"
       - "python"
     commit-message:
-      prefix: "chore(docs)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "npm"
     directory: "/docs/main"
@@ -55,7 +55,7 @@ updates:
       - "documentation"
       - "javascript"
     commit-message:
-      prefix: "chore(docs)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "docker"
     directory: "/docker/dockerfiles"
@@ -66,7 +66,7 @@ updates:
       - "docker"
       - "chore"
     commit-message:
-      prefix: "chore(docker)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "docker-compose"
     directories:
@@ -79,4 +79,4 @@ updates:
       - "docker"
       - "chore"
     commit-message:
-      prefix: "chore(docker)"
+      prefix: "chore(deps)"

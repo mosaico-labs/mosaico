@@ -112,6 +112,24 @@ cargo deny --all-features --locked check bans licenses sources
 
 The internal crates are never published (`publish = false` in `[workspace.package]`), so `cargo deny` accepts their path dependencies without a version (`allow-wildcard-paths`). A new crate inherits it with `publish.workspace = true`.
 
+### Security Advisories
+
+The `dependencies` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on `main` every Wednesday at 01:00 UTC. It can also be started manually.
+
+The workflow checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't cover all of these advisories.
+
+On `main`, the audit opens or updates an issue for each advisory, and also for warnings such as unmaintained or yanked crates, which don't fail the run. It closes open issues whose title starts with `RUSTSEC-` or `Crate ` once they no longer match a result, so don't use these prefixes for other issues.
+
+To run the same check locally:
+
+```bash
+cargo install --locked cargo-audit
+cd mosaicod
+cargo audit
+```
+
+If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/audit.toml`, with a comment that says what the fix is waiting for.
+
 ## Developing the Python SDK
 
 Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
