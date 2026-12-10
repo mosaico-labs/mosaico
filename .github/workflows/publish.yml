@@ -144,7 +144,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-          # musl-gcc compiles the C code of the dependencies (ring, zstd, SQLite, mimalloc) for musl.
+          # musl-gcc compiles the C and assembly code of the dependencies (aws-lc, zstd, mimalloc,
+          # psm) for musl.
           echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Rust Cache
