@@ -247,7 +247,7 @@ On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and t
 
 * `info` becomes the new `info.json`. Its totals (`total_episodes`, `total_frames`, `total_tasks`) and its `splits` (a single `train` split over every episode) are computed for the exported episodes, and the video features are left out.
 * `episode.tasks` gives the tasks of each exported episode.
-* `episode.extra` is written back as columns of `meta/episodes`. Only the columns that every exported episode has are kept: when the episodes have different extra columns, the others are dropped with a warning.
+* `episode.extra` is written back as columns of `meta/episodes`. When the exported episodes have different extra columns, every column is kept, and an episode that does not have one gets `null` in it.
 * `episode.stats` is not reused, because it describes the source dataset. The statistics of each exported episode are computed from the data file written, as LeRobot computes them (images are decoded and downsampled), and `meta/stats.json` is combined from them. They can therefore differ slightly from those of the source dataset.
 
 !!! tip "Querying these keys"

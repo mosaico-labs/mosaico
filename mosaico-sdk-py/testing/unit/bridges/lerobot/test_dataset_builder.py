@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta, dataset_builder
+from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
 from mosaicolabs.bridges.lerobot.metadata.dataset_builder import LeRobotDatasetBuilder
 
 from .config import EPISODE_LENGTHS, VIDEO_COLUMN_NAME
@@ -152,36 +152,35 @@ def test_builder_keeps_the_extra_columns_of_every_episode(lerobot_dataset):
     assert episode.extra == {"success": False}
 
 
-def test_builder_drops_the_extra_columns_not_shared_by_every_episode(
-    lerobot_dataset, monkeypatch
-):
+def test_builder_fills_the_missing_extra_columns_with_none(lerobot_dataset):
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
     builder = LeRobotDatasetBuilder()
-    warnings = []
-    monkeypatch.setattr(dataset_builder.logger, "warning", warnings.append)
 
     builder.add_episode(
         "a", meta.info, meta.tasks, 5, extra={"success": True, "score": 1.0}
     )
     builder.add_episode(
-        "b", meta.info, meta.tasks, 7, extra={"success": False, "operator": "ana"}
+        "b", meta.info, meta.tasks, 7, extra={"success": False, "license": "cc-by"}
     )
-    builder.add_episode("c", meta.info, meta.tasks, 4, extra={"success": True})
+    builder.add_episode("c", meta.info, meta.tasks, 4)
 
     assert [e.extra for e in builder.episodes] == [
-        {"success": True},
-        {"success": False},
-        {"success": True},
+        {"success": True, "score": 1.0, "license": None},
+        {"success": False, "score": None, "license": "cc-by"},
+        {"success": None, "score": None, "license": None},
     ]
-    assert len(warnings) == 1
-    assert "'operator'" in warnings[0] and "'score'" in warnings[0]
 
 
-def test_builder_episodes_without_extra_columns_have_none(lerobot_dataset):
+def test_builder_extra_columns_survive_a_dump_and_load(lerobot_dataset, tmp_path):
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
     builder = LeRobotDatasetBuilder()
+    builder.add_episode("a", meta.info, meta.tasks, 5, extra={"consent": True})
+    builder.add_episode("b", meta.info, meta.tasks, 7, extra={"license": "cc-by"})
 
-    builder.add_episode("a", meta.info, meta.tasks, 5, extra={"success": True})
-    builder.add_episode("b", meta.info, meta.tasks, 7)
+    builder.build_lerobot_metadata(tmp_path).dump()
+    reloaded = LeRobotDatasetMeta.load(tmp_path)
 
-    assert [e.extra for e in builder.episodes] == [{}, {}]
+    assert [e.extra for e in reloaded.episodes_map.values()] == [
+        {"consent": True, "license": None},
+        {"consent": None, "license": "cc-by"},
+    ]
