@@ -9,7 +9,7 @@ description: Architecture and design of the MosaicoClient.
 The `MosaicoClient` is a resource manager designed to orchestrate distinct **Layers** of communication and processing. 
 This layered architecture ensures that high-throughput sensor data does not block critical control operations or application logic.
 
-Creating a new client is done via the [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect] factory method. It is recommended to always use the client inside a `with` context to ensure resources in all layers are cleanly released.
+Creating a new client is done via the [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect] factory method. It is recommended to always use the client inside a `with` context to ensure resources in all layers are cleanly released: leaving the block closes the client and every stream opened from it, and a closed client cannot be used again.
 
 ```python
 from mosaicolabs import MosaicoClient
@@ -22,13 +22,28 @@ with MosaicoClient.connect("localhost", 6726) as client:
 ```
 
 ## Control Layer
-A single connection is maintained for metadata operations, schema management, and lifecycle control. This layer handles lightweight tasks such as creating sequences and querying the catalog. By using a dedicated control flow, the client ensures that critical state commands (like `sequence_finalize`) remain responsive and synchronized with the data stream.
+A main connection is maintained for metadata operations, schema management, and lifecycle control. This layer handles lightweight tasks such as creating, listing and deleting sequences, reading notifications and querying the catalog. The server version and limits are read once, when the client connects. Every call travels as its own stream on the connection, so critical state commands (like finalizing a writing session) remain responsive while data is being transferred.
 
 ## Data Layer
-Data ingestion and retrieval are handled through a **unified single-stream connection**. By consolidating data traffic into a single pipe, the SDK reduces network overhead and ensures strict sequential ordering of data packets. This simplified approach eliminates the complexity of connection handshakes and is optimized for stable, predictable throughput in environments where network jitter must be minimized.
+Data ingestion and retrieval are handled through **independent streams**: every read, every topic upload and every query runs as its own stream, multiplexed over HTTP/2 on the client's connections. Several reads can run at the same time, even on the same topic, alongside the uploads of a writing session. When a connection holds the maximum number of long-running streams, the client opens another connection, so that many parallel streams do not slow each other down.
+
+Two optional parameters of [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect] tune this layer:
+
+* `read_window_size`: the HTTP/2 flow-control window of every read stream, in bytes, between 64 KiB and 1 GiB. By default the client chooses it from the number of topics read at once and the latency to the server.
+* `max_streams_per_connection`: the maximum number of long-running streams (reads, uploads and queries) on one connection, 64 by default. Lower it behind a proxy that limits the number of streams of a connection.
+
+```python
+with MosaicoClient.connect(
+    "localhost",
+    6726,
+    read_window_size=8 * 1024 * 1024,  # 8 MiB for every read stream
+    max_streams_per_connection=32,
+) as client:
+    # ... Perform operations
+```
 
 ## Processing Layer
-The SDK operates on a **Synchronous Processing Model**, where serialization and transmission occur within the calling thread’s context. For complex sensor data (like image compression or LIDAR encoding), the SDK performs inline serialization immediately prior to transmission. This "lock-step" execution ensures maximum data integrity and minimizes memory pressure, as it avoids the overhead of background thread synchronization and context switching.
+The SDK is built on a Rust core, and its calls are **synchronous** for your code: each call returns when its work is done. While a call waits, it releases the Python GIL, so other Python threads keep running, and it can be interrupted with Ctrl+C. Serialization, compression and transmission run in the background inside the core: a streamer keeps receiving data from the server while your code processes the messages already received, and a topic writer joins the pushed records into batches, encodes them and sends them while your code keeps pushing.
 
 ## Security Layer
 The Security Layer manages the confidentiality and integrity of the communication channel. It is composed of two primary mechanisms that work in tandem to harden the connection.
@@ -40,12 +55,14 @@ For deployments over public or shared networks, the client supports [**Transport
   ```python
   MosaicoClient.connect("localhost", 6726, enable_tls=True)
   ```
-* **One-way TLS with a custom CA certificate**, via providing a certificate file
+* **One-way TLS with a custom CA certificate**, via providing the certificate of the certificate authority (CA) that signed the server certificate
   ```python
-  MosaicoClient.connect("localhost", 6726, tls_cert_path="my/cert/file/path.pem")
+  MosaicoClient.connect("localhost", 6726, tls_cert_path="/etc/mosaico/certs/ca.pem")
   ```
 
 In both modes, the client automatically switches from an insecure channel to an encrypted one via the `grpc+tls` protocol. Note that both remain server-authenticated only: the client never presents a certificate of its own, so there is no mutual TLS (mTLS) mode. When `tls_cert_path` is set, there is no need to also set `enable_tls=True`.
+
+`tls_cert_path` must be the CA certificate, not the server certificate: a server certificate signed by a CA is refused when it is passed there. The rules that the server certificate must follow are in [Secure Connection](https://docs.mosaico.dev/learn/secure_connection).
 
 ### 2. Authentication (API Key)
 Mosaico uses an [**API Key** system](https://docs.mosaico.dev/daemon/api_key) to authorize every operation. When a key is provided, the client automatically attaches your unique credentials to the metadata of every gRPC and Flight call. This ensures that even if your endpoint is public, only requests with a valid, non-revoked key are processed by the server.
@@ -61,6 +78,8 @@ with MosaicoClient.connect(
 ) as client:
     print(client.info().version)
 ```
+
+A wrong or missing API key raises a [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] when the client connects (see [Connection Errors](#connection-errors)).
 
 !!! warning "API-Key and TLS"
     TLS is not mandatory for connecting via API-keys. It is recommended to enable the support for TLS in the server, to avoid sensitive credentials being sent over unencrypted channels.
@@ -102,31 +121,28 @@ with MosaicoClient.from_env(host="mosaico.internal", port=6726) as client:
 
 ## Compression
 
-The `MosaicoClient` supports **gRPC-level compression** to reduce bandwidth usage when transmitting data over the network. Compression is applied transparently to all record batches sent through the Data Layer.
+The `MosaicoClient` supports **compression** to reduce bandwidth usage when transmitting data over the network.
 
-Compression is configured via the `compression` parameter of [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect]. It accepts either a [`GRPCCompressionAlgorithm`][mosaicolabs.enum.GRPCCompressionAlgorithm] shorthand (**algorithm only**, no level control) or a [`GRPCCompression`][mosaicolabs.comm.GRPCCompression] dataclass (full control over both **algorithm and level**).
+Compression is configured via the `compression` parameter of [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect]. It accepts the name of an algorithm (`"gzip"`, `"lz4"` or `"zstd"`), a [`GRPCCompressionAlgorithm`][mosaicolabs.enum.GRPCCompressionAlgorithm] value, or a [`GRPCCompression`][mosaicolabs.comm.GRPCCompression] dataclass.
 
 The library supports the following compression algorithms:
 
 | Algorithm | Description |
 | :--- | :--- |
-| [`GRPCCompressionAlgorithm.Null`][mosaicolabs.enum.GRPCCompressionAlgorithm.Null] | No compression (default). Data is transmitted uncompressed. |
-| [`GRPCCompressionAlgorithm.Gzip`][mosaicolabs.enum.GRPCCompressionAlgorithm.Gzip] | Standard GZIP compression. Best for general-purpose use. |
-| [`GRPCCompressionAlgorithm.StreamGzip`][mosaicolabs.enum.GRPCCompressionAlgorithm.StreamGzip] | Experimental stream-level GZIP. Applied to the raw gRPC stream rather than individual messages. |
+| `None`, [`GRPCCompressionAlgorithm.Null`][mosaicolabs.enum.GRPCCompressionAlgorithm.Null] | No compression (default). Data is transmitted uncompressed. |
+| `"gzip"`, [`GRPCCompressionAlgorithm.Gzip`][mosaicolabs.enum.GRPCCompressionAlgorithm.Gzip] | Standard GZIP compression of every gRPC message, in both directions. The server must support it: otherwise the connection fails with a [`ServerError`][mosaicolabs.errors.ServerError]. |
+| `"lz4"` | LZ4 compression of the Arrow buffers of the record batches the client uploads, applied while the batches are encoded. |
+| `"zstd"` | ZSTD compression of the Arrow buffers of the record batches the client uploads, applied while the batches are encoded. |
+| [`GRPCCompressionAlgorithm.StreamGzip`][mosaicolabs.enum.GRPCCompressionAlgorithm.StreamGzip] | Not supported, kept for compatibility: the client logs a warning and the connection is not compressed. |
 
-When using an algorithm that supports intensity tuning, an optional [`GRPCCompressionLevel`][mosaicolabs.enum.GRPCCompressionLevel] can be specified to trade off CPU usage against compression ratio.
+`"gzip"` compresses whole messages on the threads that move data on the network, while `"lz4"` and `"zstd"` compress the batches as they are encoded, before they reach those threads: they are the better choice for heavy uploads.
 
-| Level | Description |
-| :--- | :--- |
-| [`GRPCCompressionLevel.Low`][mosaicolabs.enum.GRPCCompressionLevel.Low] | Fastest compression, lowest CPU overhead, largest output size. |
-| [`GRPCCompressionLevel.Medium`][mosaicolabs.enum.GRPCCompressionLevel.Medium] | Balanced trade-off between speed and compression ratio. |
-| [`GRPCCompressionLevel.High`][mosaicolabs.enum.GRPCCompressionLevel.High] | Highest compression ratio, greatest CPU overhead. |
+!!! note "Compression level"
+    The `level` of a [`GRPCCompression`][mosaicolabs.comm.GRPCCompression], a [`GRPCCompressionLevel`][mosaicolabs.enum.GRPCCompressionLevel], is accepted for compatibility and ignored: every algorithm uses its default level.
 
-If no level is specified, the underlying gRPC protocol implementation chooses a sensible default for the selected algorithm.
+#### By enum value
 
-#### Shorthand (algorithm only)
-
-Pass a [`GRPCCompressionAlgorithm`][mosaicolabs.enum.GRPCCompressionAlgorithm] value directly. The compression level is left to the gRPC default.
+Pass a [`GRPCCompressionAlgorithm`][mosaicolabs.enum.GRPCCompressionAlgorithm] value directly.
 
 ```python
 from mosaicolabs import MosaicoClient
@@ -140,28 +156,35 @@ with MosaicoClient.connect(
     # ... Perform operations
 ```
 
-#### Full control (algorithm + level)
+#### By name
 
-Use the [`GRPCCompression`][mosaicolabs.comm.GRPCCompression] dataclass to explicitly set both the algorithm and the compression level.
+Pass the name of the algorithm as a string.
 
 ```python
 from mosaicolabs import MosaicoClient
-from mosaicolabs.comm import GRPCCompression
-from mosaicolabs.enum import GRPCCompressionAlgorithm, GRPCCompressionLevel
 
 with MosaicoClient.connect(
     "localhost",
     6726,
-    compression=GRPCCompression(
-        algorithm=GRPCCompressionAlgorithm.Gzip,
-        level=GRPCCompressionLevel.High,
-    ),
+    compression="zstd",
 ) as client:
     # ... Perform operations
 ```
 
 !!! tip "When to enable compression"
-    Compression is most beneficial when the network link is the bottleneck (e.g., remote deployments over WAN or metered connections). For local or LAN deployments, the CPU overhead of compression may outweigh the bandwidth savings, so the default `GRPCCompressionAlgorithm.Null` is recommended.
+    Compression is most beneficial when the network link is the bottleneck (e.g., remote deployments over WAN or metered connections). For local or LAN deployments, the CPU overhead of compression may outweigh the bandwidth savings, so the default (no compression) is recommended.
 
-!!! warning "StreamGzip is experimental"
-    `GRPCCompressionAlgorithm.StreamGzip` applies compression at the raw gRPC stream level. It is currently marked as **experimental** and may not be stable in all environments. Prefer `GRPCCompressionAlgorithm.Gzip` for production use.
+!!! warning "StreamGzip is not supported"
+    `GRPCCompressionAlgorithm.StreamGzip` is kept only for compatibility: the client logs a warning and connects without compression. Use `GRPCCompressionAlgorithm.Gzip` (or `"gzip"`) instead.
+
+## Connection Errors
+
+The errors of the connection and of the server are subclasses of [`MosaicoError`][mosaicolabs.errors.MosaicoError], one subclass per cause (see the [Errors Module](API_reference/errors.md)). When connecting, the client raises:
+
+| Error | Raised when |
+| :--- | :--- |
+| [`ConnectError`][mosaicolabs.errors.ConnectError] | The server cannot be reached within `timeout`, or its certificate is not trusted; the second case is raised at once, with a message that says what to change. It is also a `ConnectionError`. |
+| [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] | The API key is wrong or missing. It is also a `PermissionError`, not a `ConnectionError`. |
+| [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] | An argument is invalid, such as a port outside 1-65535, a malformed API key or an unknown compression. It is raised before any call to the server, and it is also a `ValueError`. |
+| [`ServerError`][mosaicolabs.errors.ServerError] | The server refuses the connection settings, for example `"gzip"` compression on a server without it. |
+| `FileNotFoundError` | The certificate file given as `tls_cert_path` does not exist. |

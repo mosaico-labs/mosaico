@@ -86,7 +86,7 @@ The channel is created once, before the streaming loop, and reused for every mes
 <Tabs groupId="lang" defaultValue="python">
 <TabItem value="python" label="Python">
 
-Not every Topic has a class to build a well-known schema from. For a Topic whose message type has no adapter — retrieved via `msg.get_data(Unmodeled)`, as in [Advanced: Ingesting Unmodeled Ontologies](https://docs.mosaico.dev/python-sdk/SDK/ontology/#advanced-ingesting-unmodeled-ontologies) — there is no `JointState`-style structure to build. This isn't a workaround: `Unmodeled.raw_data` is already a plain dict of the same JSON-friendly types (numbers, strings, booleans, nested dicts and lists) that `foxglove.log()` accepts directly, so you can stream it without ever resolving a Python class for the ontology tag — mirroring how [Class-Free Queries](https://docs.mosaico.dev/python-sdk/SDK/query/#class-free-queries) let you query the same data without one.
+Not every Topic has a class to build a well-known schema from. For a Topic whose message type has no adapter — retrieved via `msg.get_data()` as an `Unmodeled` object, as in [Advanced: Ingesting Unmodeled Ontologies](https://docs.mosaico.dev/python-sdk/SDK/ontology/#advanced-ingesting-unmodeled-ontologies) — there is no `JointState`-style structure to build. This isn't a workaround: `Unmodeled.raw_data` is already a plain dict of the same JSON-friendly types (numbers, strings, booleans, nested dicts and lists) that `foxglove.log()` accepts directly, so you can stream it without ever resolving a Python class for the ontology tag — mirroring how [Class-Free Queries](https://docs.mosaico.dev/python-sdk/SDK/query/#class-free-queries) let you query the same data without one.
 
 ```python title="Stream an Unmodeled topic as schemaless JSON"
 import base64
@@ -113,8 +113,8 @@ def stream_unmodeled_topic_live(top_handler) -> None:
         if sleep_for > 0:
             time.sleep(sleep_for)
 
-        unmodeled = msg.get_data(Unmodeled)
-        if unmodeled is None:
+        unmodeled = msg.get_data()
+        if not isinstance(unmodeled, Unmodeled):
             continue
 
         foxglove.log(top_handler.name, to_json_safe(unmodeled.raw_data), log_time=msg.timestamp_ns)
@@ -211,7 +211,7 @@ def stream_topic_live(top_handler) -> None:
         if sleep_for > 0:
             time.sleep(sleep_for)
 
-        joints = joint_msg.get_data(RobotJoint)
+        joints = joint_msg.get_data()
         joint_channel.log(to_joint_states(joints), log_time=joint_msg.timestamp_ns)
 ```
 
@@ -303,7 +303,7 @@ def stream_topic_live(top_handler) -> None:
         if sleep_for > 0:
             time.sleep(sleep_for)
 
-        joints = joint_msg.get_data(RobotJoint)
+        joints = joint_msg.get_data()
         joint_channel.log(to_joint_states(joints), log_time=joint_msg.timestamp_ns)
 
 def main() -> None:
@@ -316,15 +316,13 @@ def main() -> None:
                 QuerySequence().with_name(ROBOT_SEQUENCE_NAME),
                 QueryTopic().with_ontology_tag(RobotJoint.ontology_tag()),
             )
-            if result is None:
+            if result.is_empty():
                 print(f"Sequence '{ROBOT_SEQUENCE_NAME}' not found.")
                 return
 
             for item in result:
                 for topic in item.topics:
                     top_handler = client.topic_handler(item.sequence.name, topic.name)
-                    if top_handler is None:
-                        continue
                     if top_handler.ontology_tag != RobotJoint.ontology_tag():
                         continue
 

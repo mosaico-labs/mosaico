@@ -41,7 +41,7 @@ The ingestion pipeline for an MCAP file has four layers, in the order data flows
 
 1. **Source file stream**: the MCAP reader delivers a flat sequence of `(schema, channel, message)` tuples in chronological order, each carrying a schema name (e.g. `"sensor_msgs/msg/Imu"`), a channel topic string (e.g. `"/sensors/imu"`), and the raw binary payload.
 2. **Schema detection and translation**: since MCAP schemas (typically ROS 2 message types) don't map directly to Mosaico's Ontology, a translation layer converts each payload into the matching Mosaico object and declares which Ontology type corresponds to each schema.
-3. **Dynamic `TopicWriter` registration**: the first time a channel topic appears, a new `TopicWriter` is created and cached inside the `SequenceWriter`; every subsequent message on that channel reuses it. `swriter.get_topic_writer()` is the cache lookup, `swriter.topic_create()` is the cache population.
+3. **Dynamic `TopicWriter` registration**: the first time a channel topic appears, a new `TopicWriter` is created and cached inside the `SequenceWriter`; every subsequent message on that channel reuses it. `swriter.topic_writer_exists()` and `swriter.topic_writer()` are the cache lookup, `swriter.topic_create()` is the cache population.
 4. **Push path**: once a writer is obtained, the translated message is pushed through it to the daemon, exactly as in the serial guides — just interleaved across multiple writers within a single chronological scan instead of one writer at a time.
 
 ### Custom Translator and Type Mapping
@@ -99,7 +99,7 @@ The Rust SDK is currently in development.
 <Tabs groupId="lang" defaultValue="python">
 <TabItem value="python" label="Python">
 
-The ingestion loop is where the lazy registration pattern comes to life: for each message, `swriter.get_topic_writer(channel.topic)` returns the cached writer, or `None` on first encounter — in which case `determine_mosaico_type()` resolves the Ontology type and `swriter.topic_create()` registers the writer before the push.
+The ingestion loop is where the lazy registration pattern comes to life: for each message, `swriter.topic_writer_exists(channel.topic)` tells whether the topic already has a writer, and `swriter.topic_writer(channel.topic)` returns the cached one; on first encounter, `determine_mosaico_type()` resolves the Ontology type and `swriter.topic_create()` registers the writer before the push.
 
 The `on_error=TopicLevelErrorPolicy.Finalize` parameter is worth paying close attention to. In the serial guides, we caught push exceptions manually with `try-except` to prevent them from propagating to the sequence level. Here, `TopicLevelErrorPolicy.Finalize` provides an equivalent guarantee at the framework level: if a topic writer encounters an unrecoverable error, it closes itself gracefully (finalizes its stream) rather than raising an exception that could abort the entire sequence. Other topics continue ingesting normally. This is especially important for interleaved ingestion, where a bad message on the `/sensors/imu` topic appears in the same chronological stream as valid GPS and Pressure messages; you want those other messages to still reach the daemon even if the IMU stream has a problem.
 
@@ -127,8 +127,9 @@ def main():
                 on_error=SessionLevelErrorPolicy.Delete
             ) as swriter:
                 for schema, channel, message in reader.iter_messages():
-                    twriter = swriter.get_topic_writer(channel.topic)
-                    if twriter is None:
+                    if swriter.topic_writer_exists(channel.topic):
+                        twriter = swriter.topic_writer(channel.topic)
+                    else:
                         ontology_type = determine_mosaico_type(schema.name)
                         if ontology_type is None:
                             continue
@@ -153,7 +154,7 @@ if __name__ == "__main__":
 
 
 :::info[Lazy Topic Registration]
-`swriter.get_topic_writer(topic)` returns an existing writer or `None` if the topic has not been registered yet. This pattern avoids pre-declaring all topics when the set of channels is only known at read time. The `SequenceWriter` maintains the writer cache internally; you do not need to manage a dictionary yourself.
+`swriter.topic_writer_exists(topic)` tells whether the topic has been registered yet, and `swriter.topic_writer(topic)` returns its existing writer. The check is needed: `topic_writer()` raises a `TopicNotFoundError` for a topic not registered yet, and `topic_create()` an `AlreadyExistsError` for a topic registered twice. This pattern avoids pre-declaring all topics when the set of channels is only known at read time. The `SequenceWriter` maintains the writer cache internally; you do not need to manage a dictionary yourself.
 :::
 
 :::warning[Topic-Level Error Policy]
@@ -268,8 +269,9 @@ def main():
                 on_error=SessionLevelErrorPolicy.Delete
             ) as swriter:
                 for schema, channel, message in reader.iter_messages():
-                    twriter = swriter.get_topic_writer(channel.topic)
-                    if twriter is None:
+                    if swriter.topic_writer_exists(channel.topic):
+                        twriter = swriter.topic_writer(channel.topic)
+                    else:
                         ontology_type = determine_mosaico_type(schema.name)
                         if ontology_type is None:
                             continue

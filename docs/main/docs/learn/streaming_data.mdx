@@ -39,11 +39,11 @@ The Rust SDK is currently in development.
 <Tabs>
 <TabItem value="python" label="Python" default>
 
-`SequenceDataStreamer` is obtained from a `SequenceHandler`, which is the entry point to reading back a named Sequence. You call `client.sequence_handler("mission_alpha")` to get a handle to the recording session, then call `.get_data_streamer()` on it with the list of topics you want to merge. The streamer returns `(topic_name, message)` tuples as you iterate, so at each step you know both which sensor the message came from and the message itself, its timestamp and its typed data payload.
+`SequenceDataStreamer` is obtained from a `SequenceHandler`, which is the entry point to reading back a named Sequence. You call `client.sequence_handler("mission_alpha")` to get a handle to the recording session, then call `.get_data_streamer()` on it with the list of topics you want to merge. The streamer returns `(topic, message)` tuples as you iterate, so at each step you know both which sensor the message came from (`topic` is its `TopicHandler`, `topic.name` its name) and the message itself, its timestamp and a read-only view of its data.
 
 Before the loop starts you can call `streamer.next_timestamp()` to peek at the timestamp of the very first event without consuming it. This is useful when you need to synchronize the streamer with another data source before you begin processing, or simply to confirm that the time window contains data.
 
-Always call `seq_handler.close()` when you are done. Handlers maintain an open connection to the daemon; closing them releases the server-side resources held for that session.
+Always call `seq_handler.close()` when you are done. Handlers share the client's connection to the daemon; closing one closes the streams opened from it and releases the server-side resources they hold.
 
 
 ```python title="Multi-sensor replay"
@@ -51,16 +51,15 @@ from mosaicolabs import MosaicoClient
 
 with MosaicoClient.connect("localhost", 6726) as client:
     seq_handler = client.sequence_handler("mission_alpha")
-    if seq_handler:
-        streamer = seq_handler.get_data_streamer(
-            topics=["/gps", "/imu"],
-            start_timestamp_ns=1738508778000000000,
-            end_timestamp_ns=1738509618000000000,
-        )
-        print(f"Streaming starts at: {streamer.next_timestamp()}")
-        for topic, msg in streamer:
-            print(f"[{topic}] at {msg.timestamp_ns}: {type(msg.data).__name__}")
-        seq_handler.close()
+    streamer = seq_handler.get_data_streamer(
+        topics=["/gps", "/imu"],
+        start_timestamp_ns=1738508778000000000,
+        end_timestamp_ns=1738509618000000000,
+    )
+    print(f"Streaming starts at: {streamer.next_timestamp()}")
+    for topic, msg in streamer:
+        print(f"[{topic.name}] at {msg.timestamp_ns}: {msg.ontology_type().__name__}")
+    seq_handler.close()
 ```
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -79,11 +78,11 @@ The Rust SDK is currently in development.
 
 `TopicDataStreamer` is obtained from a `TopicHandler`, which you get by calling `client.topic_handler("mission_alpha", "/front/imu")`. This gives you a handle to exactly one Topic within one Sequence. Calling `.get_data_streamer()` on it produces a stream of individual messages, with no tuples, just one message at a time from that single channel.
 
-Because there is no merge happening, each message you receive is of a known type. In the example below every iteration yields an IMU message, and you call `.get_data(IMU)` to extract the typed payload directly. This pattern is common in ML data pipelines where a dataloader needs a clean, single-type stream it can batch without branching on sensor identity.
+Because there is no merge happening, each message you receive is of a known type. In the example below the handler is opened with `ontology_type=IMU`, which checks that the topic holds IMU data, so every iteration yields an IMU message, and you call `.get_data()` to build the IMU object directly. This pattern is common in ML data pipelines where a dataloader needs a clean, single-type stream it can batch without branching on sensor identity.
 
 `next_timestamp()` is available here too, with the same purpose described above — particularly handy when building a custom synchronization loop across multiple `TopicDataStreamer` instances and deciding which one to advance next.
 
-As with `SequenceHandler`, always call `top_handler.close()` when the loop is done to release the server-side connection.
+As with `SequenceHandler`, always call `top_handler.close()` when the loop is done to close its streams and release their server-side resources.
 
 <Tabs>
 <TabItem value="python" label="Python" default>
@@ -91,16 +90,15 @@ As with `SequenceHandler`, always call `top_handler.close()` when the loop is do
 from mosaicolabs import MosaicoClient, IMU
 
 with MosaicoClient.connect("localhost", 6726) as client:
-    top_handler = client.topic_handler("mission_alpha", "/front/imu")
-    if top_handler:
-        imu_stream = top_handler.get_data_streamer(
-            start_timestamp_ns=1738508778000000000,
-            end_timestamp_ns=1738509618000000000,
-        )
-        print(f"First sample at: {imu_stream.next_timestamp()}")
-        for imu_msg in imu_stream:
-            process_sample(imu_msg.get_data(IMU))
-        top_handler.close()
+    top_handler = client.topic_handler("mission_alpha", "/front/imu", ontology_type=IMU)
+    imu_stream = top_handler.get_data_streamer(
+        start_timestamp_ns=1738508778000000000,
+        end_timestamp_ns=1738509618000000000,
+    )
+    print(f"First sample at: {imu_stream.next_timestamp()}")
+    for imu_msg in imu_stream:
+        process_sample(imu_msg.get_data())
+    top_handler.close()
 ```
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -121,5 +119,5 @@ The Rust SDK is currently in development.
 |---|---|---|
 | Primary Use Case | Multi-sensor fusion & system-wide replay | Isolated sensor analysis & ML training |
 | Merge Logic | K-Way merge sort | Direct stream |
-| Output | `(topic_name, message)` tuple | Single `message` |
+| Output | `(topic, message)` tuple | Single `message` |
 | Temporal Slicing | Supported | Supported |

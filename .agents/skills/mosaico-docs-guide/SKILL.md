@@ -133,12 +133,10 @@ HOST, PORT = "<host>", 6726  # ask the user; 6726 is only the default port
 
 with MosaicoClient.connect(HOST, PORT) as client:
     for name in client.list_sequences():
-        seq = client.sequence_handler(name)  # None if the sequence does not exist
-        if seq is None:
-            continue
+        seq = client.sequence_handler(name)  # raises SequenceNotFoundError if the sequence does not exist
         print(name, seq.timestamp_ns_min, seq.timestamp_ns_max, seq.user_metadata)
         for topic in seq.topics:  # names come from the sequence itself
-            th = seq.get_topic_handler(topic)  # raises ValueError on an unknown topic or a connection error
+            th = client.topic_handler(name, topic)  # raises TopicNotFoundError (a ValueError) on an unknown topic
             print("   ", topic, th.ontology_tag)  # one topic, one ontology model
             th.close()
         seq.close()

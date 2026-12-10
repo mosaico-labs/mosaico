@@ -25,7 +25,7 @@ uv run --locked mkdocs serve
 To start the local development server and preview your changes in real-time, execute:
 
 ```bash
-uv run --locked mkdocs serve --livereload -w ../../mosaico-sdk-py/src
+uv run --locked mkdocs serve --livereload -w ../../sdk/python/src
 ```
 
 The documentation will be available for viewing at [http://localhost:8000](https://localhost:8000).
