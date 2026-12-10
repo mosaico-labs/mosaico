@@ -43,6 +43,7 @@ flowchart TD
     subgraph tests["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tests"]
         mosaicodCi["mosaicod-ci.yml<br/>static analysis,<br/>unit tests"]
         pyCi["py-ci.yml<br/>static analysis,<br/>unit tests"]
+        sdkRsCi["sdk-rs-ci.yml<br/>static analysis,<br/>unit tests"]
         ci["ci.yml<br/>full-stack tests"]
     end
 
@@ -95,7 +96,7 @@ flowchart TD
 
     class trigger start
     class onMain,sameVersion,weekly,tagExists,allPass,signed,dryRun check
-    class mosaicodCi,pyCi,ci,sign,bump,push step
+    class mosaicodCi,pyCi,sdkRsCi,ci,sign,bump,push step
     class publish done
     class failMismatch,failWeekly,failExists,failTests,failSign fail
     class skipped,summary skip
@@ -110,8 +111,9 @@ only from `main`, so a run started from another branch skips every job.
    security updates are tagged by hand. Finally, the tag `v0.N.0` must not
    exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
-   release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`)
-   and of the Python SDK (`py-ci.yml`), and the full-stack tests (`ci.yml`).
+   release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
+   of the Python SDK (`py-ci.yml`) and of the Rust SDK (`sdk-rs-ci.yml`), and
+   the full-stack tests (`ci.yml`).
    If any of them fails, nothing is tagged.
 3. **tag-and-bump** signs the tag `v0.N.0` on the tested commit and checks the
    signature against the public release key. Then it bumps the version to
@@ -143,7 +145,7 @@ flowchart TD
 
     subgraph build["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 1: build"]
         binaries["binaries<br/>amd64, arm64<br/>tar.gz + sha256"]
-        pythonSdk["python-sdk<br/>wheel + sdist,<br/>tested on Py 3.11-3.14"]
+        pythonSdk["python-sdk<br/>wheels per Python version,<br/>tested on Py 3.11-3.15"]
         docsMain["docs-main<br/>Docusaurus"]
         docsPy["docs-py<br/>MkDocs"]
         container["container<br/>amd64, arm64,<br/>pushed by digest<br/>(only built in dry run)"]
@@ -151,13 +153,13 @@ flowchart TD
 
     subgraph pub["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 2: publish"]
         pubImage["publish-container<br/>GHCR X.Y.Z, X.Y,<br/>latest if latest"]
-        pubPypi["publish-pypi<br/>wheel + sdist to PyPI,<br/>every release"]
+        pubPypi["publish-pypi<br/>wheels to PyPI,<br/>every release"]
         pubDocs["publish-docs<br/>docs online if latest,<br/>else skipped"]
     end
 
     allBuilt{"All built?"}
     noneFailed{"None failed?<br/>(skipped is fine)"}
-    ghRelease(["github-release<br/>notes, binaries,<br/>wheel, sdist"])
+    ghRelease(["github-release<br/>notes, binaries,<br/>wheels"])
     failSign(["FAIL: nothing built<br/>or published"])
     failVersion(["FAIL: versions<br/>differ from the tag"])
     failBuild(["FAIL: nothing published"])
@@ -207,9 +209,16 @@ A run can also be started again from the tag with `workflow_dispatch`.
    public yet:
    - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and
      macOS, as tarballs with their checksums;
-   - `python-sdk`: the wheel and the sdist, built once by `py-wheel.yml`. The
-     wheel runs the unit, full-stack and CLI smoke tests on Python 3.11 to
-     3.14, so the files that get published are the files that were tested;
+   - `python-sdk`: the wheels, built once by `py-wheel.yml`. There is one
+     wheel per platform (Linux x86_64 and aarch64, macOS x86_64 and arm64,
+     Windows x86_64) and Python version (3.11 to 3.15). The Linux x86_64
+     wheels run the unit, full-stack and CLI smoke tests, each on its Python
+     version, the Linux aarch64 and macOS arm64 wheels for Python 3.11 run the
+     unit tests, and the Windows one a smoke test, so the files that get
+     published are the files that were tested. The macOS x86_64 wheels are
+     built but not tested. There is no sdist: the build needs the protobuf
+     schemas at the root of the repository, which an sdist of `sdk/python`
+     cannot include;
    - `docs-main` and `docs-py`: the Docusaurus docs and the MkDocs docs of the
      Python SDK;
    - `container`: one image per platform, pushed to GHCR by digest only.
@@ -219,15 +228,15 @@ A run can also be started again from the tag with `workflow_dispatch`.
 3. **Phase 2: publish.** These jobs only upload what phase 1 built:
    - `publish-container` joins the two images into a multi-platform image with
      the tags `X.Y.Z` and `X.Y`. Only the highest release also gets `latest`;
-   - `publish-pypi` uploads the wheel and the sdist to PyPI. A security update
-     of an older release is uploaded too, because pip always installs the
-     highest version anyway;
+   - `publish-pypi` uploads the wheels to PyPI. A security update of an older
+     release is uploaded too, because pip always installs the highest version
+     anyway;
    - `publish-docs` replaces the online docs, only for the highest release. For
      an older release it is skipped.
 4. **github-release** runs last, so a release is announced only once it is
    available everywhere. It also runs when `publish-docs` is skipped, but never
    after a failed or cancelled job. It writes the release notes with git-cliff
-   and attaches the binaries with their checksums, the wheel and the sdist.
+   and attaches the binaries with their checksums and the wheels.
    Only the highest release is marked as the latest GitHub release.
 
 ### Dry run
@@ -240,7 +249,7 @@ never pushed to GHCR. Phase 2 checks what it would publish without uploading
 anything. `publish-container` computes the image tags and lists them in the run
 summary. `publish-docs` runs `aws s3 sync --dryrun`, which checks the R2
 credentials and lists the files that would change. `publish-pypi` is skipped,
-because PyPI has no dry run, but its wheel and sdist are the ones tested in
+because PyPI has no dry run, but its wheels are the ones tested in
 phase 1. Finally, `github-release` writes the release notes and collects the
 files, then shows them in the run summary instead of creating the release.
 

@@ -42,7 +42,7 @@
       },
       {
         "fact": "In the SDK this is SequenceUpdater, obtained from client.sequence_update() or SequenceHandler.update(); it adds new topics only",
-        "source": "docs/py/docs/SDK/handling/writing.md:163-165; docs/main/docs/learn/updating_sequences.mdx:47,63"
+        "source": "docs/py/docs/SDK/handling/writing.md:190-192; docs/main/docs/learn/updating_sequences.mdx:47,63"
       }
     ],
     "acceptable_citations": [
@@ -99,7 +99,7 @@
       },
       {
         "fact": "Data with no Python class can use Unmodeled, an ontology built at runtime from an Arrow schema; or a custom ontology class can be written",
-        "source": "docs/py/docs/SDK/ontology.md:619; docs/main/docs/examples/custom_ontology.mdx"
+        "source": "docs/py/docs/SDK/ontology.md:622; docs/main/docs/examples/custom_ontology.mdx"
       }
     ],
     "acceptable_citations": [
@@ -122,11 +122,11 @@
       },
       {
         "fact": "Streamers deliver the data: SequenceDataStreamer merges several topics in timestamp order, TopicDataStreamer reads one topic",
-        "source": "docs/py/docs/SDK/handling/reading.md:89-96, 135"
+        "source": "docs/py/docs/SDK/handling/reading.md:93-100, 144"
       },
       {
         "fact": "Both streamers accept a time window (start_timestamp_ns, end_timestamp_ns)",
-        "source": "docs/py/docs/SDK/handling/reading.md:97, 141"
+        "source": "docs/py/docs/SDK/handling/reading.md:101, 150"
       }
     ],
     "acceptable_citations": [
@@ -148,11 +148,11 @@
       },
       {
         "fact": "SDK builders QuerySequence, QueryTopic, QueryOntologyCatalog",
-        "source": "docs/py/docs/SDK/query.md:298, 325, 354"
+        "source": "docs/py/docs/SDK/query.md:298, 325, 353"
       },
       {
         "fact": "Builders passed to one query() call are combined with a logical AND",
-        "source": "docs/py/docs/SDK/query.md:66"
+        "source": "docs/py/docs/SDK/query.md:65"
       }
     ],
     "acceptable_citations": [
@@ -171,11 +171,11 @@
     "must_contain": [
       {
         "fact": "No: API keys are coarse-grained and grant an operation type across the whole platform, not per sequence or topic",
-        "source": "docs/main/docs/daemon/api_key.md:10-12"
+        "source": "docs/main/docs/daemon/api_key.md:12-14"
       },
       {
         "fact": "No: read, write and delete are independent; combine them explicitly, e.g. read|write",
-        "source": "docs/main/docs/daemon/api_key.md:56"
+        "source": "docs/main/docs/daemon/api_key.md:58"
       }
     ],
     "acceptable_citations": [
@@ -202,11 +202,11 @@
       },
       {
         "fact": "SyncTransformer resamples the streams onto a fixed-frequency grid",
-        "source": "docs/py/docs/SDK/bridges/ml.md:141"
+        "source": "docs/py/docs/SDK/bridges/ml.md:143"
       },
       {
         "fact": "SyncTransformer is stateful: create it once, outside the chunk loop",
-        "source": "docs/py/docs/SDK/bridges/ml.md:169-172"
+        "source": "docs/py/docs/SDK/bridges/ml.md:171-174"
       }
     ],
     "acceptable_citations": [
@@ -330,7 +330,7 @@
       },
       {
         "fact": "A condition on recorded values is a QueryOntologyCatalog expression with the .Q proxy, e.g. IMU.Q.acceleration.z",
-        "source": "docs/py/docs/SDK/query.md:354; docs/main/docs/examples/querying_catalogs.mdx:129-135"
+        "source": "docs/py/docs/SDK/query.md:353; docs/main/docs/examples/querying_catalogs.mdx:129-135"
       }
     ],
     "acceptable_citations": [

@@ -114,9 +114,9 @@ The internal crates are never published (`publish = false` in `[workspace.packag
 
 ## Developing the Python SDK
 
-Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
+The Python SDK lives in `sdk/python`. Its compiled extension module, `mosaicolabs._core`, is built by [maturin](https://www.maturin.rs/) from the PyO3 binding in `sdk/python/rust` and the Rust crates in `sdk/crates`, so building the SDK needs a Rust toolchain. Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
 
-Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Build distributable packages with `uv build` from the SDK directory.
+Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Rust dependencies go in `[workspace.dependencies]` of the Cargo workspace, `sdk/Cargo.toml`, and the crates refer to them with `.workspace = true`: commit `sdk/Cargo.lock` with them. Build distributable packages with `uv build` from `sdk/python`.
 
 The Python documentation has its own environment and lockfile and requires Python 3.11.5 or newer:
 
@@ -125,6 +125,28 @@ cd docs/py # From the repository root
 uv sync --locked
 uv run --locked mkdocs build
 ```
+
+## Developing the Rust SDK
+
+The Rust crates of the SDK (`mosaico-core`, `mosaico-ontology`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
+
+```bash
+cd sdk # From the repository root
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo test
+```
+
+Use plain `cargo fmt`, never `cargo fmt --all`: `--all` also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`.
+
+The end-to-end tests are ignored by default, because they need a running `mosaicod` on `localhost`. Pass its port in `MOSAICO_PORT` to run them too. They write test sequences to that instance, so use a disposable one, such as the [development environment](#development-environment), which listens on port 6276 without API keys or TLS:
+
+```bash
+MOSAICO_PORT=6276 cargo test -- --include-ignored
+```
+
+`./scripts/tests --full-stack-rust` does the same from the repository root, against a disposable `mosaicod` that it builds and starts with a PostgreSQL database in Docker, as CI does.
 
 ## Testing
 
@@ -141,11 +163,13 @@ Use `--help` to see available options.
 By default, the Python SDK tests run against the sources. To test a built wheel instead, pass its path with `--wheel`, so the tests import the SDK as users install it:
 
 ```bash
-uv build mosaico-sdk-py
-./scripts/tests --sdk-python --wheel mosaico-sdk-py/dist/mosaicolabs-*.whl
+uv build --wheel sdk/python
+./scripts/tests --sdk-python --wheel sdk/python/dist/mosaicolabs-*.whl
 ```
 
-The release workflow runs the unit and full-stack tests this way on the wheel of every release.
+If `sdk/python/dist/` holds more than one wheel, pass the path of the one to test instead of the pattern.
+
+A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15), and runs the unit and full-stack tests this way on the Linux x86_64 wheels of every release, each on its Python version.
 
 ## Development Environment
 

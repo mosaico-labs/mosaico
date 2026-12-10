@@ -1,0 +1,19 @@
+[package]
+name = "mosaico-ontology"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+mosaico-core.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+bytes.workspace = true
+png = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
+
+[features]
+png = ["dep:png", "dep:rayon"]
+
+[dev-dependencies]
+arrow-ipc.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

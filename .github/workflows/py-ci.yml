@@ -10,8 +10,13 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
-      - "mosaico-sdk-py/**.md"
-      - "!mosaico-sdk-py/AGENTS.md"
+      - "sdk/python/**.md"
+      - "!sdk/python/AGENTS.md"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
   pull_request:
     branches: ["main"]
     paths:
@@ -20,8 +25,13 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
-      - "mosaico-sdk-py/**.md"
-      - "!mosaico-sdk-py/AGENTS.md"
+      - "sdk/python/**.md"
+      - "!sdk/python/AGENTS.md"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
   workflow_dispatch:
   workflow_call:
 
@@ -38,14 +48,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: "3.13"
           enable-cache: true
-          cache-dependency-glob: mosaico-sdk-py/uv.lock
+          cache-dependency-glob: sdk/python/uv.lock
 
       - name: Python SDK Lint
-        working-directory: mosaico-sdk-py
+        working-directory: sdk/python
         run: |
           uv run --locked --only-group dev ruff format --check .
           uv run --locked --only-group dev ruff check .
@@ -63,21 +73,26 @@ jobs:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "sdk -> target"
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-          cache-dependency-glob: mosaico-sdk-py/uv.lock
+          cache-dependency-glob: sdk/python/uv.lock
       - name: Unit Tests
         run: ./scripts/tests --sdk-python
 
       - name: Build and smoke-test the distribution
         run: |
-          uv build mosaico-sdk-py
-          wheels=(mosaico-sdk-py/dist/*.whl)
+          uv build --wheel sdk/python
+          wheels=(sdk/python/dist/*.whl)
           uv run --isolated --no-project --with "${wheels[0]}" python -c 'import mosaicolabs'
           uv run --isolated --no-project --with "${wheels[0]}" mosaico --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.examples --help

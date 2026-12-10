@@ -1,7 +1,7 @@
 name: Docs (Python SDK)
 
 # Builds the API reference of the Python SDK. The reference is generated
-# from the docstrings in `mosaico-sdk-py/src`, so this workflow also runs
+# from the docstrings in `sdk/python/src`, so this workflow also runs
 # when the SDK code changes. The build uses `--strict`, so any warning fails
 # the build, for example a docstring parameter without a type
 on:
@@ -9,13 +9,13 @@ on:
     branches: ["main"]
     paths:
       - "docs/py/**"
-      - "mosaico-sdk-py/src/**"
+      - "sdk/python/src/**"
       - ".github/workflows/docs-py.yml"
   pull_request:
     branches: ["main"]
     paths:
       - "docs/py/**"
-      - "mosaico-sdk-py/src/**"
+      - "sdk/python/src/**"
       - ".github/workflows/docs-py.yml"
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: "3.13"
           enable-cache: true

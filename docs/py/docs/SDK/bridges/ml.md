@@ -16,7 +16,7 @@ Working with robotics and multi-modal datasets presents three primary technical 
 ??? question "API Reference"
     [`mosaicolabs.ml.DataFrameExtractor`][mosaicolabs.ml.DataFrameExtractor]
 
-The [`DataFrameExtractor`][mosaicolabs.ml.DataFrameExtractor] is a specialized utility designed to convert Mosaico sequences into tabular formats. Unlike standard streamers that instantiate individual Python objects, this extractor operates at the **Batch Level** by pulling raw `RecordBatch` objects directly from the underlying stream to maximize throughput.
+The [`DataFrameExtractor`][mosaicolabs.ml.DataFrameExtractor] is a specialized utility designed to convert Mosaico sequences into tabular formats. Unlike the data streamers, which yield one message at a time, this extractor operates at the **Batch Level** by pulling raw `RecordBatch` objects directly from the underlying stream to maximize throughput.
 
 ### Key Technical Features
 
@@ -68,10 +68,12 @@ with MosaicoClient.connect("localhost", 6726) as client:
             )
         
             if img_msg:
-                img = img_msg.get_data(Image).to_pillow()
-                # Access typed fields with IDE autocompletion
-                print(f"Time: {img_msg.timestamp_ns}")
-                img.show()
+                image = img_msg.get_data()
+                if isinstance(image, Image):
+                    img = image.to_pillow()
+                    # Access typed fields with IDE autocompletion
+                    print(f"Time: {img_msg.timestamp_ns}")
+                    img.show()
 
 ```
 

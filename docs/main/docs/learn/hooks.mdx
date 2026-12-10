@@ -155,12 +155,9 @@ def check_imu(e: Event):
     peak = 0.0
     with MosaicoClient.connect("localhost", 6726) as client:
         top_handler = client.topic_handler(e.sequence_name, e.topic_name)
-        if not top_handler:
-            return
-
         for msg in top_handler.get_data_streamer():
-            imu = msg.get_data(IMU)
-            if imu:
+            imu = msg.get_data()
+            if isinstance(imu, IMU):
                 a = imu.acceleration
                 peak = max(peak, math.hypot(a.x, a.y, a.z))
         top_handler.close()

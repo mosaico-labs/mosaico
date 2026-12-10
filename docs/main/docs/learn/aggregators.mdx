@@ -97,10 +97,9 @@ with MosaicoClient.connect("localhost", 6726) as client:
         )
     )
 
-    if qresponse is not None:
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -238,7 +237,7 @@ The Rust SDK is currently in development.
 </Tabs>
 
 :::warning[Aggregators select topics, not time windows]
-An aggregator describes a topic as a whole, so it tells **which topics** match but not **when**. Computing [Temporal Windows](./temporal_windows.mdx) (`clusterize()`, `intersect()`) on the response of a query containing aggregated expressions is currently not supported, and the server returns an error.
+An aggregator describes a topic as a whole, so it tells **which topics** match but not **when**. Computing [Temporal Windows](./temporal_windows.mdx) (`clusterize()`, `intersect()`) on the response of a query containing aggregated expressions therefore uses only its simple expressions, and leaves the aggregated ones out. When a topic has no simple expression on its ontology, `clusterize()` and `intersect()` raise an `InvalidArgumentError` for it, before any call to the server.
 :::
 
 ## Key Concepts

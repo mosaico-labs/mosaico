@@ -1,9 +1,11 @@
 name: Python SDK Wheel
 
-# Builds the Python SDK once, then tests the built wheel on every supported Python version, so the
-# files that are tested are the files that get released. Called by the Publish release workflow,
-# which attaches the tested wheel and sdist (artifact `python-sdk-dist`) to the GitHub release.
-# Started by hand, it checks the wheel of another branch, e.g. a security update before tagging it.
+# Builds the Python SDK once, one wheel per platform and Python version (3.11 to 3.15), then tests
+# the built wheels, so the files that are tested are the files that get released. There is no
+# sdist: the build needs the protobuf schemas at the root of the repository, which an sdist of
+# `sdk/python` cannot include. Called by the Publish release workflow, which attaches the tested
+# wheels (artifact `python-sdk-dist`) to the GitHub release. Started by hand, it checks the wheels
+# of another branch, e.g. a security update before tagging it.
 
 on:
   workflow_call:
@@ -13,37 +15,67 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version-file: mosaico-sdk-py/pyproject.toml
-          resolution-strategy: lowest
-
-      - name: Build wheel and sdist
-        run: uv build mosaico-sdk-py --out-dir dist
-
-      # The later jobs use these files instead of building them again.
-      - name: Upload distribution
-        uses: actions/upload-artifact@v7
-        with:
-          name: python-sdk-dist
-          path: dist/
-          if-no-files-found: error
-
-  test-wheel:
-    name: "Test wheel (Py ${{ matrix.python-version }})"
-    needs: build
+  wheels:
+    name: "Build wheels (${{ matrix.platform.name }})"
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
-    runs-on: ubuntu-latest
+        platform:
+          - name: linux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64
+            manylinux: "2_28"
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: "2_28"
+          - name: macos-arm64
+            runner: macos-15
+            target: aarch64
+          - name: macos-x86_64
+            runner: macos-15
+            target: x86_64
+          - name: windows-x86_64
+            runner: windows-2025
+            target: x64
+    runs-on: ${{ matrix.platform.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: |
+            3.11
+            3.12
+            3.13
+            3.14
+            3.15
+
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: sdk/python
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux || 'auto' }}
+          args: >-
+            --release --locked --out dist
+            --interpreter python3.11 python3.12 python3.13 python3.14 python3.15
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-sdk-wheel-${{ matrix.platform.name }}
+          path: sdk/python/dist/*.whl
+          if-no-files-found: error
+
+  test-wheel:
+    name: "Test wheel (linux-x86_64, Py ${{ matrix.python-version }})"
+    needs: wheels
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    runs-on: ubuntu-24.04
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
@@ -60,20 +92,24 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: ${{ matrix.python-version }}
 
-      - name: Download distribution
+      - name: Download wheels
         uses: actions/download-artifact@v8
         with:
-          name: python-sdk-dist
+          name: python-sdk-wheel-linux-x86_64
           path: dist
 
-      # Path of the wheel, for the following steps.
+      # Path of the wheel of this Python version, for the following steps.
       - name: Find wheel
         id: wheel
-        run: echo "path=$(ls dist/mosaicolabs-*.whl)" >> "$GITHUB_OUTPUT"
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          TAG="cp${PYTHON_VERSION/./}"
+          echo "path=$(ls dist/mosaicolabs-*-"$TAG"-"$TAG"-*.whl)" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
         env:
@@ -110,3 +146,77 @@ jobs:
           mosaico extract ros --help
           mosaico inject mcap --help
           mosaico extract mcap --help
+
+  test-wheel-platforms:
+    name: "Test wheel (${{ matrix.platform.name }}, Py 3.11)"
+    needs: wheels
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            unit-tests: true
+          - name: macos-arm64
+            runner: macos-15
+            unit-tests: true
+          - name: windows-x86_64
+            runner: windows-2025
+            unit-tests: false
+    runs-on: ${{ matrix.platform.runner }}
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+          python-version: "3.11"
+
+      - name: Download wheels
+        uses: actions/download-artifact@v8
+        with:
+          name: python-sdk-wheel-${{ matrix.platform.name }}
+          path: dist
+
+      - name: Find wheel
+        id: wheel
+        run: echo "path=$(ls dist/mosaicolabs-*-cp311-cp311-*.whl)" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        if: ${{ matrix.platform.unit-tests }}
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
+        run: ./scripts/tests --sdk-python --wheel "$WHEEL"
+
+      - name: Smoke tests
+        env:
+          WHEEL: ${{ steps.wheel.outputs.path }}
+        run: |
+          uv run --isolated --no-project --with "$WHEEL" python -c 'import mosaicolabs, mosaicolabs._core'
+          uv run --isolated --no-project --with "$WHEEL" mosaico --help
+
+  dist:
+    name: Collect distribution
+    needs: [wheels, test-wheel, test-wheel-platforms]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download wheels
+        uses: actions/download-artifact@v8
+        with:
+          pattern: python-sdk-wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: python-sdk-dist
+          path: dist/
+          if-no-files-found: error

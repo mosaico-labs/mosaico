@@ -63,9 +63,8 @@ If the Sequence does not exist, this raises when entering the `with` block, rath
 **`SequenceHandler.update()`** is the better choice when you already hold a `SequenceHandler` for another reason in the same code path — for instance, you were about to inspect the Sequence's existing Topics or timestamps anyway. Obtaining that handler in the first place requires the `read` permission, on top of the `write` permission needed to actually update it:
 
 ```python title="Open an update session (from an existing handler)"
+# Raises SequenceNotFoundError if the Sequence has not been ingested yet
 seq_handler = client.sequence_handler("multi_sensor_ingestion")  # requires 'read'
-if seq_handler is None:
-    raise RuntimeError("Sequence not found — has it been ingested yet?")
 
 with seq_handler.update(on_error=SessionLevelErrorPolicy.Report) as seq_updater:  # requires 'write'
     session_locator = seq_updater.session_locator
@@ -215,10 +214,9 @@ def main():
         # demo purposes. With genuinely write-only credentials, this call would
         # fail server-side; run it from a separate, read-capable client instead.
         seq_handler = client.sequence_handler("multi_sensor_ingestion")
-        if seq_handler is not None:
-            # Topic names are always normalized with a leading slash
-            assert "/diagnostics/cabin_temperature" in seq_handler.topics
-            print(f"Sequence now has {len(seq_handler.topics)} topics")
+        # Topic names are always normalized with a leading slash
+        assert "/diagnostics/cabin_temperature" in seq_handler.topics
+        print(f"Sequence now has {len(seq_handler.topics)} topics")
 
 if __name__ == "__main__":
     main()

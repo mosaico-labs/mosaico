@@ -41,7 +41,7 @@ runs:
           const scopeLabels = {
             'mosaicod': ['mosaicod', 'rust'],
             'sdk-py': ['sdk', 'python'],
-            'sdk-rust': ['sdk', 'rust'],
+            'sdk-rs': ['sdk', 'rust'],
             // The CLI is part of the Python SDK
             'cli': ['sdk', 'python'],
             'deps': ['dependencies'],

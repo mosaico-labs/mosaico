@@ -14,7 +14,7 @@ When a query includes a `QueryOntologyCatalog` filter, a matched topic doesn't j
 - **`clusterize()`**: retrieve and merge all the time intervals associated to one topic where the query is satisfied.
 - **`intersect()`** on a `QueryResponseItem`: retrieve and compare time intervals across all of a sequence's topics at once, finding whether they were simultaneously true.
 
-Two related operations are covered only in [Key Concepts](#key-concepts) below, with a link to the full reference: `clusterize_all()` (the sequence-wide counterpart of `clusterize()`) and the topic-level `intersect()` (for correlating a hand-picked set of topics, even across different queries or sequences).
+Two related operations are covered only in [Key Concepts](#key-concepts) below, with a link to the full reference: `clusterize_all()` (the sequence-wide counterpart of `clusterize()`) and the topic-level `intersect()` (for correlating a hand-picked set of topics, even across different queries, as long as they belong to the same sequence).
 
 <Tabs>
 
@@ -61,11 +61,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
     qresponse = client.query(query=query)
 
-    if qresponse is not None:
-        for item in qresponse:
-            for topic in item.topics:
-                for cluster in topic.clusterize(clustering_dt_ns=int(1e8)):  # 100ms
-                    print(f"{topic.name}: {cluster}")
+    for item in qresponse:
+        for topic in item.topics:
+            for cluster in topic.clusterize(clustering_dt_ns=int(1e8)):  # 100ms
+                print(f"{topic.name}: {cluster}")
 ```
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -105,10 +104,9 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
     qresponse = client.query(query=query)
 
-    if qresponse is not None:
-        for item in qresponse:
-            intersected_clusters = item.intersect(override_clustering_dt_ns=2000)
-            print(f"{item.sequence.name}: {[str(c) for c in intersected_clusters]}")
+    for item in qresponse:
+        intersected_clusters = item.intersect(override_clustering_dt_ns=2000)
+        print(f"{item.sequence.name}: {[str(c) for c in intersected_clusters]}")
 ```
 </TabItem>
 <TabItem value="cpp" label="C++">
@@ -130,6 +128,6 @@ See [Sequence intersect](https://docs.mosaico.dev/python-sdk/SDK/query/#sequence
 - **`clusterize()`** splits a single topic's matching window into distinct time clusters, tunable via `clustering_dt_ns`.
 - **`intersect()`** on a `QueryResponseItem` merges every topic in the sequence into one request, returning only the windows where all of them were simultaneously true, with `intersect_dt_ns` to tolerate near-misses.
 - **`clusterize_all()`** applies the same clustering idea to every topic in a sequence at once, independently per topic, instead of merging them.
-- The topic-level **`intersect()`** works the same way but lets you pick exactly which topics participate, even across different queries or sequences.
+- The topic-level **`intersect()`** works the same way but lets you pick exactly which topics participate, even across different queries, as long as they belong to the same sequence.
 
 For the full walkthrough, parameter reference, and visual examples of every operation, see [Temporal Windows](https://docs.mosaico.dev/python-sdk/SDK/query/#temporal-windows) in the Python SDK documentation.

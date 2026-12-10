@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/mosaico-core", "crates/mosaico-ontology", "python/rust"]
+
+[workspace.dependencies]
+arrow-array = "58"
+arrow-schema = "58"
+arrow-buffer = "58"
+arrow-cast = "58"
+arrow-data = "58"
+arrow-flight = { version = "58", default-features = false }
+arrow-ipc = { version = "58", features = ["lz4", "zstd"] }
+arrow-select = "58"
+bytes = "1.9"
+half = "2"
+png = "0.18"
+rayon = "1"
+tonic = { version = "0.14", default-features = false, features = ["channel", "tls-ring", "tls-native-roots", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+prost = "0.14"
+mosaicod-proto = { path = "../mosaicod/crates/mosaicod-proto" }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-util = "0.7"
+futures = { version = "0.3", default-features = false, features = ["alloc"] }
+http = "1"
+hyper-util = { version = "0.1", features = ["tokio", "client-legacy"] }
+tower = { version = "0.5", features = ["util"] }
+mosaico-core = { path = "crates/mosaico-core" }
+mosaico-ontology = { path = "crates/mosaico-ontology" }
+pyo3 = "0.30"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

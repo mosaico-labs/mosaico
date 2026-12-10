@@ -50,11 +50,12 @@ python3.12 -m venv .venv          # any Python >= 3.10; not the system python3 i
 .venv/bin/pip install "mosaicolabs[cli]==0.X.*"     # 0.X = the daemon's, e.g. 0.9.*
 ```
 
-For a daemon built from `main`, install the SDK from the same commit:
+For a daemon built from `main`, install the SDK from the same commit. Both commands compile the SDK's
+Rust extension, so they need a Rust toolchain, 1.95 or newer (https://www.rust-lang.org/tools/install):
 
 ```bash
-.venv/bin/pip install "/path/to/checkout/mosaico-sdk-py[cli]"   # absolute path to the checkout the daemon was built from
-.venv/bin/pip install "mosaicolabs[cli] @ git+https://github.com/mosaico-labs/mosaico@<commit>#subdirectory=mosaico-sdk-py"
+.venv/bin/pip install "/path/to/checkout/sdk/python[cli]"   # absolute path to the checkout the daemon was built from
+.venv/bin/pip install "mosaicolabs[cli] @ git+https://github.com/mosaico-labs/mosaico@<commit>#subdirectory=sdk/python"
 ```
 
 Check: `.venv/bin/pip show mosaicolabs` prints the version (the CLI has no `--version`),

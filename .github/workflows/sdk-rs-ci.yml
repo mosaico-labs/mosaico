@@ -1,0 +1,64 @@
+name: Rust SDK
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/sdk-rs-ci.yml"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
+      - "scripts/tests"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/sdk-rs-ci.yml"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
+      - "scripts/tests"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    name: "Static analysis"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "sdk -> target"
+
+      - name: Rust SDK Lint
+        working-directory: sdk
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+  unit-tests:
+    name: "Rust SDK: unit tests"
+    needs: [static-analysis]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "sdk -> target"
+
+      - name: Unit Tests
+        run: ./scripts/tests --sdk-rust

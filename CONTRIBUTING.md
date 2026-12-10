@@ -173,19 +173,19 @@ If the change affects how Mosaico behaves or how it is used, such as an API, a c
 
 ### Setting up your environment
 
-The backend (`mosaicod`), Python SDK (`mosaico-sdk-py`), and documentation (`docs`) each live in their own directory. Before running the checks, set up the components you changed: the Python SDK setup is described below, the `mosaicod` build and setup are in the [official documentation](https://docs.mosaico.dev/daemon), and the documentation builds are in the [development guide](docs/main/docs/dev/testing_and_dev.md).
+The backend (`mosaicod`), Python SDK (`sdk/python`, with its Rust crates in `sdk/crates`), and documentation (`docs`) each live in their own directory. Before running the checks, set up the components you changed: the Python SDK setup is described below, the `mosaicod` build and setup are in the [official documentation](https://docs.mosaico.dev/daemon), and the documentation builds are in the [development guide](docs/main/docs/dev/testing_and_dev.md).
 
 #### Python SDK setup
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer, then run from the repository root:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer and [Rust](https://www.rust-lang.org/tools/install) 1.95 or newer, then run from the repository root:
 
 ```bash
-cd mosaico-sdk-py
+cd sdk/python
 uv sync --locked
 uv run --locked pre-commit install
 ```
 
-The SDK supports Python 3.11 or newer. uv creates the local `.venv`, installs the SDK in editable mode, and includes development tools. See the [development guide](docs/main/docs/dev/testing_and_dev.md) for dependency updates.
+The SDK supports Python 3.11 or newer. uv creates the local `.venv`, installs the SDK in editable mode, builds its Rust extension with maturin, and includes development tools. Python changes take effect right away; after changing Rust code, rebuild the extension with `uv sync --locked --reinstall-package mosaicolabs`. See the [development guide](docs/main/docs/dev/testing_and_dev.md) for dependency updates.
 
 ### Checks to run locally before opening a PR
 
@@ -207,18 +207,30 @@ cargo deny --all-features --locked check bans licenses sources
 - The `cargo lint` alias is only a subset of these checks, not a replacement
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 
-**Python SDK and CLI**, from `mosaico-sdk-py/`:
+**Python SDK and CLI**, from `sdk/python/`:
 
 ```bash
 uv run --locked --only-group dev ruff format --check .
 uv run --locked --only-group dev ruff check .
-../scripts/tests --sdk-python
+../../scripts/tests --sdk-python
 ```
+
+**Rust SDK**, from `sdk/`:
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+../scripts/tests --sdk-rust
+```
+
+- Format with plain `cargo fmt`, never `cargo fmt --all`: `--all` also formats `mosaicod-proto`, a path dependency in `mosaicod/`
 
 **Both components together**, from the repository root, when a change touches how the SDK and `mosaicod` talk to each other:
 
 ```bash
 ./scripts/tests --full-stack-all
+./scripts/tests --full-stack-rust
 ```
 
 Run `./scripts/tests --help` for the other test suites.

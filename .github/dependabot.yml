@@ -22,8 +22,19 @@ updates:
     commit-message:
       prefix: "chore(mosaicod)"
 
+  - package-ecosystem: "cargo"
+    directory: "/sdk"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "sdk"
+      - "rust"
+    commit-message:
+      prefix: "chore(sdk-rs)"
+
   - package-ecosystem: "uv"
-    directory: "/mosaico-sdk-py"
+    directory: "/sdk/python"
     schedule:
       interval: "weekly"
     labels:

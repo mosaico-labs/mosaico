@@ -1,0 +1,32 @@
+[package]
+name = "mosaico-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+arrow-buffer.workspace = true
+arrow-cast.workspace = true
+arrow-data.workspace = true
+arrow-flight.workspace = true
+arrow-ipc.workspace = true
+arrow-select.workspace = true
+half.workspace = true
+tonic.workspace = true
+rustls.workspace = true
+prost.workspace = true
+mosaicod-proto.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+futures.workspace = true
+http.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
+h2 = "0.4"
+bytes = "1"

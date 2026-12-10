@@ -12,6 +12,7 @@ on:
       - "**/Cargo.lock"
       - "**/pyproject.toml"
       - "**/uv.lock"
+      - "proto/**"
       - "scripts/tests"
   pull_request:
     branches: ["main"]
@@ -24,6 +25,7 @@ on:
       - "**/Cargo.lock"
       - "**/pyproject.toml"
       - "**/uv.lock"
+      - "proto/**"
       - "scripts/tests"
   workflow_dispatch:
   workflow_call:
@@ -53,12 +55,27 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-          cache-dependency-glob: mosaico-sdk-py/uv.lock
+          cache-dependency-glob: sdk/python/uv.lock
 
       - name: Integration Tests
         run: |
           ./scripts/tests --full-stack-all
+
+  rust-e2e-tests:
+    name: "Rust SDK end-to-end tests"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpq-dev
+
+      - name: End-to-end Tests
+        run: ./scripts/tests --full-stack-rust

@@ -31,7 +31,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [../../mosaico-sdk-py/src]
+          paths: [../../sdk/python/src]
           options:
             filters:
               - "!^__"
@@ -68,10 +68,13 @@ nav:
     - SDK/hook.md
   - API Reference:
     - SDK/API_reference/comm.md
+    - SDK/API_reference/errors.md
     - SDK/API_reference/enum.md
     - SDK/API_reference/logging.md
+    - SDK/API_reference/images.md
     - Data Handling:
         - SDK/API_reference/handlers/reading.md
+        - SDK/API_reference/handlers/views.md
         - SDK/API_reference/handlers/writing.md
     - Query Module:
         - SDK/API_reference/query/builders.md

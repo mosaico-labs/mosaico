@@ -1,0 +1,298 @@
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use arrow_flight::flight_service_server::{FlightService, FlightServiceServer};
+use arrow_flight::{
+    Action, ActionType, Criteria, Empty, FlightData, FlightDescriptor, FlightEndpoint, FlightInfo,
+    HandshakeRequest, HandshakeResponse, PollInfo, PutResult, SchemaResult, Ticket,
+};
+use futures::{Stream, StreamExt};
+use prost::Message as _;
+use tonic::{Request, Response, Status, Streaming};
+
+use crate::comm::connection::Connection;
+use crate::comm::proto;
+
+type BoxStream<T> = Pin<Box<dyn Stream<Item = std::result::Result<T, Status>> + Send + 'static>>;
+
+#[derive(Clone)]
+pub(crate) enum Reply {
+    Bodies(Vec<Vec<u8>>),
+    Fail(Vec<Vec<u8>>, Status),
+    Refuse(Status),
+    Hang,
+    Slow(Duration, Vec<Vec<u8>>),
+}
+
+type Responder = Box<dyn Fn(&str, &[u8]) -> Reply + Send + Sync>;
+type InfoResponder = Box<dyn Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync>;
+
+pub(crate) struct Mock {
+    calls: Mutex<Vec<(String, Vec<u8>)>>,
+    active: AtomicUsize,
+    pub(crate) peak: AtomicUsize,
+    respond: Responder,
+    info: Option<InfoResponder>,
+    infos: AtomicUsize,
+    stall_put: AtomicBool,
+    info_delay: Mutex<Duration>,
+}
+
+impl Mock {
+    pub(crate) fn calls(&self) -> Vec<(String, Vec<u8>)> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    pub(crate) fn actions(&self) -> Vec<String> {
+        self.calls().into_iter().map(|(action, _)| action).collect()
+    }
+
+    pub(crate) fn infos(&self) -> usize {
+        self.infos.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn slow_info(&self, delay: Duration) {
+        *self.info_delay.lock().unwrap() = delay;
+    }
+}
+
+#[derive(Clone)]
+struct Service(Arc<Mock>);
+
+fn results(
+    bodies: Vec<Vec<u8>>,
+) -> impl Iterator<Item = std::result::Result<arrow_flight::Result, Status>> {
+    bodies
+        .into_iter()
+        .map(|body| Ok(arrow_flight::Result::new(body)))
+}
+
+#[tonic::async_trait]
+impl FlightService for Service {
+    type HandshakeStream = BoxStream<HandshakeResponse>;
+    type ListFlightsStream = BoxStream<FlightInfo>;
+    type DoGetStream = BoxStream<FlightData>;
+    type DoPutStream = BoxStream<PutResult>;
+    type DoExchangeStream = BoxStream<FlightData>;
+    type DoActionStream = BoxStream<arrow_flight::Result>;
+    type ListActionsStream = BoxStream<ActionType>;
+
+    async fn handshake(
+        &self,
+        _: Request<Streaming<HandshakeRequest>>,
+    ) -> std::result::Result<Response<Self::HandshakeStream>, Status> {
+        Err(Status::unimplemented("handshake"))
+    }
+
+    async fn list_flights(
+        &self,
+        _: Request<Criteria>,
+    ) -> std::result::Result<Response<Self::ListFlightsStream>, Status> {
+        Err(Status::unimplemented("list_flights"))
+    }
+
+    async fn get_flight_info(
+        &self,
+        request: Request<FlightDescriptor>,
+    ) -> std::result::Result<Response<FlightInfo>, Status> {
+        let Some(info) = &self.0.info else {
+            return Err(Status::unimplemented("get_flight_info"));
+        };
+        self.0.infos.fetch_add(1, Ordering::SeqCst);
+        let delay = *self.0.info_delay.lock().unwrap();
+        if !delay.is_zero() {
+            let now = self.0.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.0.peak.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(delay).await;
+            self.0.active.fetch_sub(1, Ordering::SeqCst);
+        }
+        info(&request.into_inner().cmd).map(Response::new)
+    }
+
+    async fn poll_flight_info(
+        &self,
+        _: Request<FlightDescriptor>,
+    ) -> std::result::Result<Response<PollInfo>, Status> {
+        Err(Status::unimplemented("poll_flight_info"))
+    }
+
+    async fn get_schema(
+        &self,
+        _: Request<FlightDescriptor>,
+    ) -> std::result::Result<Response<SchemaResult>, Status> {
+        Err(Status::unimplemented("get_schema"))
+    }
+
+    async fn do_get(
+        &self,
+        _: Request<Ticket>,
+    ) -> std::result::Result<Response<Self::DoGetStream>, Status> {
+        Err(Status::unimplemented("do_get"))
+    }
+
+    async fn do_put(
+        &self,
+        request: Request<Streaming<FlightData>>,
+    ) -> std::result::Result<Response<Self::DoPutStream>, Status> {
+        if self.0.stall_put.load(Ordering::SeqCst) {
+            let _unread = request;
+            std::future::pending::<()>().await;
+        }
+        Err(Status::unimplemented("do_put"))
+    }
+
+    async fn do_exchange(
+        &self,
+        _: Request<Streaming<FlightData>>,
+    ) -> std::result::Result<Response<Self::DoExchangeStream>, Status> {
+        Err(Status::unimplemented("do_exchange"))
+    }
+
+    async fn do_action(
+        &self,
+        request: Request<Action>,
+    ) -> std::result::Result<Response<Self::DoActionStream>, Status> {
+        let action = request.into_inner();
+        let mock = self.0.clone();
+        mock.calls
+            .lock()
+            .unwrap()
+            .push((action.r#type.clone(), action.body.to_vec()));
+        let stream: BoxStream<arrow_flight::Result> =
+            match (mock.respond)(&action.r#type, &action.body) {
+                Reply::Bodies(bodies) => Box::pin(futures::stream::iter(results(bodies))),
+                Reply::Fail(bodies, status) => Box::pin(futures::stream::iter(
+                    results(bodies).chain(std::iter::once(Err(status))),
+                )),
+                Reply::Refuse(status) => return Err(status),
+                Reply::Hang => Box::pin(futures::stream::pending()),
+                Reply::Slow(delay, bodies) => {
+                    let now = mock.active.fetch_add(1, Ordering::SeqCst) + 1;
+                    mock.peak.fetch_max(now, Ordering::SeqCst);
+                    Box::pin(
+                        futures::stream::once(async move {
+                            tokio::time::sleep(delay).await;
+                            mock.active.fetch_sub(1, Ordering::SeqCst);
+                        })
+                        .flat_map(move |()| futures::stream::iter(results(bodies.clone()))),
+                    )
+                }
+            };
+        Ok(Response::new(stream))
+    }
+
+    async fn list_actions(
+        &self,
+        _: Request<Empty>,
+    ) -> std::result::Result<Response<Self::ListActionsStream>, Status> {
+        Err(Status::unimplemented("list_actions"))
+    }
+}
+
+pub(crate) async fn serve(
+    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
+) -> (Connection, Arc<Mock>) {
+    let (port, mock) = spawn_mock(respond).await;
+    (Connection::offline_at(1 << 20, port), mock)
+}
+
+pub(crate) async fn serve_stalled(
+    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
+) -> (Connection, Arc<Mock>) {
+    let (connection, mock) = serve(respond).await;
+    mock.stall_put.store(true, Ordering::SeqCst);
+    (connection, mock)
+}
+
+pub(crate) async fn serve_info(
+    info: impl Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync + 'static,
+) -> (Connection, Arc<Mock>) {
+    let (port, mock) = spawn(
+        Box::new(|_, _| Reply::Refuse(Status::unimplemented("do_action"))),
+        Some(Box::new(info)),
+    )
+    .await;
+    (Connection::offline_at(1 << 20, port), mock)
+}
+
+pub(crate) async fn spawn_mock(
+    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
+) -> (u16, Arc<Mock>) {
+    spawn(Box::new(respond), None).await
+}
+
+pub(crate) async fn spawn_mock_info(
+    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
+    info: impl Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync + 'static,
+) -> (u16, Arc<Mock>) {
+    spawn(Box::new(respond), Some(Box::new(info))).await
+}
+
+async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Mock>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mock = Arc::new(Mock {
+        calls: Mutex::default(),
+        active: AtomicUsize::new(0),
+        peak: AtomicUsize::new(0),
+        respond,
+        info,
+        infos: AtomicUsize::new(0),
+        stall_put: AtomicBool::new(false),
+        info_delay: Mutex::new(Duration::ZERO),
+    });
+    let incoming = futures::stream::unfold(listener, |listener| async move {
+        let accepted = listener.accept().await.map(|(socket, _)| socket);
+        Some((accepted, listener))
+    });
+    let service = FlightServiceServer::new(Service(mock.clone()));
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_service(service)
+            .serve_with_incoming(incoming),
+    );
+    (port, mock)
+}
+
+pub(crate) fn info_body() -> Vec<u8> {
+    proto::responses::ServerInfo {
+        version: "0.10.0".to_owned(),
+        config: Some(proto::responses::ServerConfig {
+            grpc_max_decode_message_size: 1 << 20,
+            grpc_max_encode_message_size: 1 << 20,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .encode_to_vec()
+}
+
+pub(crate) fn topic_info(locator: &str, completed_at_ns: Option<i64>, rows: u64) -> FlightInfo {
+    let meta = proto::flight::TopicAppMetadata {
+        created_at_ns: 1,
+        completed_at_ns,
+        locked: completed_at_ns.is_some(),
+        locator: locator.to_owned(),
+        ontology_tag: "IMU".to_owned(),
+        serialization_format: proto::core::Format::Default as i32,
+        user_metadata: Vec::new(),
+        data_info: Some(proto::flight::TopicAppMetadataDataInfo {
+            interval: Some(proto::time::TimestampRange {
+                start_ns: Some(1),
+                end_ns: Some(rows as i64),
+            }),
+            total_row_count: rows,
+            total_bytes: 1024,
+            total_chunks_count: 1,
+        }),
+        time_window_info: None,
+        session_locator: String::new(),
+    };
+    FlightInfo::new().with_endpoint(
+        FlightEndpoint::new()
+            .with_ticket(Ticket::new(locator.to_owned()))
+            .with_app_metadata(meta.encode_to_vec()),
+    )
+}

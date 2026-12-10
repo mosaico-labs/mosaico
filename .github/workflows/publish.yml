@@ -3,10 +3,10 @@ name: Publish release
 # Publishes a release when its signed tag `vX.Y.Z` is pushed (by the Release workflow, or by hand
 # for a security update). It runs in two phases, so a release is published only if every artifact
 # could be built:
-#   1. build: mosaicod binaries (Linux and macOS), Python SDK wheel and sdist (tested), docs,
+#   1. build: mosaicod binaries (Linux and macOS), Python SDK wheels (tested), docs,
 #      container images;
 #   2. publish: container tags on GHCR, Python SDK on PyPI, docs on the object store and, last, the
-#      GitHub release with the notes, the wheel, the sdist and the binaries. These jobs only upload
+#      GitHub release with the notes, the wheels and the binaries. These jobs only upload
 #      what phase 1 built.
 # A security update of an older release keeps the `latest` container tag, the online docs and the
 # latest GitHub release on the highest release.
@@ -83,7 +83,7 @@ jobs:
         id: versions
         run: |
           echo "version=$(yq -p toml -oy '.workspace.package.version' mosaicod/Cargo.toml)" >> "$GITHUB_OUTPUT"
-          echo "py_version=$(yq -p toml -oy '.project.version' mosaico-sdk-py/pyproject.toml)" >> "$GITHUB_OUTPUT"
+          echo "py_version=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)" >> "$GITHUB_OUTPUT"
 
       # mosaicod and the Python SDK must have the version of the tag. A security update tagged by
       # hand must bump both manifests first.
@@ -174,7 +174,7 @@ jobs:
             mosaicod-${{ matrix.arch }}.tar.gz.sha256
           if-no-files-found: error
 
-  # Builds the wheel and sdist once and tests them (artifact `python-sdk-dist`).
+  # Builds the wheels once and tests them (artifact `python-sdk-dist`).
   python-sdk:
     name: Python SDK
     needs: verify
@@ -218,7 +218,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: "3.13"
           enable-cache: true
@@ -378,7 +378,7 @@ jobs:
             jq -r '.tags[] | "- `" + . + "`"' <<< "$DOCKER_METADATA_OUTPUT_JSON"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A PyPI release can never be replaced, so PyPI gets exactly the wheel and sdist tested in phase 1.
+  # A PyPI release can never be replaced, so PyPI gets exactly the wheels tested in phase 1.
   # Security updates of older releases are published too: pip picks the highest version anyway.
   # Skipped in a dry run, since PyPI has no dry run: the files are tested in phase 1.
   publish-pypi:
@@ -510,7 +510,7 @@ jobs:
           name: python-sdk-dist
           path: dist
 
-      # The release of the tag, with the notes, the binaries, the wheel and the sdist. Only the highest
+      # The release of the tag, with the notes, the binaries and the wheels. Only the highest
       # release is marked as latest, which `releases/latest` download links point to.
       - name: Create GitHub release
         if: ${{ !inputs.dry_run }}

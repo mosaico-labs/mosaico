@@ -2,15 +2,15 @@ repos:
   - repo: local
     hooks:
       - id: ruff-check
-        name: ruff check (mosaico-sdk-py)
-        entry: bash -c "cd mosaico-sdk-py && uv run --locked ruff check --fix ."
+        name: ruff check (sdk/python)
+        entry: bash -c "cd sdk/python && uv run --locked --only-group dev ruff check --fix ."
         language: system
         types: [python]
         pass_filenames: false
 
       - id: ruff-format
-        name: ruff format (mosaico-sdk-py)
-        entry: bash -c "cd mosaico-sdk-py && uv run --locked ruff format ."
+        name: ruff format (sdk/python)
+        entry: bash -c "cd sdk/python && uv run --locked --only-group dev ruff format ."
         language: system
         types: [python]
         pass_filenames: false

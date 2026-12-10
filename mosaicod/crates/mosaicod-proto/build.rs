@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// `.proto` schemas live at the repo root (`proto/`), shared with `mosaico-sdk-py`.
+/// `.proto` schemas live at the repo root (`proto/`), shared with the SDK (`sdk/`).
 /// `protox` is a pure-Rust protobuf compiler: it removes the need for a system
 /// `protoc` binary (and thus for `protoc` in the docker build image).
 ///

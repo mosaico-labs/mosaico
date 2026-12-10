@@ -8,4 +8,3 @@ description: API Reference for Communication Module
 ::: mosaicolabs.comm.NotificationType
 ::: mosaicolabs.comm.Notification
 ::: mosaicolabs.comm.SequencePage
-::: mosaicolabs.comm.middlewares

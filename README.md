@@ -47,7 +47,7 @@ Instead, it uses immutable data layers.
 This horizontal growth ensures query history remains deterministic and absolutely immutable.
 
 ## What you'll find
-This repo contains both the Python SDK (`mosaico-sdk-py`) and the Rust backend (`mosaicod`). We have chosen to keep the code in a monorepo configuration to simplify the testing and reduce compatibility issues.
+This repo contains both the Python SDK (`sdk/python`) and the Rust backend (`mosaicod`). We have chosen to keep the code in a monorepo configuration to simplify the testing and reduce compatibility issues.
 
 Mosaico takes a strictly code-first approach. 
 We didn't want to force you to learn yet another SQL-like sublanguage just to move data around. 

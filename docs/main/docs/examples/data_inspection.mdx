@@ -38,7 +38,7 @@ The connection is taken from the active [connection profile](../cli/profiles.md)
 The daemon must be running and contain at least one ingested sequence. 
 Run the [ROS Ingestion](./ROS/ros_ingestion) or [MCAP Ingestion](./MCAP/mcap_ingestion) example first to populate it. 
 
-The full source is on [GitHub](https://github.com/mosaico-labs/mosaico/blob/main/mosaico-sdk-py/src/mosaicolabs/examples/data_inspection.py).
+The full source is on [GitHub](https://github.com/mosaico-labs/mosaico/blob/main/sdk/python/src/mosaicolabs/examples/data_inspection.py).
 
 ## Connecting and Listing Sequences
 
@@ -55,30 +55,28 @@ with MosaicoClient.connect(host=MOSAICO_HOST, port=MOSAICO_PORT) as client:
 
 ## Inspecting Sequence Metadata
 
-`client.sequence_handler()` returns a `SequenceHandler`, a lightweight proxy that fetches only catalog metadata from the server. It gives you the total storage size, creation timestamp, and the global time bounds of the session without touching the underlying sensor records. The time bounds (`timestamp_ns_min`, `timestamp_ns_max`) are expressed in Message timestamps (DDS publish time), not sensor measurement times, and align directly with the `start_timestamp_ns` / `end_timestamp_ns` parameters of the streamers.
+`client.sequence_handler()` returns a `SequenceHandler`, a lightweight proxy that fetches only catalog metadata from the server, and raises `SequenceNotFoundError` if the sequence does not exist. It gives you the total storage size, creation timestamp, and the global time bounds of the session without touching the underlying sensor records. The time bounds (`timestamp_ns_min`, `timestamp_ns_max`) are expressed in Message timestamps (DDS publish time), not sensor measurement times, and align directly with the `start_timestamp_ns` / `end_timestamp_ns` parameters of the streamers.
 
 ```python title="Read sequence metadata"
 for sequence_name in seq_list:
     shandler = client.sequence_handler(sequence_name)
-
-    if shandler:
-        size_mb = shandler.total_size_bytes / (1024 * 1024)
-        print(f"Sequence: {shandler.name}")
-        print(f"  Remote Size:  {size_mb:.2f} MB")
-        print(f"  Created At:   {shandler.created_timestamp}")
-        print(f"  Time Span:    {shandler.timestamp_ns_min} to {shandler.timestamp_ns_max} ns")
+    size_mb = shandler.total_size_bytes / (1024 * 1024)
+    print(f"Sequence: {shandler.name}")
+    print(f"  Remote Size:  {size_mb:.2f} MB")
+    print(f"  Created At:   {shandler.created_timestamp}")
+    print(f"  Time Span:    {shandler.timestamp_ns_min} to {shandler.timestamp_ns_max} ns")
 ```
 
 
 ## Inspecting Individual Topics
 
-`shandler.get_topic_handler()` returns a `TopicHandler` for a specific channel. Like the sequence handler, it operates at the catalog layer: you can read the ontology tag, per-topic time bounds, and message count without initiating a data stream.
+`shandler.topic_handler()` returns a `TopicHandler` for a specific channel, and raises `TopicNotFoundError` if the topic does not exist. Like the sequence handler, it operates at the catalog layer: you can read the ontology tag, per-topic time bounds, and message count without initiating a data stream.
 
 ```python title="Inspect topics within a sequence"
 for topic_name in shandler.topics:
-    thandler = shandler.get_topic_handler(topic_name)
+    thandler = shandler.topic_handler(topic_name)
     duration_sec = 0
-    if thandler.timestamp_ns_min and thandler.timestamp_ns_max:
+    if thandler.timestamp_ns_min is not None and thandler.timestamp_ns_max is not None:
         duration_sec = (thandler.timestamp_ns_max - thandler.timestamp_ns_min) / 1e9
     print(f"  [{thandler.ontology_tag}] {topic_name}: {duration_sec:.2f}s")
 ```

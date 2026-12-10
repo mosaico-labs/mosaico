@@ -27,9 +27,9 @@ Find the sequence and topic names, the ontology tags and the field paths exactly
 connection, TLS and API key. If the user wants only the windows where a condition held, run that query
 with mosaico-sdk-query first and extract those windows here. Without that skill, the minimum is
 `client.info().version` (its 0.X must match the SDK's), `client.list_sequences()`, then per sequence
-`client.sequence_handler(seq).topics` and `client.topic_handler(seq, t).ontology_tag`. A wrong sequence name gives
-`client.sequence_handler()` → `None`; a wrong topic name makes the extractor raise `ValueError` listing
-the available topics.
+`client.sequence_handler(seq).topics` and `client.topic_handler(seq, t).ontology_tag`. A wrong sequence name makes
+`client.sequence_handler()` raise `SequenceNotFoundError` (older SDKs return `None`); a wrong topic name
+makes the extractor raise `ValueError` listing the available topics.
 
 Always pass `topics=`: with no list the extractor reads every topic of the sequence, images and event
 streams included, which can be gigabytes.
@@ -46,9 +46,7 @@ TOPICS = ["/front/imu", "/base/odom"]  # placeholders: list the real names first
 COLS = ["timestamp_ns", "/front/imu.IMU.angular_velocity.x", "/base/odom.MotionState.pose.position.x"]
 
 with MosaicoClient.connect(HOST, PORT) as client:  # the user's host and port
-    sh = client.sequence_handler("run_42")
-    if sh is None:
-        raise SystemExit("unknown sequence: list them with client.list_sequences()")
+    sh = client.sequence_handler("run_42")  # an unknown name raises SequenceNotFoundError
     parts = []
     for chunk in DataFrameExtractor(sh).to_pandas_chunks(topics=TOPICS, window_sec=5.0):
         if chunk.empty:

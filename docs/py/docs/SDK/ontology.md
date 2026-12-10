@@ -471,6 +471,8 @@ ensuring zero-overhead access to nested data during queries while maintaining a 
 * **Logical:** `Message(timestamp_ns=123, data=IMU(acceleration=Vector3d(x=1.0,...)))`
 * **Physical:** `Struct(timestamp_ns=123, acceleration, ...)`
 
+When a message is read back from the platform, its `data` is a read-only view of the stored row rather than the object that was pushed: [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] builds the object again (see [Views and Objects](./handling/reading.md#views-and-objects)).
+
 The `Message` mechanism enables a flexible dual-usage pattern for every Mosaico ontology type, supporting both **Standalone Messages** and **Embedded Fields**.
 
 #### Standalone Messages
@@ -684,19 +686,25 @@ This is an internal detail the SDK handles for you automatically; it's documente
 
 ### Retrieving Unmodeled Data from a `Message`
 
-On the reading side, [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] is a type-hinted accessor: you pass the class you expect the payload to be, and it hands back `self.data` cast to that type (or `None` if it isn't an instance of it). For a hand-authored ontology this is straightforward (`msg.get_data(IMU)`) but for unmodeled data you don't necessarily know, or need to know, the exact dynamically-generated class the SDK resolved the message into. However, every dynamically-generated class is a subclass of `Unmodeled`, so `get_data(Unmodeled)` always works and immediately unveils the `raw_data` field to your editor's autocompletion and to static type checkers, with no upfront setup:
+On the reading side, `msg.data` is a read-only view of the stored row (see [Views and Objects](./handling/reading.md#views-and-objects)), and [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] builds the ontology object from it. Its type follows the `ontology_type` given when the topic handler is created: for a hand-authored ontology this is straightforward (`ontology_type=IMU`), but for unmodeled data you don't necessarily know, or need to know, the exact dynamically-generated class the SDK resolved the topic into. However, every dynamically-generated class is a subclass of `Unmodeled`, so opening the topic with `ontology_type=Unmodeled` always works for a tag that has no class of its own, and immediately unveils the `raw_data` field to your editor's autocompletion and to static type checkers, with no upfront setup:
 
 ```python
 from mosaicolabs import MosaicoClient
 from mosaicolabs.models.core.unmodeled import Unmodeled
 
 with MosaicoClient.connect("localhost", 6726) as client:
-    th = client.topic_handler("mission_alpha", "/sensors/gyro/no_schema")
+    th = client.topic_handler(
+        "mission_alpha", "/sensors/gyro/no_schema", ontology_type=Unmodeled
+    )
 
     for msg in th.get_data_streamer():
-        data = msg.get_data(Unmodeled)  # data: Optional[Unmodeled]
+        data = msg.get_data()  # data: Unmodeled
         print(data.raw_data)
 ```
+
+The view in `msg.data` has the fields of the topic schema (e.g. `msg.data.gyro.x`), and a `raw_data` field with the whole row as the object holds it.
+
+`ontology_type=Unmodeled` is refused for a tag that has its own class, such as `IMU`: the topic handler raises an [`OntologyMismatchError`][mosaicolabs.errors.OntologyMismatchError]. A topic of such a tag whose schema does not match the class is still read as an `Unmodeled` variant when the handler is created without `ontology_type`: check it with `isinstance(msg.get_data(), Unmodeled)`.
 
 ## Querying Data Ontology with the Query (`.Q`) Proxy
 

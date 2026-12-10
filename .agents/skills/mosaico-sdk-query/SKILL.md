@@ -30,14 +30,10 @@ from mosaicolabs import MosaicoClient
 
 with MosaicoClient.connect("localhost", 6726) as client:
     for seq in client.list_sequences():
-        sh = client.sequence_handler(seq)
-        if sh is None:  # handlers are Optional
-            continue
+        sh = client.sequence_handler(seq)  # raises SequenceNotFoundError, never returns None
         print(seq, sh.user_metadata)
         for t in sh.topics:
-            th = client.topic_handler(seq, t)
-            if th is None:
-                continue
+            th = client.topic_handler(seq, t)  # raises TopicNotFoundError, never returns None
             # Topic metadata can be large (bridged ROS topics carry the whole message
             # definition under "_ros_"): print the keys, open one only when you need it.
             print("  ", t, th.ontology_tag, list(th.user_metadata), th.timestamp_ns_min, th.timestamp_ns_max)
@@ -113,9 +109,9 @@ QueryOntologyCatalog(
   be aggregated: `RobotPath.Q.poses.position.z.gt(0.1)` raises `AttributeError`.
 - A topic whose aggregate is undefined (mean of an always-null field, `std` of fewer than two valid
   samples, rate of a single sample) never matches, whatever the condition.
-- Aggregators select topics, not time windows: `clusterize()` or `intersect()` on the response of a query
-  with an aggregated expression makes the server return an error. They filter, they do not return the
-  value itself.
+- Aggregators select topics, not time windows: `clusterize()` and `intersect()` use only the plain
+  expressions of the query and leave the aggregated ones out; a topic with no plain expression on its tag
+  raises `InvalidArgumentError` before any server call. They filter, they do not return the value itself.
 
 ## 3. Rules that decide whether the query returns anything
 
@@ -145,11 +141,12 @@ QueryOntologyCatalog(
   below. So any comparison (`gt`, `lt`, `between`, `outside`, `neq`…) can return windows made only of
   NaN, and a real window can stretch over adjacent NaN samples. Stream each window (`end + 1`), skip
   NaN, drop windows with no valid matching sample, and trim the bounds to the valid samples.
-- **`client.query()` returns `None` when the server sends no response**; any other error raises: a connection
-  error inside the call, while an invalid field path (`AttributeError`), a misused aggregator
-  (`TypeError`) or a repeated sequence/topic key (`NotImplementedError`) already fails while the query is
-  being built, before the call. Otherwise it returns a `QueryResponse`, a list of items: an empty one
-  means the query ran and matched nothing. Check for `None` before iterating, and catch exceptions.
+- **`client.query()` never returns `None`**; every error raises: a connection error inside the call
+  (`ConnectError`) or a `QueryTimeoutError` past its `timeout=`, while an invalid field path
+  (`AttributeError`), a misused aggregator (`TypeError`) or a repeated sequence/topic key
+  (`NotImplementedError`) already fails while the query is being built, before the call. Otherwise it
+  returns a `QueryResponse`, a list of items: an empty one means the query ran and matched nothing.
+  Catch exceptions.
 
 ## 4. Write the script
 
@@ -161,12 +158,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
         QuerySequence().with_name_match("race*"),
         QueryOntologyCatalog().with_expression(IMU.Q.acceleration.z.gt(15.0)),
     )
-    if response is None:
-        raise SystemExit("query failed: check the connection and the field paths")
     for item in response:
         print(item.sequence.name)
         for topic in item.topics:
-            # Only when the query has no aggregated expression (section 2).
+            # Only for topics with a plain (non-aggregated) expression on their tag (section 2).
             # clustering_dt_ns is the largest gap merged into one window: set it just above the
             # sampling period (about 1.5x, from the discovery timestamps or .rate()). Larger merges
             # separate events: 100 ms at 200 Hz merged spikes 50 ms apart into one 1.0-6.0 s window.
@@ -185,11 +180,10 @@ Inside the loops of the script above:
 
 ```python
             th = client.topic_handler(item.sequence.name, topic.name)
-            if th is not None:
-                start, end = cluster.timerange.start, cluster.timerange.end
-                for msg in th.get_data_streamer(start_timestamp_ns=start, end_timestamp_ns=end + 1):
-                    sample = msg.get_data(IMU)
-                th.close()
+            start, end = cluster.timerange.start, cluster.timerange.end
+            for msg in th.get_data_streamer(start_timestamp_ns=start, end_timestamp_ns=end + 1):
+                sample = msg.get_data()
+            th.close()
 ```
 
 ## 5. Run it, then answer
@@ -217,8 +211,10 @@ points to, say which one you used, and give the other in one line if it differs.
 
 ## 6. Older daemons (0.6, 0.7)
 
-The builders, `.Q`, `clusterize()`, `intersect()`, handlers and streamer bounds above work the same.
-What differs: SDK 0.6.x reads the daemon version with `client.version()`; there are no aggregators;
+The builders, `.Q`, `clusterize()`, `intersect()` and streamer bounds above work the same.
+What differs: SDK 0.6.x reads the daemon version with `client.version()`; their SDKs return `None`
+from `client.query()` and from the handler lookups instead of raising (check for it), and take the
+class in `msg.get_data(IMU)`; there are no aggregators;
 `QueryOntologyCatalog` also accepts each field once (`NotImplementedError`); and NaN samples can hide a
 whole topic: a field with some NaN made the daemon leave the topic out of every value condition on it,
 even an always-true one (`.gt(-1e30)`), while `<Class>.Q.timestamp_ns.gt(0)` still found it. When the
