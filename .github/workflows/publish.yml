@@ -57,7 +57,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
       # Every tag, to compare this release with the others.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
@@ -132,11 +132,12 @@ jobs:
             arch: macos-arm64
             runner: macos-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@v1
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
 
       - name: Install musl tools
@@ -147,7 +148,7 @@ jobs:
           echo "TARGET_CC=musl-gcc" >> "$GITHUB_ENV"
 
       - name: Rust Cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@v2.9.3
         with:
           workspaces: "mosaicod -> target"
           key: ${{ matrix.target }}
@@ -166,7 +167,7 @@ jobs:
           shasum -a 256 mosaicod-${{ matrix.arch }}.tar.gz > mosaicod-${{ matrix.arch }}.tar.gz.sha256
 
       - name: Upload binary
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: mosaicod-${{ matrix.arch }}
           path: |
@@ -185,9 +186,9 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -202,7 +203,7 @@ jobs:
         run: npm run build
 
       - name: Upload docs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: docs-main
           path: docs/main/build
@@ -213,10 +214,10 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: mosaico-sdk-py/pyproject.toml
           resolution-strategy: lowest
@@ -233,7 +234,7 @@ jobs:
         run: uv run --locked mkdocs build
 
       - name: Upload docs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: docs-py
           path: docs/py/site
@@ -258,22 +259,22 @@ jobs:
             platform: linux/arm64
             arch: arm64
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Log in to GHCR
         if: ${{ !inputs.dry_run }}
-        uses: docker/login-action@v4
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@v4.4.1
 
       - name: Build and push by digest
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: docker/dockerfiles/Dockerfile.mosaicod
@@ -297,7 +298,7 @@ jobs:
 
       - name: Upload digest
         if: ${{ !inputs.dry_run }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: digests-${{ matrix.arch }}
           path: digests/*
@@ -318,7 +319,7 @@ jobs:
     steps:
       - name: Download digests
         if: ${{ !inputs.dry_run }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           path: digests
           pattern: digests-*
@@ -326,7 +327,7 @@ jobs:
 
       - name: Log in to GHCR
         if: ${{ !inputs.dry_run }}
-        uses: docker/login-action@v4
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -334,13 +335,13 @@ jobs:
 
       - name: Set up Docker Buildx
         if: ${{ !inputs.dry_run }}
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@v4.4.1
 
       # Tags `X.Y.Z`, `X.Y` and, only for the highest release, `latest`. The version comes from the
       # release tag, which is not the ref of a dry run.
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@v6.2.0
         with:
           images: ghcr.io/${{ github.repository_owner }}/mosaicod
           flavor: latest=${{ needs.verify.outputs.latest }}
@@ -394,7 +395,7 @@ jobs:
       id-token: write # Trusted Publishing, no API token
     steps:
       - name: Download Python SDK
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: python-sdk-dist
           path: dist
@@ -402,7 +403,7 @@ jobs:
       # Also uploads the attestations of the files. `skip-existing` lets "Re-run failed jobs" go
       # past the files that were already uploaded.
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           skip-existing: true
 
@@ -420,13 +421,13 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run && '--dryrun' || '' }}
     steps:
       - name: Download docs (Docusaurus)
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: docs-main
           path: docs-main
 
       - name: Download docs (Python SDK)
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: docs-py
           path: docs-py
@@ -452,7 +453,7 @@ jobs:
       pull-requests: read # to show the PR author of each change in the notes
     steps:
       # Full history and tags, to list the changes since the previous release.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
@@ -486,7 +487,7 @@ jobs:
       # The author of each change is the GitHub user of its PR, from the GitHub API. The first
       # release has every commit up to its tag.
       - name: Generate release notes
-        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        uses: orhun/git-cliff-action@v4.9.1
         with:
           version: v2.14.2
           config: .github/cliff.toml
@@ -498,14 +499,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download binaries
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: mosaicod-*
           path: dist
           merge-multiple: true
 
       - name: Download Python SDK
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: python-sdk-dist
           path: dist
@@ -514,7 +515,7 @@ jobs:
       # release is marked as latest, which `releases/latest` download links point to.
       - name: Create GitHub release
         if: ${{ !inputs.dry_run }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v3.0.5
         with:
           body_path: release-notes.md
           files: dist/*

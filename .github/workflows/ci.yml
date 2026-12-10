@@ -42,8 +42,10 @@ jobs:
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
 
       - name: Install Dependencies (Linux)
         run: |
@@ -51,7 +53,7 @@ jobs:
           sudo apt-get install -y libpq-dev
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: mosaico-sdk-py/pyproject.toml
           resolution-strategy: lowest

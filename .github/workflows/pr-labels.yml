@@ -22,14 +22,14 @@ jobs:
       pull-requests: write # to add and remove labels
     steps:
       - name: Download the event of the PR Title run
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@v8.0.2
         with:
           name: event
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
       - name: Read the PR number and the old title
-        uses: actions/github-script@v9
+        uses: actions/github-script@v9.0.0
         id: pr
         with:
           script: |

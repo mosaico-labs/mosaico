@@ -23,12 +23,12 @@ jobs:
       # Lets the audit action open, update and close the issues for advisories and warnings
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # Ignored advisories, with their reasons, are in mosaicod/.cargo/audit.toml
       - name: Audit Rust dependencies
-        uses: actions-rust-lang/audit@v1
+        uses: actions-rust-lang/audit@v1.2.7
         with:
           workingDirectory: mosaicod

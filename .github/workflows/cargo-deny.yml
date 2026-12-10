@@ -27,12 +27,12 @@ jobs:
     name: "Check dependencies"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Check bans, licenses and sources
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@v2.1.5
         with:
           manifest-path: mosaicod/Cargo.toml
           arguments: --all-features --locked
