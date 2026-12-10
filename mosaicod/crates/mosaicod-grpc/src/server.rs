@@ -1,5 +1,7 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
 
 use http::{Request, Response};
 use mosaicod_config::default;
@@ -36,6 +38,9 @@ pub struct Server {
 
     /// Database handler.
     db: db::Database,
+
+    /// Whether the drain has started, which makes readiness `NOT_SERVING`.
+    draining: Arc<watch::Sender<bool>>,
 }
 
 #[derive(Clone)]
@@ -72,6 +77,12 @@ pub struct Options {
 
     /// Added around the gRPC services, outside the API key check.
     layer: Option<Layer>,
+
+    /// Age after which a connection is closed.
+    max_connection_age: Option<Duration>,
+
+    /// Time that the calls in progress get once a connection reaches its maximum age.
+    max_connection_age_grace: Option<Duration>,
 }
 
 impl Options {
@@ -85,6 +96,8 @@ impl Options {
             #[cfg(feature = "usage-reporting")]
             usage: None,
             layer: None,
+            max_connection_age: None,
+            max_connection_age_grace: None,
         }
     }
 
@@ -113,6 +126,13 @@ impl Options {
     pub fn layer(&mut self, layer: Layer) {
         self.layer = Some(layer);
     }
+
+    /// Closes every connection once it is `age` old, and gives its calls in progress up
+    /// to `grace` to finish, or no limit without one.
+    pub fn max_connection_age(&mut self, age: Duration, grace: Option<Duration>) {
+        self.max_connection_age = Some(age);
+        self.max_connection_age_grace = grace;
+    }
 }
 
 impl Server {
@@ -122,7 +142,16 @@ impl Server {
             options: Options::new(host, port),
             store,
             db,
+            draining: Arc::new(watch::Sender::new(false)),
             shutdown: grpc_common::ShutdownNotifier::default(),
+        }
+    }
+
+    /// Returns the handle that drains the server on shutdown.
+    pub fn drain(&self) -> Drain {
+        Drain {
+            draining: self.draining.clone(),
+            shutdown: self.shutdown.clone(),
         }
     }
 
@@ -157,15 +186,18 @@ impl Server {
             let db_reachable = heartbeat.db_reachable();
             let handle_heartbeat = rt.spawn(heartbeat.run(shutdown.token()));
 
+            let draining = self.draining.subscribe();
+
             // Create a thread in tokio runtime to handle flight requests
             let handle_flight = rt.spawn(async move {
                 debug!("grpc server starting");
-                if let Err(err) = serve(
+                if let Err(err) = serve_draining(
                     server_store,
                     server_db,
                     hooks,
                     opts,
                     db_reachable,
+                    draining,
                     Some(shutdown.clone()),
                 )
                 .await
@@ -192,6 +224,30 @@ impl Server {
     }
 }
 
+/// Drains the server on shutdown. See [`Drain::run`].
+#[derive(Clone)]
+pub struct Drain {
+    draining: Arc<watch::Sender<bool>>,
+    shutdown: grpc_common::ShutdownNotifier,
+}
+
+impl Drain {
+    /// Reports the server as not ready at once, so that the load balancer stops sending
+    /// it new connections, then stops the server after `delay`. The stop sends `GOAWAY`
+    /// on every connection and waits for the calls in progress.
+    pub async fn run(self, delay: Duration) {
+        self.draining.send_replace(true);
+        info!("draining, the server stops in {delay:?}");
+        tokio::time::sleep(delay).await;
+        self.shutdown.shutdown();
+    }
+
+    /// Stops the server at once, without the delay.
+    pub fn stop(&self) {
+        self.shutdown.shutdown();
+    }
+}
+
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
 ///
@@ -202,6 +258,21 @@ pub async fn serve(
     hooks: hook::Dispatcher,
     opts: Options,
     db_reachable: watch::Receiver<bool>,
+    shutdown: Option<grpc_common::ShutdownNotifier>,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Never drains: the sender is dropped, so readiness only follows `db_reachable`.
+    let draining = watch::channel(false).1;
+    serve_draining(store, db, hooks, opts, db_reachable, draining, shutdown).await
+}
+
+/// Like [`serve`], with readiness `NOT_SERVING` once `draining` turns true.
+async fn serve_draining(
+    store: store::StoreRef,
+    db: db::Database,
+    hooks: hook::Dispatcher,
+    opts: Options,
+    db_reachable: watch::Receiver<bool>,
+    draining: watch::Receiver<bool>,
     shutdown: Option<grpc_common::ShutdownNotifier>,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::new(opts.host, opts.port);
@@ -228,6 +299,13 @@ pub async fn serve(
     let mut builder = TonicServer::builder();
 
     let mut tls_enabled = false;
+
+    if let Some(age) = opts.max_connection_age {
+        builder = builder.max_connection_age(age);
+    }
+    if let Some(grace) = opts.max_connection_age_grace {
+        builder = builder.max_connection_age_grace(grace);
+    }
 
     if let Some(tls) = opts.tls {
         builder = builder.tls_config(ext::tonic::load_tls_config(
@@ -266,7 +344,7 @@ pub async fn serve(
         info!("gzip compression for gRPC requests is enabled");
     }
 
-    let (health, health_svc) = health::Health::start(db_reachable).await;
+    let (health, health_svc) = health::Health::start(db_reachable, draining).await;
 
     let server = builder
         .layer(layer)
@@ -374,6 +452,155 @@ mod tests {
             completed.unwrap(),
             "start_and_wait() should return Ok(()) even when the flight server fails to start"
         );
+
+        handle.join().expect("start_and_wait thread panicked");
+    }
+
+    /// Returns a port that no process listens on.
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("failed to find a free port")
+            .port()
+    }
+
+    /// Opens a connection to the server, or returns `None` if it is not reachable.
+    async fn channel(port: u16) -> Option<tonic::transport::Channel> {
+        tonic::transport::Endpoint::from_shared(format!("http://127.0.0.1:{port}"))
+            .ok()?
+            .connect()
+            .await
+            .ok()
+    }
+
+    /// Returns the health status of `service`, or `None` if the server is not reachable.
+    async fn health_status(port: u16, service: &str) -> Option<i32> {
+        use tonic_health::pb::{HealthCheckRequest, health_client::HealthClient};
+
+        let mut client = HealthClient::new(channel(port).await?);
+        let request = HealthCheckRequest {
+            service: service.to_owned(),
+        };
+        Some(client.check(request).await.ok()?.into_inner().status)
+    }
+
+    /// Returns the status code of a Flight call.
+    async fn flight_code(port: u16) -> tonic::Code {
+        use arrow_flight::{Empty, flight_service_client::FlightServiceClient};
+
+        let channel = channel(port)
+            .await
+            .expect("failed to connect to the flight service");
+        let mut client = FlightServiceClient::new(channel);
+        match client.list_actions(Empty {}).await {
+            Ok(_) => tonic::Code::Ok,
+            Err(status) => status.code(),
+        }
+    }
+
+    /// Waits up to `timeout` for `check` to hold, polling it every 100 ms.
+    async fn eventually<F: std::future::Future<Output = bool>>(
+        timeout: StdDuration,
+        mut check: impl FnMut() -> F,
+    ) {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while !check().await {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "condition not met within {timeout:?}"
+            );
+            tokio::time::sleep(StdDuration::from_millis(100)).await;
+        }
+    }
+
+    /// Covers the drain that the probes of Kubernetes see. The drain reports the server as
+    /// not ready at once, keeps it alive and serving during the delay, then stops the
+    /// server.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn drain_reports_not_ready_then_stops(pool: sqlx::Pool<db::DatabaseType>) {
+        use health::{LIVENESS_SERVICE, READINESS_SERVICE};
+        use tonic_health::ServingStatus;
+
+        const SERVING: Option<i32> = Some(ServingStatus::Serving as i32);
+        const NOT_SERVING: Option<i32> = Some(ServingStatus::NotServing as i32);
+        const DRAIN_DELAY: StdDuration = StdDuration::from_secs(2);
+
+        mosaicod_config::testing::load();
+
+        let test_store =
+            store::testing::Store::new_random_on_tmp().expect("failed to create test store");
+        let connect_options = pool.connect_options();
+
+        let port = free_port();
+
+        let (drain_tx, drain_rx) = mpsc::channel();
+        let (stopped_tx, stopped_rx) = tokio::sync::oneshot::channel();
+        let handle = thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to build tokio runtime");
+
+            // Opened on `rt`, for the reason that the test above explains.
+            let test_db = rt.block_on(async {
+                let fresh_pool = sqlx::postgres::PgPoolOptions::new()
+                    .connect_with((*connect_options).clone())
+                    .await
+                    .expect("failed to open a fresh pool on `rt`");
+                db::testing::Database::new(fresh_pool)
+            });
+
+            let instance_id = rt
+                .block_on(db::instance_registry_create(
+                    &mut test_db.connection(),
+                    InstanceKind::Server,
+                    "test-host",
+                    1,
+                    0,
+                    false,
+                ))
+                .expect("failed to register the instance")
+                .instance_id;
+
+            let mut server = Server::new(
+                "127.0.0.1".parse().unwrap(),
+                port,
+                (*test_store).clone(),
+                (*test_db).clone(),
+            );
+            let _ = drain_tx.send(server.drain());
+
+            let result = server.start_and_wait(&rt, instance_id, || {});
+            let _ = stopped_tx.send(result.map_err(|e| e.to_string()));
+        });
+
+        let drain = drain_rx.recv().expect("start_and_wait thread panicked");
+
+        // Running: alive and ready.
+        eventually(StdDuration::from_secs(30), async || {
+            health_status(port, READINESS_SERVICE).await == SERVING
+        })
+        .await;
+        assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        assert_ne!(flight_code(port).await, tonic::Code::Unavailable);
+
+        // Draining: not ready at once, but still alive and serving until the delay ends.
+        let drain_started = tokio::time::Instant::now();
+        tokio::spawn(drain.run(DRAIN_DELAY));
+        eventually(StdDuration::from_secs(1), async || {
+            health_status(port, READINESS_SERVICE).await == NOT_SERVING
+        })
+        .await;
+        assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        assert_ne!(flight_code(port).await, tonic::Code::Unavailable);
+
+        let stopped = tokio::time::timeout(StdDuration::from_secs(30), stopped_rx)
+            .await
+            .expect("the server did not stop after the drain")
+            .expect("start_and_wait thread dropped its result");
+        assert_eq!(stopped, Ok(()));
+        assert!(drain_started.elapsed() >= DRAIN_DELAY);
+        assert_eq!(health_status(port, LIVENESS_SERVICE).await, None);
 
         handle.join().expect("start_and_wait thread panicked");
     }

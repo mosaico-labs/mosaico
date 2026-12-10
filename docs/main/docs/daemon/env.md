@@ -52,6 +52,12 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-api-key-enabled" />`MOSAICOD_API_KEY_ENABLED`: Whether API key enforcement is enabled. See the `mosaicod api-key` command. Default is `false`.
 
+- <Link id="mosaicod-shutdown-delay" />`MOSAICOD_SHUTDOWN_DELAY`: Seconds between a termination signal and the start of the drain. During the delay, the health service already reports the server as not ready, so a load balancer can stop sending it new connections. A second signal stops the server at once. Defaults to `0`.
+
+- <Link id="mosaicod-max-connection-age" />`MOSAICOD_MAX_CONNECTION_AGE`: Seconds after which the server closes a connection, so the clients spread again across several replicas. The calls in progress finish first. `0` keeps connections open. Defaults to `0`.
+
+- <Link id="mosaicod-max-connection-age-grace" />`MOSAICOD_MAX_CONNECTION_AGE_GRACE`: Seconds that the calls in progress get to finish once their connection reaches [`MOSAICOD_MAX_CONNECTION_AGE`](#mosaicod-max-connection-age). It must be at least as long as the longest upload, or the upload fails. `0` waits for them without a limit. Defaults to `0`.
+
 ## TLS
 
 - <Link id="mosaicod-tls-enabled" />`MOSAICOD_TLS_ENABLED`: Whether TLS is enabled for the server. Requires `MOSAICOD_TLS_CERT_FILE` and `MOSAICOD_TLS_PRIVATE_KEY_FILE` to be set. Default is `false`.

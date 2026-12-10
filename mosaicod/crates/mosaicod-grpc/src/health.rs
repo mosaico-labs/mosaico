@@ -17,7 +17,7 @@ use tracing::{info, warn};
 pub const LIVENESS_SERVICE: &str = "";
 
 /// Health service name for readiness: `NOT_SERVING` while the database is unreachable, as seen
-/// by the last instance heartbeat.
+/// by the last instance heartbeat, and from the start of the drain.
 pub const READINESS_SERVICE: &str = "mosaicod";
 
 /// Keeps the health statuses up to date while the server runs.
@@ -27,30 +27,48 @@ pub(crate) struct Health {
 }
 
 impl Health {
-    /// Registers both health services, with readiness following `db_reachable` from now on.
-    /// Returns the gRPC service serving them.
+    /// Registers both health services, with readiness following `db_reachable` and `draining`
+    /// from now on: it is `SERVING` while the database is reachable and the drain hasn't
+    /// started. Returns the gRPC service serving them.
     pub(crate) async fn start(
         mut db_reachable: watch::Receiver<bool>,
+        mut draining: watch::Receiver<bool>,
     ) -> (Self, HealthServer<HealthService>) {
         // The reporter registers `LIVENESS_SERVICE` as `SERVING` on creation.
         let reporter = HealthReporter::new();
         let service = HealthServer::new(HealthService::from_health_reporter(reporter.clone()));
 
         // Registered before serving, so that probes never find the readiness service missing.
-        let reachable = *db_reachable.borrow_and_update();
-        set_readiness(&reporter, reachable).await;
+        let mut reachable = *db_reachable.borrow_and_update();
+        let mut drain_started = *draining.borrow_and_update();
+        set_readiness(&reporter, reachable && !drain_started).await;
 
         let track_readiness = tokio::spawn({
             let reporter = reporter.clone();
             async move {
-                while db_reachable.changed().await.is_ok() {
-                    let reachable = *db_reachable.borrow_and_update();
-                    if reachable {
-                        info!("database reachable again, reporting ready");
-                    } else {
-                        warn!("database unreachable, reporting not ready");
+                // A closed channel keeps its last value, and is no longer watched.
+                let (mut db_open, mut drain_open) = (true, true);
+                loop {
+                    tokio::select! {
+                        res = db_reachable.changed(), if db_open => db_open = res.is_ok(),
+                        res = draining.changed(), if drain_open => drain_open = res.is_ok(),
+                        else => break,
                     }
-                    set_readiness(&reporter, reachable).await;
+
+                    let now_reachable = *db_reachable.borrow_and_update();
+                    let now_draining = *draining.borrow_and_update();
+                    if (now_reachable, now_draining) == (reachable, drain_started) {
+                        continue;
+                    }
+                    if now_reachable != reachable && !now_draining {
+                        if now_reachable {
+                            info!("database reachable again, reporting ready");
+                        } else {
+                            warn!("database unreachable, reporting not ready");
+                        }
+                    }
+                    (reachable, drain_started) = (now_reachable, now_draining);
+                    set_readiness(&reporter, reachable && !drain_started).await;
                 }
             }
         });
@@ -84,8 +102,8 @@ impl Drop for Health {
     }
 }
 
-async fn set_readiness(reporter: &HealthReporter, db_reachable: bool) {
-    let status = if db_reachable {
+async fn set_readiness(reporter: &HealthReporter, ready: bool) {
+    let status = if ready {
         ServingStatus::Serving
     } else {
         ServingStatus::NotServing
