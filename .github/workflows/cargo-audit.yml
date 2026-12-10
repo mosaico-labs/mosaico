@@ -1,4 +1,4 @@
-name: dependencies
+name: cargo-audit
 
 # Looks for known security problems in the dependencies of mosaicod.
 # `cargo audit` compares every crate in `Cargo.lock`, including the crates that other crates

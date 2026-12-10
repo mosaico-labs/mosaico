@@ -114,7 +114,7 @@ The internal crates are never published (`publish = false` in `[workspace.packag
 
 ### Security Advisories
 
-The `dependencies` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on `main` every Wednesday at 01:00 UTC. It can also be started manually.
+The `cargo-audit` workflow runs [`cargo audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) on `main` every Wednesday at 01:00 UTC. It can also be started manually.
 
 The workflow checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't cover all of these advisories.
 
