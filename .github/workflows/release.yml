@@ -41,7 +41,7 @@ jobs:
       next_version: ${{ steps.release.outputs.next_version }}
     steps:
       # Full history and tags, to check whether the release tag already exists.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
@@ -135,13 +135,13 @@ jobs:
       # The App token can push to main, and its pushes trigger the Publish release workflow.
       - name: Generate GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
       # Latest main, where the version bump goes.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
           fetch-depth: 0
@@ -150,7 +150,7 @@ jobs:
       # Sign the tag and the bump commit with the signing subkey of the release key (the secret holds
       # only the subkeys, so the action must not use the primary key).
       - name: Import release GPG key
-        uses: crazy-max/ghaction-import-gpg@v7
+        uses: crazy-max/ghaction-import-gpg@v7.1.0
         with:
           gpg_private_key: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
@@ -160,11 +160,13 @@ jobs:
           git_tag_gpgsign: true
 
       # cargo updates Cargo.lock in the version bump.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
 
       # uv sets the Python SDK version and updates uv.lock in the version bump.
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version-file: mosaico-sdk-py/pyproject.toml
           resolution-strategy: lowest
