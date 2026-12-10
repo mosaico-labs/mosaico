@@ -17,10 +17,13 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from mosaicolabs import CompressedImage, Message
+
 from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotInfo
+from .metadata.episode import LeRobotEpisodeVideo
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -54,6 +57,12 @@ _BYTES_PER_MB = 1024**2
 
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
+
+_VIDEO_CODEC = "libsvtav1"
+"""The codec of the videos, LeRobot's default."""
+
+_VIDEO_PIX_FMT = "yuv420p"
+"""The pixel format of the videos, LeRobot's default."""
 
 _VIDEO_CODEC_OPTIONS = {
     "g": "2",
@@ -219,27 +228,36 @@ class VideoEncoder:
     The frame size is taken from the first image.
     """
 
-    def __init__(
-        self, container, fps=30, codec="libsvtav1", pix_fmt="yuv420p", options=None
-    ):
+    def __init__(self, container, fps: int):
         self.container = container
         self.stream = container.add_stream(
-            codec, rate=fps, options=options or _VIDEO_CODEC_OPTIONS
+            _VIDEO_CODEC, rate=fps, options=_VIDEO_CODEC_OPTIONS
         )
-        self.stream.pix_fmt = pix_fmt
+        self.stream.pix_fmt = _VIDEO_PIX_FMT
         self.frames = 0
         """The number of frames muxed into the container."""
         self.size_in_bytes = 0
         """The size of the frames muxed into the container: the file on disk lags behind it."""
+        self.fps = fps
+        self.offset_s = 0.0
+        """Where the current episode starts in the video, in seconds."""
 
-    def encode(self, image):
+    def encode(self, image, t_s: float):
+        """Encodes `image` at `t_s` seconds from the start of the current episode."""
         rgb = image.convert("RGB")
         frame = av.VideoFrame.from_image(rgb)
+        frame.pts = round((self.offset_s + t_s) * self.fps)
 
         if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
             self.stream.width, self.stream.height = image.width, image.height
 
         self._mux(self.stream.encode(frame))
+
+    def end_episode(self, length: int) -> Tuple[float, float]:
+        """Returns where the episode lies in the video, in seconds; the next one starts at its end."""
+        from_timestamp = self.offset_s
+        self.offset_s += length / self.fps
+        return from_timestamp, self.offset_s
 
     def flush(self):
         return self.stream.encode()
@@ -559,6 +577,43 @@ class LeRobotWriter:
 
         return lerobot_batch
 
+    def _to_lerobot_mp4(
+        self,
+        video_encoders: Dict[str, VideoEncoder],
+        timestamps_ns: pa.Array,
+        batches: Dict[str, pa.RecordBatch],
+    ) -> None:
+        """
+        Encodes the frames of one slice into the video of each camera.
+
+        Args:
+            video_encoders (Dict[str, VideoEncoder]): The encoder of each camera, by feature key.
+            timestamps_ns (pa.Array): The `timestamp_ns` of the rows of the slice.
+            batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
+
+        Raises:
+            ValueError: If a camera has no frame at a row of the slice.
+        """
+        timestamps_s = _from_timestamp_ns(timestamps_ns).to_pylist()
+
+        for video_key, encoder in video_encoders.items():
+            images = batches[_dotted_name_to_topic_name(video_key)]
+
+            for i in range(images.num_rows):
+                row = images.slice(i, 1)
+                message = Message._from_pa_record_batch(
+                    row, CompressedImage.ontology_tag()
+                )
+                compressed_image = message.get_data(CompressedImage)
+                if (
+                    compressed_image is None or not compressed_image.data
+                ):  # b"": no frame
+                    raise ValueError(
+                        f"'{video_key}' has no frame at row {i} of the slice."
+                    )
+
+                encoder.encode(compressed_image.to_image(), timestamps_s[i])
+
     # --- Public API --- #
 
     @property
@@ -601,6 +656,7 @@ class LeRobotWriter:
         episode = streamer.episode_metadata
 
         file_writer = self._get_or_create_writer(episode.length)
+        video_encoders = self._get_or_create_encoders(episode.length)
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []
@@ -615,6 +671,8 @@ class LeRobotWriter:
                 # The buffered slices, written as one row group
                 file_writer.write_table(pa.Table.from_batches(buffer, self._schema))
                 buffer, buffer_bytes = [], 0
+
+            self._to_lerobot_mp4(video_encoders, ts, b)
 
             advance = len(ts)
             topics = [topic for topic in b]
@@ -635,9 +693,23 @@ class LeRobotWriter:
             )
         self._file_rows += episode.length
 
+        videos_metadata: Dict[str, LeRobotEpisodeVideo] = {}
+        for video_key, encoder in video_encoders.items():
+            video_chunk_index, video_file_index = self._video_index[video_key]
+            from_timestamp, to_timestamp = encoder.end_episode(episode.length)
+            videos_metadata[video_key] = LeRobotEpisodeVideo(
+                chunk_index=video_chunk_index,
+                file_index=video_file_index,
+                from_timestamp=from_timestamp,
+                to_timestamp=to_timestamp,
+            )
+
         chunk_index, file_index = self._data_index
         return replace(
-            episode, data_chunk_index=chunk_index, data_file_index=file_index
+            episode,
+            data_chunk_index=chunk_index,
+            data_file_index=file_index,
+            videos_metadata=videos_metadata,
         )
 
     def close(self, save_files: bool = True) -> None:
