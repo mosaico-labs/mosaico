@@ -7,6 +7,10 @@ import pytest
 
 from mosaicolabs.comm.middlewares import MosaicoAuthMiddlewareFactory
 
+pytestmark = pytest.mark.skipif(
+    not hasattr(signal, "SIGUSR1"), reason="needs POSIX signals"
+)
+
 SCHEMA = pa.schema([("value", pa.int64())])
 DESCRIPTOR = fl.FlightDescriptor.for_path("resource")
 
