@@ -8,7 +8,7 @@ resolves the metadata of the exported dataset from the `_lerobot_` metadata of t
 """
 
 from dataclasses import replace
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pyarrow as pa
 
@@ -56,13 +56,15 @@ def _unpack_sequence(
 ) -> Tuple[
     LeRobotInfo,
     List[str],
+    Dict[str, Any],
 ]:
     """
     Reads the `_lerobot_` metadata of a sequence (see `LeRobotSchemaMetadata.restore`): its
-    `info`, and the `tasks` of its episode, as in their source dataset.
+    `info`, and the `tasks` and `extra` columns of its episode, as in their source dataset.
 
     Returns:
-        Tuple[LeRobotInfo, List[str]]: The `info` and the episode tasks.
+        Tuple[LeRobotInfo, List[str], Dict[str, Any]]: The `info`, the episode tasks and the
+            extra episode columns (empty for a sequence ingested without them).
 
     Raises:
         ValueError: If the `_lerobot_` metadata is missing or malformed.
@@ -71,6 +73,7 @@ def _unpack_sequence(
         block = LeRobotSchemaMetadata.restore(sequence.user_metadata)
         info = LeRobotInfo.from_dict(block["info"])
         ep_tasks = block["episode"]["tasks"]
+        ep_extra = block["episode"].get("extra", {})
 
     except (AttributeError, KeyError, TypeError, ValueError) as e:
         raise ValueError(
@@ -78,7 +81,7 @@ def _unpack_sequence(
             f"'{LeRobotSchemaMetadata.KEY}' metadata: {e!r}"
         ) from e
 
-    return info, ep_tasks
+    return info, ep_tasks, ep_extra
 
 
 def _check_topics(sequence: SequenceHandler, info: LeRobotInfo) -> None:
@@ -363,7 +366,7 @@ class MosaicoToLeRobotLoader(BaseLoader):
                     continue
 
                 try:
-                    info, ep_tasks = _unpack_sequence(seq_handler)
+                    info, ep_tasks, ep_extra = _unpack_sequence(seq_handler)
                     # The limits of the exported dataset, not those of the source dataset
                     info = replace(
                         info,
@@ -383,6 +386,7 @@ class MosaicoToLeRobotLoader(BaseLoader):
                         info,
                         ep_tasks,
                         streamer.msg_count // len(seq_handler.topics),
+                        extra=ep_extra,
                     )
 
                     streamer.close()

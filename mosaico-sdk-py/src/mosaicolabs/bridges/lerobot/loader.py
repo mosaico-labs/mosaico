@@ -326,6 +326,11 @@ class LeRobotEpisodeLoader:
         return reduced_stats
 
     @property
+    def extra(self) -> Dict[str, Any]:
+        """The columns of the episode row in `meta/episodes` that LeRobot does not define."""
+        return self.episode_metadata.extra
+
+    @property
     def n_rows(self) -> int:
         """The number of rows (frames) of the episode: its `length` in `meta/episodes`."""
         return self.episode_metadata.length
