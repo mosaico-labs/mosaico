@@ -261,6 +261,52 @@ def _estimate_quantiles(
     }
 
 
+def _column_edges(
+    minimum: np.ndarray, maximum: np.ndarray
+) -> List[Optional[np.ndarray]]:
+    """
+    Returns the edges of the histogram of each column, from its min and max (see
+    `_quantile_edges`), None for a column whose min or max is not finite.
+    """
+    return [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+
+
+def _stats_dict(
+    minimum: np.ndarray,
+    maximum: np.ndarray,
+    mean: np.ndarray,
+    std: np.ndarray,
+    histograms: List[Optional[np.ndarray]],
+    edges: List[Optional[np.ndarray]],
+    count: int,
+) -> Dict[str, np.ndarray]:
+    """
+    Gathers the stats of each column: min, max, mean, std and the quantiles of
+    `_STATS_QUANTILES`, estimated from the histograms (see `_estimate_quantiles`).
+
+    Args:
+        minimum (np.ndarray): The min of each column, of shape `(columns,)`.
+        maximum (np.ndarray): The max of each column, of shape `(columns,)`.
+        mean (np.ndarray): The mean of each column, of shape `(columns,)`.
+        std (np.ndarray): The std of each column, of shape `(columns,)`.
+        histograms (List[Optional[np.ndarray]]): The histogram of each column, None for a
+            column without edges.
+        edges (List[Optional[np.ndarray]]): The edges of the bins of each column (see
+            `_column_edges`).
+        count (int): The number of values of each column.
+
+    Returns:
+        Dict[str, np.ndarray]: Each stat, by name, of shape `(columns,)`.
+    """
+    return {
+        "min": minimum,
+        "max": maximum,
+        "mean": mean,
+        "std": std,
+        **_estimate_quantiles(histograms, edges, count, mean),
+    }
+
+
 def _compute_stats(values: np.ndarray, shape: Tuple[int, ...]) -> Dict[str, np.ndarray]:
     """
     Computes the stats of a matrix, per column: min, max, mean, std (divided by n) and the
@@ -279,19 +325,15 @@ def _compute_stats(values: np.ndarray, shape: Tuple[int, ...]) -> Dict[str, np.n
     values = values.astype(np.float64, copy=False)
     minimum, maximum, mean = values.min(axis=0), values.max(axis=0), values.mean(axis=0)
 
-    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    edges = _column_edges(minimum, maximum)
     histograms = [
         None if column_edges is None else np.histogram(column, bins=column_edges)[0]
         for column, column_edges in zip(values.T, edges)
     ]
 
-    stats = {
-        "min": minimum,
-        "max": maximum,
-        "mean": mean,
-        "std": values.std(axis=0),
-        **_estimate_quantiles(histograms, edges, len(values), mean),
-    }
+    stats = _stats_dict(
+        minimum, maximum, mean, values.std(axis=0), histograms, edges, len(values)
+    )
     return {name: value.reshape(shape) for name, value in stats.items()}
 
 
@@ -365,7 +407,7 @@ def _image_stats_from_counts(
     # As LeRobot: the variance is the mean of the squares minus the square of the mean
     variance = counts @ values**2 / count - mean**2
 
-    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    edges = _column_edges(minimum, maximum)
     histograms = [
         np.histogram(
             values[present], bins=channel_edges, weights=channel_counts[present]
@@ -373,13 +415,8 @@ def _image_stats_from_counts(
         for channel_counts, present, channel_edges in zip(counts, is_present, edges)
     ]
 
-    return {
-        "min": minimum,
-        "max": maximum,
-        "mean": mean,
-        "std": np.sqrt(np.maximum(variance, 0)),
-        **_estimate_quantiles(histograms, edges, count, mean),
-    }
+    std = np.sqrt(np.maximum(variance, 0))
+    return _stats_dict(minimum, maximum, mean, std, histograms, edges, count)
 
 
 def _image_stats_in_two_passes(
@@ -425,7 +462,7 @@ def _image_stats_in_two_passes(
     # As LeRobot: the variance is the mean of the squares minus the square of the mean
     variance = total_of_squares / count - mean**2
 
-    edges = [_quantile_edges(low, high) for low, high in zip(minimum, maximum)]
+    edges = _column_edges(minimum, maximum)
     histograms: List[Optional[np.ndarray]] = [
         None if channel_edges is None else np.zeros(_QUANTILE_BINS, dtype=np.int64)
         for channel_edges in edges
@@ -439,13 +476,8 @@ def _image_stats_in_two_passes(
                     channel_pixels.astype(np.float64), bins=channel_edges
                 )[0]
 
-    return {
-        "min": minimum,
-        "max": maximum,
-        "mean": mean,
-        "std": np.sqrt(np.maximum(variance, 0)),
-        **_estimate_quantiles(histograms, edges, count, mean),
-    }
+    std = np.sqrt(np.maximum(variance, 0))
+    return _stats_dict(minimum, maximum, mean, std, histograms, edges, count)
 
 
 def _compute_image_stats(
