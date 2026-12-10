@@ -2,7 +2,7 @@ name: Stale Pull Requests
 
 on:
   schedule:
-    - cron: "0 1 * * 3" # Every Wednesday at 01:00 UTC
+    - cron: "0 6 * * *" # Every day at 06:00 UTC
   workflow_dispatch:
 
 # The minimum permissions required to label and comment on pull requests
@@ -25,3 +25,12 @@ jobs:
           days-before-pr-close: -1
           stale-pr-label: "stale"
           stale-pr-message: "This PR has been marked as stale because it has not been updated for one week."
+          # The maximum number of GitHub API calls in one run, the sum of:
+          #   1 to list each page of 100 open pull requests
+          #   1 to check each stale pull request for updates
+          #   1 to add the label to each pull request that becomes stale
+          #   1 to post the stale message on each pull request that becomes stale
+          # When the limit is reached, the run stops and the next one goes on
+          # from where it stopped. The default of 30 is too low to check every
+          # open pull request in one run.
+          operations-per-run: 100
