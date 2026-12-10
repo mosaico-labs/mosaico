@@ -40,6 +40,7 @@ pub fn init(format: Format, level: Level, layers: Vec<Layer>) -> Result<(), TryI
 }
 
 /// Returns the filter of the log output.
+#[inline]
 pub fn filter(level: Level) -> EnvFilter {
     EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level_directive(level)))
 }
