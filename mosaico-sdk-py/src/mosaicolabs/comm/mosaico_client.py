@@ -35,6 +35,7 @@ from ..query.protocols import QueryableProtocol
 from .connection import (
     ConnectionContext,
     GRPCCompression,
+    _check_call_timeout,
     _ConnectionStatus,
     _get_connection,
 )
@@ -163,6 +164,7 @@ class MosaicoClient:
         ] = GRPCCompressionAlgorithm.Null,
         tls_cert_path: Optional[str] = None,
         api_key: Optional[str] = None,
+        call_timeout: Optional[float] = None,
     ) -> "MosaicoClient":
         """
         The primary entry point to the Mosaico Data Platform.
@@ -194,13 +196,20 @@ class MosaicoClient:
                 If `tls_cert_path=None` and `enable_tls=True`, a standard one-way TLS (server authenticated only) connection
                 is established.
             api_key (Optional[str]): The API key for authentication. Defaults to None.
+            call_timeout (Optional[float]): Maximum time in seconds to wait for each request to the
+                server, such as a deletion, a query or a handler lookup. When it expires,
+                `pyarrow.flight.FlightTimedOutError` is raised (finalizing a writer, at the end of
+                its `with` block, wraps it in a plain `Exception`); the server may still have
+                applied the operation.
+                Data uploads and downloads are not limited. Defaults to None (no limit).
 
         Returns:
             MosaicoClient: An initialized and connected client ready for operations.
 
         Raises:
             ConnectionError: If the server is unreachable or the handshake fails.
-            ValueError: If the tls_cert_path is invalid or unable to read the certificate (if using TLS).
+            ValueError: If `call_timeout` is not positive, or the tls_cert_path is invalid or
+                unable to read the certificate (if using TLS).
             FileNotFoundError: If the tls_cert_path does not exist (if using TLS).
 
         Example:
@@ -218,6 +227,8 @@ class MosaicoClient:
                 pass
             ```
         """
+
+        _check_call_timeout(call_timeout)
 
         # Establish the Control Connection
         logger.debug(f"Opening a connection '{host}:{port}'")
@@ -242,6 +253,7 @@ class MosaicoClient:
                 compression=compression,
                 tls_cert=resolved_tls_cert,
                 middlewares=middlewares,
+                call_timeout=call_timeout,
             )
         except Exception as e:
             raise ConnectionError(
@@ -267,6 +279,7 @@ class MosaicoClient:
         host: str,
         port: int,
         timeout: int = 5,
+        call_timeout: Optional[float] = None,
     ) -> "MosaicoClient":
         """
         Creates a MosaicoClient instance by resolving configuration from environment variables.
@@ -283,6 +296,8 @@ class MosaicoClient:
             port (int): The port number of the Mosaico service.
             timeout (int): Maximum time in seconds to wait for a connection response.
                 Defaults to 5.
+            call_timeout (Optional[float]): Maximum time in seconds to wait for each request,
+                see [`connect()`][mosaicolabs.comm.MosaicoClient.connect]. Defaults to None (no limit).
 
         Returns:
             MosaicoClient: A client instance pre-configured with discovered settings.
@@ -305,6 +320,7 @@ class MosaicoClient:
             enable_tls=tls_cert is not None,
             tls_cert_path=tls_cert,
             api_key=os.environ.get(MosaicoClient._MOSAICO_AUTH_API_KEY),
+            call_timeout=call_timeout,
         )
 
     # --- Context Manager Protocol ---
@@ -398,6 +414,10 @@ class MosaicoClient:
             Optional[SequenceHandler]: A handler for managing sequence operations,
                 or None if not found.
 
+        Raises:
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within
+                `call_timeout`.
+
         Example:
             ```python
             from mosaicolabs import MosaicoClient
@@ -440,6 +460,10 @@ class MosaicoClient:
 
         Returns:
             bool: True if the sequence exists, False otherwise.
+
+        Raises:
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within
+                `call_timeout`.
         """
         descriptor = fl.FlightDescriptor.for_command(
             flight_pb2.GetFlightInfoCmd(
@@ -449,6 +473,8 @@ class MosaicoClient:
         # Get FlightInfo
         try:
             self._connection.flight_client.get_flight_info(descriptor)
+        except fl.FlightTimedOutError:
+            raise
         except Exception:
             return False
         return True
@@ -472,6 +498,10 @@ class MosaicoClient:
         Returns:
             Optional[TopicHandler]: A handler for managing topic operations,
                 or None if not found.
+
+        Raises:
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within
+                `call_timeout`.
 
         Example:
             ```python
@@ -521,6 +551,10 @@ class MosaicoClient:
 
         Returns:
             bool: True if the topic exists, False otherwise.
+
+        Raises:
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within
+                `call_timeout`.
         """
         descriptor = fl.FlightDescriptor.for_command(
             flight_pb2.GetFlightInfoCmd(
@@ -533,6 +567,8 @@ class MosaicoClient:
         # Get FlightInfo
         try:
             self._connection.flight_client.get_flight_info(descriptor)
+        except fl.FlightTimedOutError:
+            raise
         except Exception:
             return False
         return True

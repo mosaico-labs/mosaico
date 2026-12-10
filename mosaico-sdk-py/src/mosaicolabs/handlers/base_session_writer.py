@@ -12,6 +12,8 @@ from dataclasses import asdict, fields
 from logging import Logger
 from typing import Any, Dict, List, Optional, Type
 
+import pyarrow.flight as fl
+
 from mosaicolabs.comm.connection import ConnectionContext
 from mosaicolabs.comm.do_action import (
     _do_action,
@@ -433,6 +435,8 @@ class _BaseSessionWriter(ABC):
 
         Raises:
             RuntimeError: If called outside of a `with` block.
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within the
+                client's `call_timeout`.
         """
         self._check_entered()
 
@@ -464,6 +468,9 @@ class _BaseSessionWriter(ABC):
                 ),
                 expected_type=_DoActionTopicCreateResponse,
             )
+        except fl.FlightTimedOutError:
+            # Returning None would make the caller skip the topic
+            raise
         except Exception as e:
             self._logger.error(
                 str(

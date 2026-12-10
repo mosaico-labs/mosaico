@@ -31,6 +31,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Optional
 
+from mosaicolabs.comm.connection import _check_call_timeout
 from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 
 from ..bridges.base_injector import InjectionStatus
@@ -103,6 +104,8 @@ class WatchdogConfig:
         log_level (str): Logging verbosity level ("DEBUG", "INFO", "WARNING", "ERROR",
             "CRITICAL"). It is also passed to the injectors, which reconfigure logging when
             they start. Default: "INFO"
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to
+            the Mosaico server. Data uploads are not limited. Default: None (no limit)
 
     Example:
         ```python
@@ -165,6 +168,18 @@ class WatchdogConfig:
     log_level: str = "INFO"
     """Logging verbosity level ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"). It is also
     passed to the injectors, which reconfigure logging when they start."""
+
+    call_timeout: Optional[float] = None
+    """Maximum time in seconds to wait for each request to the Mosaico server. Data
+    uploads are not limited. `None` means no limit."""
+
+    def __post_init__(self):
+        """
+        Raises:
+            ValueError: If `call_timeout` is set but not positive.
+        """
+        # Otherwise every injection would fail, and every file end up quarantined
+        _check_call_timeout(self.call_timeout)
 
     def is_deamon_mode(self) -> bool:
         """Returns `True` if the Watchdog runs in daemon mode."""
@@ -315,6 +330,7 @@ class Watchdog:
                     mosaico_api_key=self._cfg.mosaico_api_key,
                     tls_cert_path=self._cfg.tls_cert_path,
                     enable_tls=self._cfg.enable_tls,
+                    call_timeout=self._cfg.call_timeout,
                     log_level=self._cfg.log_level,
                     injector_cls=injector_cls,
                 )
@@ -533,6 +549,13 @@ def main():
     )
 
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         help="Set the logging verbosity level",
@@ -543,6 +566,11 @@ def main():
     args = parser.parse_args()
 
     setup_sdk_logging(level=args.log, pretty=True)
+
+    try:
+        _check_call_timeout(args.call_timeout)
+    except ValueError as e:
+        parser.error(str(e))
 
     config = WatchdogConfig(
         path_to_monitor=args.path_to_monitor,
@@ -559,6 +587,7 @@ def main():
         tls_cert_path=args.tls_cert,
         enable_tls=args.enable_tls,
         log_level=args.log,
+        call_timeout=args.call_timeout,
     )
 
     try:

@@ -78,10 +78,11 @@ The injector orchestrates the interaction between the **[`MCAPLoader`][mosaicola
 
 The behavior of the injector is entirely driven by the **[`MCAPInjectionConfig`][mosaicolabs.bridges.mcap.MCAPInjectionConfig]**. This configuration object ensures that the ingestion logic is decoupled from the user interface, allowing for consistent behavior whether triggered via the CLI or a complex script.
 
-Compared to `ROSInjectionConfig`, it filters the input through `channels` instead of `topics`, and it has no `ros_distro`, `custom_msgs` or `registry` field, since no message definition has to be provided (see [No Message Definitions Required](#no-message-definitions-required)). Two more options are worth mentioning:
+Compared to `ROSInjectionConfig`, it filters the input through `channels` instead of `topics`, and it has no `ros_distro`, `custom_msgs` or `registry` field, since no message definition has to be provided (see [No Message Definitions Required](#no-message-definitions-required)). Three more options are worth mentioning:
 
 * **`serialization_formats`**: selects, per channel, the [`SerializationFormat`][mosaicolabs.enum.SerializationFormat] of the Unmodeled ontology created for it. Channels not listed use `SerializationFormat.Default`.
 * **`dry_run`**: if `True`, reports which channels would be ingested (and with which adapter) and which would be rejected (and why), without connecting to the Mosaico server or writing any data.
+* **`call_timeout`**: maximum time in seconds to wait for each request to the server (see [Call Timeout](../client.md#call-timeout)). Defaults to `None` (no limit).
 
 #### Per-Topic Metadata (`topic_metadata`)
 
@@ -353,7 +354,7 @@ mosaico inject mcap ./data.mcap --name "Test_Run_01" --dry-run
 ```
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.mcap_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, and `--channels` takes several patterns after a single flag. Run `mosaicolabs.mcap_injector -h` for details.
+    The SDK also installs the `mosaicolabs.mcap_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`, `--call-timeout`) instead of a profile, and `--channels` takes several patterns after a single flag. Run `mosaicolabs.mcap_injector -h` for details.
 
 ### The Extractor (`MCAPSequenceExtractor`)
 
@@ -434,7 +435,7 @@ mosaico extract mcap on_track_experiment \
 ```
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.mcap_sequence_extractor` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--mosaico_api_key`, `--tls_cert_path`, `--enable_tls`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.mcap_sequence_extractor -h` for details.
+    The SDK also installs the `mosaicolabs.mcap_sequence_extractor` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--mosaico_api_key`, `--tls_cert_path`, `--enable_tls`, `--call-timeout`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.mcap_sequence_extractor -h` for details.
 
 ### No Message Definitions Required
 

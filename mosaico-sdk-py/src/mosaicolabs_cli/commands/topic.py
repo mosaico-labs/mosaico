@@ -107,6 +107,7 @@ def list_topics(
             api_key=profile.api_key,
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
+            call_timeout=profile.call_timeout,
         ) as client:
             query = QueryTopic().with_name_match(locator if locator else "*")
 
@@ -185,6 +186,7 @@ def stat_topic(
             api_key=profile.api_key,
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
+            call_timeout=profile.call_timeout,
         ) as client:
             for item in requested:
                 handler = None
@@ -274,6 +276,7 @@ def mcat_topic(
         api_key=profile.api_key,
         tls_cert_path=profile.tls_cert_path,
         enable_tls=profile.enable_tls,
+        call_timeout=profile.call_timeout,
     ) as client:
         for name, (ts_min, ts_max) in merged.items():
             sequence_name = None

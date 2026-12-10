@@ -95,6 +95,7 @@ def _do_action(
     action: FlightAction,
     request: Message,
     expected_type: Optional[Type[T_DoActionResponse]],
+    options: Optional[fl.FlightCallOptions] = None,
 ) -> Optional[T_DoActionResponse]:
     """
     Executes a Flight `do_action` command and deserializes the response.
@@ -105,6 +106,8 @@ def _do_action(
         request (Message): The protobuf request message for the action.
         expected_type (Optional[Type]): The expected response class. If provided,
                                         the result is checked against this type.
+        options (Optional[fl.FlightCallOptions]): Options of this call, replacing
+                                        the client's defaults.
 
     Returns:
         Optional[T_DoActionResponse]: The deserialized response object, or None
@@ -123,7 +126,7 @@ def _do_action(
         logger.debug(f"Action request body: '{body!r}'")
 
         # Execute Flight call
-        action_results = client.do_action(fl.Action(action_name, body))
+        action_results = client.do_action(fl.Action(action_name, body), options)
 
         # Process the result stream (usually contains 0 or 1 item)
         # Accumulate bytes in a list

@@ -22,6 +22,65 @@ from .do_action import _do_action, _DoActionInfoResponse
 logger = get_logger(__name__)
 
 
+# Shortest deadline of a single probe, so that a `timeout` that is used up (or 0)
+# still leaves one attempt that can succeed
+_MIN_PROBE_TIMEOUT_S = 0.1
+
+
+def _check_call_timeout(call_timeout: Optional[float]) -> None:
+    """
+    Raises:
+        ValueError: If `call_timeout` is set but not positive.
+    """
+    if call_timeout is not None and not call_timeout > 0:
+        raise ValueError(f"call_timeout must be positive, got {call_timeout}")
+
+
+class _FlightClient(fl.FlightClient):
+    """
+    Flight client that gives its request/response calls a default deadline.
+
+    `do_put` and `do_get` are left without one: a deadline covers a whole call, so it
+    would limit how long an upload or a download may take.
+    """
+
+    _call_timeout: Optional[float] = None
+
+    @classmethod
+    def _create(
+        cls, location: str, call_timeout: Optional[float], **kwargs: Any
+    ) -> "_FlightClient":
+        client = cls(location, **kwargs)
+        client._call_timeout = call_timeout
+        return client
+
+    def _with_deadline(
+        self, options: Optional[fl.FlightCallOptions]
+    ) -> Optional[fl.FlightCallOptions]:
+        if options is not None or self._call_timeout is None:
+            return options
+        return fl.FlightCallOptions(timeout=self._call_timeout)
+
+    def do_action(self, action, options=None):
+        return super().do_action(action, self._with_deadline(options))
+
+    def get_flight_info(self, descriptor, options=None):
+        return super().get_flight_info(descriptor, self._with_deadline(options))
+
+    def get_schema(self, descriptor, options=None):
+        try:
+            return super().get_schema(descriptor, self._with_deadline(options))
+        except OSError as e:
+            # Unlike the other calls, pyarrow reports an expired deadline of
+            # `get_schema` as a plain OSError
+            if "Flight returned timeout error" in str(e):
+                raise fl.FlightTimedOutError(str(e)) from e
+            raise
+
+    def list_flights(self, criteria=None, options=None):
+        return super().list_flights(criteria, self._with_deadline(options))
+
+
 def _wait_for_available(client: fl.FlightClient, timeout: int) -> ServerInfo:
     """
     Probe the server with a INFO action until it responds or the timeout expires.
@@ -35,6 +94,9 @@ def _wait_for_available(client: fl.FlightClient, timeout: int) -> ServerInfo:
                 action=FlightAction.INFO,
                 request=core_pb2.Empty(),
                 expected_type=_DoActionInfoResponse,
+                options=fl.FlightCallOptions(
+                    timeout=max(deadline - time.monotonic(), _MIN_PROBE_TIMEOUT_S)
+                ),
             )
             if act_resp is None:
                 raise ConnectionError(
@@ -129,6 +191,7 @@ def _get_connection(
     compression: GRPCCompression,
     tls_cert: Optional[bytes],
     middlewares: Optional[dict[str, fl.ClientMiddlewareFactory]],
+    call_timeout: Optional[float] = None,
 ) -> ConnectionContext:
     """
     Factory function to establish a single PyArrow Flight client connection.
@@ -141,6 +204,7 @@ def _get_connection(
         compression (GRPCCompression): The gRPC compression configuration.
         tls_cert (Optional[bytes]): The contents of the TLS certificate file.
         middlewares (Optional[dict[str, fl.ClientMiddlewareFactory]]): The middlewares to be used for the connection.
+        call_timeout (Optional[float]): The deadline in seconds of every request/response call. None means no limit.
 
     Returns:
         ConnectionContext: The current connection context with active Flight client instance.
@@ -166,7 +230,9 @@ def _get_connection(
         kwargs.update({"generic_options": opts})
 
     try:
-        client = fl.FlightClient(f"{protocol}://{host}:{port}", **kwargs)
+        client = _FlightClient._create(
+            f"{protocol}://{host}:{port}", call_timeout, **kwargs
+        )
     except fl.FlightUnavailableError as e:
         raise ConnectionError(f"Failed to connect to {host}:{port}") from e
     except fl.FlightInternalError as e:

@@ -120,7 +120,7 @@ class TopicHandler:
                 topic_name=topic_name,
                 client=connection.flight_client,
             )
-        except fl.FlightUnauthorizedError as e:
+        except (fl.FlightUnauthorizedError, fl.FlightTimedOutError) as e:
             raise e
         except Exception as e:
             logger.error(

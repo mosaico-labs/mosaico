@@ -73,6 +73,8 @@ class ExtractorConfig:
         dry_run (bool): If True, report which topics would be extracted or rejected and
             whether the output path already exists, without writing or deleting any file.
             Defaults to False.
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to
+            the server. Data downloads are not limited. Defaults to None (no limit).
     """
 
     saving_path: Path
@@ -148,6 +150,12 @@ class ExtractorConfig:
     (and with which adapter/native message type), which topics would be rejected (and why),
     and whether the output path already exists, without writing any file and without
     deleting an existing output path even if `overwrite=True`. Default: False.
+    """
+
+    call_timeout: Optional[float] = None
+    """
+    Maximum time in seconds to wait for each request to the server. Data downloads are not
+    limited. Default: None (no limit).
     """
 
     def __post_init__(self):
@@ -374,6 +382,7 @@ class SequenceExtractor(ABC):
             api_key=self.cfg.mosaico_api_key,
             enable_tls=self.cfg.enable_tls,
             tls_cert_path=self.cfg.tls_cert_path,
+            call_timeout=self.cfg.call_timeout,
         ) as mclient:
             with self._open_mosaicoloader(mclient) as ms_loader:
                 table = Table(
@@ -464,6 +473,7 @@ class SequenceExtractor(ABC):
                 api_key=self.cfg.mosaico_api_key,
                 enable_tls=self.cfg.enable_tls,
                 tls_cert_path=self.cfg.tls_cert_path,
+                call_timeout=self.cfg.call_timeout,
             ) as mclient:
                 logger.info(f"Writing '{saving_path}'")
 
@@ -576,6 +586,13 @@ def _add_common_arguments(
     )
 
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         type=str.upper,  # Automatically converts input (e.g., 'debug') to uppercase
@@ -610,4 +627,5 @@ def _common_config_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "end_timestamp_ns": args.end_timestamp_ns,
         "overwrite": args.overwrite,
         "dry_run": args.dry_run,
+        "call_timeout": args.call_timeout,
     }

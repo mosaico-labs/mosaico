@@ -98,7 +98,7 @@ An episode whose data or video file is missing, or whose number of rows in its d
 
 #### Configuring the Ingestion
 
-`LeRobotInjectionConfig` shares its connection and error-handling fields with the other bridges (`host`, `port`, `mosaico_api_key`, `tls_cert_path`, `enable_tls`, `topics_on_error`, `log_level`). The fields specific to, or with a different meaning in, the LeRobot Bridge are:
+`LeRobotInjectionConfig` shares its connection and error-handling fields with the other bridges (`host`, `port`, `mosaico_api_key`, `tls_cert_path`, `enable_tls`, [`call_timeout`](../client.md#call-timeout), `topics_on_error`, `log_level`). The fields specific to, or with a different meaning in, the LeRobot Bridge are:
 
 | Field | Default | Description |
 | :--- | :--- | :--- |
@@ -274,7 +274,7 @@ mosaico inject lerobot ./datasets/pusht --name pusht --dry-run
 The CLI always uses the default `on_error` policy (`Delete`) and the default `topics_on_error` policy (`Raise`). If any episode is skipped or fails, the command still processes every other episode, then exits with code `1`.
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.lerobot_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, `--column-names` takes several patterns after a single flag, and `--log` defaults to `WARNING`. It also adds the dataset folder name to the sequence metadata under the `lerobot_dataset` key. Run `mosaicolabs.lerobot_injector -h` for details.
+    The SDK also installs the `mosaicolabs.lerobot_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`, `--call-timeout`) instead of a profile, `--column-names` takes several patterns after a single flag, and `--log` defaults to `WARNING`. It also adds the dataset folder name to the sequence metadata under the `lerobot_dataset` key. Run `mosaicolabs.lerobot_injector -h` for details.
 
 ### The Extractor (`LeRobotSequencesExtractor`)
 
@@ -304,7 +304,7 @@ Errors are not a status: `run()` raises them.
 
 #### Configuring the Export
 
-`LeRobotExtractorConfig` shares its connection fields with the other bridges (`host`, `port`, `mosaico_api_key`, `tls_cert_path`, `enable_tls`, `log_level`). The fields specific to the LeRobot Export are:
+`LeRobotExtractorConfig` shares its connection fields with the other bridges (`host`, `port`, `mosaico_api_key`, `tls_cert_path`, `enable_tls`, [`call_timeout`](../client.md#call-timeout), `log_level`). The fields specific to the LeRobot Export are:
 
 | Field | Default | Description |
 | :--- | :--- | :--- |
@@ -378,7 +378,7 @@ mosaico extract lerobot \
 If any sequence is dropped, the command still exports every other sequence, then exits with code `1`.
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.lerobot_extractor` script, mainly meant for development. It takes the same options, except that the parent folder is given with `--lerobot-path`, which is required, instead of `--saving-path`. The connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`, `--enable-tls`) instead of a profile. Run `mosaicolabs.lerobot_extractor -h` for details.
+    The SDK also installs the `mosaicolabs.lerobot_extractor` script, mainly meant for development. It takes the same options, except that the parent folder is given with `--lerobot-path`, which is required, instead of `--saving-path`. The connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`, `--enable-tls`, `--call-timeout`) instead of a profile. Run `mosaicolabs.lerobot_extractor -h` for details.
 
 ### Known Issues & Limitations
 

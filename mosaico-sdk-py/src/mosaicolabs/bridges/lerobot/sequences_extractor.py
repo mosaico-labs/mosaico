@@ -83,6 +83,8 @@ class LeRobotExtractorConfig:
             Defaults to LeRobot's default, `1000`.
         data_files_size_in_mb (int): The size, in MB, beyond which a new data file is started
             (approximate, see `LeRobotWriter`). Defaults to LeRobot's default, `100`.
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to
+            the server. Data downloads are not limited. Defaults to None (no limit).
     """
 
     saving_path: Path
@@ -120,6 +122,12 @@ class LeRobotExtractorConfig:
 
     data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB
     """The size, in MB, beyond which a new data file is started (approximate)."""
+
+    call_timeout: Optional[float] = None
+    """
+    Maximum time in seconds to wait for each request to the server. Data downloads are not
+    limited. Default: None (no limit).
+    """
 
     def __post_init__(self):
         """
@@ -408,6 +416,7 @@ class LeRobotSequencesExtractor:
             api_key=self._cfg.mosaico_api_key,
             enable_tls=self._cfg.enable_tls,
             tls_cert_path=self._cfg.tls_cert_path,
+            call_timeout=self._cfg.call_timeout,
         ) as mclient:
             with MosaicoToLeRobotLoader(
                 mclient,
@@ -560,6 +569,13 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         ),
     )
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         type=str.upper,  # Automatically converts input (e.g., 'debug') to uppercase
@@ -577,6 +593,7 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         host=args.host,
         port=args.port,
         log_level=args.log,
+        call_timeout=args.call_timeout,
         mosaico_api_key=args.api_key or os.environ.get("MOSAICO_API_KEY"),
         tls_cert_path=args.tls_cert,
         enable_tls=args.enable_tls,
