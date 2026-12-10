@@ -51,6 +51,11 @@ async fn test_topic_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<(
         .await
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::AlreadyExists);
+    assert!(
+        err.message()
+            .starts_with("test_sequence/my_topic already exists"),
+        "{err:?}"
+    );
 
     // Create topic with malformed metadata should give an InvalidArgument error.
     assert_eq!(
@@ -951,8 +956,15 @@ async fn test_topic_delete_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let res = actions::topic_delete(&mut client, "test_sequence/never_existed").await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
+    let err = actions::topic_delete(&mut client, "test_sequence/never_existed")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
+    assert!(
+        err.message()
+            .starts_with("test_sequence/never_existed not found"),
+        "{err:?}"
+    );
 
     let res = actions::topic_delete(&mut client, "ghost_sequence/ghost_topic").await;
     assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);

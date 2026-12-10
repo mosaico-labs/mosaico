@@ -288,6 +288,7 @@ pub async fn try_create(
             "sequence {} or session with UUID {}",
             locator.sequence, session_uuid
         )),
+        db::Error::AlreadyExists => core::Error::already_exists(locator.to_string()),
         _ => e.error(),
     })?;
 
@@ -483,7 +484,12 @@ pub async fn delete(
     // Lock the session record exclusively: it prevents races with session finalize and makes
     // concurrent deletes of topics of the same session run one after the other, so the one
     // deleting the last topic sees no topics left.
-    let topic_record = db::topic_find_by_locator(&mut tx, locator).await?;
+    let topic_record = db::topic_find_by_locator(&mut tx, locator)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            _ => e.error(),
+        })?;
     let session_record =
         db::session_find_by_id(&mut tx, topic_record.session_id, db::RowLocking::Exclusive)
             .await

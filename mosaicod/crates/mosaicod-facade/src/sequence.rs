@@ -92,7 +92,11 @@ pub async fn try_create(
         &path_in_store,
         metadata.clone().map(Into::into),
     )
-    .await?;
+    .await
+    .map_err(|e| match e {
+        db::Error::AlreadyExists => core::Error::already_exists(locator.to_string()),
+        _ => e.error(),
+    })?;
 
     // 2. If metadata are present, save them to Store too.
     if let Some(mdata) = metadata {
