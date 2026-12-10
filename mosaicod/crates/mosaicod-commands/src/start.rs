@@ -39,6 +39,21 @@ pub struct Context {
     pub is_json_output: bool,
 }
 
+impl Context {
+    pub fn new(log_settings: LogSettings) -> Self {
+        Self {
+            is_json_output: matches!(log_settings.format, log::Format::Json),
+        }
+    }
+}
+
+/// The log format and level of a run.
+#[derive(Debug, Clone, Copy)]
+pub struct LogSettings {
+    pub format: log::Format,
+    pub level: log::Level,
+}
+
 /// A command of a mosaicod binary, run by [`start`] once the process is set up.
 ///
 /// A binary implements it for its own enum of commands, delegating each variant to the
@@ -55,13 +70,18 @@ pub trait CommandLine {
     fn into_parts(self) -> (GlobalArgs, Self::Command);
 }
 
-/// Runs the command parsed from the command line: loads the configuration from the
-/// sources of `config`, sets up the logger, then executes it. On error, prints it and
-/// returns a failure exit code.
+/// Runs the command parsed from the command line: [`prepare`]s the process, sets up the
+/// logger with [`init_logger`], then executes the command. On error, prints it and returns a
+/// failure exit code.
 pub fn start(config: config::ConfigBuilder, cli: impl CommandLine) -> ExitCode {
     let (args, command) = cli.into_parts();
 
-    match init(config, &args).and_then(|ctx| command.execute(&ctx)) {
+    let result = prepare(config, &args).and_then(|log_settings| {
+        init_logger(log_settings)?;
+        command.execute(&Context::new(log_settings))
+    });
+
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             print::error(e);
@@ -72,22 +92,28 @@ pub fn start(config: config::ConfigBuilder, cli: impl CommandLine) -> ExitCode {
 
 /// Prepares the process to run a command: pins the startup time, loads the configuration
 /// from the sources of `config` and sets up the logger.
-fn init(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<Context> {
+pub fn prepare(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<LogSettings> {
     common::pin_startup_time();
 
     common::load_config(config, args.config.as_deref())?;
 
     let params = default::params();
-    let log_format = args.log_format.unwrap_or(params.log_format.value);
-    let log_level = args.log_level.unwrap_or(params.log_level.value);
+    let log_settings = LogSettings {
+        format: args.log_format.unwrap_or(params.log_format.value),
+        level: args.log_level.unwrap_or(params.log_level.value),
+    };
 
-    print::set_colors(log_format);
-    log::init(log_format, log_level)
+    print::set_colors(log_settings.format);
+
+    Ok(log_settings)
+}
+
+/// Sets up the logger of the process, then logs the parameters at debug level.
+pub fn init_logger(log_settings: LogSettings) -> Result<()> {
+    log::init(log_settings.format, log_settings.level)
         .map_err(|e| core::Error::internal(Some(format!("unable to set up the logger: {e}"))))?;
 
-    debug!("{:#?}", params);
+    debug!("{:#?}", default::params());
 
-    Ok(Context {
-        is_json_output: matches!(log_format, log::Format::Json),
-    })
+    Ok(())
 }
