@@ -77,7 +77,7 @@ pub fn start(config: config::ConfigBuilder, cli: impl CommandLine) -> ExitCode {
     let (args, command) = cli.into_parts();
 
     let result = prepare(config, &args).and_then(|log_settings| {
-        init_logger(log_settings)?;
+        init_logger(log_settings, Vec::new())?;
         command.execute(&Context::new(log_settings))
     });
 
@@ -108,9 +108,9 @@ pub fn prepare(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<LogSe
     Ok(log_settings)
 }
 
-/// Sets up the logger of the process, then logs the parameters at debug level.
-pub fn init_logger(log_settings: LogSettings) -> Result<()> {
-    log::init(log_settings.format, log_settings.level)
+/// Sets up the logger of the process, plus `layers`, then logs the parameters at debug level.
+pub fn init_logger(log_settings: LogSettings, layers: Vec<log::Layer>) -> Result<()> {
+    log::init(log_settings.format, log_settings.level, layers)
         .map_err(|e| core::Error::internal(Some(format!("unable to set up the logger: {e}"))))?;
 
     debug!("{:#?}", default::params());
