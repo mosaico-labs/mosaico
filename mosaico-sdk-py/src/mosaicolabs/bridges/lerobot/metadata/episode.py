@@ -114,6 +114,12 @@ class LeRobotEpisode:
     `videos/<feature>/<field>` columns), keyed by feature. Empty if the dataset has no video.
     """
 
+    extra: Dict[str, Any] = field(default_factory=dict)
+    """
+    The columns of the episode row that LeRobot does not define, such as columns added by the
+    user, keyed by column name. They are written back unchanged by `to_row`.
+    """
+
     _REQUIRED_COLUMNS: ClassVar[Dict[str, str]] = {
         "episode_index": "episode_index",
         "tasks": "tasks",
@@ -163,6 +169,7 @@ class LeRobotEpisode:
 
         stats: Dict[str, Dict[str, Any]] = {}
         videos: Dict[str, Dict[str, Any]] = {}
+        extra: Dict[str, Any] = {}
         for col, value in row.items():
             # Feature names contain '.', not '/': the stat or field name is the last component
             if col.startswith(_STATS_COLUMN_PREFIX):
@@ -171,9 +178,12 @@ class LeRobotEpisode:
             elif col.startswith(_VIDEOS_COLUMN_PREFIX):
                 feature_key, _, name = col[len(_VIDEOS_COLUMN_PREFIX) :].rpartition("/")
                 videos.setdefault(feature_key, {})[name] = value
+            elif col not in cls._REQUIRED_COLUMNS and col not in cls._OPTIONAL_COLUMNS:
+                extra[col] = value
 
         return cls(
             stats=stats,
+            extra=extra,
             videos_metadata={
                 feature_key: LeRobotEpisodeVideo.from_dict(feature_key, video)
                 for feature_key, video in videos.items()
@@ -184,8 +194,9 @@ class LeRobotEpisode:
     def to_row(self) -> Dict[str, Any]:
         """
         Returns the episode as a row of the `meta/episodes/*.parquet` files: the opposite of
-        `from_row`. The optional columns are only set if not `None`, and the stats and videos
-        are flattened into `stats/<feature>/<stat>` and `videos/<feature>/<field>` columns.
+        `from_row`. The optional columns are only set if not `None`, the stats and videos
+        are flattened into `stats/<feature>/<stat>` and `videos/<feature>/<field>` columns, and
+        the `extra` columns are written as they are.
 
         Returns:
             Dict[str, Any]: The row, as `pyarrow.Table.from_pylist()` takes it.
@@ -206,6 +217,7 @@ class LeRobotEpisode:
         for feature_key, video in self.videos_metadata.items():
             for name, value in asdict(video).items():
                 row[f"{_VIDEOS_COLUMN_PREFIX}{feature_key}/{name}"] = value
+        row.update(self.extra)
         return row
 
     def drop_features(self, to_drop: List[str]) -> "LeRobotEpisode":

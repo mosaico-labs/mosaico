@@ -29,7 +29,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 
 from rich.live import Live
 
@@ -41,6 +41,7 @@ from mosaicolabs.enum import (
 )
 from mosaicolabs.enum.session_status import SessionStatus
 from mosaicolabs.handlers.base_session_writer import AnySessionWriter
+from mosaicolabs.handlers.helpers import _validate_metadata_keys
 from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 
 from ..base_injector import (
@@ -58,6 +59,32 @@ from .validation import validate_episode
 
 # Set the hierarchical logger
 logger = get_logger(__name__)
+
+
+def _storable_extra_columns(episode_loader: LeRobotEpisodeLoader) -> Dict[str, Any]:
+    """
+    Returns the extra columns of an episode (see `LeRobotEpisodeLoader.extra`) that can be
+    stored as sequence metadata. A column whose name or value has a key that the Mosaico server
+    rejects is skipped with a warning.
+
+    Args:
+        episode_loader (LeRobotEpisodeLoader): The episode.
+
+    Returns:
+        Dict[str, Any]: The extra columns to store, keyed by column name.
+    """
+    storable: Dict[str, Any] = {}
+    for column, value in episode_loader.extra.items():
+        try:
+            _validate_metadata_keys({column: value})
+        except ValueError as e:
+            logger.warning(
+                f"Column '{column}' of episode {episode_loader.episode_index} in "
+                f"'meta/episodes' is not stored and will not be exported: {e}"
+            )
+            continue
+        storable[column] = value
+    return storable
 
 
 # --- Configuration ---
@@ -376,6 +403,7 @@ class LeRobotInjector:
                 "length": episode_loader.length,
                 "tasks": episode_loader.tasks,
                 "stats": episode_loader.stats,
+                "extra": _storable_extra_columns(episode_loader),
             },
             info=episode_loader._reader._meta.info.to_dict(),
             source_file=self._cfg.file_path.name,
