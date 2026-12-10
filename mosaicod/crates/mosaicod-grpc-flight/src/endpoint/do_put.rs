@@ -153,14 +153,14 @@ async fn do_put_topic_data(
     }
 
     let time = Instant::now();
-    let metadata = writer.finalize().await?;
+    let topic_props = writer.finalize().await?;
     debug!(
         target = "topic finalization",
         finalize_ms = time.elapsed().as_millis()
     );
 
     ctx.dispatcher
-        .emit(types::HookEvent::TopicUploaded(metadata));
+        .emit(types::HookEvent::TopicUploaded(topic_props));
     Ok(())
 }
 

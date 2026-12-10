@@ -1,4 +1,4 @@
-use super::{SessionMetadata, Timestamp, TopicMetadata};
+use super::{SessionMetadata, Timestamp, TopicProperties};
 
 /// An HTTP endpoint that mosaicod sends an event to. See `mosaicod hook`.
 #[derive(Debug, Clone, PartialEq)]
@@ -9,16 +9,16 @@ pub struct Hook {
     pub created_at: Timestamp,
 }
 
-/// Something hooks are told about. `M` is the type of the topic's user metadata.
+/// Something hooks are told about.
 #[derive(Clone)]
-pub enum HookEvent<M> {
+pub enum HookEvent {
     /// A topic's upload finished and the topic is finalized.
-    TopicUploaded(TopicMetadata<M>),
+    TopicUploaded(TopicProperties),
     /// A session was finalized.
     SessionUploaded(SessionMetadata),
 }
 
-impl<M> HookEvent<M> {
+impl HookEvent {
     /// The event's name, as sent to hooks.
     pub fn name(&self) -> &'static str {
         match self {

@@ -20,6 +20,36 @@ use crate::flight::DoActionStream;
 
 const MAX_BUFFER_CHANNEL_SIZE: usize = 128;
 
+/// Returns the info of a batch of topics.
+pub async fn info(
+    ctx: &facade::Context,
+    locators: Vec<String>,
+) -> grpc_common::Result<ActionResponse> {
+    trace!("requested info of {} topics", locators.len());
+
+    let items = super::batch::lookup(locators, async |locators: Vec<TopicLocator>| {
+        facade::topic::info_batch(ctx, &locators).await
+    })
+    .await?;
+
+    Ok(ActionResponse::topic_info(items))
+}
+
+/// Returns the user metadata of a batch of topics.
+pub async fn metadata(
+    ctx: &facade::Context,
+    locators: Vec<String>,
+) -> grpc_common::Result<ActionResponse> {
+    trace!("requested metadata of {} topics", locators.len());
+
+    let items = super::batch::lookup(locators, async |locators: Vec<TopicLocator>| {
+        facade::topic::user_metadata_batch(ctx, &locators).await
+    })
+    .await?;
+
+    Ok(ActionResponse::topic_metadata(items)?)
+}
+
 /// Creates a new topic with the given name and metadata.
 pub async fn create(
     ctx: &facade::Context,
@@ -42,15 +72,14 @@ pub async fn create(
         .parse()
         .map_err(|_| core::Error::bad_uuid(session_uuid))?;
 
-    let ontology_metadata =
-        types::TopicOntologyMetadata::new(ontology_tag, serialization_format, user_mdata);
-
     let topic_locator = name.parse::<types::TopicLocator>()?;
     let topic_uuid = facade::topic::try_create(
         ctx,
         &topic_locator,
         &received_session_uuid,
-        ontology_metadata,
+        &ontology_tag,
+        serialization_format,
+        user_mdata,
     )
     .await?;
 
@@ -132,8 +161,8 @@ pub async fn query_by_timestamp(
     ontology_filter: query::OntologyFilter,
 ) -> grpc_common::Result<SendableRecordBatchStream> {
     let params = facade::topic::streaming_read_prepare(context, locator).await?;
-    let format = params.metadata.ontology_metadata.serialization_format;
-    let topic_tag = &params.metadata.ontology_metadata.ontology_tag;
+    let format = params.properties.serialization_format;
+    let topic_tag = &params.properties.ontology_tag;
 
     // Check if filter tag is registered before execute query
     for filter_tag in ontology_filter.ontology_tags() {

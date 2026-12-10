@@ -23,9 +23,6 @@ const MAX_CONCURRENT_DELIVERIES: usize = 16;
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
-/// An event, with JSON user metadata.
-pub type Event = types::HookEvent<marshal::JsonMetadataBlob>;
-
 /// The worker couldn't be started.
 #[derive(Debug, thiserror::Error)]
 #[error("cannot build the hook HTTP client: {0}")]
@@ -42,7 +39,7 @@ impl mosaicod_core::error::PublicError for Error {
 /// Cloning is cheap, and every clone feeds the same worker.
 #[derive(Clone)]
 pub struct Dispatcher {
-    tx: mpsc::Sender<Event>,
+    tx: mpsc::Sender<types::HookEvent>,
 }
 
 impl Dispatcher {
@@ -65,7 +62,7 @@ impl Dispatcher {
     /// Queues `event` for delivery to every hook.
     ///
     /// Never waits: when the queue is full, the event is dropped and a warning logged.
-    pub fn emit(&self, event: Event) {
+    pub fn emit(&self, event: types::HookEvent) {
         let name = event.name();
 
         match self.tx.try_send(event) {
@@ -116,7 +113,7 @@ impl Default for Policy {
 }
 
 async fn run_worker(
-    mut rx: mpsc::Receiver<Event>,
+    mut rx: mpsc::Receiver<types::HookEvent>,
     db: db::Database,
     client: reqwest::Client,
     policy: Arc<Policy>,
@@ -302,7 +299,7 @@ mod tests {
             .await
     }
 
-    fn session_uploaded() -> Event {
+    fn session_uploaded() -> types::HookEvent {
         types::HookEvent::SessionUploaded(types::SessionMetadata {
             locator: "drive_042:session".parse().unwrap(),
             topics: vec![],

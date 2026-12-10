@@ -56,7 +56,7 @@ async fn collect_ids(receiver: &MockServer) -> (Mock<'_>, Arc<Mutex<Vec<String>>
     (hook, ids)
 }
 
-fn session_uploaded() -> hook::Event {
+fn session_uploaded() -> types::HookEvent {
     types::HookEvent::SessionUploaded(types::SessionMetadata {
         locator: "drive_042:session".parse().unwrap(),
         topics: vec![],
@@ -111,7 +111,6 @@ async fn test_topic_upload_sends_topic_uploaded(
                         "sequence": SEQUENCE,
                         "session": session.to_string(),
                         "ontology_tag": "mock",
-                        "user_metadata": { "driver": "Ada" },
                     },
                 })
                 .to_string(),

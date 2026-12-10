@@ -1,6 +1,6 @@
-//! One-directional JSON projections of [`types::SequenceMetadata`] and
-//! [`types::TopicMetadata`], used only to write the on-disk `metadata.json`
-//! sidecar files.
+//! One-directional JSON projections of the sequence user metadata and of the
+//! topic properties and user metadata, used only to write the on-disk
+//! `metadata.json` sidecar files.
 
 use mosaicod_core::types;
 use serde::{Deserialize, Serialize};
@@ -43,29 +43,25 @@ pub struct JsonTopicOntologyMetadata {
     pub user_metadata: JsonMetadataBlob,
 }
 
-impl From<types::TopicOntologyMetadata<JsonMetadataBlob>> for JsonTopicOntologyMetadata {
-    fn from(value: types::TopicOntologyMetadata<JsonMetadataBlob>) -> Self {
-        Self {
-            user_metadata: value
-                .user_metadata
-                .unwrap_or(JsonMetadataBlob::from(serde_json::Value::Null)),
-            ontology_tag: value.ontology_tag,
-            serialization_format: super::format_to_proto(value.serialization_format),
-        }
-    }
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct JsonTopicMetadata {
     pub properties: JsonTopicProperties,
     pub ontology_metadata: JsonTopicOntologyMetadata,
 }
 
-impl From<types::TopicMetadata<JsonMetadataBlob>> for JsonTopicMetadata {
-    fn from(value: types::TopicMetadata<JsonMetadataBlob>) -> Self {
+impl JsonTopicMetadata {
+    pub fn new(
+        properties: types::TopicProperties,
+        user_metadata: Option<JsonMetadataBlob>,
+    ) -> Self {
         Self {
-            ontology_metadata: value.ontology_metadata.into(),
-            properties: value.properties.into(),
+            ontology_metadata: JsonTopicOntologyMetadata {
+                user_metadata: user_metadata
+                    .unwrap_or(JsonMetadataBlob::from(serde_json::Value::Null)),
+                ontology_tag: properties.ontology_tag.clone(),
+                serialization_format: super::format_to_proto(properties.serialization_format),
+            },
+            properties: properties.into(),
         }
     }
 }
@@ -94,8 +90,8 @@ pub struct JsonTopicProperties {
     pub locator: String,
 }
 
-impl From<types::TopicMetadataProperties> for JsonTopicProperties {
-    fn from(value: types::TopicMetadataProperties) -> Self {
+impl From<types::TopicProperties> for JsonTopicProperties {
+    fn from(value: types::TopicProperties) -> Self {
         Self {
             created_at: value.created_at.as_i64(),
             completed_at: value.completed_at.map(Into::into),
