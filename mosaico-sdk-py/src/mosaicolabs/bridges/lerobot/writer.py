@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from mosaicolabs import CompressedImage, Message
+from mosaicolabs import CompressedImage
 
 from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
@@ -223,6 +223,14 @@ def _tmp_path(data_path: Path) -> Path:
     return data_path.with_name(data_path.name + _TMP_SUFFIX)
 
 
+def _commit_tmp(path: Path, save: bool) -> None:
+    """Renames the temporary file of `path` to `path` (atomic: never seen half-written), or deletes it."""
+    if save:
+        _tmp_path(path).replace(path)
+    else:
+        _tmp_path(path).unlink(missing_ok=True)
+
+
 class VideoEncoder:
     """
     Encodes decoded images (`CompressedImage.to_image()`) into a video stream at a certain FPS rate.
@@ -246,8 +254,7 @@ class VideoEncoder:
 
     def encode(self, image, t_s: float):
         """Encodes `image` at `t_s` seconds from the start of the current episode."""
-        rgb = image.convert("RGB")
-        frame = av.VideoFrame.from_image(rgb)
+        frame = av.VideoFrame.from_image(image.convert("RGB"))
         frame.pts = round((self.offset_s + t_s) * self.fps)
 
         if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
@@ -261,12 +268,9 @@ class VideoEncoder:
         self.offset_s += length / self.fps
         return from_timestamp, self.offset_s
 
-    def flush(self):
-        return self.stream.encode()
-
     def close(self):
         """Muxes the frames still buffered in the codec, then closes the container."""
-        self._mux(self.flush())
+        self._mux(self.stream.encode())
         self.container.close()
 
     def _mux(self, packets):
@@ -379,35 +383,13 @@ class LeRobotWriter:
         self._file_writer = None
         self._file_rows = 0
 
-        data_path = self._data_path()
-        if save:
-            # Atomic: the data file is never seen half-written
-            _tmp_path(data_path).replace(data_path)
-        else:
-            _tmp_path(data_path).unlink(missing_ok=True)
-
-    def _close_videos(self, save: bool) -> None:
-        """
-        Closes the current video file of each camera (see `VideoEncoder.close`): an mp4 file
-        cannot be read until its encoder is flushed and its container closed.
-
-        Args:
-            save (bool): Whether to rename the temporary files to the video files, or to
-                delete them.
-        """
-        for video_key in list(self._video_encoders):
-            self._close_video(video_key, save)
+        _commit_tmp(self._data_path(), save)
 
     def _close_video(self, video_key: str, save: bool) -> None:
-        """Closes the current video file of `video_key` (see `_close_videos`)."""
+        """Closes the current video file of `video_key`: an mp4 file cannot be read until its
+        encoder is flushed and its container closed."""
         self._video_encoders.pop(video_key).close()
-
-        video_path = self._video_path(video_key)
-        if save:
-            # Atomic: the video file is never seen half-written
-            _tmp_path(video_path).replace(video_path)
-        else:
-            _tmp_path(video_path).unlink(missing_ok=True)
+        _commit_tmp(self._video_path(video_key), save)
 
     def _get_or_create_encoders(self, length: int) -> Dict[str, VideoEncoder]:
         """
@@ -600,21 +582,18 @@ class LeRobotWriter:
 
         for video_key, encoder in video_encoders.items():
             images = batches[_dotted_name_to_topic_name(video_key)]
+            data = images.column(_IMAGE_DATA_FIELD).to_pylist()
+            formats = images.column(_IMAGE_FORMAT_FIELD).to_pylist()
 
-            for i in range(images.num_rows):
-                row = images.slice(i, 1)
-                message = Message._from_pa_record_batch(
-                    row, CompressedImage.ontology_tag()
-                )
-                compressed_image = message.get_data(CompressedImage)
-                if (
-                    compressed_image is None or not compressed_image.data
-                ):  # b"": no frame
+            for i, (image, fmt) in enumerate(zip(data, formats)):
+                if not image:  # b"": no frame
                     raise ValueError(
                         f"'{video_key}' has no frame at row {i} of the slice."
                     )
 
-                encoder.encode(compressed_image.to_image(), timestamps_s[i])
+                encoder.encode(
+                    CompressedImage(data=image, format=fmt).to_image(), timestamps_s[i]
+                )
 
     # --- Public API --- #
 
@@ -723,7 +702,8 @@ class LeRobotWriter:
             save_files (bool): Whether to keep the current data file, or to delete it.
         """
         self._close_file(save=save_files)
-        self._close_videos(save=save_files)
+        for video_key in list(self._video_encoders):
+            self._close_video(video_key, save=save_files)
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""
