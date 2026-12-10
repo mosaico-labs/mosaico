@@ -7,6 +7,7 @@ sequences, with the types LeRobot writes them with (see
 `LeRobotSchemaConverter.to_lerobot_pyarrow`).
 """
 
+import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -229,6 +230,7 @@ class VideoEncoder:
     """
 
     def __init__(self, container, fps: int):
+        os.environ.setdefault("SVT_LOG", "1")
         self.container = container
         self.stream = container.add_stream(
             _VIDEO_CODEC, rate=fps, options=_VIDEO_CODEC_OPTIONS
