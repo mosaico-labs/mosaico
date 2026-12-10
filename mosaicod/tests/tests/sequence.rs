@@ -20,10 +20,13 @@ async fn test_sequence_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Resul
         .await
         .unwrap();
 
+    let err = actions::sequence_create(&mut client, "test_sequence", "")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::AlreadyExists);
     assert!(
-        actions::sequence_create(&mut client, "test_sequence", "")
-            .await
-            .is_err()
+        err.message().starts_with("test_sequence already exists"),
+        "{err:?}"
     );
 
     // Check malformed metadata json.
@@ -340,8 +343,14 @@ async fn test_sequence_delete(pool: sqlx::Pool<db::DatabaseType>) {
     // Make sure that delete command did not actually remove any file from Store.
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
-    let res = actions::sequence_delete(&mut client, sequence_name).await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
+    let err = actions::sequence_delete(&mut client, sequence_name)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
+    assert!(
+        err.message().starts_with("test_sequence not found"),
+        "{err:?}"
+    );
 
     server.shutdown().await;
 }

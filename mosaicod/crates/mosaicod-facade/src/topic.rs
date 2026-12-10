@@ -288,6 +288,7 @@ pub async fn try_create(
             "sequence {} or session with UUID {}",
             locator.sequence, session_uuid
         )),
+        db::Error::AlreadyExists => core::Error::already_exists(locator.to_string()),
         _ => e.error(),
     })?;
 
@@ -481,7 +482,12 @@ pub async fn delete(
     let mut tx = context.db.transaction().await?;
 
     // Lock the session record to prevent races with session finalize.
-    let topic_record = db::topic_find_by_locator(&mut tx, locator).await?;
+    let topic_record = db::topic_find_by_locator(&mut tx, locator)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            _ => e.error(),
+        })?;
     db::session_find_by_id(&mut tx, topic_record.session_id, db::RowLocking::Shared)
         .await
         .map_err(|e| match e {
