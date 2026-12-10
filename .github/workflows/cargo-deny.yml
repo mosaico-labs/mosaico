@@ -1,10 +1,13 @@
 name: mosaicod
 
-# Checks mosaicod's whole dependency tree with `cargo deny`: `*` version requirements,
-# licenses and sources (duplicate crates are only reported). Every change to the tree,
-# transitive updates included, goes through a manifest or `Cargo.lock`, so the check runs
-# only when one of them, `deny.toml` or this workflow changes.
-# PRs are the only way a dependency changes, so a failed check on the PR is enough.
+# Checks that mosaicod's Rust dependencies follow the rules in `mosaicod/deny.toml`.
+# - What: every crate in `Cargo.lock`, including dependencies of dependencies.
+# - Fails on: `*` version requirements, licenses not in the allowed list, and crates
+#   from a source other than crates.io. Crates in several versions are only reported.
+# - When: on PRs that change a `Cargo.toml`, `Cargo.lock`, `deny.toml` or this file.
+#   Every dependency change, transitive updates included, shows up in one of these
+#   files, and dependencies change only through PRs, so no other run is needed.
+#   Security advisories are checked separately by cargo-audit.yml.
 on:
   pull_request:
     branches: ["main"]
