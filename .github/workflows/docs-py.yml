@@ -1,0 +1,46 @@
+name: Docs (Python SDK)
+
+# Builds the API reference of the Python SDK. The reference is generated
+# from the docstrings in `mosaico-sdk-py/src`, so this workflow also runs
+# when the SDK code changes. The build uses `--strict`, so any warning fails
+# the build, for example a docstring parameter without a type
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/py/**"
+      - "mosaico-sdk-py/src/**"
+      - ".github/workflows/docs-py.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "docs/py/**"
+      - "mosaico-sdk-py/src/**"
+      - ".github/workflows/docs-py.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Build docs"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: mosaico-sdk-py/pyproject.toml
+          resolution-strategy: lowest
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: docs/py/uv.lock
+
+      - name: Install dependencies
+        working-directory: docs/py
+        run: uv sync --locked
+
+      - name: Build MkDocs
+        working-directory: docs/py
+        run: uv run --locked mkdocs build --strict

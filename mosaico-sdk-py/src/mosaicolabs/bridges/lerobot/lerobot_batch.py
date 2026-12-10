@@ -22,7 +22,7 @@ class LeRobotBatch:
 
     column_names: List[str]
     """The data columns the batch comes from: every selected timeseries column for the timeseries
-    topic, the image column for a camera topic."""
+    topic, the image or video column for a camera topic."""
 
     timestamp_ns: Optional[pa.Array]
     """The `int64` timestamps of the rows, in nanoseconds since the episode start."""

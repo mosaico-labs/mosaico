@@ -1,13 +1,14 @@
 //! Usage reporting: events that tell Mosaico how mosaicod is used, sent as
 //! [OpenTelemetry](https://opentelemetry.io/) log records over
-//! [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/) to Mosaico's endpoint. Users turn
-//! it off with `MOSAICOD_USAGE_REPORTING_ENABLED=false`, or with `enabled = false` under
+//! [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/) to Mosaico's endpoint, or to the
+//! one users set with `MOSAICOD_USAGE_REPORTING_ENDPOINT`. Users turn it off with
+//! `MOSAICOD_USAGE_REPORTING_ENABLED=false`, or with `enabled = false` under
 //! `[usage_reporting]` in the config file: the commands check it before creating a
 //! [`UsageReporter`].
 //!
 //! Every event is one [log record], whose event name says its kind
-//! (`mosaicod.identity`, …). Every record carries the installation ID and the instance ID
-//! as attributes of its [resource].
+//! (`mosaicod.identity`, …). Every record carries the edition, the installation ID and the
+//! instance ID as attributes of its [resource].
 //!
 //! It is kept apart from the rest of mosaicod's logging and from any OpenTelemetry setup
 //! the customer runs:

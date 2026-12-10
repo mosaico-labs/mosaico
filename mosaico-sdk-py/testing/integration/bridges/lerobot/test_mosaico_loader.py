@@ -24,6 +24,7 @@ TOPIC_NAMES = [
     "/observation/images/front",
     "/observation/images/wrist",
 ]
+VIDEO_TOPIC_NAME = "/observation/images/side"
 
 
 def _sequence_name(episode_index: int) -> str:
@@ -71,7 +72,7 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
     mosaico_client, ingested_dataset
 ):
     """The episodes are exported in the order of the sequences, not of their source dataset,
-    and the video feature, whose data is not ingested, is dropped."""
+    and the video feature is dropped (its topic is ingested, but not exported yet)."""
     names = [_sequence_name(2), _sequence_name(0)]
     lengths = [EPISODE_LENGTHS[2], EPISODE_LENGTHS[0]]
 
@@ -90,7 +91,26 @@ def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
         )
         assert loader.info.splits == {"train": "0:2"}
         assert VIDEO_COLUMN_NAME not in [f.key for f in loader.info.features]
-        assert sorted(loader.topics) == sorted(TOPIC_NAMES)
+        assert sorted(loader.topics) == sorted([*TOPIC_NAMES, VIDEO_TOPIC_NAME])
+
+
+@pytest.mark.parametrize(
+    "limits, expected",
+    [({}, (1000, 100)), ({"chunks_size": 7, "data_files_size_in_mb": 3}, (7, 3))],
+    ids=["defaults", "given"],
+)
+def test_loader_sets_the_limits_of_the_data_files(
+    mosaico_client, ingested_dataset, limits, expected
+):
+    """The `info` of the exported dataset holds the limits given to the loader, or LeRobot's
+    defaults, not those of the source dataset."""
+    names = [_sequence_name(0), _sequence_name(1)]
+
+    with MosaicoToLeRobotLoader(mosaico_client, names, **limits) as loader:
+        assert (
+            loader.info.chunks_size,
+            loader.info.data_files_size_in_mb,
+        ) == expected
 
 
 def test_loader_drops_the_sequences_that_cannot_be_exported(

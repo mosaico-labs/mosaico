@@ -42,9 +42,14 @@ from mosaicolabs.comm.mosaico_client import MosaicoClient
 from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 
 from .loader import LeRobotLoader
-from .metadata import LeRobotDatasetMeta, LeRobotEpisode
+from .metadata import LeRobotDatasetMeta, LeRobotEpisode, LeRobotInfo
 from .metadata.stats import compute_episode_stats
-from .mosaico_loader import MosaicoToLeRobotLoader
+from .mosaico_loader import (
+    _DEFAULT_CHUNKS_SIZE,
+    _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    MosaicoToLeRobotLoader,
+    _check_data_files_limit,
+)
 from .ui_lerobot import LeRobotProgressManager
 from .writer import LeRobotWriter
 
@@ -74,6 +79,10 @@ class LeRobotExtractorConfig:
             `tls_cert_path` is provided. Defaults to False.
         overwrite (bool): If True, replace the dataset folder if it already exists. Defaults to
             False.
+        chunks_size (int): The maximum number of data files of each `chunk-XXX` folder.
+            Defaults to LeRobot's default, `1000`.
+        data_files_size_in_mb (int): The size, in MB, beyond which a new data file is started
+            (approximate, see `LeRobotWriter`). Defaults to LeRobot's default, `100`.
     """
 
     saving_path: Path
@@ -105,6 +114,20 @@ class LeRobotExtractorConfig:
 
     overwrite: bool = False
     """If True, replace the dataset folder if it already exists."""
+
+    chunks_size: int = _DEFAULT_CHUNKS_SIZE
+    """The maximum number of data files of each `chunk-XXX` folder."""
+
+    data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB
+    """The size, in MB, beyond which a new data file is started (approximate)."""
+
+    def __post_init__(self):
+        """
+        Raises:
+            ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
+        """
+        _check_data_files_limit("chunks_size", self.chunks_size)
+        _check_data_files_limit("data_files_size_in_mb", self.data_files_size_in_mb)
 
 
 # --- Main Extractor Class ---
@@ -223,9 +246,9 @@ class LeRobotSequencesExtractor:
         """
         Writes the dataset under `saving_path`, in three steps:
 
-        1. the data of the episodes, streamed from their sequences (see `LeRobotWriter`), each
-           to the data file given by its `data/chunk_index` and `data/file_index` (see
-           `LeRobotInfo.get_path_to_data`);
+        1. the data of the episodes, streamed from their sequences (see `LeRobotWriter`), which
+           sets the `data/chunk_index` and `data/file_index` of each one to the data file it
+           was written to;
         2. the stats of each episode, computed from the data files written (see
            `_compute_episodes_stats`);
         3. the `meta/` folder (see `LeRobotDatasetMeta.dump`), with `meta/stats.json`
@@ -245,23 +268,23 @@ class LeRobotSequencesExtractor:
             ValueError: If an episode cannot be written (see `LeRobotWriter.write_episode`).
             KeyError: If a topic of an episode is missing (see `LeRobotWriter.write_episode`).
         """
+        # With the limits of the data files of the config (see `MosaicoToLeRobotLoader`)
         info = loader.info
         tasks = loader.tasks
-        with LeRobotWriter(info.features, tasks) as writer:
+        # The episodes as written: with the data file of each one
+        written_episodes: List[LeRobotEpisode] = []
+        with LeRobotWriter(info, saving_path, tasks) as writer:
             for streamer in loader:
                 episode = streamer.episode_metadata
                 logger.info(
                     f"Writing episode {episode.episode_index} (sequence "
                     f"'{streamer.sequence_name}')..."
                 )
-                data_path = info.get_path_to_data(
-                    saving_path, episode.data_chunk_index, episode.data_file_index
-                )
 
                 ui.start_episode(episode.episode_index, episode.length)
 
                 try:
-                    writer.write_episode(streamer, data_path, ui)
+                    written_episodes.append(writer.write_episode(streamer, ui))
 
                 except Exception:
                     ui.finish_episode(succeeded=False)
@@ -269,8 +292,8 @@ class LeRobotSequencesExtractor:
 
                 ui.finish_episode(succeeded=True)
 
-        # Only now it is possible to compute the per episode stats (now that the parquet file is closed)
-        episodes = self._compute_episodes_stats(loader, saving_path, ui)
+        # Only now it is possible to compute the per episode stats (now that the parquet files are closed)
+        episodes = self._compute_episodes_stats(info, written_episodes, saving_path, ui)
 
         # Every episode has its stats: `dump` reads no data file, it only combines them into
         # `meta/stats.json` and writes the `meta/` folder
@@ -281,7 +304,8 @@ class LeRobotSequencesExtractor:
 
     def _compute_episodes_stats(
         self,
-        loader: MosaicoToLeRobotLoader,
+        info: LeRobotInfo,
+        episodes: List[LeRobotEpisode],
         saving_path: Path,
         ui: LeRobotProgressManager,
     ) -> List[LeRobotEpisode]:
@@ -290,15 +314,16 @@ class LeRobotSequencesExtractor:
         `compute_episode_stats`), advancing the episode stats bar once per episode.
 
         Args:
-            loader (MosaicoToLeRobotLoader): The resolved loader of the sequences: the `info`
-                and the episodes of the dataset.
+            info (LeRobotInfo): The `info` of the dataset.
+            episodes (List[LeRobotEpisode]): The episodes of the dataset, as written (see
+                `LeRobotWriter.write_episode`).
             saving_path (Path): The root folder of the dataset, holding the data files.
             ui (LeRobotProgressManager): The progress UI, whose episode stats bar is created
                 here.
 
         Returns:
             List[LeRobotEpisode]: The episodes of the dataset, in episode order, with their
-                stats. The episodes of the loader are left unchanged.
+                stats. The episodes given are left unchanged.
 
         Raises:
             RuntimeError: If the data file of an episode holds no row of it.
@@ -306,23 +331,21 @@ class LeRobotSequencesExtractor:
             pa.ArrowInvalid: If the data file of an episode is not a readable parquet file
                 (e.g. still being written).
         """
-        info = loader.info
         logger.info("Computing the stats of the episodes...")
         ui.setup_episode_stats()
 
-        episodes: List[LeRobotEpisode] = []
-        for episode in loader.episodes:
+        episodes_with_stats: List[LeRobotEpisode] = []
+        for episode in episodes:
             data_path = info.get_path_to_data(
                 saving_path, episode.data_chunk_index, episode.data_file_index
             )
             stats = compute_episode_stats(
                 data_path, episode.episode_index, info.features
             )
-            # A new episode: the one of the loader is shared with its streamers
-            episodes.append(replace(episode, stats=stats))
+            episodes_with_stats.append(replace(episode, stats=stats))
             ui.advance_episode_stats()
 
-        return episodes
+        return episodes_with_stats
 
     def run(self) -> ExtractionStatus:
         """
@@ -386,7 +409,12 @@ class LeRobotSequencesExtractor:
             enable_tls=self._cfg.enable_tls,
             tls_cert_path=self._cfg.tls_cert_path,
         ) as mclient:
-            with MosaicoToLeRobotLoader(mclient, self._cfg.sequence_names) as loader:
+            with MosaicoToLeRobotLoader(
+                mclient,
+                self._cfg.sequence_names,
+                chunks_size=self._cfg.chunks_size,
+                data_files_size_in_mb=self._cfg.data_files_size_in_mb,
+            ) as loader:
                 saving_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp_path = Path(
                     tempfile.mkdtemp(
@@ -429,6 +457,19 @@ class LeRobotSequencesExtractor:
 
 
 # --- CLI Entry Point ---
+
+
+def _positive_int(value: str) -> int:
+    """
+    Parses a command-line value that must be an integer greater than 0.
+
+    Raises:
+        argparse.ArgumentTypeError: If the value is not an integer greater than 0.
+    """
+    number = int(value)
+    if number <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0, got {number}")
+    return number
 
 
 def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
@@ -499,6 +540,26 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         help="Replace the LeRobot dataset folder if it already exists",
     )
     parser.add_argument(
+        "--chunks-size",
+        type=_positive_int,
+        default=_DEFAULT_CHUNKS_SIZE,
+        metavar="N",
+        help=(
+            "Maximum number of data files of each chunk-XXX folder "
+            f"(Default: {_DEFAULT_CHUNKS_SIZE})"
+        ),
+    )
+    parser.add_argument(
+        "--data-files-size-in-mb",
+        type=_positive_int,
+        default=_DEFAULT_DATA_FILES_SIZE_IN_MB,
+        metavar="MB",
+        help=(
+            "Approximate size, in MB, beyond which a new data file is started "
+            f"(Default: {_DEFAULT_DATA_FILES_SIZE_IN_MB})"
+        ),
+    )
+    parser.add_argument(
         "--log",
         "-l",
         type=str.upper,  # Automatically converts input (e.g., 'debug') to uppercase
@@ -520,6 +581,8 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         tls_cert_path=args.tls_cert,
         enable_tls=args.enable_tls,
         overwrite=args.overwrite,
+        chunks_size=args.chunks_size,
+        data_files_size_in_mb=args.data_files_size_in_mb,
     )
 
     # --- Execution ---

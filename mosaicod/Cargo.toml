@@ -10,6 +10,7 @@ repository = "https://github.com/mosaico-labs/mosaico"
 license = "Apache-2.0"
 edition = "2024"
 rust-version = "1.95"
+publish = false
 
 [workspace.dependencies]
 # Internal crates
@@ -28,6 +29,7 @@ mosaicod-grpc-flight = { path = "crates/mosaicod-grpc-flight" }
 mosaicod-grpc-common = { path = "crates/mosaicod-grpc-common" }
 mosaicod-hook = { path = "crates/mosaicod-hook" }
 mosaicod-instance-registry = { path = "crates/mosaicod-instance-registry" }
+mosaicod-log = { path = "crates/mosaicod-log", default-features = false }
 mosaicod-os = { path = "crates/mosaicod-os" }
 mosaicod-proto = { path = "crates/mosaicod-proto" }
 mosaicod-store = { path = "crates/mosaicod-store" }
@@ -41,9 +43,10 @@ arrow-flight = { version = "60.2.0", default-features = false }
 arrow-schema = { version = "60.2.0", default-features = false }
 parquet = { version = "60.2.0", default-features = false, features = ["arrow", "async", "object_store", "zstd", "simdutf8"] }
 datafusion = { version = "56.0.0", default-features = false, features = ["parquet", "recursive_protection", "nested_expressions"] }
-tonic = { version = "0.14.9", default-features = false, features = ["router", "transport", "codegen", "tls-ring", "gzip"] }
-object_store = { version = "0.14.2", default-features = false, features = ["aws-base", "reqwest", "ring", "fs"] }
-rustls = { version = "0.23.46", default-features = false, features = ["std", "ring"] }
+tonic = { version = "0.14.9", default-features = false, features = ["router", "transport", "codegen", "tls-aws-lc", "gzip"] }
+tonic-health = { version = "0.14.9", default-features = false }
+object_store = { version = "0.14.2", default-features = false, features = ["aws-base", "reqwest", "aws-lc-rs", "fs"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
 
 base64 = { version = "0.23.1", default-features = false }
 bincode = { version = "2.0.1", default-features = false, features = ["alloc", "derive", "serde"] }
@@ -67,7 +70,7 @@ sqlx = { version = "0.9.0", default-features = false, features = [
     "postgres",
     "macros",
     "runtime-tokio",
-    "tls-rustls-ring-native-roots",
+    "tls-rustls-aws-lc-rs-native-roots",
     "uuid",
     "json",
     "migrate",
@@ -85,8 +88,8 @@ semver = { version = "1.0.28", default-features = false }
 tracing = { version = "0.1.44", default-features = false }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "ansi", "tracing-log", "json", "env-filter"] }
 regex = { version = "1.12.4", default-features = false, features = ["perf", "unicode"] }
-# The same reqwest as `object_store`'s HTTP client. `rustls-no-provider` enables TLS there too, without
-# pulling in aws-lc-rs: whoever builds a client installs ring as the rustls provider first.
+# The same reqwest as `object_store`'s HTTP client. `rustls-no-provider` enables TLS there too: whoever
+# builds a client installs aws-lc-rs as the rustls provider first.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 
 # Usage reporting (mosaicod-usage)

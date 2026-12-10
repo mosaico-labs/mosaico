@@ -2,15 +2,12 @@
 `mosaico examples`: runs the official SDK examples against the server of the active profile.
 """
 
-import csv
 import logging
-import sys
 from dataclasses import dataclass
 from importlib import import_module
-from typing import Callable, Optional
+from typing import Callable
 
 import typer
-from rich.table import Table
 
 from mosaicolabs_cli.utils.bridge import (
     EXIT_INTERRUPTED,
@@ -18,8 +15,16 @@ from mosaicolabs_cli.utils.bridge import (
     LogLevelOpt,
     require_profile,
 )
-from mosaicolabs_cli.utils.config import OutputFormat, console, error_console
+from mosaicolabs_cli.utils.config import console, error_console
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.output import (
+    Field,
+    NoHeaderOption,
+    OutputOption,
+    fields_help,
+    render,
+    resolve_output,
+)
 
 
 @dataclass(frozen=True)
@@ -64,39 +69,30 @@ EXAMPLES = {
 app = typer.Typer(no_args_is_help=True)
 
 
-@app.command(name="ls")
+_LS_FIELDS = [
+    Field("name", "str", "Example name, used as `mosaico examples <name>`."),
+    Field("description", "str", "What the example does."),
+]
+
+
+@app.command(
+    name="ls", help="List the available examples.\n\n" + fields_help(_LS_FIELDS)
+)
 def list_examples(
-    output: Optional[OutputFormat] = typer.Option(
-        None,
-        "--output",
-        help="Force the output format. Automatically inferred if omitted.",
-    ),
+    output: OutputOption = None,
+    no_header: NoHeaderOption = False,
 ) -> None:
-    """
-    List the available examples.
-    """
-    if output is None:
-        output = OutputFormat.TABLE if sys.stdout.isatty() else OutputFormat.CSV
-
-    if output == OutputFormat.CSV:
-        # Quoted properly: descriptions may contain commas
-        writer = csv.writer(sys.stdout, lineterminator="\n")
-        for name, example in EXAMPLES.items():
-            writer.writerow([name, example.help])
-        return
-
-    table = Table(
+    records = [
+        {"name": name, "description": example.help}
+        for name, example in EXAMPLES.items()
+    ]
+    render(
+        records,
+        _LS_FIELDS,
+        resolve_output(output),
+        header=not no_header,
         title="Mosaico SDK Examples",
-        title_style="bold magenta",
-        header_style="bold cyan",
-        box=None,
-        padding=(0, 2),
     )
-    table.add_column("Example", style="bold white")
-    table.add_column("Description")
-    for name, example in EXAMPLES.items():
-        table.add_row(name, example.help)
-    console.print(table)
 
 
 def _configure(profile: MosaicoProfile, log_level: LogLevel) -> None:

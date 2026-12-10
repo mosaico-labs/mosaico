@@ -4,7 +4,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::num::NonZero;
 
 use mosaicod_core::error;
-use mosaicod_core::types::{LogFormat, LogLevel};
+use mosaicod_log as log;
+use url::Url;
 
 use crate::param::{Hidden, Param};
 
@@ -39,13 +40,25 @@ pub const DEFAULT_CLEANUP_RETENTION_DURATION: u32 = 86400;
 pub const DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL: u32 = 0;
 pub const DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE: NonZero<usize> =
     NonZero::new(256 * 1024 * 1024).unwrap(); // 256 MiB
-pub const DEFAULT_LOG_LEVEL: LogLevel = LogLevel::Warning;
-pub const DEFAULT_LOG_FORMAT: LogFormat = LogFormat::Pretty;
+pub const DEFAULT_LOG_LEVEL: log::Level = log::Level::Warning;
+pub const DEFAULT_LOG_FORMAT: log::Format = log::Format::Pretty;
 pub const DEFAULT_USAGE_REPORTING_ENABLED: bool = true;
+/// Mosaico's endpoint. Debug builds report to the local collector of `docker/devel`
+/// instead, so that development runs never mix with the data of real installations.
+pub const DEFAULT_USAGE_REPORTING_ENDPOINT: &str = if cfg!(debug_assertions) {
+    "http://localhost:4318/v1/logs"
+} else {
+    "https://telemetry.mosaico.dev/v1/logs"
+};
 
 /// Required and configurables parameters of mosaico.
 #[derive(Debug)]
 pub struct Params {
+    /// The build of mosaicod that is running, sent with usage reports. It isn't
+    /// configurable: a binary built on these crates sets its own with
+    /// [`DefaultConfig::with_edition`](super::DefaultConfig::with_edition).
+    pub edition: &'static str,
+
     /// Maximum incoming message size (in bytes) accepted by the gRPC protocol.
     /// The server's outgoing message size is fixed at [`GRPC_MSG_MAX_SIZE_BYTES`]
     /// regardless of this value, so lowering this param can never make previously-accepted
@@ -136,11 +149,11 @@ pub struct Params {
     pub parquet_in_memory_encoding_buffer_size: Param<usize>,
 
     /// Log verbosity level. Note: if `RUST_LOG` is set, it takes priority over this
-    /// (see [`mosaicod_core::types::init_logger`]).
-    pub log_level: Param<LogLevel>,
+    /// (see `mosaicod_log::init`).
+    pub log_level: Param<log::Level>,
 
     /// Log output format.
-    pub log_format: Param<LogFormat>,
+    pub log_format: Param<log::Format>,
 
     /// Host address the server listens on.
     pub host: Param<IpAddr>,
@@ -198,6 +211,12 @@ pub struct Params {
 
     /// Whether mosaicod sends usage reports.
     pub usage_reporting_enabled: Param<bool>,
+
+    /// The OTLP/HTTP URL usage reports are posted to, `/v1/logs` path included. Must be an
+    /// `http` or `https` URL.
+    ///
+    /// Defaults to [`DEFAULT_USAGE_REPORTING_ENDPOINT`].
+    pub usage_reporting_endpoint: Param<Url>,
 }
 
 impl Params {
@@ -224,6 +243,16 @@ impl Params {
             Err(error::Error::invalid_configuration(
                 self.grpc_target_encode_message_size.env.clone(),
                 err_msg,
+            ))?;
+        }
+
+        if !matches!(
+            self.usage_reporting_endpoint.value.scheme(),
+            "http" | "https"
+        ) {
+            Err(error::Error::invalid_configuration(
+                self.usage_reporting_endpoint.env.clone(),
+                "must be an `http` or `https` URL".to_owned(),
             ))?;
         }
 
@@ -274,6 +303,7 @@ mod tests {
     /// fields can be overridden to exercise a single validation rule at a time.
     fn valid_params() -> Params {
         Params {
+            edition: "test",
             grpc_max_decode_message_size: param(GRPC_MSG_MIN_SIZE_BYTES),
             grpc_target_encode_message_size: param(DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE),
             max_concurrent_chunk_queries: param(DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES),
@@ -310,6 +340,7 @@ mod tests {
             cleanup_time_interval: param(DEFAULT_CLEANUP_TIME_INTERVAL),
             cleanup_retention_duration: param(DEFAULT_CLEANUP_RETENTION_DURATION),
             usage_reporting_enabled: param(DEFAULT_USAGE_REPORTING_ENABLED),
+            usage_reporting_endpoint: param(DEFAULT_USAGE_REPORTING_ENDPOINT.parse().unwrap()),
         }
     }
 
@@ -360,6 +391,15 @@ mod tests {
     fn validate_rejects_grpc_target_encode_message_size_above_max() {
         let mut params = valid_params();
         params.grpc_target_encode_message_size = param(GRPC_MSG_MAX_SIZE_BYTES + 1);
+
+        let err = params.validate().unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::InvalidConfiguration(_)));
+    }
+
+    #[test]
+    fn validate_rejects_usage_reporting_endpoint_without_http_scheme() {
+        let mut params = valid_params();
+        params.usage_reporting_endpoint = param(Url::parse("localhost:4318/v1/logs").unwrap());
 
         let err = params.validate().unwrap_err();
         assert!(matches!(err.kind(), ErrorKind::InvalidConfiguration(_)));

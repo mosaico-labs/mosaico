@@ -289,7 +289,7 @@
       },
       {
         "fact": "--profile or MOSAICO_PROFILE picks one, otherwise the default profile; the first profile added becomes the default",
-        "source": "docs/main/docs/cli/profiles.md:28, 184"
+        "source": "docs/main/docs/cli/profiles.md:28, 191"
       }
     ],
     "acceptable_citations": [
@@ -433,7 +433,7 @@
     "must_contain": [
       {
         "fact": "mosaico inject lerobot DATASET_PATH ingests a LeRobot dataset, one new sequence per episode",
-        "source": "docs/main/docs/cli/commands.md:151, 203-206"
+        "source": "docs/main/docs/cli/commands.md:181, 233-236"
       },
       {
         "fact": "Only the LeRobot v3.0 format is supported; other versions are refused",
@@ -441,11 +441,11 @@
       },
       {
         "fact": "--dry-run reports what would be ingested without connecting to the server",
-        "source": "docs/main/docs/cli/commands.md:151, 215"
+        "source": "docs/main/docs/cli/commands.md:181, 245"
       },
       {
         "fact": "mosaico extract lerobot (LeRobotSequencesExtractor) writes sequences ingested with inject lerobot back as a LeRobot v3.0 dataset, one episode per sequence",
-        "source": "docs/main/docs/cli/commands.md:293-296; docs/py/docs/SDK/bridges/lerobot.md:6, 279"
+        "source": "docs/main/docs/cli/commands.md:323-326; docs/py/docs/SDK/bridges/lerobot.md:6, 279"
       }
     ],
     "acceptable_citations": [

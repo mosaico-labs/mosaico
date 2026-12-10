@@ -10,10 +10,11 @@ needed), laid out as LeRobot writes it:
     │   ├── stats.json
     │   ├── tasks.parquet
     │   └── episodes/chunk-000/file-XXX.parquet
-    └── data/chunk-000/file-XXX.parquet
+    ├── data/chunk-000/file-XXX.parquet
+    └── videos/<video_key>/chunk-000/file-XXX.mp4   (with `with_video` only)
 
-Every value is a function of its frame (see `action_value`, `state_value`, `timestamp_value` and
-`image_value`), so that the tests can check what the bridge reads.
+Every value is a function of its frame (see `action_value`, `state_value`, `timestamp_value`,
+`image_value` and `video_frame_value`), so that the tests can check what the bridge reads.
 """
 
 import io
@@ -22,6 +23,8 @@ import math
 from pathlib import Path
 from typing import Any, Dict, List, Sequence
 
+import av
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -156,6 +159,19 @@ def image_value(index: int, camera_column_name: str) -> bytes:
     return buffer.getvalue()
 
 
+VIDEO_FRAME_STEP = 16
+"""The step of the red channel between two consecutive frames of the video."""
+
+VIDEO_PIXEL_TOLERANCE = VIDEO_FRAME_STEP // 2 - 1
+"""The largest difference, per channel, between a decoded frame and `video_frame_value`: the
+video codec is lossy, but a frame cannot be mistaken for its neighbours."""
+
+
+def video_frame_value(index: int) -> tuple:
+    """The RGB color of the video frame `index` (global): a plain color, one step per frame."""
+    return (index * VIDEO_FRAME_STEP % 256, 64, 192)
+
+
 # ----- Dataset -----
 
 
@@ -235,6 +251,36 @@ def _write_json(content: Dict[str, Any], path: Path) -> None:
     path.write_text(json.dumps(content, indent=4))
 
 
+VIDEO_OPTIONS = {
+    "g": "2",
+    "crf": "20",
+    "preset": "12",
+    "svtav1-params": "fast-decode=0",
+}
+"""The encoder options of a video recorded with LeRobot (`lerobot/configs/video.py`): a keyframe
+every 2 frames, so that the episode 1, starting at frame 5, starts after a keyframe.
+crf is lower than LeRobot's 30 so the small colour change between frames survives SVT-AV1 4.3."""
+
+
+def _write_video(indexes: Sequence[int], path: Path) -> None:
+    """Writes the frames `indexes` (see `video_frame_value`) to an AV1 `.mp4`, as LeRobot does."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream("libsvtav1", rate=FPS, options=VIDEO_OPTIONS)
+        stream.width, stream.height, stream.pix_fmt = (
+            IMAGE_WIDTH,
+            IMAGE_HEIGHT,
+            "yuv420p",
+        )
+        for index in indexes:
+            pixels = np.full(
+                (IMAGE_HEIGHT, IMAGE_WIDTH, 3), video_frame_value(index), np.uint8
+            )
+            frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode())
+
+
 def make_lerobot_dataset(
     parent_dir: Path,
     name: str = DATASET_NAME,
@@ -256,7 +302,8 @@ def make_lerobot_dataset(
         row_group_size (int): The number of rows of the row groups of the data files.
         with_stats_json (bool): Whether to write `meta/stats.json`, optional in LeRobot.
         with_video (bool): Whether to declare the video feature `VIDEO_COLUMN_NAME`, with its
-            columns in `meta/episodes`. No video file is written: the bridge does not read them.
+            columns in `meta/episodes` and its `.mp4` files: one per data file, holding the
+            frames of its episodes one after the other.
 
     Returns:
         Path: The root folder of the dataset.
@@ -348,6 +395,15 @@ def make_lerobot_dataset(
             root / DATA_PATH.format(chunk_index=0, file_index=file_index),
             row_group_size=row_group_size,
         )
+    if with_video:
+        for file_index, rows in data_rows.items():
+            _write_video(
+                [row["index"] for row in rows],
+                root
+                / VIDEO_PATH.format(
+                    video_key=VIDEO_COLUMN_NAME, chunk_index=0, file_index=file_index
+                ),
+            )
     for file_index, rows in episode_rows.items():
         _write_parquet(
             pa.Table.from_pylist(rows),
@@ -407,3 +463,24 @@ def lengthen_first_episode(root: Path) -> None:
         ),
         path,
     )
+
+
+def shift_video(root: Path, episode_index: int, from_shift: int, to_shift: int) -> None:
+    """Shifts the `from_timestamp` and `to_timestamp` of the video of an episode in
+    `meta/episodes` by a number of frames, so that its frames differ from its rows."""
+    path = root / EPISODES_PATH.format(
+        chunk_index=0, file_index=episode_index // EPISODES_PER_FILE
+    )
+    table = pq.read_table(path)
+    row = table.column("episode_index").to_pylist().index(episode_index)
+    for field, shift in (("from_timestamp", from_shift), ("to_timestamp", to_shift)):
+        name = f"videos/{VIDEO_COLUMN_NAME}/{field}"
+        index = table.schema.get_field_index(name)
+        values = table.column(name).to_pylist()
+        values[row] += shift / FPS
+        table = table.set_column(
+            index,
+            table.schema.field(index),
+            pa.array(values, table.schema.field(index).type),
+        )
+    pq.write_table(table, path)

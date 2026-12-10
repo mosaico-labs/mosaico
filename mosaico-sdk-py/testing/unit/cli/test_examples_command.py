@@ -1,4 +1,5 @@
 import csv
+import json
 import re
 import types
 
@@ -127,6 +128,13 @@ class TestList:
         # Descriptions may contain commas, so every row must still parse as two fields
         assert all(len(row) == 2 for row in rows)
         assert dict(rows)["mujoco_vis"] == examples_cmd.EXAMPLES["mujoco_vis"].help
+
+    def test_json_lists_every_example(self, no_profile_env):
+        result = runner.invoke(app, ["examples", "ls", "-o", "json"])
+        assert result.exit_code == 0
+        records = json.loads(result.stdout)
+        assert [r["name"] for r in records] == list(examples_cmd.EXAMPLES)
+        assert set(records[0]) == {"name", "description"}
 
     def test_table_output(self, no_profile_env):
         result = runner.invoke(app, ["examples", "ls", "--output", "table"])

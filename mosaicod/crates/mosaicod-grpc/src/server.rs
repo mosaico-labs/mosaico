@@ -7,10 +7,15 @@ use mosaicod_ext as ext;
 use mosaicod_grpc_common as grpc_common;
 use mosaicod_grpc_flight as grpc_flight;
 use mosaicod_hook as hook;
-use mosaicod_instance_registry::instance_heartbeat_loop;
+use mosaicod_instance_registry::InstanceHeartbeat;
 use mosaicod_store as store;
+#[cfg(feature = "usage-reporting")]
+use mosaicod_usage as usage;
+use tokio::sync::watch;
 use tonic::transport::Server as TonicServer;
 use tracing::{debug, error, info, warn};
+
+use crate::health;
 
 /// Mosaico server.
 /// Handles incoming requests and manages the database and store.
@@ -48,6 +53,10 @@ pub struct Options {
 
     /// Enable gzip encoding in gRPC.
     gzip: bool,
+
+    /// Where the server sends usage events, when usage reporting is on.
+    #[cfg(feature = "usage-reporting")]
+    usage: Option<usage::UsageReporter>,
 }
 
 impl Options {
@@ -58,6 +67,8 @@ impl Options {
             tls: None,
             enable_api_key_management: false,
             gzip: false,
+            #[cfg(feature = "usage-reporting")]
+            usage: None,
         }
     }
 
@@ -74,6 +85,12 @@ impl Options {
     /// Enable API key management.
     pub fn enable_api_key_management(&mut self) {
         self.enable_api_key_management = true;
+    }
+
+    /// Sends usage events through `reporter`.
+    #[cfg(feature = "usage-reporting")]
+    pub fn usage_reporting(&mut self, reporter: usage::UsageReporter) {
+        self.usage = Some(reporter);
     }
 }
 
@@ -95,7 +112,8 @@ impl Server {
     /// `instance_id` is this process's entry in the instance registry (see `mosaicod ps`).
     /// The caller registers it before calling this and deregisters it once this returns. In
     /// between, a background task sends its heartbeats until the server shuts down, so that
-    /// the entry isn't purged as expired.
+    /// the entry isn't purged as expired. The heartbeat also drives the readiness health status
+    /// (see [`health::READINESS_SERVICE`]).
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,
@@ -114,17 +132,22 @@ impl Server {
             let server_db = self.db.clone();
             let hooks = hook::Dispatcher::spawn(server_db.clone(), shutdown.token())?;
 
-            let handle_heartbeat = rt.spawn(instance_heartbeat_loop(
-                server_db.clone(),
-                instance_id,
-                shutdown.token(),
-            ));
+            let heartbeat = InstanceHeartbeat::new(server_db.clone(), instance_id);
+            let db_reachable = heartbeat.db_reachable();
+            let handle_heartbeat = rt.spawn(heartbeat.run(shutdown.token()));
 
             // Create a thread in tokio runtime to handle flight requests
             let handle_flight = rt.spawn(async move {
                 debug!("grpc server starting");
-                if let Err(err) =
-                    serve(server_store, server_db, hooks, opts, Some(shutdown.clone())).await
+                if let Err(err) = serve(
+                    server_store,
+                    server_db,
+                    hooks,
+                    opts,
+                    db_reachable,
+                    Some(shutdown.clone()),
+                )
+                .await
                 {
                     error!("{}", err);
                 }
@@ -150,11 +173,14 @@ impl Server {
 
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
+///
+/// `db_reachable` drives the readiness health status, see [`health::READINESS_SERVICE`].
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
     hooks: hook::Dispatcher,
     opts: Options,
+    db_reachable: watch::Receiver<bool>,
     shutdown: Option<grpc_common::ShutdownNotifier>,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::new(opts.host, opts.port);
@@ -216,13 +242,19 @@ pub async fn serve(
         info!("gzip compression for gRPC requests is enabled");
     }
 
-    let server = builder.layer(layer).add_service(flight_svc);
+    let (health, health_svc) = health::Health::start(db_reachable).await;
+
+    let server = builder
+        .layer(layer)
+        .add_service(flight_svc)
+        .add_service(health_svc);
 
     if let Some(shutdown_notifier) = shutdown {
         server
-            .serve_with_shutdown(addr, async {
+            .serve_with_shutdown(addr, async move {
                 shutdown_notifier.wait_for_shutdown().await;
                 debug!("received shutdown notification");
+                health.shutdown().await;
             })
             .await?;
     } else {

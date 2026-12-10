@@ -9,10 +9,15 @@ use mosaicod_core::types;
 fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let installation_id = types::Uuid::new();
 
-    let body = common::report_identity(Some(installation_id.clone()), 7, |when| {
-        when.header("content-type", "application/x-protobuf")
-            .header("user-agent", default::user_agent())
-    });
+    let body = common::report(
+        Some(installation_id.clone()),
+        7,
+        |when| {
+            when.header("content-type", "application/x-protobuf")
+                .header("user-agent", default::user_agent())
+        },
+        |reporter| reporter.emit_identity_event(),
+    );
 
     let [resource_logs] = body.resource_logs.as_slice() else {
         panic!("expected one resource");
@@ -20,6 +25,7 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let resource = common::strings(&resource_logs.resource.as_ref().unwrap().attributes);
     assert_eq!(resource["service.name"], "mosaicod");
     assert_eq!(resource["service.version"], default::version());
+    assert_eq!(resource["mosaicod.edition"], common::EDITION);
     assert_eq!(resource["service.namespace"], installation_id.to_string());
     assert_eq!(
         resource["mosaicod.installation_id"],
@@ -30,15 +36,21 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let [scope_logs] = resource_logs.scope_logs.as_slice() else {
         panic!("expected one scope");
     };
-    let [record] = scope_logs.log_records.as_slice() else {
-        panic!("expected one record");
+    let [identity, shutdown] = scope_logs.log_records.as_slice() else {
+        panic!("expected two records");
     };
-    assert_eq!(record.event_name, "mosaicod.identity");
+    assert_eq!(identity.event_name, "mosaicod.identity");
+    assert_eq!(shutdown.event_name, "mosaicod.shutdown");
 }
 
 #[test]
 fn unknown_installation_id_is_sent_as_the_nil_uuid() {
-    let body = common::report_identity(None, 7, |when| when);
+    let body = common::report(
+        None,
+        7,
+        |when| when,
+        |reporter| reporter.emit_identity_event(),
+    );
 
     let [resource_logs] = body.resource_logs.as_slice() else {
         panic!("expected one resource");
@@ -47,4 +59,27 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
     let nil = "00000000-0000-0000-0000-000000000000";
     assert_eq!(resource["service.namespace"], nil);
     assert_eq!(resource["mosaicod.installation_id"], nil);
+}
+
+#[test]
+fn only_dropping_the_last_clone_sends_the_shutdown_event() {
+    let body = common::report(
+        None,
+        7,
+        |when| when,
+        |reporter| {
+            let clone = reporter.clone();
+            drop(reporter);
+            clone.emit_identity_event();
+        },
+    );
+
+    let event_names: Vec<_> = body
+        .resource_logs
+        .iter()
+        .flat_map(|resource_logs| &resource_logs.scope_logs)
+        .flat_map(|scope_logs| &scope_logs.log_records)
+        .map(|record| record.event_name.as_str())
+        .collect();
+    assert_eq!(event_names, ["mosaicod.identity", "mosaicod.shutdown"]);
 }

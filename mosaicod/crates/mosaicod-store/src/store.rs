@@ -328,9 +328,10 @@ impl Store {
             .map_err(|_| Error::InvalidBucket("non URL safe string".to_owned()))?;
 
         // The `object_store` HTTP client is built without a bundled crypto
-        // provider, so we install ring as the process default. An error only
-        // means that a provider is already installed.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        // provider, so we install aws-lc-rs, which supports post-quantum key
+        // exchange, as the process default. An error only means that a
+        // provider is already installed.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
         // Setup connection with object storage service
         let mut s3_builder = AmazonS3Builder::new()

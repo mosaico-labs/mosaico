@@ -20,6 +20,7 @@ TOPIC_NAMES = [
     "/observation/images/front",
     "/observation/images/wrist",
 ]
+VIDEO_TOPIC_NAME = "/observation/images/side"
 
 
 def _sequence_names() -> List[str]:
@@ -66,6 +67,33 @@ def test_lerobot_injection_succeeds(mosaico_client, default_lerobot_injector_con
         sequence_handler = mosaico_client.sequence_handler(sequence_name)
         assert sequence_handler is not None
         assert sorted(sequence_handler.topics) == sorted(TOPIC_NAMES)
+
+    _delete_sequences(mosaico_client)
+
+
+def test_lerobot_injection_ingests_the_video_columns(
+    mosaico_client, default_lerobot_injector_config, lerobot_dataset_factory
+):
+    """Tests that a video feature is ingested like an image one: one `png` image per frame"""
+    root = lerobot_dataset_factory(with_video=True)
+
+    status = LeRobotInjector(
+        replace(default_lerobot_injector_config, file_path=root)
+    ).run()
+
+    assert status is InjectionStatus.COMPLETED
+    for sequence_name, length in zip(_sequence_names(), EPISODE_LENGTHS):
+        sequence_handler = mosaico_client.sequence_handler(sequence_name)
+        assert sequence_handler is not None
+        assert sorted(sequence_handler.topics) == sorted(
+            [*TOPIC_NAMES, VIDEO_TOPIC_NAME]
+        )
+        streamer = sequence_handler.get_topic_handler(
+            VIDEO_TOPIC_NAME
+        ).get_data_streamer()
+        messages = list(streamer)
+        assert len(messages) == length
+        assert {message.data.format for message in messages} == {"png"}
 
     _delete_sequences(mosaico_client)
 

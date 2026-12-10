@@ -112,6 +112,7 @@ def test_filter_rejections_and_metadata(ulog_file):
         # Everything the bridge writes is under its reserved key
         assert metadata == {
             "_ulog_": {
+                "start_timestamp_ns": 0,  # the header written by `ULog(None)`
                 "info": {
                     "sys_name": "PX4",
                     "ver_hw": "TEST",

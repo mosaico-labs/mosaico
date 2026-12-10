@@ -44,8 +44,8 @@ mosaico profile ls
 ```
 
 ```
-  PROFILE   HOST        PORT   DEFAULT
-  dev       localhost   6726   ✓
+  name    host        port    default
+  dev     localhost   6726    ✓
 ```
 
 ## Working with multiple profiles
@@ -66,9 +66,9 @@ mosaico profile ls
 ```
 
 ```
-  PROFILE   HOST                          PORT   DEFAULT
-  dev       localhost                     6726   ✓
-  prod      api.mosaico.example.com       6726
+  name    host                       port    default
+  dev     localhost                  6726    ✓
+  prod    api.mosaico.example.com    6726
 ```
 
 `dev` is still the default, so plain commands keep talking to it. There are two ways to reach `prod` instead:
@@ -137,10 +137,17 @@ If the profile you remove was the default, another remaining profile is automati
 ### `mosaico profile ls`
 
 ```bash
-mosaico profile ls [--output table|csv]
+mosaico profile ls [-o FORMAT] [--no-header]
 ```
 
-Lists every configured profile: name, host, port, and whether it's the default. The API key is never printed. CSV rows follow `name,host,port,is_default`.
+Lists every configured profile. The API key is never printed. See [Output](commands.md#output) for the options.
+
+| Field | Type | Description |
+| :--- | --- | :--- |
+| `name` | str | Profile name. |
+| `host` | str | Host of the daemon. |
+| `port` | int | Port of the daemon. |
+| `default` | bool | Whether this is the default profile. |
 
 ## Where profiles live
 

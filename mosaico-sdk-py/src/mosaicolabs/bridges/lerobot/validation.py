@@ -10,11 +10,8 @@ from typing import List
 
 import numpy as np
 
-from .metadata.feature import _TIMESTAMP_COLUMN_NAME
+from .metadata.feature import _DEFAULT_TOLERANCE_S, _TIMESTAMP_COLUMN_NAME
 from .reader import LeRobotReader
-
-_DEFAULT_TOLERANCE_S = 1e-4
-"""The LeRobot default (`LeRobotDataset(tolerance_s=1e-4)`)."""
 
 
 def _validate_timestamps(
@@ -53,7 +50,8 @@ def validate_episode(reader: LeRobotReader, episode_index: int) -> List[str]:
     """
     Runs every check on an episode, before it is injected, one batch at a time.
 
-    An episode that cannot be read (e.g. its data file is missing) is a problem.
+    An episode that cannot be read (e.g. its data or video file is missing) is a problem, and so
+    is a video column whose number of frames in the episode differs from its number of rows.
 
     Args:
         reader (LeRobotReader): The reader of the dataset holding the episode.
@@ -78,6 +76,16 @@ def validate_episode(reader: LeRobotReader, episode_index: int) -> List[str]:
             )
             issues += [issue for issue in batch_issues if issue not in issues]
             previous_s = timestamps_s[-1]
+
+        for video_column_name in reader._video_column_names:
+            frames = reader._video_decoder(
+                episode_index, video_column_name
+            ).count_frames()
+            rows = reader._meta.episodes_map[episode_index].length  # checked above
+            if frames != rows:
+                issues.append(
+                    f"'{video_column_name}' has {frames} video frames for {rows} rows"
+                )
     except (FileNotFoundError, ValueError) as e:
         return [f"unreadable: {e}"]
 

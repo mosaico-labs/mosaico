@@ -244,3 +244,34 @@ class LeRobotInfo:
         return root / self.data_path.format(
             chunk_index=chunk_index, file_index=file_index
         )
+
+    def get_path_to_video(
+        self, root: Path, video_key: str, chunk_index: int, file_index: int
+    ) -> Path:
+        """
+        Returns the path of a video file, as LeRobot finds it: the `video_path` template
+        (e.g. `videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4`) filled
+        with `video_key`, `chunk_index` and `file_index`, under `root`.
+
+        Args:
+            root (Path): The root folder of the dataset.
+            video_key (str): The video feature (e.g. `observation.images.front`).
+            chunk_index (int): The chunk of the file (the `videos/<feature>/chunk_index` of its
+                episodes).
+            file_index (int): The file in its chunk (the `videos/<feature>/file_index` of its
+                episodes).
+
+        Returns:
+            Path: The path of the video file, under `root`.
+
+        Raises:
+            ValueError: If the dataset has no `video_path` template: it stores no video.
+        """
+        if self.video_path is None:
+            raise ValueError(
+                "'meta/info.json' has no 'video_path' template: the dataset stores no video."
+            )
+
+        return root / self.video_path.format(
+            video_key=video_key, chunk_index=chunk_index, file_index=file_index
+        )

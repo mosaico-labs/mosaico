@@ -81,9 +81,10 @@ impl Dispatcher {
 }
 
 fn build_client() -> Result<reqwest::Client, Error> {
-    // reqwest is built without a bundled crypto provider, so we install ring as the process
-    // default. An error only means that a provider is already installed.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // reqwest is built without a bundled crypto provider, so we install aws-lc-rs, which supports
+    // post-quantum key exchange, as the process default. An error only means that a provider is
+    // already installed.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     Ok(reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
