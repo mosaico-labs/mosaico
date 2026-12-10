@@ -3,7 +3,7 @@ import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import islice
-from typing import Any, Callable, Dict, Iterator, List, Sequence, Tuple, Type
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Sequence, Tuple, Type
 
 import numpy as np
 import pyarrow as pa
@@ -125,7 +125,16 @@ def _messages(kind: str, rows: int) -> Iterator[Message]:
         yield Message(timestamp_ns=START_NS + index * STEP_NS, data=data)
 
 
-def write_sequence(client: MosaicoClient, sequence_name: str, case: Case) -> None:
+def build_messages(case: Case) -> List[Message]:
+    return list(_messages(case.kind, case.rows))
+
+
+def write_sequence(
+    client: MosaicoClient,
+    sequence_name: str,
+    case: Case,
+    messages: Iterable[Message],
+) -> None:
     with client.sequence_create(
         sequence_name,
         metadata=_metadata(case),
@@ -135,7 +144,7 @@ def write_sequence(client: MosaicoClient, sequence_name: str, case: Case) -> Non
             _topic_writer(sequence_writer, topic_name, case.kind)
             for topic_name in case.topic_names
         ]
-        for index, message in enumerate(_messages(case.kind, case.rows)):
+        for index, message in enumerate(messages):
             topic_writers[index % case.topics].push(message=message)
 
 
@@ -191,7 +200,7 @@ def ensure_sequence(client: MosaicoClient, case: Case) -> None:
             stacklevel=2,
         )
         client.sequence_delete(case.sequence_name)
-    write_sequence(client, case.sequence_name, case)
+    write_sequence(client, case.sequence_name, case, _messages(case.kind, case.rows))
 
 
 @lru_cache(maxsize=None)
@@ -277,16 +286,29 @@ def _ticks_payloads(rows: int) -> Iterator[BenchEncoderTicks]:
         )
 
 
-def _png_payloads(rows: int) -> Iterator[Image]:
+def encode_png(count: int) -> List[Image]:
     frames = _raw_frames()
-    for index in range(rows):
-        yield Image.from_linear_pixels(
+    return [
+        Image.from_linear_pixels(
             data=frames[index % IMAGE_POOL],
             stride=3 * IMAGE_WIDTH,
             height=IMAGE_HEIGHT,
             width=IMAGE_WIDTH,
             encoding="rgb8",
         )
+        for index in range(count)
+    ]
+
+
+@lru_cache(maxsize=None)
+def _png_images() -> Tuple[Image, ...]:
+    return tuple(encode_png(IMAGE_POOL))
+
+
+def _png_payloads(rows: int) -> Iterator[Image]:
+    images = _png_images()
+    for index in range(rows):
+        yield images[index % IMAGE_POOL]
 
 
 def _jpeg_payloads(rows: int) -> Iterator[CompressedImage]:
