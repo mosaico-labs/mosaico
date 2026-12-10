@@ -6,9 +6,8 @@ per episode, see `LeRobotInjector`) back to a LeRobot v3.0 dataset folder.
 
 The episodes are read from the `_lerobot_` metadata of the sequences and merged by a
 `MosaicoToLeRobotLoader`. Their data is then streamed from the sequences and written to the data
-files by a `LeRobotWriter`, and the `meta/` folder by `LeRobotDatasetMeta.dump`, with the stats
-of the episodes and `meta/stats.json` computed from the data files written. The videos are not
-written yet.
+and video files by a `LeRobotWriter`, and the `meta/` folder by `LeRobotDatasetMeta.dump`, with
+the stats of the episodes and `meta/stats.json` computed from the data files written.
 
 Typical usage as a script:
     $ python -m mosaicolabs.bridges.lerobot.sequences_extractor \\

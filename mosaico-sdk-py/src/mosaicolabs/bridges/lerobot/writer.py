@@ -1,6 +1,7 @@
 """
 Writer of the LeRobot dataset extraction: writes the episodes streamed from Mosaico (see
-`LeRobotEpisodeStreamer`) to the data parquet file of the exported dataset.
+`LeRobotEpisodeStreamer`) to the data parquet files and the video files of the exported
+dataset.
 
 It is the opposite of `LeRobotReader`: the data columns are rebuilt from the topics of the
 sequences, with the types LeRobot writes them with (see
@@ -281,7 +282,8 @@ class VideoEncoder:
 
 class LeRobotWriter:
     """
-    Writes the data of the episodes of an exported LeRobot dataset to its data parquet files.
+    Writes the data of the episodes of an exported LeRobot dataset to its data parquet files,
+    and the frames of its video features to its video files.
 
     The schema of the files is built from the features of the dataset (see `schema`), before
     any episode is written. The episodes are written one after the other to the current data
@@ -289,11 +291,14 @@ class LeRobotWriter:
     exceed `data_files_size_in_mb`, as LeRobot does (see `_get_or_create_writer`). An episode is
     never split across two data files.
 
-    A data file is written to a temporary file next to it (see `_tmp_path`), renamed to the
-    data file once it is complete: when the next episode goes to another data file, or when
-    the writer is closed with no error. When the `with` block exits on an error, the temporary
-    file is deleted, but the complete data files are kept: the caller cleans up after a
-    failure, for example by writing to a temporary root.
+    The video files follow the same rule with `video_files_size_in_mb`, each camera on its own
+    (see `_get_or_create_encoders`).
+
+    A data or video file is written to a temporary file next to it (see `_tmp_path`), renamed
+    once it is complete: when the next episode goes to another file, or when the writer is
+    closed with no error. When the `with` block exits on an error, the temporary files are
+    deleted, but the complete files are kept: the caller cleans up after a failure, for example
+    by writing to a temporary root.
 
     ```python
     with LeRobotWriter(info, root, tasks) as writer:
@@ -305,24 +310,25 @@ class LeRobotWriter:
         """
         Args:
             info (LeRobotInfo): The `info` of the exported dataset: its features, in the order
-                of `meta/info.json` (the video features are skipped: they are not stored in the
-                data files), the `data_path` template of its data files, and its
-                `chunks_size` and `data_files_size_in_mb` (LeRobot's defaults if missing).
+                of `meta/info.json` (the video features are not stored in the data files, but
+                in the video files), the `data_path` and `video_path` templates of its files,
+                and its `chunks_size`, `data_files_size_in_mb` and `video_files_size_in_mb`
+                (LeRobot's defaults if missing).
             root (Path): The root folder of the exported dataset.
             tasks (List[str]): The tasks of the exported dataset, in task index order: the
                 `task_index` of a frame is the position of its task in this list.
 
         Raises:
             ValueError: If a feature has an unsupported `dtype` or `shape` (see
-                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size` or
-                `data_files_size_in_mb` is not greater than 0.
+                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size`,
+                `data_files_size_in_mb` or `video_files_size_in_mb` is not greater than 0.
         """
         _check_files_limit("chunks_size", info.chunks_size)
         _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
         _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
 
         self._info = info
-        """The `info` of the exported dataset, giving the paths of its data files."""
+        """The `info` of the exported dataset, giving the paths of its data and video files."""
         self._root = root
         """The root folder of the exported dataset."""
         self._features = [f for f in info.features if not f.is_video()]
@@ -609,7 +615,8 @@ class LeRobotWriter:
     ) -> LeRobotEpisode:
         """
         Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
-        `_get_or_create_writer`).
+        `_get_or_create_writer`), and its frames to the video file of each camera (see
+        `_get_or_create_encoders`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
@@ -626,11 +633,13 @@ class LeRobotWriter:
 
         Returns:
             LeRobotEpisode: The episode, with the `data/chunk_index` and `data/file_index` of
-                the data file it was written to. The episode of the streamer is left unchanged.
+                the data file it was written to, and the `videos_metadata` of the video file
+                of each camera. The episode of the streamer is left unchanged.
 
         Raises:
-            ValueError: If the episode does not end at its `dataset_to_index`, or a slice
-                cannot be converted (see `_to_lerobot_rb`).
+            ValueError: If the episode does not end at its `dataset_to_index`, a slice
+                cannot be converted (see `_to_lerobot_rb`), or a camera has no frame at a
+                row (see `_to_lerobot_mp4`).
             KeyError: If a topic of the episode is missing (see `_to_lerobot_rb`). The
                 `MosaicoToLeRobotLoader` drops such sequences beforehand (see `_check_topics`).
         """
@@ -695,11 +704,11 @@ class LeRobotWriter:
 
     def close(self, save_files: bool = True) -> None:
         """
-        Closes the current data parquet file (see `_close_file`). Calling `close` again does
-        nothing.
+        Closes the current data parquet file (see `_close_file`) and the current video file of
+        each camera (see `_close_video`). Calling `close` again does nothing.
 
         Args:
-            save_files (bool): Whether to keep the current data file, or to delete it.
+            save_files (bool): Whether to keep the current files, or to delete them.
         """
         self._close_file(save=save_files)
         for video_key in list(self._video_encoders):
