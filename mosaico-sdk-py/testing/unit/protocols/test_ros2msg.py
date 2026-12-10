@@ -141,6 +141,20 @@ custom_type_lists_msgdef = """
 
 custom_type_lists_msgdef = textwrap.dedent(custom_type_lists_msgdef)
 
+bounded_lists_msgdef = """
+    float64[<=3] dimensions
+    string<=16[<=2] labels
+    Point[<=3] waypoints
+
+    ================================================================================
+    MSG: test_msgs/Point
+    float64 x
+    float64 y
+    float64 z
+    """
+
+bounded_lists_msgdef = textwrap.dedent(bounded_lists_msgdef)
+
 constants_msgdef = """
     uint8 STATUS_OK=0
     uint8 STATUS_ERROR=1
@@ -236,6 +250,14 @@ custom_type_lists_pyarrow_struct = pa.struct(
     ]
 )
 
+bounded_lists_pyarrow_struct = pa.struct(
+    [
+        pa.field("dimensions", pa.list_(pa.float64())),
+        pa.field("labels", pa.list_(pa.string())),
+        pa.field("waypoints", pa.list_(vector3_pyarrow_struct)),
+    ]
+)
+
 # -----------------------------------------------------------------------------
 # Scalar and nested message types
 # -----------------------------------------------------------------------------
@@ -294,6 +316,33 @@ def test_nested_custom_type_with_fixed_size_list():
         geometry_msg_pose_with_covariance_msgdef,
         "geometry_msgs/msg/PoseWithCovariance",
     )
+
+
+def test_bounded_sequences_are_variable_length_lists():
+    assert bounded_lists_pyarrow_struct == RosMsgSchemaConverter.convert_rosmsg(
+        bounded_lists_msgdef, "test_msgs/msg/BoundedLists"
+    )
+
+
+@pytest.mark.parametrize("length", [0, 1, 3])
+def test_bounded_sequences_accept_values_up_to_the_bound(length):
+    # Regression test for #1435
+    struct = RosMsgSchemaConverter.convert_rosmsg(
+        "float64[<=3] dimensions", "test_msgs/msg/Bounded"
+    )
+    values = [{"dimensions": [1.0] * length}]
+
+    assert pa.array(values, type=struct).to_pylist() == values
+
+
+@pytest.mark.parametrize("length", [0, 2, 4])
+def test_fixed_size_arrays_reject_other_lengths(length):
+    struct = RosMsgSchemaConverter.convert_rosmsg(
+        "float64[3] dimensions", "test_msgs/msg/Fixed"
+    )
+
+    with pytest.raises(pa.ArrowInvalid):
+        pa.array([{"dimensions": [1.0] * length}], type=struct)
 
 
 # -----------------------------------------------------------------------------

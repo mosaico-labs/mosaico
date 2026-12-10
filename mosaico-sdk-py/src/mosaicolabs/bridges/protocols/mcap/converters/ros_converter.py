@@ -127,7 +127,9 @@ class RosMsgSchemaConverter(McapSchemaConverter):
                         f"Cannot recognise node type {item_node_type} for field {field_name}"
                     )
 
-                pyarrow_list = pa.list_(list_field, list_size if list_size > 0 else -1)
+                pyarrow_list = pa.list_(
+                    list_field, list_size if node_type is Nodetype.ARRAY else -1
+                )
                 pyarrow_fields.append(pa.field(field_name, pyarrow_list))
             else:
                 raise TypeError(
