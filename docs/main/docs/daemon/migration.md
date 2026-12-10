@@ -188,3 +188,7 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 ### Database schema changes
 
 This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
+
+### Hook events
+
+The [`topic_uploaded`](hooks.md#topic_uploaded) event no longer carries `user_metadata`. A receiver that needs it calls the [`topic_metadata`](actions.md#topic-management) action with its own credentials, so the topic's user metadata is only returned to callers allowed to read it.

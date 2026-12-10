@@ -42,6 +42,36 @@ pub async fn delete(ctx: &facade::Context, name: String) -> grpc_common::Result<
     Ok(ActionResponse::sequence_delete())
 }
 
+/// Returns the info of a batch of sequences.
+pub async fn info(
+    ctx: &facade::Context,
+    locators: Vec<String>,
+) -> grpc_common::Result<ActionResponse> {
+    trace!("requested info of {} sequences", locators.len());
+
+    let items = super::batch::lookup(locators, async |locators: Vec<types::SequenceLocator>| {
+        facade::sequence::info_batch(ctx, &locators).await
+    })
+    .await?;
+
+    Ok(ActionResponse::sequence_info(items))
+}
+
+/// Returns the user metadata of a batch of sequences.
+pub async fn metadata(
+    ctx: &facade::Context,
+    locators: Vec<String>,
+) -> grpc_common::Result<ActionResponse> {
+    trace!("requested metadata of {} sequences", locators.len());
+
+    let items = super::batch::lookup(locators, async |locators: Vec<types::SequenceLocator>| {
+        facade::sequence::user_metadata_batch(ctx, &locators).await
+    })
+    .await?;
+
+    Ok(ActionResponse::sequence_metadata(items)?)
+}
+
 /// Creates a notification for a sequence.
 pub async fn notification_create(
     ctx: &facade::Context,

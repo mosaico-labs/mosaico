@@ -3,7 +3,7 @@
 use mosaicod_core::types;
 use serde::Serialize;
 
-use super::{Error, JsonMetadataBlob};
+use super::Error;
 
 /// The body of a hook request:
 ///
@@ -19,16 +19,15 @@ pub struct JsonHookEvent {
 }
 
 impl JsonHookEvent {
-    pub fn new(id: &types::Uuid, event: types::HookEvent<JsonMetadataBlob>) -> Self {
+    pub fn new(id: &types::Uuid, event: types::HookEvent) -> Self {
         let event = match event {
-            types::HookEvent::TopicUploaded(metadata) => {
+            types::HookEvent::TopicUploaded(topic_props) => {
                 JsonHookEventKind::TopicUploaded(JsonTopicUploaded {
-                    topic: metadata.properties.locator.to_string(),
-                    sequence: metadata.properties.locator.sequence.to_string(),
-                    session: metadata.properties.session_locator.to_string(),
-                    ontology_tag: metadata.ontology_metadata.ontology_tag,
-                    user_metadata: metadata.ontology_metadata.user_metadata,
-                    created_at: metadata.properties.created_at.as_i64(),
+                    topic: topic_props.locator.to_string(),
+                    sequence: topic_props.locator.sequence.to_string(),
+                    session: topic_props.session_locator.to_string(),
+                    ontology_tag: topic_props.ontology_tag,
+                    created_at: topic_props.created_at.as_i64(),
                 })
             }
 
@@ -69,7 +68,6 @@ struct JsonTopicUploaded {
     sequence: String,
     session: String,
     ontology_tag: String,
-    user_metadata: Option<JsonMetadataBlob>,
     created_at: i64,
 }
 
@@ -91,32 +89,25 @@ mod tests {
         "0b6f2c1e-4f1a-4c8e-9a43-2d7e5b1f6a90".parse().unwrap()
     }
 
-    fn topic_uploaded(
-        user_metadata: Option<serde_json::Value>,
-    ) -> types::HookEvent<JsonMetadataBlob> {
-        types::HookEvent::TopicUploaded(types::TopicMetadata {
-            properties: types::TopicMetadataProperties {
-                created_at: 1_000.into(),
-                completed_at: Some(2_000.into()),
-                session_locator: "drive_042:session".parse().unwrap(),
-                locator: "drive_042/front_camera".parse().unwrap(),
-            },
-            ontology_metadata: types::TopicOntologyMetadata {
-                serialization_format: types::Format::Image,
-                ontology_tag: "image".to_owned(),
-                user_metadata: user_metadata.map(JsonMetadataBlob::from),
-            },
+    fn topic_uploaded() -> types::HookEvent {
+        types::HookEvent::TopicUploaded(types::TopicProperties {
+            locator: "drive_042/front_camera".parse().unwrap(),
+            session_locator: "drive_042:session".parse().unwrap(),
+            created_at: 1_000.into(),
+            completed_at: Some(2_000.into()),
+            ontology_tag: "image".to_owned(),
+            serialization_format: types::Format::Image,
         })
     }
 
-    fn to_json(event: types::HookEvent<JsonMetadataBlob>) -> serde_json::Value {
+    fn to_json(event: types::HookEvent) -> serde_json::Value {
         let body = JsonHookEvent::new(&event_id(), event).to_bytes().unwrap();
         serde_json::from_slice(&body).unwrap()
     }
 
     #[test]
     fn topic_uploaded_json() {
-        let event = topic_uploaded(Some(json!({ "driver": "Ada" })));
+        let event = topic_uploaded();
 
         assert_eq!(
             to_json(event),
@@ -128,18 +119,10 @@ mod tests {
                     "sequence": "drive_042",
                     "session": "drive_042:session",
                     "ontology_tag": "image",
-                    "user_metadata": { "driver": "Ada" },
                     "created_at": 1_000,
                 },
             })
         );
-    }
-
-    #[test]
-    fn topic_uploaded_json_without_user_metadata() {
-        let json = to_json(topic_uploaded(None));
-
-        assert_eq!(json["data"]["user_metadata"], serde_json::Value::Null);
     }
 
     #[test]
@@ -172,7 +155,7 @@ mod tests {
     #[test]
     fn type_matches_event_name() {
         let events = [
-            topic_uploaded(None),
+            topic_uploaded(),
             types::HookEvent::SessionUploaded(types::SessionMetadata {
                 locator: "drive_042:session".parse().unwrap(),
                 topics: vec![],

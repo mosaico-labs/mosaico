@@ -23,7 +23,7 @@ pub async fn do_get(
 
     let doget_params = facade::topic::streaming_read_prepare(ctx, &ticket.locator).await?;
 
-    trace!("{:?}", doget_params.metadata);
+    trace!("{:?}", doget_params.properties);
 
     // A topic without data has no data files to read
     let Some(optimal_batch_size) = doget_params.optimal_batch_size else {
@@ -36,7 +36,7 @@ pub async fn do_get(
         .timeseries_querier
         .read(
             &doget_params.data_folder_path,
-            doget_params.metadata.ontology_metadata.serialization_format,
+            doget_params.properties.serialization_format,
             Some(optimal_batch_size),
         )
         .await?;

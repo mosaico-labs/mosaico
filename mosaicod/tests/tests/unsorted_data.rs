@@ -4,7 +4,6 @@ use arrow::array::{Int64Array, RecordBatch};
 use arrow::datatypes::{DataType, Field, Schema};
 use mosaicod_core::constants;
 use mosaicod_db as db;
-use mosaicod_marshal as marshal;
 use rand::{random, random_range};
 use tests::{self, actions, common};
 
@@ -84,10 +83,11 @@ async fn test_do_get_with_unsorted_timestamp(pool: sqlx::Pool<db::DatabaseType>)
         .await
         .unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
 
-    assert_eq!(app_metadata.data_info.total_row_count, 300000);
+    assert_eq!(topic_info.data_info.total_row_count, 300000);
 
     // Timestamps are not sorted inside a single input batch. But between batches they don't overlap.
     // This make data-fusion believe that a sort is not necessary. That's why it is returning data as it

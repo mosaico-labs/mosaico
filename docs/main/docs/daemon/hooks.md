@@ -51,7 +51,6 @@ Sent when a topic's upload finishes. The topic's data can't change anymore.
 | `sequence` | The topic's sequence. |
 | `session` | The session the topic was uploaded in, `sequence:session`. |
 | `ontology_tag` | The ontology tag of the topic's data. |
-| `user_metadata` | The metadata given when the topic was created, or `null`. |
 | `created_at` | When the topic was created. |
 
 ```json
@@ -63,7 +62,6 @@ Sent when a topic's upload finishes. The topic's data can't change anymore.
     "sequence": "drive_042",
     "session": "drive_042:01JBX5Q3ZK8V7M2N4P6R8T0W2Y",
     "ontology_tag": "image",
-    "user_metadata": { "driver": "Ada" },
     "created_at": 1793707200123456789
   }
 }
@@ -119,7 +117,7 @@ What that means for a receiver:
     Requests to hooks aren't authenticated: anything that can reach a hook can send it fake events. Keep hooks on a network only `mosaicod` can reach.
 :::
 
-Over an `http://` URL the request body, `user_metadata` included, crosses the network in clear. Use `https://` when the network between `mosaicod` and the hook isn't trusted.
+Over an `http://` URL the request body crosses the network in clear. Use `https://` when the network between `mosaicod` and the hook isn't trusted.
 
 ## Receiving events in Python
 

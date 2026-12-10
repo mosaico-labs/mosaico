@@ -1,12 +1,7 @@
 use arrow_flight::{
     FlightDescriptor, FlightEndpoint, FlightInfo, Ticket, flight_descriptor::DescriptorType,
 };
-use futures::stream::{self, StreamExt, TryStreamExt};
-use mosaicod_core::{
-    self as core, constants,
-    error::BoxPublicError,
-    types::{self},
-};
+use mosaicod_core::{self as core, types};
 use mosaicod_facade as facade;
 use mosaicod_facade::Context;
 use mosaicod_grpc_common as grpc_common;
@@ -59,84 +54,70 @@ async fn do_get_flight_info(
     };
 }
 
-/// Creates flight info response for the given Sequence.
+/// Creates the flight info of the given sequence: one endpoint per topic.
 async fn sequence_flight_info(
     ctx: &facade::Context,
     desc: FlightDescriptor,
     sequence_locator: types::SequenceLocator,
     timestamp_range: Option<types::TimestampRange>,
 ) -> grpc_common::Result<FlightInfo> {
-    let sequence_info = facade::sequence::info(ctx, &sequence_locator, timestamp_range).await?;
+    let topics =
+        facade::sequence::topics_time_window_info(ctx, &sequence_locator, timestamp_range).await?;
 
     trace!("{} generating endpoints", sequence_locator);
 
-    // Populate endpoints
-    let endpoints = stream::iter(sequence_info.topics)
-        .map(async |topic_info: facade::topic::TopicInfo| {
-            let topic_endpoint = build_topic_endpoint(topic_info, timestamp_range).await?;
-            Ok::<FlightEndpoint, BoxPublicError>(topic_endpoint)
-        })
-        .buffer_unordered(constants::MAX_BUFFERED_FUTURES)
-        .try_collect::<Vec<FlightEndpoint>>()
-        .await?;
-
-    // Get sequence metadata and convert it to bytes.
-    let app_metadata = flight::sequence_metadata_to_bytes(sequence_info.metadata)?;
-
-    let mut flight_info = FlightInfo::new()
-        .with_descriptor(desc)
-        .with_app_metadata(app_metadata);
-
-    for endpoint in endpoints {
-        flight_info = flight_info.with_endpoint(endpoint);
+    let mut flight_info = FlightInfo::new().with_descriptor(desc);
+    for (topic_locator, time_window) in topics {
+        flight_info =
+            flight_info.with_endpoint(topic_endpoint(topic_locator, time_window, timestamp_range));
     }
 
     trace!("{} done", sequence_locator);
     Ok(flight_info)
 }
 
-/// Creates flight info response for the given Topic.
+/// Creates the flight info of the given topic: a single endpoint.
 async fn topic_flight_info(
     ctx: &Context,
     desc: FlightDescriptor,
     topic_locator: types::TopicLocator,
     timestamp_range: Option<types::TimestampRange>,
 ) -> grpc_common::Result<FlightInfo> {
-    let topic_info = facade::topic::info(ctx, &topic_locator, timestamp_range).await?;
-
-    // Topic's metadata are stored inside endpoint and not FlightInfo::app_metadata to replicate
-    // the same behavior inside sequence_flight_info.
-    let endpoint = build_topic_endpoint(topic_info, timestamp_range).await?;
+    let time_window = facade::topic::time_window_info(ctx, &topic_locator, timestamp_range).await?;
 
     let flight_info = FlightInfo::new()
         .with_descriptor(desc)
-        .with_endpoint(endpoint);
+        .with_endpoint(topic_endpoint(
+            topic_locator.clone(),
+            time_window,
+            timestamp_range,
+        ));
 
     trace!("{} done", topic_locator);
     Ok(flight_info)
 }
 
-/// Builds a [`FlightEndpoint`] for the given Topic.
-async fn build_topic_endpoint(
-    topic_info: facade::topic::TopicInfo,
+/// Builds the [`FlightEndpoint`] of a topic: the ticket to read its data within
+/// `timestamp_range`, and the statistics of that data as app metadata.
+fn topic_endpoint(
+    topic_locator: types::TopicLocator,
+    time_window: types::TopicTimeWindowInfo,
     timestamp_range: Option<types::TimestampRange>,
-) -> grpc_common::Result<FlightEndpoint> {
-    let topic_locator = topic_info.metadata.properties.locator.clone();
+) -> FlightEndpoint {
+    let app_metadata = flight::topic_endpoint_app_metadata_to_bytes(&topic_locator, time_window);
 
     let ticket = types::flight::TicketTopic {
         locator: topic_locator.clone(),
         timestamp_range,
     };
 
-    let app_mdata = flight::topic_info_to_bytes(topic_info)?;
-
     let endpoint = FlightEndpoint::new()
         .with_ticket(Ticket {
             ticket: flight::ticket_topic_to_bytes(ticket).into(),
         })
-        .with_app_metadata(app_mdata);
+        .with_app_metadata(app_metadata);
 
     trace!("{} generating endpoint {:?}", topic_locator, endpoint);
 
-    Ok(endpoint)
+    endpoint
 }

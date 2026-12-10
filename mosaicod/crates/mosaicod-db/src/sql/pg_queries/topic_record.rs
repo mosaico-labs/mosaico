@@ -57,6 +57,24 @@ pub async fn topic_find_by_locator(
     Ok(res)
 }
 
+/// Finds the topics with the given locators. Locators with no topic are left out of the
+/// result, which has no particular order.
+pub async fn topic_find_by_locators(
+    exe: &mut impl AsExec,
+    topics: &[types::TopicLocator],
+) -> Result<Vec<schema::TopicRecord>, Error> {
+    trace!("searching {} topics by locator name", topics.len());
+    let names: Vec<String> = topics.iter().map(ToString::to_string).collect();
+    let res = sqlx::query_as!(
+        schema::TopicRecord,
+        "SELECT * FROM topic_t WHERE locator_name = ANY($1)",
+        &names,
+    )
+    .fetch_all(exe.as_exec())
+    .await?;
+    Ok(res)
+}
+
 /// Find a topic given its UUID.
 pub async fn topic_find_by_uuid(
     exe: &mut impl AsExec,

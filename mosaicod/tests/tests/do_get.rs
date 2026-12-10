@@ -47,14 +47,20 @@ async fn test_do_get_basic(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    let interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    let interval = topic_info.data_info.timestamp_range;
     assert_eq!(interval.start.as_i64(), 10000);
     assert_eq!(interval.end.as_i64(), 10030);
-    assert!(app_metadata.time_window_info.is_none());
+    // Without a time window, the endpoint statistics cover the whole topic.
+    assert_eq!(time_window_info.row_count, 7);
+    assert_eq!(time_window_info.timestamp_range.start.as_i64(), 10000);
+    assert_eq!(time_window_info.timestamp_range.end.as_i64(), 10030);
 
     assert_eq!(received_batches.len(), 1);
     assert_eq!(received_batches[0].num_rows(), original_batch.num_rows());
@@ -105,17 +111,18 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
     let ticket = info.endpoint[0].ticket.clone().unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let whole_data_interval = topic_info.data_info.timestamp_range;
     assert_eq!(whole_data_interval.start.as_i64(), 10000);
     assert_eq!(whole_data_interval.end.as_i64(), 10030);
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 1);
     let time_window_interval = time_window_info.timestamp_range;
     assert_eq!(time_window_interval.start.as_i64(), 10015);
@@ -149,17 +156,18 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
     let ticket = info.endpoint[0].ticket.clone().unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let whole_data_interval = topic_info.data_info.timestamp_range;
     assert_eq!(whole_data_interval.start.as_i64(), 10000);
     assert_eq!(whole_data_interval.end.as_i64(), 10030);
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 2);
     let time_window_interval = time_window_info.timestamp_range;
     assert_eq!(time_window_interval.start.as_i64(), 10015);
@@ -186,17 +194,18 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
     let ticket = info.endpoint[0].ticket.clone().unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let whole_data_interval = topic_info.data_info.timestamp_range;
     assert_eq!(whole_data_interval.start.as_i64(), 10000);
     assert_eq!(whole_data_interval.end.as_i64(), 10030);
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 7);
     let time_window_interval = time_window_info.timestamp_range;
     assert_eq!(time_window_interval.start.as_i64(), 10000);
@@ -223,17 +232,18 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
     let ticket = info.endpoint[0].ticket.clone().unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let whole_data_interval = topic_info.data_info.timestamp_range;
     assert_eq!(whole_data_interval.start.as_i64(), 10000);
     assert_eq!(whole_data_interval.end.as_i64(), 10030);
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
     assert!(time_window_info.timestamp_range.is_unbounded());
 
@@ -254,17 +264,18 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
     let ticket = info.endpoint[0].ticket.clone().unwrap();
 
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_row_count, 7);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let whole_data_interval = topic_info.data_info.timestamp_range;
     assert_eq!(whole_data_interval.start.as_i64(), 10000);
     assert_eq!(whole_data_interval.end.as_i64(), 10030);
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
     assert!(time_window_info.timestamp_range.is_unbounded());
 

@@ -213,74 +213,18 @@ impl std::fmt::Display for TopicPathInStore {
     }
 }
 
-/// Properties defining the data semantic and encoding for a topic.
+/// Properties of a topic, set when it is created, except `completed_at`.
 #[derive(Debug, Clone)]
-pub struct TopicOntologyMetadata<M> {
-    pub serialization_format: Format,
-    pub ontology_tag: String,
-    pub user_metadata: Option<M>,
-}
-
-impl<M> TopicOntologyMetadata<M> {
-    pub fn new(ontology_tag: String, serialization_format: Format, user_metadata: Option<M>) -> Self
-    where
-        M: super::MetadataBlob,
-    {
-        Self {
-            serialization_format,
-            ontology_tag,
-            user_metadata,
-        }
-    }
-}
-
-/// Metadata properties associated to a topic.
-#[derive(Debug, Clone)]
-pub struct TopicMetadataProperties {
-    pub created_at: types::Timestamp,
-    pub completed_at: Option<types::Timestamp>,
-    pub session_locator: types::SessionLocator,
+pub struct TopicProperties {
     pub locator: TopicLocator,
-}
-
-impl TopicMetadataProperties {
-    pub fn new(locator: TopicLocator, session_locator: types::SessionLocator) -> Self {
-        Self::new_with_created_at(locator, session_locator, types::Timestamp::now())
-    }
-
-    pub fn new_with_created_at(
-        locator: TopicLocator,
-        session_locator: types::SessionLocator,
-        created_at: types::Timestamp,
-    ) -> Self {
-        Self {
-            locator,
-            created_at,
-            completed_at: None,
-            session_locator,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct TopicMetadata<M> {
-    pub properties: TopicMetadataProperties,
-    pub ontology_metadata: TopicOntologyMetadata<M>,
-}
-
-impl<M> TopicMetadata<M> {
-    pub fn new(
-        properties: TopicMetadataProperties,
-        ontology_metadata: TopicOntologyMetadata<M>,
-    ) -> Self
-    where
-        M: super::MetadataBlob,
-    {
-        Self {
-            properties,
-            ontology_metadata,
-        }
-    }
+    pub session_locator: types::SessionLocator,
+    pub created_at: types::Timestamp,
+    /// Set when the topic data upload is finalized.
+    pub completed_at: Option<types::Timestamp>,
+    /// Tag of the ontology the topic data follows.
+    pub ontology_tag: String,
+    /// Format used to serialize the topic data.
+    pub serialization_format: Format,
 }
 
 /// Aggregated statistics for a topic's chunks.
@@ -311,23 +255,24 @@ pub struct TopicDataInfo {
     pub total_row_count: u64,
 }
 
-/// Topic info regarding the provided time window.
+/// Statistics of the topic data within a time window, or within the whole topic when no
+/// window is given.
 #[derive(Debug, Clone)]
 pub struct TopicTimeWindowInfo {
-    /// First and last timestamps observed in the topic data (within the input time window).
-    /// If the topic has no data in the given time window, the timestamp range is set to UNBOUNDED.
+    /// First and last timestamps observed in the topic data within the window.
+    /// If the topic has no data in the window, the timestamp range is set to UNBOUNDED.
     pub timestamp_range: TimestampRange,
-    /// Number of samples within the input time window.
+    /// Number of samples within the window.
     pub row_count: u64,
 }
 
-/// Full snapshot of a topic: its metadata, whole-topic data statistics, and
-/// (optionally) statistics scoped to a requested time window.
+/// Description of a topic: its properties and its data statistics.
+///
+/// It holds no user metadata, which is read separately.
 #[derive(Debug, Clone)]
-pub struct TopicInfo<M> {
-    pub metadata: TopicMetadata<M>,
+pub struct TopicInfo {
+    pub properties: TopicProperties,
     pub data_info: TopicDataInfo,
-    pub time_window_info: Option<TopicTimeWindowInfo>,
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -515,12 +460,14 @@ impl std::fmt::Display for SequencePathInStore {
     }
 }
 
-pub struct SequenceMetadata<M> {
+/// Description of a sequence: its creation time and its sessions.
+///
+/// It holds no user metadata, which is read separately.
+pub struct SequenceInfo {
+    pub locator: SequenceLocator,
     /// Timestamp of the sequence creation.
     pub created_at: super::Timestamp,
-    pub locator: SequenceLocator,
     pub sessions: Vec<SessionMetadata>,
-    pub user_metadata: Option<M>,
 }
 
 // ////////////////////////////////////////////////////////////////////////////

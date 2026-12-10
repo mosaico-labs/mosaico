@@ -17,6 +17,8 @@ Once relevant segments are identified, the server streams the data by opening un
 In the protocol, the `get_flight_info` call returns a list of resources, each containing an endpoint (the name of the topic or sequence, such as `my_sequence` or `my_sequence/my/topic`) and a ticket, an opaque binary blob used by the server in the `do_get` call to extract and stream the data. 
 
 Calling `get_flight_info` on a sequence returns all topics associated with that sequence, whereas calling it on a specific topic returns only the endpoint and ticket for that topic.
+Each endpoint also carries the topic locator, and the number of rows and the time range of the data its ticket streams: see [GetFlightInfo](../api_specs/get_flight_info.md).
+To describe sequences and topics, use the `sequence_info`, `topic_info`, `sequence_metadata` and `topic_metadata` [actions](actions.md).
 
 ```py title="retrieval_protocol"
 # Define the locator and the temporal slice

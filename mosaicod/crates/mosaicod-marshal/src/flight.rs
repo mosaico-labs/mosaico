@@ -3,7 +3,7 @@ use mosaicod_core::types::TopicLocator;
 use mosaicod_proto::v1::flight as proto_flight;
 use prost::Message;
 
-use super::{Error, JsonMetadataBlob, metadata};
+use super::Error;
 
 // ////////////////////////////////////////////////////////////////////////////
 // GET FLIGHT INFO CMD
@@ -135,192 +135,54 @@ pub fn sequence_list_item_app_metadata_to_bytes(cursor: &types::SequenceCursor) 
 }
 
 // ////////////////////////////////////////////////////////////////////////////
-// SEQUENCE APP METADATA
+// TOPIC ENDPOINT APP METADATA
 // ////////////////////////////////////////////////////////////////////////////
 
-pub fn sequence_metadata_to_bytes(
-    value: types::SequenceMetadata<JsonMetadataBlob>,
-) -> Result<Vec<u8>, Error> {
-    Ok(proto_flight::SequenceAppMetadata {
-        created_at_ns: value.created_at.as_i64(),
-        locator: value.locator.to_string(),
-        sessions: value
-            .sessions
-            .into_iter()
-            .map(session_metadata_to_proto)
-            .collect(),
-        user_metadata: metadata::user_metadata_to_bytes(value.user_metadata)
-            .map_err(|e| Error::SerializationError(e.to_string()))?,
+/// Encodes the `FlightEndpoint.app_metadata` of a topic: its locator and the statistics of
+/// its data within the requested time window.
+pub fn topic_endpoint_app_metadata_to_bytes(
+    locator: &TopicLocator,
+    time_window: types::TopicTimeWindowInfo,
+) -> Vec<u8> {
+    proto_flight::TopicEndpointAppMetadata {
+        locator: locator.to_string(),
+        time_window: Some(proto_flight::TopicTimeWindow {
+            interval: if time_window.timestamp_range.is_unbounded() {
+                None
+            } else {
+                Some(super::timestamp_range_to_proto(time_window.timestamp_range))
+            },
+            row_count: time_window.row_count,
+        }),
     }
-    .encode_to_vec())
+    .encode_to_vec()
 }
 
-pub fn sequence_metadata_from_bytes(
+/// Decodes the `FlightEndpoint.app_metadata` of a topic.
+pub fn topic_endpoint_app_metadata_from_bytes(
     value: &[u8],
-) -> Result<types::SequenceMetadata<JsonMetadataBlob>, Error> {
-    let value = proto_flight::SequenceAppMetadata::decode(value)
+) -> Result<(TopicLocator, types::TopicTimeWindowInfo), Error> {
+    let value = proto_flight::TopicEndpointAppMetadata::decode(value)
         .map_err(|e| Error::DeserializationError(e.to_string()))?;
 
-    let res = types::SequenceMetadata {
-        created_at: value.created_at_ns.into(),
-        locator: value
-            .locator
-            .parse()
-            .map_err(|_| Error::DeserializationError(value.locator))?,
-        sessions: value
-            .sessions
-            .into_iter()
-            .map(session_metadata_from_proto)
-            .collect::<Result<Vec<_>, _>>()?,
-        user_metadata: metadata::user_metadata_from_bytes(value.user_metadata)
-            .map_err(|e| Error::DeserializationError(e.to_string()))?,
-    };
-
-    Ok(res)
-}
-
-/// Internal utility method used to convert [`types::SessionMetadata`] to its proto counterpart.
-fn session_metadata_to_proto(value: types::SessionMetadata) -> proto_flight::SessionAppMetadata {
-    proto_flight::SessionAppMetadata {
-        locator: value.locator.to_string(),
-        created_at_ns: value.created_at.as_i64(),
-        completed_at_ns: value.completed_at.map(Into::into),
-        topics: value.topics.into_iter().map(|x| x.to_string()).collect(),
-        locked: value.completed_at.is_some(),
-    }
-}
-
-/// Internal utility method used to obtain a [`types::SessionMetadata`] from its proto counterpart.
-///
-/// Used only for testing.
-fn session_metadata_from_proto(
-    value: proto_flight::SessionAppMetadata,
-) -> Result<types::SessionMetadata, Error> {
     let locator = value
         .locator
-        .parse::<types::SessionLocator>()
-        .map_err(|e| Error::DeserializationError(e.to_string()))?;
+        .parse()
+        .map_err(|_| Error::DeserializationError(value.locator))?;
+    let time_window = value
+        .time_window
+        .ok_or_else(|| Error::DeserializationError("missing time_window".to_owned()))?;
 
-    Ok(types::SessionMetadata {
+    Ok((
         locator,
-        created_at: value.created_at_ns.into(),
-        completed_at: value.completed_at_ns.map(Into::into),
-        topics: value
-            .topics
-            .into_iter()
-            .map(|x| x.parse().map_err(|_| Error::DeserializationError(x)))
-            .collect::<Result<Vec<TopicLocator>, _>>()?,
-    })
-}
-
-// ////////////////////////////////////////////////////////////////////////////
-// TOPIC APP METADATA
-// ////////////////////////////////////////////////////////////////////////////
-
-fn data_info_to_proto(value: types::TopicDataInfo) -> proto_flight::TopicAppMetadataDataInfo {
-    proto_flight::TopicAppMetadataDataInfo {
-        interval: if value.timestamp_range.is_unbounded() {
-            None
-        } else {
-            Some(super::timestamp_range_to_proto(value.timestamp_range))
+        types::TopicTimeWindowInfo {
+            timestamp_range: time_window
+                .interval
+                .map(super::timestamp_range_from_proto)
+                .unwrap_or(types::TimestampRange::unbounded()),
+            row_count: time_window.row_count,
         },
-        total_row_count: value.total_row_count,
-        total_bytes: value.total_bytes,
-        total_chunks_count: value.total_chunks,
-    }
-}
-
-fn data_info_from_proto(value: proto_flight::TopicAppMetadataDataInfo) -> types::TopicDataInfo {
-    types::TopicDataInfo {
-        total_chunks: value.total_chunks_count,
-        total_bytes: value.total_bytes,
-        timestamp_range: value
-            .interval
-            .map(super::timestamp_range_from_proto)
-            .unwrap_or(types::TimestampRange::unbounded()),
-        total_row_count: value.total_row_count,
-    }
-}
-
-fn time_window_info_to_proto(
-    value: types::TopicTimeWindowInfo,
-) -> proto_flight::TopicAppMetadataTimeWindow {
-    proto_flight::TopicAppMetadataTimeWindow {
-        interval: if value.timestamp_range.is_unbounded() {
-            None
-        } else {
-            Some(super::timestamp_range_to_proto(value.timestamp_range))
-        },
-        row_count: value.row_count,
-    }
-}
-
-fn time_window_info_from_proto(
-    value: proto_flight::TopicAppMetadataTimeWindow,
-) -> types::TopicTimeWindowInfo {
-    types::TopicTimeWindowInfo {
-        timestamp_range: value
-            .interval
-            .map(super::timestamp_range_from_proto)
-            .unwrap_or(types::TimestampRange::unbounded()),
-        row_count: value.row_count,
-    }
-}
-
-pub fn topic_info_to_bytes(value: types::TopicInfo<JsonMetadataBlob>) -> Result<Vec<u8>, Error> {
-    let properties = value.metadata.properties;
-    let ontology_metadata = value.metadata.ontology_metadata;
-
-    Ok(proto_flight::TopicAppMetadata {
-        created_at_ns: properties.created_at.as_i64(),
-        completed_at_ns: properties.completed_at.map(Into::into),
-        locked: properties.completed_at.is_some(),
-        locator: properties.locator.to_string(),
-        ontology_tag: ontology_metadata.ontology_tag,
-        serialization_format: super::format_to_i32(ontology_metadata.serialization_format),
-        user_metadata: metadata::user_metadata_to_bytes(ontology_metadata.user_metadata)
-            .map_err(|e| Error::SerializationError(e.to_string()))?,
-        data_info: Some(data_info_to_proto(value.data_info)),
-        time_window_info: value.time_window_info.map(time_window_info_to_proto),
-        session_locator: properties.session_locator.to_string(),
-    }
-    .encode_to_vec())
-}
-
-pub fn topic_info_from_bytes(value: &[u8]) -> Result<types::TopicInfo<JsonMetadataBlob>, Error> {
-    let value = proto_flight::TopicAppMetadata::decode(value)
-        .map_err(|e| Error::DeserializationError(e.to_string()))?;
-
-    let metadata = types::TopicMetadata {
-        properties: types::TopicMetadataProperties {
-            created_at: value.created_at_ns.into(),
-            completed_at: value.completed_at_ns.map(Into::into),
-            session_locator: value
-                .session_locator
-                .parse()
-                .map_err(|_| Error::DeserializationError(value.session_locator))?,
-            locator: value
-                .locator
-                .parse()
-                .map_err(|_| Error::DeserializationError(value.locator))?,
-        },
-        ontology_metadata: types::TopicOntologyMetadata {
-            serialization_format: super::format::try_format_from_i32(value.serialization_format)?,
-            ontology_tag: value.ontology_tag,
-            user_metadata: metadata::user_metadata_from_bytes(value.user_metadata)
-                .map_err(|e| Error::DeserializationError(e.to_string()))?,
-        },
-    };
-
-    Ok(types::TopicInfo {
-        metadata,
-        data_info: data_info_from_proto(
-            value
-                .data_info
-                .ok_or_else(|| Error::DeserializationError("missing data_info".to_owned()))?,
-        ),
-        time_window_info: value.time_window_info.map(time_window_info_from_proto),
-    })
+    ))
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -463,5 +325,44 @@ mod tests {
         let dest = super::get_schema_cmd(&cmd.encode_to_vec()).unwrap();
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
+    }
+
+    /// The app metadata of a topic endpoint decodes to the locator and window statistics it
+    /// was encoded from.
+    #[test]
+    fn topic_endpoint_app_metadata_round_trip() {
+        let locator: super::TopicLocator = "test_sequence/topic/a".parse().unwrap();
+        let time_window = super::types::TopicTimeWindowInfo {
+            timestamp_range: super::types::TimestampRange::between(10.into(), 20.into()),
+            row_count: 3,
+        };
+
+        let bytes = super::topic_endpoint_app_metadata_to_bytes(&locator, time_window);
+        let (decoded_locator, decoded_window) =
+            super::topic_endpoint_app_metadata_from_bytes(&bytes).unwrap();
+
+        assert_eq!(decoded_locator.to_string(), locator.to_string());
+        assert_eq!(decoded_window.row_count, 3);
+        assert_eq!(decoded_window.timestamp_range.start.as_i64(), 10);
+        assert_eq!(decoded_window.timestamp_range.end.as_i64(), 20);
+    }
+
+    /// A window with no data is sent without an interval, and decodes to an unbounded range.
+    #[test]
+    fn topic_endpoint_app_metadata_round_trip_without_data() {
+        let locator: super::TopicLocator = "test_sequence/topic/a".parse().unwrap();
+        let time_window = super::types::TopicTimeWindowInfo {
+            timestamp_range: super::types::TimestampRange::unbounded(),
+            row_count: 0,
+        };
+
+        let bytes = super::topic_endpoint_app_metadata_to_bytes(&locator, time_window);
+        let encoded =
+            super::proto_flight::TopicEndpointAppMetadata::decode(bytes.as_slice()).unwrap();
+        assert!(encoded.time_window.unwrap().interval.is_none());
+
+        let (_, decoded_window) = super::topic_endpoint_app_metadata_from_bytes(&bytes).unwrap();
+        assert_eq!(decoded_window.row_count, 0);
+        assert!(decoded_window.timestamp_range.is_unbounded());
     }
 }

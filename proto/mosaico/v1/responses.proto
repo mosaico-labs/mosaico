@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package mosaico.v1.responses;
 
+import "mosaico/v1/core.proto";
 import "mosaico/v1/time.proto";
 
 // Each `arrow_flight::Result.body` on the do_action Arrow Flight RPC carries
@@ -21,6 +22,92 @@ message SessionCreate {
 message SessionFinalize {
   // True if the session had no topics: it was deleted instead of being finalized.
   bool discarded = 1;
+}
+
+// Why a single item of a batch request has no result.
+message ItemError {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    // The resource does not exist.
+    CODE_NOT_FOUND = 1;
+    // The locator is malformed or locates a resource of another kind.
+    CODE_INVALID_ARGUMENT = 2;
+  }
+  Code code = 1;
+  string message = 2;
+}
+
+message SessionInfo {
+  string locator = 1;
+  int64 created_at_ns = 2;
+  // Absent while the session is open.
+  optional int64 completed_at_ns = 3;
+  repeated string topics = 4;
+}
+
+message SequenceInfo {
+  int64 created_at_ns = 1;
+  repeated SessionInfo sessions = 2;
+}
+
+message SequenceInfoItem {
+  string locator = 1;
+  oneof result {
+    SequenceInfo info = 2;
+    ItemError error = 3;
+  }
+}
+
+// `sequence_info` response: one item per requested locator, in request order.
+message SequenceInfoList {
+  repeated SequenceInfoItem items = 1;
+}
+
+message TopicDataInfo {
+  // Absent when the topic has no data.
+  time.TimestampRange interval = 1;
+  uint64 row_count = 2;
+  uint64 size_bytes = 3;
+  uint64 chunk_count = 4;
+}
+
+message TopicInfo {
+  int64 created_at_ns = 1;
+  // Absent while the topic is being uploaded.
+  optional int64 completed_at_ns = 2;
+  string session_locator = 3;
+  string ontology_tag = 4;
+  core.Format serialization_format = 5;
+  TopicDataInfo data_info = 6;
+}
+
+message TopicInfoItem {
+  string locator = 1;
+  oneof result {
+    TopicInfo info = 2;
+    ItemError error = 3;
+  }
+}
+
+// `topic_info` response: one item per requested locator, in request order.
+message TopicInfoList {
+  repeated TopicInfoItem items = 1;
+}
+
+message UserMetadataItem {
+  string locator = 1;
+  oneof result {
+    // Arbitrary user-supplied JSON metadata, as raw UTF-8 text.
+    // Empty bytes means no metadata was set.
+    bytes user_metadata = 2;
+    ItemError error = 3;
+  }
+}
+
+// `sequence_metadata` and `topic_metadata` response: one item per requested locator, in
+// request order.
+message UserMetadataList {
+  repeated UserMetadataItem items = 1;
 }
 
 message NotificationItem {

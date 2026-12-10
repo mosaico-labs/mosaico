@@ -3,7 +3,7 @@ use arrow_flight::Ticket;
 use arrow_flight::decode::DecodedPayload;
 use arrow_flight::decode::FlightRecordBatchStream;
 use arrow_flight::encode::FlightDataEncoderBuilder;
-use arrow_flight::{Action, FlightDescriptor, FlightInfo, PutResult};
+use arrow_flight::{Action, FlightDescriptor, FlightEndpoint, FlightInfo, PutResult};
 use futures::StreamExt;
 use futures::TryStreamExt;
 use mosaicod_core::types;
@@ -431,6 +431,145 @@ pub async fn sequence_notification_create(
     }
 
     Ok(())
+}
+
+/// Sends a batch action taking a list of locators and decodes its single response.
+async fn batch_action<R: Message + Default>(
+    client: &mut Client,
+    r#type: &str,
+    locators: &[&str],
+) -> Result<R, tonic::Status> {
+    let action = action(
+        r#type,
+        &requests::ResourceLocators {
+            locators: locators.iter().map(|l| (*l).to_owned()).collect(),
+        },
+    );
+
+    let mut response = None;
+    let mut stream = client.do_action(action).await?.into_inner();
+    while let Some(result) = stream.message().await? {
+        dbg!(&result);
+        response = Some(
+            R::decode(result.body.as_ref())
+                .map_err(|e| tonic::Status::internal(format!("failed to decode response: {e}")))?,
+        );
+    }
+
+    response.ok_or_else(|| tonic::Status::internal("Unable to return response"))
+}
+
+pub async fn sequence_info(
+    client: &mut Client,
+    locators: &[&str],
+) -> Result<responses::SequenceInfoList, tonic::Status> {
+    batch_action(client, "sequence_info", locators).await
+}
+
+pub async fn sequence_metadata(
+    client: &mut Client,
+    locators: &[&str],
+) -> Result<responses::UserMetadataList, tonic::Status> {
+    batch_action(client, "sequence_metadata", locators).await
+}
+
+pub async fn topic_info(
+    client: &mut Client,
+    locators: &[&str],
+) -> Result<responses::TopicInfoList, tonic::Status> {
+    batch_action(client, "topic_info", locators).await
+}
+
+pub async fn topic_metadata(
+    client: &mut Client,
+    locators: &[&str],
+) -> Result<responses::UserMetadataList, tonic::Status> {
+    batch_action(client, "topic_metadata", locators).await
+}
+
+/// Returns the `sequence_info` of a single sequence as a [`types::SequenceInfo`]. An item
+/// error is returned as a `NOT_FOUND` status.
+pub async fn sequence_info_single(
+    client: &mut Client,
+    locator: &str,
+) -> Result<types::SequenceInfo, tonic::Status> {
+    use responses::sequence_info_item::Result as R;
+
+    let response = sequence_info(client, &[locator]).await?;
+    match response
+        .items
+        .into_iter()
+        .next()
+        .and_then(|item| item.result)
+    {
+        Some(R::Info(info)) => Ok(types::SequenceInfo {
+            locator: locator.parse().unwrap(),
+            created_at: info.created_at_ns.into(),
+            sessions: info
+                .sessions
+                .into_iter()
+                .map(|session| types::SessionMetadata {
+                    locator: session.locator.parse().unwrap(),
+                    topics: session.topics.iter().map(|t| t.parse().unwrap()).collect(),
+                    created_at: session.created_at_ns.into(),
+                    completed_at: session.completed_at_ns.map(Into::into),
+                })
+                .collect(),
+        }),
+        Some(R::Error(err)) => Err(tonic::Status::not_found(err.message)),
+        None => Err(tonic::Status::internal("missing item")),
+    }
+}
+
+/// Returns the `topic_info` of a single topic as a [`types::TopicInfo`]. An item error is
+/// returned as a `NOT_FOUND` status.
+pub async fn topic_info_single(
+    client: &mut Client,
+    locator: &str,
+) -> Result<types::TopicInfo, tonic::Status> {
+    use responses::topic_info_item::Result as R;
+
+    let response = topic_info(client, &[locator]).await?;
+    match response
+        .items
+        .into_iter()
+        .next()
+        .and_then(|item| item.result)
+    {
+        Some(R::Info(info)) => {
+            let data_info = info.data_info.unwrap_or_default();
+            Ok(types::TopicInfo {
+                properties: types::TopicProperties {
+                    locator: locator.parse().unwrap(),
+                    session_locator: info.session_locator.parse().unwrap(),
+                    created_at: info.created_at_ns.into(),
+                    completed_at: info.completed_at_ns.map(Into::into),
+                    ontology_tag: info.ontology_tag,
+                    serialization_format: marshal::try_format_from_i32(info.serialization_format)
+                        .unwrap(),
+                },
+                data_info: types::TopicDataInfo {
+                    total_chunks: data_info.chunk_count,
+                    total_bytes: data_info.size_bytes,
+                    timestamp_range: data_info
+                        .interval
+                        .map(marshal::timestamp_range_from_proto)
+                        .unwrap_or(types::TimestampRange::unbounded()),
+                    total_row_count: data_info.row_count,
+                },
+            })
+        }
+        Some(R::Error(err)) => Err(tonic::Status::not_found(err.message)),
+        None => Err(tonic::Status::internal("missing item")),
+    }
+}
+
+/// Decodes the app metadata of a topic endpoint of `get_flight_info`: the topic locator and the
+/// statistics of its data within the requested time window.
+pub fn endpoint_app_metadata(
+    endpoint: &FlightEndpoint,
+) -> (types::TopicLocator, types::TopicTimeWindowInfo) {
+    marshal::flight::topic_endpoint_app_metadata_from_bytes(&endpoint.app_metadata).unwrap()
 }
 
 pub async fn sequence_notification_list(

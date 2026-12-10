@@ -44,6 +44,12 @@ pub enum ActionRequest {
     /// Deletes an unlocked sequence from the system.
     SequenceDelete(requests::ResourceLocator),
 
+    /// Returns the info of a batch of sequences: creation time and sessions.
+    SequenceInfo(requests::ResourceLocators),
+
+    /// Returns the user metadata of a batch of sequences.
+    SequenceMetadata(requests::ResourceLocators),
+
     /// Creates a notification associated with a sequence.
     SequenceNotificationCreate(requests::NotificationCreate),
 
@@ -58,6 +64,13 @@ pub enum ActionRequest {
 
     /// Deletes an unlocked topic from the system.
     TopicDelete(requests::ResourceLocator),
+
+    /// Returns the info of a batch of topics: creation and completion time, session, ontology
+    /// tag, serialization format and data statistics.
+    TopicInfo(requests::ResourceLocators),
+
+    /// Returns the user metadata of a batch of topics.
+    TopicMetadata(requests::ResourceLocators),
 
     /// Creates a notification associated with a topic.
     TopicNotificationCreate(requests::NotificationCreate),
@@ -100,6 +113,8 @@ impl std::fmt::Display for ActionRequest {
         match self {
             Self::SequenceCreate(_) => write!(f, "SequenceCreate"),
             Self::SequenceDelete(_) => write!(f, "SequenceDelete"),
+            Self::SequenceInfo(_) => write!(f, "SequenceInfo"),
+            Self::SequenceMetadata(_) => write!(f, "SequenceMetadata"),
             Self::SequenceNotificationCreate(_) => {
                 write!(f, "SequenceNotificationCreate")
             }
@@ -107,6 +122,8 @@ impl std::fmt::Display for ActionRequest {
             Self::SequenceNotificationPurge(_) => write!(f, "SequenceNotificationPurge"),
             Self::TopicCreate(_) => write!(f, "TopicCreate"),
             Self::TopicDelete(_) => write!(f, "TopicDelete"),
+            Self::TopicInfo(_) => write!(f, "TopicInfo"),
+            Self::TopicMetadata(_) => write!(f, "TopicMetadata"),
             Self::TopicNotificationCreate(_) => write!(f, "TopicNotificationCreate"),
             Self::TopicNotificationList(_) => write!(f, "TopicNotificationList"),
             Self::TopicNotificationPurge(_) => write!(f, "TopicNotificationPurge"),
@@ -133,12 +150,16 @@ impl ActionRequest {
         match value {
             "sequence_create" => parse_action_req!(SequenceCreate, body),
             "sequence_delete" => parse_action_req!(SequenceDelete, body),
+            "sequence_info" => parse_action_req!(SequenceInfo, body),
+            "sequence_metadata" => parse_action_req!(SequenceMetadata, body),
             "sequence_notification_create" => parse_action_req!(SequenceNotificationCreate, body),
             "sequence_notification_list" => parse_action_req!(SequenceNotificationList, body),
             "sequence_notification_purge" => parse_action_req!(SequenceNotificationPurge, body),
 
             "topic_create" => parse_action_req!(TopicCreate, body),
             "topic_delete" => parse_action_req!(TopicDelete, body),
+            "topic_info" => parse_action_req!(TopicInfo, body),
+            "topic_metadata" => parse_action_req!(TopicMetadata, body),
             "topic_notification_create" => parse_action_req!(TopicNotificationCreate, body),
             "topic_notification_list" => parse_action_req!(TopicNotificationList, body),
             "topic_notification_purge" => parse_action_req!(TopicNotificationPurge, body),
@@ -163,12 +184,16 @@ impl ActionRequest {
 pub enum ActionResponse {
     SequenceCreate(()),
     SequenceDelete(()),
+    SequenceInfo(responses::SequenceInfoList),
+    SequenceMetadata(responses::UserMetadataList),
     SequenceNotificationCreate(()),
     SequenceNotificationPurge(()),
     SequenceNotificationList(responses::NotificationList),
 
     TopicCreate(responses::ResourceUuid),
     TopicDelete(()),
+    TopicInfo(responses::TopicInfoList),
+    TopicMetadata(responses::UserMetadataList),
     TopicNotificationCreate(()),
     TopicNotificationPurge(()),
     TopicNotificationList(responses::NotificationList),
@@ -201,6 +226,9 @@ impl ActionResponse {
 
             Self::SequenceNotificationList(r) | Self::TopicNotificationList(r) => r.encode_to_vec(),
             Self::TopicCreate(r) => r.encode_to_vec(),
+            Self::SequenceInfo(r) => r.encode_to_vec(),
+            Self::TopicInfo(r) => r.encode_to_vec(),
+            Self::SequenceMetadata(r) | Self::TopicMetadata(r) => r.encode_to_vec(),
             Self::TopicFilterClusterize(r) | Self::TopicFilterIntersect(r) => r.encode_to_vec(),
             Self::SessionCreate(r) => r.encode_to_vec(),
             Self::SessionFinalize(r) => r.encode_to_vec(),
@@ -215,6 +243,24 @@ impl ActionResponse {
 
     pub fn sequence_delete() -> Self {
         Self::SequenceDelete(())
+    }
+
+    pub fn sequence_info(
+        items: Vec<(String, responses::ItemResult<core::types::SequenceInfo>)>,
+    ) -> Self {
+        Self::SequenceInfo(responses::sequence_info_list(items))
+    }
+
+    /// An item is `Ok(None)` when the sequence has no user metadata.
+    pub fn sequence_metadata(
+        items: Vec<(
+            String,
+            responses::ItemResult<Option<crate::JsonMetadataBlob>>,
+        )>,
+    ) -> Result<Self, crate::Error> {
+        Ok(Self::SequenceMetadata(responses::user_metadata_list(
+            items,
+        )?))
     }
 
     pub fn sequence_notification_create() -> Self {
@@ -239,6 +285,20 @@ impl ActionResponse {
 
     pub fn topic_delete() -> Self {
         Self::TopicDelete(())
+    }
+
+    pub fn topic_info(items: Vec<(String, responses::ItemResult<core::types::TopicInfo>)>) -> Self {
+        Self::TopicInfo(responses::topic_info_list(items))
+    }
+
+    /// An item is `Ok(None)` when the topic has no user metadata.
+    pub fn topic_metadata(
+        items: Vec<(
+            String,
+            responses::ItemResult<Option<crate::JsonMetadataBlob>>,
+        )>,
+    ) -> Result<Self, crate::Error> {
+        Ok(Self::TopicMetadata(responses::user_metadata_list(items)?))
     }
 
     pub fn topic_notification_create() -> Self {

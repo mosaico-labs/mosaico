@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use mosaicod_core::types;
 use mosaicod_db as db;
 use mosaicod_ext as ext;
-use mosaicod_marshal as marshal;
+use mosaicod_marshal::responses;
 use tests::{self, actions, common};
 
 // ===========================================================================
@@ -53,7 +55,7 @@ async fn test_sequence_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Resul
 }
 
 /// Creating a sequence with empty (zero-byte) `user_metadata` must succeed and behave the same
-/// as not sending `user_metadata` at all: reading the sequence's flight info back must show no
+/// as not sending `user_metadata` at all: reading the sequence's metadata back must show no
 /// `user_metadata`.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_sequence_create_empty_user_metadata(pool: sqlx::Pool<db::DatabaseType>) {
@@ -69,14 +71,13 @@ async fn test_sequence_create_empty_user_metadata(pool: sqlx::Pool<db::DatabaseT
         .await
         .unwrap();
 
-    let info = actions::get_flight_info(&mut client, sequence_name, None)
+    let response = actions::sequence_metadata(&mut client, &[sequence_name])
         .await
         .unwrap();
-
-    let sequence_metadata =
-        marshal::flight::sequence_metadata_from_bytes(&info.app_metadata).unwrap();
-
-    assert!(sequence_metadata.user_metadata.is_none());
+    assert!(matches!(
+        &response.items[0].result,
+        Some(responses::user_metadata_item::Result::UserMetadata(bytes)) if bytes.is_empty()
+    ));
 
     server.shutdown().await;
 }
@@ -113,8 +114,10 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let sequence_metadata =
-        marshal::flight::sequence_metadata_from_bytes(&info.app_metadata).unwrap();
+    assert_eq!(info.endpoint.len(), 0);
+    let sequence_metadata = actions::sequence_info_single(&mut client, sequence_name)
+        .await
+        .unwrap();
 
     assert!(sequence_metadata.sessions.is_empty());
     assert_eq!(sequence_metadata.locator.to_string(), sequence_name);
@@ -130,8 +133,10 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let sequence_metadata =
-        marshal::flight::sequence_metadata_from_bytes(&info.app_metadata).unwrap();
+    assert_eq!(info.endpoint.len(), 0);
+    let sequence_metadata = actions::sequence_info_single(&mut client, sequence_name)
+        .await
+        .unwrap();
 
     assert_eq!(sequence_metadata.locator.to_string(), sequence_name);
     assert_ne!(sequence_metadata.created_at.as_i64(), 0);
@@ -169,8 +174,10 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let sequence_metadata =
-        marshal::flight::sequence_metadata_from_bytes(&info.app_metadata).unwrap();
+    assert_eq!(info.endpoint.len(), 1);
+    let sequence_metadata = actions::sequence_info_single(&mut client, sequence_name)
+        .await
+        .unwrap();
 
     assert_eq!(sequence_metadata.locator.to_string(), sequence_name);
     assert_ne!(sequence_metadata.created_at.as_i64(), 0);
@@ -191,8 +198,10 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let sequence_metadata =
-        marshal::flight::sequence_metadata_from_bytes(&info.app_metadata).unwrap();
+    assert_eq!(info.endpoint.len(), 1);
+    let sequence_metadata = actions::sequence_info_single(&mut client, sequence_name)
+        .await
+        .unwrap();
 
     assert_eq!(sequence_metadata.locator.to_string(), sequence_name);
     assert_ne!(sequence_metadata.created_at.as_i64(), 0);
@@ -205,36 +214,29 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(sm.topics[0].to_string(), topic_name);
 
     assert_eq!(info.endpoint.len(), 1);
-    let ep_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
-    assert!(ep_metadata.metadata.properties.completed_at.is_some());
-    assert_ne!(ep_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert_ne!(
-        ep_metadata
-            .metadata
-            .properties
-            .completed_at
-            .unwrap()
-            .as_i64(),
-        0
-    );
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    assert!(topic_info.properties.completed_at.is_some());
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert_ne!(topic_info.properties.completed_at.unwrap().as_i64(), 0);
     assert_eq!(
-        ep_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
 
-    assert_eq!(ep_metadata.data_info.total_chunks, 1);
-    assert_eq!(ep_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = ep_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let ts_range: types::TimestampRange = topic_info.data_info.timestamp_range;
     assert_eq!(ts_range.start.as_i64(), 10000);
     assert_eq!(ts_range.end.as_i64(), 10030);
 
     server.shutdown().await;
 }
 
-/// Requesting a sequence's flight info with a timestamp range must forward that range down to
-/// every topic endpoint's `time_window_info`, scoped to the given window, while the endpoint's
-/// whole-topic `data_info` stays unaffected.
+/// Requesting a sequence's flight info with a timestamp range must scope every topic endpoint's
+/// statistics to the given window, while the topic's whole-topic `data_info`, read with
+/// `topic_info`, stays unaffected.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
@@ -274,19 +276,97 @@ async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType
     .unwrap();
 
     assert_eq!(info.endpoint.len(), 1);
-    let ep_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
     // Whole-topic stats must still reflect all 7 rows.
-    assert_eq!(ep_metadata.data_info.total_chunks, 1);
-    assert_eq!(ep_metadata.data_info.total_row_count, 7);
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_row_count, 7);
 
     // But the time-window-scoped info must reflect only the requested window (a single row).
-    let time_window_info = ep_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 1);
     let interval = time_window_info.timestamp_range;
     assert_eq!(interval.start.as_i64(), 10015);
     assert_eq!(interval.end.as_i64(), 10015);
+
+    server.shutdown().await;
+}
+
+/// Each endpoint of a sequence's flight info belongs to one topic: it carries the topic locator,
+/// the statistics of that topic's data within the requested window and a ticket that reads only
+/// that data. A topic with no data in the window still has an endpoint, with no rows. The
+/// sequence itself carries no app metadata.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_sequence_flight_info_endpoint_per_topic(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let sequence_name = "test_sequence";
+    let topic_a = "test_sequence/topic_a";
+    let topic_b = "test_sequence/topic_b";
+
+    actions::sequence_create(&mut client, sequence_name, "")
+        .await
+        .unwrap();
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+
+    // topic_a holds 10000..=10030 and topic_b 20000..=20030, 7 rows each, 5 ns apart.
+    for (topic_name, start_ts) in [(topic_a, 10000), (topic_b, 20000)] {
+        let topic_uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
+            .await
+            .unwrap();
+        let batches = vec![ext::arrow::testing::dummy_batch(7, start_ts, 5, 1, 1)];
+        actions::do_put(&mut client, &topic_uuid, topic_name, batches, false)
+            .await
+            .unwrap();
+    }
+    actions::session_finalize(&mut client, &session_uuid)
+        .await
+        .unwrap();
+
+    // The window holds 10010, 10015 and 10020 of topic_a, and nothing of topic_b.
+    let info = actions::get_flight_info(
+        &mut client,
+        sequence_name,
+        Some(types::TimestampRange::between(10010.into(), 10021.into())),
+    )
+    .await
+    .unwrap();
+
+    assert!(info.app_metadata.is_empty());
+    assert_eq!(info.endpoint.len(), 2);
+
+    let mut endpoints = HashMap::new();
+    for endpoint in &info.endpoint {
+        let (locator, time_window_info) = actions::endpoint_app_metadata(endpoint);
+        let ticket = endpoint.ticket.clone().unwrap();
+        endpoints.insert(locator.to_string(), (time_window_info, ticket));
+    }
+
+    let (time_window_info, ticket) = endpoints.remove(topic_a).unwrap();
+    assert_eq!(time_window_info.row_count, 3);
+    assert_eq!(time_window_info.timestamp_range.start.as_i64(), 10010);
+    assert_eq!(time_window_info.timestamp_range.end.as_i64(), 10020);
+    let batches = actions::do_get_with_ticket(&mut client, ticket)
+        .await
+        .unwrap();
+    assert_eq!(batches.iter().map(|b| b.num_rows()).sum::<usize>(), 3);
+
+    let (time_window_info, ticket) = endpoints.remove(topic_b).unwrap();
+    assert_eq!(time_window_info.row_count, 0);
+    assert!(time_window_info.timestamp_range.is_unbounded());
+    let batches = actions::do_get_with_ticket(&mut client, ticket)
+        .await
+        .unwrap();
+    assert_eq!(batches.iter().map(|b| b.num_rows()).sum::<usize>(), 0);
 
     server.shutdown().await;
 }

@@ -1,6 +1,7 @@
 //! This module provides the high-level API for managing a persistent **Sequence**
 //! entity within the application.
 
+use std::collections::HashMap;
 use std::path;
 
 use mosaicod_core::{self as core, error::PublicError, error::PublicResult as Result, types};
@@ -10,15 +11,8 @@ use tracing::trace;
 
 use super::{Context, session, topic};
 
-/// Define sequence metadata type contaning json user metadata.
+/// Define sequence metadata type containing json user metadata.
 pub type SequenceUserMetadata = marshal::JsonMetadataBlob;
-
-pub type SequenceMetadata = types::SequenceMetadata<marshal::JsonMetadataBlob>;
-
-pub struct SequenceInfo {
-    pub metadata: SequenceMetadata,
-    pub topics: Vec<topic::TopicInfo>,
-}
 
 pub(super) mod internal {
     use super::*;
@@ -41,27 +35,25 @@ pub(super) mod internal {
         Ok(())
     }
 
-    /// Creates [`SequenceMetadata`] associated to the given sequence.
-    pub async fn metadata(
+    /// Creates the [`types::SequenceInfo`] of the given sequence.
+    pub async fn info(
         exe: &mut impl db::AsExec,
         sequence_record: &db::SequenceRecord,
-    ) -> Result<SequenceMetadata> {
+    ) -> Result<types::SequenceInfo> {
         let sessions = db::sequence_find_all_sessions(exe, sequence_record.sequence_id).await?;
 
-        let mut sequence_metadata = SequenceMetadata {
-            created_at: sequence_record.creation_timestamp(),
+        let mut info = types::SequenceInfo {
             locator: sequence_record.locator(),
+            created_at: sequence_record.creation_timestamp(),
             sessions: vec![],
-            user_metadata: sequence_record.user_metadata(),
         };
 
         for session_record in sessions {
-            sequence_metadata
-                .sessions
+            info.sessions
                 .push(session::internal::metadata(exe, &session_record).await?);
         }
 
-        Ok(sequence_metadata)
+        Ok(info)
     }
 }
 
@@ -177,12 +169,13 @@ pub async fn notification_purge(context: &Context, locator: &types::SequenceLoca
     Ok(())
 }
 
-/// Retrieves info regarding the given sequence and its topics, given its `locator`.
-pub async fn info(
+/// Returns the statistics of every topic of the given sequence within `time_window`, or
+/// within the whole topic when no window is given.
+pub async fn topics_time_window_info(
     context: &Context,
     locator: &types::SequenceLocator,
     time_window: Option<types::TimestampRange>,
-) -> Result<SequenceInfo> {
+) -> Result<Vec<(types::TopicLocator, types::TopicTimeWindowInfo)>> {
     let mut cx = context.db.connection();
 
     let sequence_record = db::sequence_find_by_locator(&mut cx, locator)
@@ -192,26 +185,74 @@ pub async fn info(
             _ => e.error(),
         })?;
 
-    let mut res = SequenceInfo {
-        metadata: internal::metadata(&mut cx, &sequence_record).await?,
-        topics: vec![],
-    };
-
     let topics = db::sequence_find_all_topics(&mut cx, sequence_record.sequence_id).await?;
 
+    let mut res = Vec::with_capacity(topics.len());
     for topic_record in topics {
-        res.topics.push(
-            topic::internal::info(
-                &mut cx,
-                &context.timeseries_querier,
-                &topic_record,
-                time_window,
-            )
-            .await?,
-        );
+        let window_info = topic::internal::time_window_info(
+            &mut cx,
+            &context.timeseries_querier,
+            &topic_record,
+            time_window,
+        )
+        .await?;
+        res.push((topic_record.locator(), window_info));
     }
 
     Ok(res)
+}
+
+/// Retrieves the [`types::SequenceInfo`] of the given sequences. User metadata is not read.
+///
+/// Returns one item per locator, in the same order: `None` if the sequence does not exist.
+pub async fn info_batch(
+    context: &Context,
+    locators: &[types::SequenceLocator],
+) -> Result<Vec<Option<types::SequenceInfo>>> {
+    let mut cx = context.db.connection();
+    let records = records_by_locator(&mut cx, locators).await?;
+
+    let mut res = Vec::with_capacity(locators.len());
+    for locator in locators {
+        res.push(match records.get(&locator.to_string()) {
+            Some(record) => Some(internal::info(&mut cx, record).await?),
+            None => None,
+        });
+    }
+    Ok(res)
+}
+
+/// Retrieves the user metadata of the given sequences.
+///
+/// Returns one item per locator, in the same order: `None` if the sequence does not exist,
+/// `Some(None)` if it has no user metadata.
+pub async fn user_metadata_batch(
+    context: &Context,
+    locators: &[types::SequenceLocator],
+) -> Result<Vec<Option<Option<SequenceUserMetadata>>>> {
+    let mut cx = context.db.connection();
+    let records = records_by_locator(&mut cx, locators).await?;
+
+    Ok(locators
+        .iter()
+        .map(|locator| {
+            records
+                .get(&locator.to_string())
+                .map(db::SequenceRecord::user_metadata)
+        })
+        .collect())
+}
+
+/// Finds the sequences with the given locators, keyed by locator name.
+async fn records_by_locator(
+    exe: &mut impl db::AsExec,
+    locators: &[types::SequenceLocator],
+) -> Result<HashMap<String, db::SequenceRecord>> {
+    Ok(db::sequence_find_by_locators(exe, locators)
+        .await?
+        .into_iter()
+        .map(|record| (record.locator().to_string(), record))
+        .collect())
 }
 
 /// Deletes a sequence and its notifications from the database.
@@ -306,13 +347,12 @@ mod tests {
                 .unwrap()
         );
 
-        let metadata = internal::metadata(&mut context.db.connection(), &seq_record)
+        let info = internal::info(&mut context.db.connection(), &seq_record)
             .await
             .unwrap();
-        assert!(metadata.created_at.as_i64() > 0);
-        assert!(metadata.user_metadata.is_some());
-        assert!(metadata.sessions.is_empty());
-        assert_eq!(metadata.locator, seq_locator);
+        assert!(info.created_at.as_i64() > 0);
+        assert!(info.sessions.is_empty());
+        assert_eq!(info.locator, seq_locator);
 
         // Root path in store must be a valid ULID (excluded the sq_ prefix)
         assert!(
@@ -458,7 +498,9 @@ mod tests {
             &context,
             &topic_locator,
             &session_uuid,
-            types::TopicOntologyMetadata::new("dummy".to_owned(), types::Format::Default, None),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .unwrap();

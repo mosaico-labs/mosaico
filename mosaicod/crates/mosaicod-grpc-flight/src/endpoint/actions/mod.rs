@@ -1,3 +1,4 @@
+mod batch;
 pub mod misc;
 pub mod query;
 pub mod sequence;

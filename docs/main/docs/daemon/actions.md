@@ -18,6 +18,8 @@ Sequences are the fundamental containers for data recordings in Mosaico. These c
 | --- | ---- | --- |
 | `sequence_create` | Initializes a new, empty sequence. | `write` |
 | `sequence_delete` | Permanently removes a sequence and its notifications from the platform. The sequence must have no sessions: abort its open sessions and delete the topics of its finalized ones first. | `delete` |
+| `sequence_info` | Returns the creation time and the sessions of one or more sequences. Each session comes with its locator, its creation and completion time, and its topics. It is a [batch action](#batch-actions). | `read` |
+| `sequence_metadata` | Returns the user metadata of one or more sequences. It is a [batch action](#batch-actions). | `read` |
 
 ## Topic Management
 
@@ -27,6 +29,19 @@ Topics represent the individual sensor streams (e.g., `camera/front`, `gps`) con
 | --- | --- | --- |
 | `topic_create` | Registers a new topic. | `write` |
 | `topic_delete` | Removes a specific topic from a sequence. If it was the last topic of a finalized session, the session is removed too. | `delete` |
+| `topic_info` | Returns the description of one or more topics: creation and completion time, session, ontology tag, serialization format, and data statistics (time range, number of rows, size and number of chunks). It is a [batch action](#batch-actions). | `read` |
+| `topic_metadata` | Returns the user metadata of one or more topics. It is a [batch action](#batch-actions). | `read` |
+
+## Batch actions
+
+`sequence_info`, `sequence_metadata`, `topic_info` and `topic_metadata` take a list of locators of the same kind: sequence locators for the `sequence_*` actions, topic locators for the `topic_*` ones. The list must hold between 1 and 1,000 locators; duplicates are ignored.
+
+The response holds one item per locator, in the order of the request. Each item carries either the requested data or an error for that locator alone, so a single missing resource doesn't fail the whole request:
+
+| Item error | Meaning |
+| --- | --- |
+| `CODE_NOT_FOUND` | The resource does not exist. |
+| `CODE_INVALID_ARGUMENT` | The locator is malformed, or it locates a resource of another kind. |
 
 ## Session Management
 

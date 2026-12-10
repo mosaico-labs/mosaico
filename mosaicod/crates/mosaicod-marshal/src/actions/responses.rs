@@ -4,7 +4,10 @@
 //! `proto/` directory (see `mosaicod-proto`).
 //! Wire format is raw protobuf binary.
 
-use mosaicod_core::types::{self, Locator};
+use mosaicod_core::{
+    self as core,
+    types::{self, Locator},
+};
 // ########
 // Notifications
 // ########
@@ -16,6 +19,8 @@ pub use mosaicod_proto::v1::responses::ResourceUuid;
 // ########
 pub use mosaicod_proto::v1::responses::SessionCreate;
 pub use mosaicod_proto::v1::responses::SessionFinalize;
+
+use crate::{Error, JsonMetadataBlob};
 
 pub fn notification_item<L: Locator>(value: types::Notification<L>) -> ResponseNotificationItem {
     ResponseNotificationItem {
@@ -32,6 +37,142 @@ pub fn notification_list<L: Locator>(value: Vec<types::Notification<L>>) -> Noti
     NotificationList {
         notifications: value.into_iter().map(notification_item).collect(),
     }
+}
+
+// #######
+// Batches
+// #######
+
+pub use mosaicod_proto::v1::responses::{
+    ItemError, SequenceInfo, SequenceInfoItem, SequenceInfoList, SessionInfo, TopicDataInfo,
+    TopicInfo, TopicInfoItem, TopicInfoList, UserMetadataItem, UserMetadataList, item_error,
+    sequence_info_item, topic_info_item, user_metadata_item,
+};
+
+/// The result of one item of a batch request: its payload, or why there is none.
+pub type ItemResult<T> = Result<T, ItemError>;
+
+/// Item error for a locator that matches no resource.
+pub fn item_not_found(locator: &str) -> ItemError {
+    ItemError {
+        code: item_error::Code::NotFound.into(),
+        message: core::Error::not_found(locator.to_owned()).to_string(),
+    }
+}
+
+/// Item error for a locator that is malformed or locates a resource of another kind.
+pub fn item_invalid_argument(err: &core::Error) -> ItemError {
+    ItemError {
+        code: item_error::Code::InvalidArgument.into(),
+        message: err.to_string(),
+    }
+}
+
+fn session_info(value: types::SessionMetadata) -> SessionInfo {
+    SessionInfo {
+        locator: value.locator.to_string(),
+        created_at_ns: value.created_at.as_i64(),
+        completed_at_ns: value.completed_at.map(Into::into),
+        topics: value.topics.into_iter().map(|t| t.to_string()).collect(),
+    }
+}
+
+fn sequence_info(value: types::SequenceInfo) -> SequenceInfo {
+    SequenceInfo {
+        created_at_ns: value.created_at.as_i64(),
+        sessions: value.sessions.into_iter().map(session_info).collect(),
+    }
+}
+
+/// Builds the `sequence_info` response from its items, in request order.
+pub fn sequence_info_list(
+    items: Vec<(String, ItemResult<types::SequenceInfo>)>,
+) -> SequenceInfoList {
+    use sequence_info_item::Result as R;
+
+    SequenceInfoList {
+        items: items
+            .into_iter()
+            .map(|(locator, item)| SequenceInfoItem {
+                locator,
+                result: Some(match item {
+                    Ok(metadata) => R::Info(sequence_info(metadata)),
+                    Err(err) => R::Error(err),
+                }),
+            })
+            .collect(),
+    }
+}
+
+fn topic_data_info(value: types::TopicDataInfo) -> TopicDataInfo {
+    TopicDataInfo {
+        interval: if value.timestamp_range.is_unbounded() {
+            None
+        } else {
+            Some(crate::timestamp_range_to_proto(value.timestamp_range))
+        },
+        row_count: value.total_row_count,
+        size_bytes: value.total_bytes,
+        chunk_count: value.total_chunks,
+    }
+}
+
+fn topic_info(value: types::TopicInfo) -> TopicInfo {
+    let properties = value.properties;
+
+    TopicInfo {
+        created_at_ns: properties.created_at.as_i64(),
+        completed_at_ns: properties.completed_at.map(Into::into),
+        session_locator: properties.session_locator.to_string(),
+        ontology_tag: properties.ontology_tag,
+        serialization_format: crate::format_to_i32(properties.serialization_format),
+        data_info: Some(topic_data_info(value.data_info)),
+    }
+}
+
+/// Builds the `topic_info` response from its items, in request order.
+pub fn topic_info_list(items: Vec<(String, ItemResult<types::TopicInfo>)>) -> TopicInfoList {
+    use topic_info_item::Result as R;
+
+    TopicInfoList {
+        items: items
+            .into_iter()
+            .map(|(locator, item)| TopicInfoItem {
+                locator,
+                result: Some(match item {
+                    Ok(info) => R::Info(topic_info(info)),
+                    Err(err) => R::Error(err),
+                }),
+            })
+            .collect(),
+    }
+}
+
+/// Builds the `sequence_metadata` and `topic_metadata` responses from their items, in request
+/// order. An item is `Ok(None)` when the resource has no user metadata.
+pub fn user_metadata_list(
+    items: Vec<(String, ItemResult<Option<JsonMetadataBlob>>)>,
+) -> Result<UserMetadataList, Error> {
+    use user_metadata_item::Result as R;
+
+    let items = items
+        .into_iter()
+        .map(|(locator, item)| {
+            let result = match item {
+                Ok(metadata) => R::UserMetadata(
+                    crate::user_metadata_to_bytes(metadata)
+                        .map_err(|e| Error::SerializationError(e.to_string()))?,
+                ),
+                Err(err) => R::Error(err),
+            };
+            Ok(UserMetadataItem {
+                locator,
+                result: Some(result),
+            })
+        })
+        .collect::<Result<_, Error>>()?;
+
+    Ok(UserMetadataList { items })
 }
 
 // #####

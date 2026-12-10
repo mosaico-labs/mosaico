@@ -52,6 +52,25 @@ pub async fn sequence_find_by_locator(
     Ok(res)
 }
 
+/// Finds the sequences with the given locators. Locators with no sequence are left out of the
+/// result, which has no particular order.
+pub async fn sequence_find_by_locators(
+    exe: &mut impl AsExec,
+    locs: &[types::SequenceLocator],
+) -> Result<Vec<schema::SequenceRecord>, Error> {
+    trace!("searching {} sequences by locator name", locs.len());
+    let names: Vec<String> = locs.iter().map(ToString::to_string).collect();
+    let res = sqlx::query_as!(
+        schema::SequenceRecord,
+        "SELECT * FROM sequence_t WHERE locator_name = ANY($1)",
+        &names,
+    )
+    .fetch_all(exe.as_exec())
+    .await?;
+
+    Ok(res)
+}
+
 /// Search for a sequence with the given path_in_store.
 pub async fn sequence_find_path_in_store(
     exe: &mut impl AsExec,

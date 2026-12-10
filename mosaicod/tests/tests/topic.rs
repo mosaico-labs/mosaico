@@ -2,7 +2,7 @@ use mosaicod_core::types;
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_ext::arrow::testing::clustering_test_batch;
-use mosaicod_marshal as marshal;
+use mosaicod_marshal::{self as marshal, responses};
 use mosaicod_proto::v1::query as proto_query;
 use serde_json::json;
 use tests::{self, actions, common, filter};
@@ -253,23 +253,23 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
-    assert!(!info.endpoint.first().unwrap().app_metadata.is_empty());
+    let (endpoint_locator, _) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
 
-    assert!(app_metadata.metadata.properties.completed_at.is_none());
+    assert!(topic_info.properties.completed_at.is_none());
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
-    assert_eq!(app_metadata.data_info.total_chunks, 0);
-    assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
-    assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert!(app_metadata.metadata.properties.completed_at.is_none());
+    assert_eq!(topic_info.data_info.total_chunks, 0);
+    assert_eq!(topic_info.data_info.total_bytes, 0);
+    assert!(topic_info.data_info.timestamp_range.is_unbounded());
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert!(topic_info.properties.completed_at.is_none());
 
     let batches = vec![ext::arrow::testing::dummy_empty_batch()];
 
@@ -285,32 +285,24 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
-    assert!(!info.endpoint.first().unwrap().app_metadata.is_empty());
+    let (endpoint_locator, _) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
 
-    assert!(app_metadata.metadata.properties.completed_at.is_some());
-    assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert_ne!(
-        app_metadata
-            .metadata
-            .properties
-            .completed_at
-            .unwrap()
-            .as_i64(),
-        0
-    );
+    assert!(topic_info.properties.completed_at.is_some());
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert_ne!(topic_info.properties.completed_at.unwrap().as_i64(), 0);
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
 
-    assert_eq!(app_metadata.data_info.total_chunks, 0);
-    assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert_eq!(topic_info.data_info.total_chunks, 0);
+    assert_eq!(topic_info.data_info.total_bytes, 0);
+    assert!(topic_info.data_info.timestamp_range.is_unbounded());
 
     // Check flight info for a locked topic with data.
     let topic_name = "test_sequence/my_topic";
@@ -334,32 +326,24 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
-    assert!(!info.endpoint.first().unwrap().app_metadata.is_empty());
+    let (endpoint_locator, _) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
 
-    assert!(app_metadata.metadata.properties.completed_at.is_some());
-    assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert_ne!(
-        app_metadata
-            .metadata
-            .properties
-            .completed_at
-            .unwrap()
-            .as_i64(),
-        0
-    );
+    assert!(topic_info.properties.completed_at.is_some());
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert_ne!(topic_info.properties.completed_at.unwrap().as_i64(), 0);
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let ts_range: types::TimestampRange = topic_info.data_info.timestamp_range;
     assert_eq!(ts_range.start.as_i64(), 10000);
     assert_eq!(ts_range.end.as_i64(), 10030);
 
@@ -367,7 +351,7 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_app_metadata_before_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_before_data(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -400,40 +384,46 @@ async fn test_topic_flight_info_app_metadata_before_data(pool: sqlx::Pool<db::Da
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    // Before any data is written, the endpoint names the topic and its window holds no data.
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
+    assert_eq!(time_window_info.row_count, 0);
+    assert!(time_window_info.timestamp_range.is_unbounded());
 
-    assert!(app_metadata.metadata.properties.completed_at.is_none());
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+
+    assert!(topic_info.properties.completed_at.is_none());
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
-    assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert!(app_metadata.metadata.properties.completed_at.is_none());
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert!(topic_info.properties.completed_at.is_none());
 
-    assert_eq!(app_metadata.data_info.total_chunks, 0);
-    assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert_eq!(topic_info.data_info.total_chunks, 0);
+    assert_eq!(topic_info.data_info.total_bytes, 0);
+    assert!(topic_info.data_info.timestamp_range.is_unbounded());
 
     // ontology_tag and serialization_format are hard-coded by `actions::topic_create`'s
     // action body.
-    assert_eq!(app_metadata.metadata.ontology_metadata.ontology_tag, "mock");
+    assert_eq!(topic_info.properties.ontology_tag, "mock");
     assert_eq!(
-        app_metadata.metadata.ontology_metadata.serialization_format,
+        topic_info.properties.serialization_format,
         types::Format::Default
     );
 
-    // Client-provided user_metadata must round-trip through get_flight_info.
-    let round_tripped = serde_json::to_value(
-        app_metadata
-            .metadata
-            .ontology_metadata
-            .user_metadata
-            .expect("user_metadata missing"),
-    )
-    .unwrap();
+    // Client-provided user_metadata must round-trip through topic_metadata.
+    let response = actions::topic_metadata(&mut client, &[topic_name])
+        .await
+        .unwrap();
+    let Some(responses::user_metadata_item::Result::UserMetadata(bytes)) =
+        &response.items[0].result
+    else {
+        panic!("user_metadata missing");
+    };
+    let round_tripped: serde_json::Value = serde_json::from_slice(bytes).unwrap();
     assert_eq!(round_tripped, user_metadata);
 
     server.shutdown().await;
@@ -474,24 +464,24 @@ async fn test_topic_flight_info_time_window_no_data(pool: sqlx::Pool<db::Databas
     .unwrap();
     assert_eq!(info.endpoint.len(), 1);
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
 
-    assert!(app_metadata.metadata.properties.completed_at.is_none());
+    assert!(topic_info.properties.completed_at.is_none());
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
 
     // Whole-topic stats are still all-zero/unbounded, same as without a time window.
-    assert_eq!(app_metadata.data_info.total_chunks, 0);
-    assert_eq!(app_metadata.data_info.total_bytes, 0);
-    assert!(app_metadata.data_info.timestamp_range.is_unbounded());
+    assert_eq!(topic_info.data_info.total_chunks, 0);
+    assert_eq!(topic_info.data_info.total_bytes, 0);
+    assert!(topic_info.data_info.timestamp_range.is_unbounded());
 
     // A time window was requested, so `time_window_info` must be present, but with no data in it.
-    let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
     assert!(time_window_info.timestamp_range.is_unbounded());
 
@@ -537,14 +527,10 @@ async fn test_topic_flight_info_time_window_last_chunk(pool: sqlx::Pool<db::Data
     }
 
     // Sanity check: the upload did produce two chunks.
-    let info = actions::get_flight_info(&mut client, topic_name, None)
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
         .await
         .unwrap();
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
-    assert_eq!(app_metadata.data_info.total_chunks, 2);
+    assert_eq!(topic_info.data_info.total_chunks, 2);
 
     // Request a time window that falls entirely inside the last chunk (chunk 1) and does not
     // overlap chunk 0 at all. The end bound is exclusive, so use 20031 to include the 20030
@@ -555,12 +541,8 @@ async fn test_topic_flight_info_time_window_last_chunk(pool: sqlx::Pool<db::Data
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
     assert_eq!(time_window_info.row_count, 5);
     let ts_range: types::TimestampRange = time_window_info.timestamp_range;
     assert_eq!(ts_range.start.as_i64(), 20010);
@@ -610,14 +592,10 @@ async fn test_topic_flight_info_time_window_overlaps_two_chunks(
     }
 
     // Sanity check: the upload did produce two chunks.
-    let info = actions::get_flight_info(&mut client, topic_name, None)
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
         .await
         .unwrap();
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
-    assert_eq!(app_metadata.data_info.total_chunks, 2);
+    assert_eq!(topic_info.data_info.total_chunks, 2);
 
     // Request a time window that starts in the tail of chunk 0 (10020, 10025, 10030) and ends in
     // the head of chunk 1 (20000, 20005, 20010). The end bound is exclusive, so use 20011 to include the 20010 sample.
@@ -627,12 +605,8 @@ async fn test_topic_flight_info_time_window_overlaps_two_chunks(
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
-
-    let time_window_info = app_metadata.time_window_info.unwrap();
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
     assert_eq!(time_window_info.row_count, 6);
     let ts_range: types::TimestampRange = time_window_info.timestamp_range;
     assert_eq!(ts_range.start.as_i64(), 10020);
@@ -642,7 +616,7 @@ async fn test_topic_flight_info_time_window_overlaps_two_chunks(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_app_metadata_with_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_with_data(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -688,26 +662,24 @@ async fn test_topic_flight_info_app_metadata_with_data(pool: sqlx::Pool<db::Data
         .unwrap();
     assert_eq!(info.endpoint.len(), 1);
 
-    let app_metadata = marshal::flight::topic_info_from_bytes(
-        &info.endpoint.first().unwrap().clone().app_metadata,
-    )
-    .unwrap();
+    // Without a time window, the endpoint covers the whole topic.
+    let (endpoint_locator, time_window_info) = actions::endpoint_app_metadata(&info.endpoint[0]);
+    assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
+    assert_eq!(time_window_info.row_count, 7);
+    assert_eq!(time_window_info.timestamp_range.start.as_i64(), 10000);
+    assert_eq!(time_window_info.timestamp_range.end.as_i64(), 10030);
 
-    assert!(app_metadata.metadata.properties.completed_at.is_some());
+    let topic_info = actions::topic_info_single(&mut client, topic_name)
+        .await
+        .unwrap();
+
+    assert!(topic_info.properties.completed_at.is_some());
     assert_eq!(
-        app_metadata.metadata.properties.locator.to_string(),
+        topic_info.properties.locator.to_string(),
         topic_name.to_string()
     );
-    assert_ne!(app_metadata.metadata.properties.created_at.as_i64(), 0);
-    assert_ne!(
-        app_metadata
-            .metadata
-            .properties
-            .completed_at
-            .unwrap()
-            .as_i64(),
-        0
-    );
+    assert_ne!(topic_info.properties.created_at.as_i64(), 0);
+    assert_ne!(topic_info.properties.completed_at.unwrap().as_i64(), 0);
 
     // The `metadata.json` written to the store at finalization agrees with the database.
     let topic_record =
@@ -722,36 +694,33 @@ async fn test_topic_flight_info_app_metadata_with_data(pool: sqlx::Pool<db::Data
     let stored_metadata = marshal::JsonTopicMetadata::try_from(bytes).unwrap();
     assert_eq!(
         stored_metadata.properties.completed_at,
-        app_metadata
-            .metadata
-            .properties
-            .completed_at
-            .map(|ts| ts.as_i64())
+        topic_info.properties.completed_at.map(|ts| ts.as_i64())
     );
 
-    assert_eq!(app_metadata.data_info.total_chunks, 1);
-    assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = app_metadata.data_info.timestamp_range;
+    assert_eq!(topic_info.data_info.total_chunks, 1);
+    assert_eq!(topic_info.data_info.total_bytes, 893);
+    let ts_range: types::TimestampRange = topic_info.data_info.timestamp_range;
     assert_eq!(ts_range.start.as_i64(), 10000);
     assert_eq!(ts_range.end.as_i64(), 10030);
 
     // ontology_tag and serialization_format are hard-coded by `actions::topic_create`'s
     // action body.
-    assert_eq!(app_metadata.metadata.ontology_metadata.ontology_tag, "mock");
+    assert_eq!(topic_info.properties.ontology_tag, "mock");
     assert_eq!(
-        app_metadata.metadata.ontology_metadata.serialization_format,
+        topic_info.properties.serialization_format,
         types::Format::Default
     );
 
-    // Client-provided user_metadata must round-trip through get_flight_info.
-    let round_tripped = serde_json::to_value(
-        app_metadata
-            .metadata
-            .ontology_metadata
-            .user_metadata
-            .expect("user_metadata missing"),
-    )
-    .unwrap();
+    // Client-provided user_metadata must round-trip through topic_metadata.
+    let response = actions::topic_metadata(&mut client, &[topic_name])
+        .await
+        .unwrap();
+    let Some(responses::user_metadata_item::Result::UserMetadata(bytes)) =
+        &response.items[0].result
+    else {
+        panic!("user_metadata missing");
+    };
+    let round_tripped: serde_json::Value = serde_json::from_slice(bytes).unwrap();
     assert_eq!(round_tripped, user_metadata);
 
     server.shutdown().await;

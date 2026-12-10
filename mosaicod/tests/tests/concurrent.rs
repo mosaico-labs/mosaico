@@ -1,7 +1,6 @@
 use mosaicod_core::types;
 use mosaicod_db as db;
 use mosaicod_ext as ext;
-use mosaicod_marshal as marshal;
 use tests::{self, actions, common};
 
 // ===========================================================================
@@ -157,12 +156,10 @@ async fn test_concurrent_do_put_same_topic(pool: sqlx::Pool<db::DatabaseType>) {
         .await
         .unwrap();
 
-    let info = actions::get_flight_info(&mut client, topic_name, None)
+    let topic = actions::topic_info_single(&mut client, topic_name)
         .await
         .unwrap();
-    let app_metadata =
-        marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
-    let chunks = app_metadata.data_info.total_chunks;
+    let chunks = topic.data_info.total_chunks;
 
     assert_eq!(chunks as usize, success_count);
 
@@ -276,15 +273,9 @@ async fn test_concurrent_read_during_write(pool: sqlx::Pool<db::DatabaseType>) {
 
     for info in read_results {
         let info = info.unwrap();
-        let app_metadata =
-            marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
-
-        if app_metadata.metadata.properties.completed_at.is_some() {
-            assert!(
-                app_metadata.metadata.properties.completed_at.is_some(),
-                "locked topic must have completed_at_ns"
-            );
-        }
+        // A read during the upload must return a well-formed endpoint.
+        let (endpoint_locator, _) = actions::endpoint_app_metadata(&info.endpoint[0]);
+        assert_eq!(endpoint_locator.to_string(), topic_name.to_string());
     }
 
     server.shutdown().await;

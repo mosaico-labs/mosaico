@@ -1,10 +1,10 @@
+use std::collections::HashMap;
 use std::path;
 use std::sync::Arc;
 
 use arrow::datatypes::SchemaRef;
 use mosaicod_config::default;
 use mosaicod_core::error::PublicError;
-use mosaicod_core::types::TopicMetadataProperties;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_marshal as marshal;
@@ -16,12 +16,10 @@ use tracing::{info, trace, warn};
 use super::{Context, Error};
 
 /// Define topic metadata type containing JSON user metadata.
-pub type TopicMetadata = types::TopicMetadata<marshal::JsonMetadataBlob>;
-pub type TopicOntologyMetadata = types::TopicOntologyMetadata<marshal::JsonMetadataBlob>;
-pub type TopicInfo = types::TopicInfo<marshal::JsonMetadataBlob>;
+pub type TopicUserMetadata = marshal::JsonMetadataBlob;
 
 pub struct TopicStreamingReadParams {
-    pub metadata: TopicMetadata,
+    pub properties: types::TopicProperties,
     /// `None` if the topic has no data.
     pub optimal_batch_size: Option<usize>,
     pub data_folder_path: path::PathBuf,
@@ -33,30 +31,25 @@ pub(super) mod internal {
 
     use super::*;
 
-    /// Creates [`TopicMetadata`] associated to the given `topic_record`.
-    pub async fn metadata(
+    /// Creates the [`types::TopicProperties`] of the given `topic_record`.
+    pub async fn properties(
         exe: &mut impl db::AsExec,
         topic_record: &db::TopicRecord,
-    ) -> Result<TopicMetadata> {
+    ) -> Result<types::TopicProperties> {
         let session_locator =
             db::session_find_by_id(exe, topic_record.session_id, db::RowLocking::None)
                 .await?
                 .locator();
 
-        Ok(TopicMetadata {
-            properties: TopicMetadataProperties {
-                created_at: topic_record.creation_timestamp(),
-                completed_at: topic_record.completion_timestamp(),
-                session_locator,
-                locator: topic_record.locator(),
-            },
-            ontology_metadata: TopicOntologyMetadata {
-                serialization_format: topic_record
-                    .serialization_format()
-                    .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?,
-                ontology_tag: topic_record.ontology_tag.clone(),
-                user_metadata: topic_record.user_metadata(),
-            },
+        Ok(types::TopicProperties {
+            locator: topic_record.locator(),
+            session_locator,
+            created_at: topic_record.creation_timestamp(),
+            completed_at: topic_record.completion_timestamp(),
+            ontology_tag: topic_record.ontology_tag.clone(),
+            serialization_format: topic_record
+                .serialization_format()
+                .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?,
         })
     }
 
@@ -78,7 +71,8 @@ pub(super) mod internal {
         Ok(Status::Finalized)
     }
 
-    async fn time_window_info(
+    /// Computes the statistics of the topic data within `time_window`, reading the data.
+    async fn compute_time_window_info(
         ts_engine: &query::TimeseriesEngineRef,
         topic_record: &db::TopicRecord,
         time_window: types::TimestampRange,
@@ -110,59 +104,64 @@ pub(super) mod internal {
         })
     }
 
-    /// Creates [`TopicInfo`] associated to the given `topic_record`.
-    pub async fn info(
+    /// Returns the statistics of all the data of the topic, from the database only.
+    pub async fn data_info(
         exe: &mut impl db::AsExec,
-        ts_engine: &query::TimeseriesEngineRef,
         topic_record: &db::TopicRecord,
-        time_window: Option<types::TimestampRange>,
-    ) -> Result<TopicInfo> {
+    ) -> Result<types::TopicDataInfo> {
         let stats = db::topic_get_stats(exe, topic_record.topic_id).await?;
 
         let ts_range = if stats.chunks_count == 0 {
             types::TimestampRange::unbounded()
         } else {
             // Return an unbounded range instead of throwing an error regarding missing data in DB,
-            // because a get_flight_info read could be performed when some chunk has already been
-            // stored, but the topic is not finalized yet.
+            // because a read could be performed when some chunk has already been stored, but the
+            // topic is not finalized yet.
             topic_record
                 .timestamp_range()
                 .unwrap_or(types::TimestampRange::unbounded())
         };
 
-        let data_info = types::TopicDataInfo {
+        Ok(types::TopicDataInfo {
             total_chunks: stats.chunks_count,
             total_bytes: stats.total_size_bytes,
             timestamp_range: ts_range,
             total_row_count: stats.total_row_count,
-        };
+        })
+    }
 
-        let time_window_info = match time_window {
+    /// Returns the statistics of the topic data within `time_window`, or within the whole topic
+    /// when no window is given. Only a window requires reading the data.
+    pub async fn time_window_info(
+        exe: &mut impl db::AsExec,
+        ts_engine: &query::TimeseriesEngineRef,
+        topic_record: &db::TopicRecord,
+        time_window: Option<types::TimestampRange>,
+    ) -> Result<types::TopicTimeWindowInfo> {
+        let data_info = data_info(exe, topic_record).await?;
+
+        match time_window {
+            None => Ok(TopicTimeWindowInfo {
+                timestamp_range: data_info.timestamp_range,
+                row_count: data_info.total_row_count,
+            }),
             // A do_put sets path_in_store before writing the first chunk: querying the (still
             // empty) data folder would fail, so return an empty window instead.
             // A chunk is recorded only after its file is written, so chunks_count > 0 guarantees
             // at least one data file.
-            Some(_) if stats.chunks_count == 0 => Some(TopicTimeWindowInfo {
+            Some(_) if data_info.total_chunks == 0 => Ok(TopicTimeWindowInfo {
                 row_count: 0,
                 timestamp_range: types::TimestampRange::unbounded(),
             }),
             Some(time_window) => {
-                Some(time_window_info(ts_engine, topic_record, time_window).await?)
+                compute_time_window_info(ts_engine, topic_record, time_window).await
             }
-            None => None,
-        };
-
-        Ok(TopicInfo {
-            metadata: metadata(exe, topic_record).await?,
-            data_info,
-            time_window_info,
-        })
+        }
     }
 
-    /// Returns the topic arrow schema.
-    /// The serialization format is required to extract the schema.
-    /// It can be retrieved using [`metadata`] function.
-    #[allow(dead_code)]
+    /// Returns the Arrow schema of the topic data, read from its first data chunk.
+    ///
+    /// Returns an empty schema when the topic has no data, or when the schema cannot be read.
     pub async fn arrow_schema(
         ts_engine: query::TimeseriesEngineRef,
         topic_record: &db::TopicRecord,
@@ -244,7 +243,9 @@ pub async fn try_create(
     context: &Context,
     locator: &types::TopicLocator,
     session_uuid: &types::Uuid,
-    ontology_metadata: TopicOntologyMetadata,
+    ontology_tag: &str,
+    serialization_format: types::Format,
+    user_metadata: Option<TopicUserMetadata>,
 ) -> Result<types::Uuid> {
     let mut tx = context.db.transaction().await?;
 
@@ -276,10 +277,10 @@ pub async fn try_create(
         &mut tx,
         locator,
         session_uuid.clone(),
-        &ontology_metadata.ontology_tag,
-        &ontology_metadata.serialization_format.to_string(),
+        ontology_tag,
+        &serialization_format.to_string(),
         None,
-        ontology_metadata.user_metadata.map(Into::into),
+        user_metadata.map(Into::into),
     )
     .await
     .map_err(|e| match e {
@@ -296,12 +297,13 @@ pub async fn try_create(
     Ok(record.uuid())
 }
 
-/// Creates [`TopicInfo`] associated to the given topic `locator`.
-pub async fn info(
+/// Returns the statistics of the topic data within `time_window`, or within the whole topic
+/// when no window is given.
+pub async fn time_window_info(
     context: &Context,
     locator: &types::TopicLocator,
     time_window: Option<types::TimestampRange>,
-) -> Result<TopicInfo> {
+) -> Result<types::TopicTimeWindowInfo> {
     let mut cx = context.db.connection();
     let topic_record = db::topic_find_by_locator(&mut cx, locator)
         .await
@@ -309,13 +311,70 @@ pub async fn info(
             db::Error::NotFound => core::Error::not_found(locator.to_string()),
             _ => e.error(),
         })?;
-    internal::info(
+    internal::time_window_info(
         &mut cx,
         &context.timeseries_querier,
         &topic_record,
         time_window,
     )
     .await
+}
+
+/// Retrieves the [`types::TopicInfo`] of the given topics. Neither their data nor their user
+/// metadata are read.
+///
+/// Returns one item per locator, in the same order: `None` if the topic does not exist.
+pub async fn info_batch(
+    context: &Context,
+    locators: &[types::TopicLocator],
+) -> Result<Vec<Option<types::TopicInfo>>> {
+    let mut cx = context.db.connection();
+    let records = records_by_locator(&mut cx, locators).await?;
+
+    let mut res = Vec::with_capacity(locators.len());
+    for locator in locators {
+        res.push(match records.get(&locator.to_string()) {
+            Some(record) => Some(types::TopicInfo {
+                properties: internal::properties(&mut cx, record).await?,
+                data_info: internal::data_info(&mut cx, record).await?,
+            }),
+            None => None,
+        });
+    }
+    Ok(res)
+}
+
+/// Retrieves the user metadata of the given topics.
+///
+/// Returns one item per locator, in the same order: `None` if the topic does not exist,
+/// `Some(None)` if it has no user metadata.
+pub async fn user_metadata_batch(
+    context: &Context,
+    locators: &[types::TopicLocator],
+) -> Result<Vec<Option<Option<marshal::JsonMetadataBlob>>>> {
+    let mut cx = context.db.connection();
+    let records = records_by_locator(&mut cx, locators).await?;
+
+    Ok(locators
+        .iter()
+        .map(|locator| {
+            records
+                .get(&locator.to_string())
+                .map(db::TopicRecord::user_metadata)
+        })
+        .collect())
+}
+
+/// Finds the topics with the given locators, keyed by locator name.
+async fn records_by_locator(
+    exe: &mut impl db::AsExec,
+    locators: &[types::TopicLocator],
+) -> Result<HashMap<String, db::TopicRecord>> {
+    Ok(db::topic_find_by_locators(exe, locators)
+        .await?
+        .into_iter()
+        .map(|record| (record.locator().to_string(), record))
+        .collect())
 }
 
 /// Returns the arrow schema of the topic identified by `locator`.
@@ -330,7 +389,7 @@ pub async fn schema(context: &Context, locator: &types::TopicLocator) -> Result<
     internal::arrow_schema(context.timeseries_querier.clone(), &topic_record).await
 }
 
-/// Serializes and writes [`TopicMetadata`] to the object store.
+/// Serializes and writes topic metadata to the object store.
 ///
 /// # Errors
 ///
@@ -338,11 +397,12 @@ pub async fn schema(context: &Context, locator: &types::TopicLocator) -> Result<
 async fn metadata_write_to_store(
     context: &Context,
     path: &path::Path,
-    metadata: TopicMetadata,
+    props: types::TopicProperties,
+    user_metadata: Option<TopicUserMetadata>,
 ) -> Result<()> {
     trace!("writing topic metadata `{}` to store", path.display());
 
-    let json_topic_metadata = marshal::JsonTopicMetadata::from(metadata);
+    let json_topic_metadata = marshal::JsonTopicMetadata::new(props, user_metadata);
     let bytes: Vec<u8> = json_topic_metadata.try_into()?;
 
     context.store.write_bytes(path, bytes).await?;
@@ -382,12 +442,12 @@ pub async fn writer(
         Status::Finalized => Err(core::Error::topic_already_finalized(locator.to_string()))?,
     }
 
-    let mdata = internal::metadata(&mut cx, &topic_record).await?;
+    let props = internal::properties(&mut cx, &topic_record).await?;
 
     // Set up the callback that will be used to create the database record for the data catalog
     // and prepare variables that will be moved in the closure
-    let ontology_tag = mdata.ontology_metadata.ontology_tag.clone();
-    let format = mdata.ontology_metadata.serialization_format;
+    let ontology_tag = props.ontology_tag.clone();
+    let format = props.serialization_format;
 
     // Create random folder for the Store.
     let path_in_store = types::TopicPathInStore::new();
@@ -429,8 +489,13 @@ pub async fn writer(
     }
 
     // 2. Save metadata to Store.
-    let res =
-        metadata_write_to_store(&context, path_in_store.path_metadata().as_path(), mdata).await;
+    let res = metadata_write_to_store(
+        &context,
+        path_in_store.path_metadata().as_path(),
+        props,
+        topic_record.user_metadata(),
+    )
+    .await;
 
     // Rollback: remove path_in_store from the topic db entry.
     if let Err(e) = res {
@@ -582,7 +647,7 @@ pub async fn streaming_read_prepare(
         ))))?;
 
     Ok(TopicStreamingReadParams {
-        metadata: internal::metadata(&mut cx, &topic_record).await?,
+        properties: internal::properties(&mut cx, &topic_record).await?,
         optimal_batch_size: internal::compute_optimal_batch_size(&mut cx, &topic_record).await?,
         data_folder_path: path_in_store.data_folder_path(),
     })
@@ -642,8 +707,8 @@ impl HandleWriter {
     /// Finalize the write procedure of the topic. The topic is locked and additional data are
     /// consolidated (e.g. metadata, timestamp bounds).
     ///
-    /// Returns the topic's metadata.
-    pub async fn finalize(self) -> Result<TopicMetadata> {
+    /// Returns the properties of the finalized topic.
+    pub async fn finalize(self) -> Result<types::TopicProperties> {
         // 1. Update topic record in database.
         let mut tx = self.context.db.transaction().await?;
 
@@ -681,8 +746,8 @@ impl HandleWriter {
 
         // 2. Update metadata in Store.
         let mut cx = self.context.db.connection();
-        let mut metadata = internal::metadata(&mut cx, &topic_record).await?;
-        metadata.properties.completed_at = Some(completed_at);
+        let mut topic_props = internal::properties(&mut cx, &topic_record).await?;
+        topic_props.completed_at = Some(completed_at);
 
         let path_in_store = topic_record
             .path_in_store()
@@ -694,11 +759,12 @@ impl HandleWriter {
         metadata_write_to_store(
             &self.context,
             path_in_store.path_metadata().as_path(),
-            metadata.clone(),
+            topic_props.clone(),
+            topic_record.user_metadata(),
         )
         .await?;
 
-        Ok(metadata)
+        Ok(topic_props)
     }
 }
 
@@ -716,10 +782,6 @@ mod tests {
         let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
 
         Context::new((*store).clone(), (*database).clone(), ts_gw)
-    }
-
-    fn dummy_ontology_metadata() -> TopicOntologyMetadata {
-        types::TopicOntologyMetadata::new("dummy".to_owned(), types::Format::Default, None)
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
@@ -751,7 +813,9 @@ mod tests {
             &context,
             &topic_locator,
             &session_uuid,
-            dummy_ontology_metadata(),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .expect("Unable to create topic");
@@ -838,7 +902,9 @@ mod tests {
             &context,
             &topic_locator,
             &session_uuid,
-            dummy_ontology_metadata(),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .expect("Unable to create topic");
@@ -849,7 +915,9 @@ mod tests {
             &context,
             &topic_locator2,
             &session_uuid,
-            dummy_ontology_metadata(),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .expect("Unable to create topic");
@@ -933,7 +1001,9 @@ mod tests {
             &context,
             &topic_locator,
             &session_uuid,
-            dummy_ontology_metadata(),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .unwrap();
@@ -954,24 +1024,16 @@ mod tests {
 
         let window = types::TimestampRange::between(0.into(), 1_000.into());
 
-        let info = super::info(&context, &topic_locator, Some(window))
+        let info = super::time_window_info(&context, &topic_locator, Some(window))
             .await
             .expect("ranged topic info must not fail without chunks");
-        assert_eq!(info.data_info.total_chunks, 0);
-        assert_eq!(info.time_window_info.unwrap().row_count, 0);
+        assert_eq!(info.row_count, 0);
 
-        let seq_info = sequence::info(&context, &seq_locator, Some(window))
+        let topics = sequence::topics_time_window_info(&context, &seq_locator, Some(window))
             .await
             .expect("ranged sequence info must not fail without chunks");
-        assert_eq!(seq_info.topics.len(), 1);
-        assert_eq!(
-            seq_info.topics[0]
-                .time_window_info
-                .as_ref()
-                .unwrap()
-                .row_count,
-            0
-        );
+        assert_eq!(topics.len(), 1);
+        assert_eq!(topics[0].1.row_count, 0);
     }
 
     /// Like [`test_context`], but also returns the temporary store, which must be kept alive
@@ -1032,7 +1094,9 @@ mod tests {
             context,
             &topic_locator,
             &session_uuid,
-            dummy_ontology_metadata(),
+            "dummy",
+            types::Format::Default,
+            None,
         )
         .await
         .unwrap();
@@ -1211,9 +1275,16 @@ mod tests {
             let locator = format!("test_sequence/{topic}")
                 .parse::<types::TopicLocator>()
                 .unwrap();
-            try_create(context, &locator, &session_uuid, dummy_ontology_metadata())
-                .await
-                .unwrap();
+            try_create(
+                context,
+                &locator,
+                &session_uuid,
+                "dummy",
+                types::Format::Default,
+                None,
+            )
+            .await
+            .unwrap();
             locators.push(locator);
         }
 

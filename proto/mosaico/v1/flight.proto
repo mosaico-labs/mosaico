@@ -3,7 +3,6 @@ syntax = "proto3";
 package mosaico.v1.flight;
 
 import "mosaico/v1/time.proto";
-import "mosaico/v1/core.proto";
 
 // These messages are Arrow Flight `FlightDescriptor.cmd` and
 // `Criteria.expression` payloads (commands) and
@@ -67,49 +66,16 @@ message SequenceListItemAppMetadata {
   SequenceCursor cursor = 1;
 }
 
-// `FlightInfo.app_metadata` payload for a sequence.
-message SessionAppMetadata {
-  string locator = 1;
-  int64 created_at_ns = 2;
-  optional int64 completed_at_ns = 3;
-  repeated string topics = 4;
-  bool locked = 5;
-}
-
-message SequenceAppMetadata {
-  int64 created_at_ns = 1;
-  string locator = 2;
-  repeated SessionAppMetadata sessions = 3;
-  // Arbitrary user-supplied JSON metadata, as raw UTF-8 text.
-  // Empty bytes means no metadata was set.
-  bytes user_metadata = 4;
-}
-
-message TopicAppMetadataTimeWindow {
+// Statistics of the topic data within the requested time window, or within the whole topic
+// when no window was requested.
+message TopicTimeWindow {
+  // Absent when there is no data in the window.
   time.TimestampRange interval = 1;
   uint64 row_count = 2;
 }
 
-message TopicAppMetadataDataInfo {
-  // This interval must be completely specified (neither start or end can be omitted).
-  time.TimestampRange interval = 1;
-  uint64 total_row_count = 2;
-  uint64 total_bytes = 3;
-  uint64 total_chunks_count = 4;
-}
-
 // `FlightEndpoint.app_metadata` payload for a topic.
-message TopicAppMetadata {
-  int64 created_at_ns = 1;
-  optional int64 completed_at_ns = 2;
-  bool locked = 3;
-  string locator = 4;
-  string ontology_tag = 5;
-  core.Format serialization_format = 6;
-  // Arbitrary user-supplied JSON metadata, as raw UTF-8 text.
-  // Empty bytes means no metadata was set.
-  bytes user_metadata = 7;
-  TopicAppMetadataDataInfo data_info = 8;
-  TopicAppMetadataTimeWindow time_window_info = 9;
-  string session_locator = 10;
+message TopicEndpointAppMetadata {
+  string locator = 1;
+  TopicTimeWindow time_window = 2;
 }
