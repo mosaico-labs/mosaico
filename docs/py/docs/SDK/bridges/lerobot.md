@@ -238,7 +238,7 @@ The Mosaico server rejects metadata keys containing `.` and non-finite numbers, 
 
 * the feature names in `episode.stats` are nested on `.`: the mean of `observation.state` is stored at `_lerobot_.episode.stats.observation.state.mean`;
 * `NaN` and infinite values are stored as `null`;
-* an `extra` column whose name, or a key of whose value, the server rejects (for example a name containing `.` or `/`) is not stored, with a warning, and is therefore not exported;
+* an `extra` column is not stored, with a warning, and is therefore not exported, if the server rejects its name or a key of its value (for example a name containing `.` or `/`), or if its value cannot be stored as JSON (for example a timestamp or bytes);
 * `info.features` is stored as a JSON string, so it cannot be queried field by field.
 
 `_lerobot_` is fully reserved: the user `metadata` is applied first, then the `_lerobot_` block on top, so a `_lerobot_` key in `metadata` is overwritten. Every other key is user-owned. `topic_metadata` goes only to its topics.
