@@ -1,11 +1,6 @@
 use std::ops::Deref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Sentinel value to represent the positive unbounded timestamp.
-const TIMESTAMP_UB_POS_SENTINEL: i64 = i64::MAX;
-/// Sentinel value to represent the negative unbounded timestamp.
-const TIMESTAMP_UB_NEG_SENTINEL: i64 = i64::MIN;
-
 /// Timestamp format used by mosaico, currently this timestamp represent nanoseconds
 /// units of time (stored as 64bit integer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
@@ -28,28 +23,6 @@ impl Timestamp {
         Self(now)
     }
 
-    pub fn is_unbounded_pos(&self) -> bool {
-        self.0 == TIMESTAMP_UB_POS_SENTINEL
-    }
-
-    pub fn is_unbounded_neg(&self) -> bool {
-        self.0 == TIMESTAMP_UB_NEG_SENTINEL
-    }
-
-    pub fn is_unbounded(&self) -> bool {
-        self.is_unbounded_pos() || self.is_unbounded_neg()
-    }
-
-    /// Returns a positive unbounded timestamp value.
-    pub fn unbounded_pos() -> Self {
-        Self(TIMESTAMP_UB_POS_SENTINEL)
-    }
-
-    /// Returns a negative unbounded timestamp value.
-    pub fn unbounded_neg() -> Self {
-        Self(TIMESTAMP_UB_NEG_SENTINEL)
-    }
-
     pub fn as_i64(self) -> i64 {
         self.0
     }
@@ -57,11 +30,6 @@ impl Timestamp {
 
 impl std::fmt::Display for Timestamp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.is_unbounded_pos() {
-            return write!(f, "+unbounded");
-        } else if self.is_unbounded_neg() {
-            return write!(f, "-unbounded");
-        }
         write!(f, "{}", self.0)
     }
 }
@@ -101,49 +69,68 @@ impl From<chrono::DateTime<chrono::Utc>> for Timestamp {
 ///
 /// This struct defines a range `[start, end)`. A timestamp `t` is considered
 /// contained within this range if `start <= t < end`.
+///
+/// A bound set to `None` is unbounded: the range has no start or no end.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TimestampRange {
-    pub start: Timestamp,
-    pub end: Timestamp,
+    pub start: Option<Timestamp>,
+    pub end: Option<Timestamp>,
 }
 
 impl TimestampRange {
     pub fn unbounded() -> Self {
-        Self::between(Timestamp::unbounded_neg(), Timestamp::unbounded_pos())
+        Self {
+            start: None,
+            end: None,
+        }
     }
 
     pub fn between(start: Timestamp, end: Timestamp) -> Self {
-        Self { start, end }
+        Self {
+            start: Some(start),
+            end: Some(end),
+        }
     }
 
     pub fn starting_at(start: Timestamp) -> Self {
         Self {
-            start,
-            end: Timestamp::unbounded_pos(),
+            start: Some(start),
+            end: None,
         }
     }
 
     pub fn ending_at(end: Timestamp) -> Self {
         Self {
-            start: Timestamp::unbounded_neg(),
-            end,
+            start: None,
+            end: Some(end),
         }
     }
 
-    /// Returns true is both start and end are unbounded timestamps.
+    /// Returns true if both start and end are unbounded.
     pub fn is_unbounded(&self) -> bool {
-        self.start.is_unbounded() && self.end.is_unbounded()
+        self.start.is_none() && self.end.is_none()
     }
 
     /// Check if the timestamp range is empty (i.e. start >= end).
     pub fn is_empty(&self) -> bool {
-        self.start >= self.end
+        match (self.start, self.end) {
+            (Some(start), Some(end)) => start >= end,
+            _ => false,
+        }
     }
 }
 
 impl std::fmt::Display for TimestampRange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} -> {}", self.start, self.end)
+        match self.start {
+            Some(start) => write!(f, "{start}")?,
+            None => write!(f, "-unbounded")?,
+        }
+        write!(f, " -> ")?;
+        match self.end {
+            Some(end) => write!(f, "{end}"),
+            None => write!(f, "+unbounded"),
+        }
     }
 }
 
@@ -216,23 +203,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn timestamp_bounds_check() {
-        let ub_pos = Timestamp::unbounded_pos();
-        let ub_neg = Timestamp::unbounded_neg();
-        let ts: Timestamp = 1234567.into();
-
-        assert!(ub_pos.is_unbounded_pos());
-        assert!(ub_pos.is_unbounded());
-
-        assert!(ub_neg.is_unbounded_neg());
-        assert!(ub_neg.is_unbounded());
-
-        assert!(!ts.is_unbounded());
-        assert!(!ts.is_unbounded_pos());
-        assert!(!ts.is_unbounded_neg());
-    }
-
-    #[test]
     fn timestamp_range_bounds_check() {
         let lb = 10000;
         let ub = 11000;
@@ -240,27 +210,23 @@ mod tests {
         let ts_lb_ub = TimestampRange::between(lb.into(), ub.into());
         assert!(!ts_lb_ub.is_unbounded());
 
-        let ts_ub = TimestampRange::ending_at(lb.into());
+        let ts_ub = TimestampRange::ending_at(ub.into());
         assert!(!ts_ub.is_unbounded());
-
-        let ts_ub_2 = TimestampRange::between(Timestamp::unbounded_neg(), ub.into());
-        assert!(!ts_ub_2.is_unbounded());
 
         let ts_lb = TimestampRange::starting_at(lb.into());
         assert!(!ts_lb.is_unbounded());
 
-        let ts_lb_2 = TimestampRange::between(ub.into(), Timestamp::unbounded_pos());
-        assert!(!ts_lb_2.is_unbounded());
+        assert!(TimestampRange::unbounded().is_unbounded());
+    }
 
-        let ts_unbounded =
-            TimestampRange::between(Timestamp::unbounded_neg(), Timestamp::unbounded_pos());
-        assert!(ts_unbounded.is_unbounded());
-
-        let ts_unbounded = TimestampRange::starting_at(Timestamp::unbounded_pos());
-        assert!(ts_unbounded.is_unbounded());
-
-        let ts_unbounded = TimestampRange::ending_at(Timestamp::unbounded_neg());
-        assert!(ts_unbounded.is_unbounded());
+    /// `i64::MIN` and `i64::MAX` are valid timestamps, not unbounded values.
+    #[test]
+    fn timestamp_range_with_extreme_values_is_bounded() {
+        let ts_range = TimestampRange::between(i64::MIN.into(), i64::MAX.into());
+        assert!(!ts_range.is_unbounded());
+        assert!(!ts_range.is_empty());
+        assert_eq!(ts_range.start, Some(i64::MIN.into()));
+        assert_eq!(ts_range.end, Some(i64::MAX.into()));
     }
 
     #[test]
@@ -268,14 +234,27 @@ mod tests {
         let ts_empty = TimestampRange::between(11000.into(), 10000.into());
         assert!(ts_empty.is_empty());
 
-        let ts_empty = TimestampRange::between(11000.into(), Timestamp::unbounded_neg());
+        let ts_empty = TimestampRange::between(10000.into(), 10000.into());
         assert!(ts_empty.is_empty());
 
-        let ts_empty = TimestampRange::between(Timestamp::unbounded_pos(), 1000.into());
-        assert!(ts_empty.is_empty());
+        assert!(!TimestampRange::starting_at(11000.into()).is_empty());
+        assert!(!TimestampRange::ending_at(10000.into()).is_empty());
+        assert!(!TimestampRange::unbounded().is_empty());
+    }
 
-        let ts_empty =
-            TimestampRange::between(Timestamp::unbounded_pos(), Timestamp::unbounded_neg());
-        assert!(ts_empty.is_empty());
+    #[test]
+    fn timestamp_range_display() {
+        assert_eq!(
+            TimestampRange::between(10.into(), 20.into()).to_string(),
+            "10 -> 20"
+        );
+        assert_eq!(
+            TimestampRange::starting_at(10.into()).to_string(),
+            "10 -> +unbounded"
+        );
+        assert_eq!(
+            TimestampRange::ending_at(20.into()).to_string(),
+            "-unbounded -> 20"
+        );
     }
 }

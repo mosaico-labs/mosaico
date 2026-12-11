@@ -219,11 +219,7 @@ fn session_metadata_from_proto(
 
 fn data_info_to_proto(value: types::TopicDataInfo) -> proto_flight::TopicAppMetadataDataInfo {
     proto_flight::TopicAppMetadataDataInfo {
-        interval: if value.timestamp_range.is_unbounded() {
-            None
-        } else {
-            Some(super::timestamp_range_to_proto(value.timestamp_range))
-        },
+        interval: value.timestamp_range.map(super::timestamp_range_to_proto),
         total_row_count: value.total_row_count,
         total_bytes: value.total_bytes,
         total_chunks_count: value.total_chunks,
@@ -234,10 +230,7 @@ fn data_info_from_proto(value: proto_flight::TopicAppMetadataDataInfo) -> types:
     types::TopicDataInfo {
         total_chunks: value.total_chunks_count,
         total_bytes: value.total_bytes,
-        timestamp_range: value
-            .interval
-            .map(super::timestamp_range_from_proto)
-            .unwrap_or(types::TimestampRange::unbounded()),
+        timestamp_range: value.interval.map(super::timestamp_range_from_proto),
         total_row_count: value.total_row_count,
     }
 }
@@ -246,11 +239,7 @@ fn time_window_info_to_proto(
     value: types::TopicTimeWindowInfo,
 ) -> proto_flight::TopicAppMetadataTimeWindow {
     proto_flight::TopicAppMetadataTimeWindow {
-        interval: if value.timestamp_range.is_unbounded() {
-            None
-        } else {
-            Some(super::timestamp_range_to_proto(value.timestamp_range))
-        },
+        interval: value.timestamp_range.map(super::timestamp_range_to_proto),
         row_count: value.row_count,
     }
 }
@@ -259,10 +248,7 @@ fn time_window_info_from_proto(
     value: proto_flight::TopicAppMetadataTimeWindow,
 ) -> types::TopicTimeWindowInfo {
     types::TopicTimeWindowInfo {
-        timestamp_range: value
-            .interval
-            .map(super::timestamp_range_from_proto)
-            .unwrap_or(types::TimestampRange::unbounded()),
+        timestamp_range: value.interval.map(super::timestamp_range_from_proto),
         row_count: value.row_count,
     }
 }
@@ -358,6 +344,7 @@ pub fn ticket_topic_from_bytes(v: &[u8]) -> Result<types::flight::TicketTopic, s
 // ////////////////////////////////////////////////////////////////////////////
 #[cfg(test)]
 mod tests {
+    use mosaicod_core::types;
     use mosaicod_proto::v1::time as proto_time;
     use prost::Message;
 
@@ -377,10 +364,9 @@ mod tests {
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
         assert_eq!(
-            dest.timestamp_range.as_ref().unwrap().start.as_i64(),
-            100000
+            dest.timestamp_range,
+            Some(types::TimestampRange::between(100000.into(), 110000.into()))
         );
-        assert_eq!(dest.timestamp_range.as_ref().unwrap().end.as_i64(), 110000);
     }
 
     /// Check that decoding is correct from a lower bounded info message.
@@ -398,10 +384,9 @@ mod tests {
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
         assert_eq!(
-            dest.timestamp_range.as_ref().unwrap().start.as_i64(),
-            100000
+            dest.timestamp_range,
+            Some(types::TimestampRange::starting_at(100000.into()))
         );
-        assert!(dest.timestamp_range.as_ref().unwrap().end.is_unbounded());
     }
 
     /// Check that decoding is correct from an upper bounded info message.
@@ -418,8 +403,10 @@ mod tests {
         let dest = super::get_flight_info_cmd(&cmd.encode_to_vec()).unwrap();
 
         assert_eq!(dest.locator, "test_sequence/topic/a");
-        assert!(dest.timestamp_range.as_ref().unwrap().start.is_unbounded());
-        assert_eq!(dest.timestamp_range.as_ref().unwrap().end.as_i64(), 110000);
+        assert_eq!(
+            dest.timestamp_range,
+            Some(types::TimestampRange::ending_at(110000.into()))
+        );
     }
 
     /// Check that decoding is correct from a message without timestamp.

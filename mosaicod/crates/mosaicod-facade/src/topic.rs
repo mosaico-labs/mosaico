@@ -86,7 +86,7 @@ pub(super) mod internal {
         let Some(path_in_store) = &topic_record.path_in_store() else {
             return Ok(types::TopicTimeWindowInfo {
                 row_count: 0,
-                timestamp_range: types::TimestampRange::unbounded(),
+                timestamp_range: None,
             });
         };
 
@@ -106,7 +106,7 @@ pub(super) mod internal {
 
         Ok(TopicTimeWindowInfo {
             row_count: row_count as u64,
-            timestamp_range: timestamp_range.unwrap_or(types::TimestampRange::unbounded()),
+            timestamp_range,
         })
     }
 
@@ -119,15 +119,15 @@ pub(super) mod internal {
     ) -> Result<TopicInfo> {
         let stats = db::topic_get_stats(exe, topic_record.topic_id).await?;
 
+        // A topic without chunks has no range. The stored range is not read, because topics
+        // finalized without data by older versions store `i64::MIN` and `i64::MAX` in it.
         let ts_range = if stats.chunks_count == 0 {
-            types::TimestampRange::unbounded()
+            None
         } else {
-            // Return an unbounded range instead of throwing an error regarding missing data in DB,
+            // Return no range instead of throwing an error regarding missing data in DB,
             // because a get_flight_info read could be performed when some chunk has already been
             // stored, but the topic is not finalized yet.
-            topic_record
-                .timestamp_range()
-                .unwrap_or(types::TimestampRange::unbounded())
+            topic_record.timestamp_range()
         };
 
         let data_info = types::TopicDataInfo {
@@ -144,7 +144,7 @@ pub(super) mod internal {
             // at least one data file.
             Some(_) if stats.chunks_count == 0 => Some(TopicTimeWindowInfo {
                 row_count: 0,
-                timestamp_range: types::TimestampRange::unbounded(),
+                timestamp_range: None,
             }),
             Some(time_window) => {
                 Some(time_window_info(ts_engine, topic_record, time_window).await?)
@@ -613,16 +613,14 @@ impl HandleWriter {
     pub async fn write(&mut self, batch: arrow::array::RecordBatch) -> Result<rw::SerializedChunk> {
         let chunk = self.writer.write(batch).await?;
 
-        let first = chunk.metadata.first_sample_timestamp_ns;
-        let last = chunk.metadata.last_sample_timestamp_ns;
-        let range = match self.timestamp_range {
-            Some(range) => types::TimestampRange::between(
-                range.start.as_i64().min(first).into(),
-                range.end.as_i64().max(last).into(),
-            ),
-            None => types::TimestampRange::between(first.into(), last.into()),
-        };
-        self.timestamp_range = Some(range);
+        let first = types::Timestamp::from(chunk.metadata.first_sample_timestamp_ns);
+        let last = types::Timestamp::from(chunk.metadata.last_sample_timestamp_ns);
+        let range = self.timestamp_range;
+        let start = range
+            .and_then(|r| r.start)
+            .map_or(first, |start| start.min(first));
+        let end = range.and_then(|r| r.end).map_or(last, |end| end.max(last));
+        self.timestamp_range = Some(types::TimestampRange::between(start, end));
 
         Ok(chunk)
     }
@@ -647,7 +645,7 @@ impl HandleWriter {
 
         // The range is taken from the bounds of the chunks written by this writer.
         // `ts_range` is unbounded only if no chunk has been written (only empty batches have
-        // been sent).
+        // been sent), and its bounds are then stored as `NULL`.
         let ts_range = self
             .timestamp_range
             .unwrap_or_else(types::TimestampRange::unbounded);
@@ -1069,14 +1067,14 @@ mod tests {
         context: &Context,
         locator: &types::TopicLocator,
         writer: HandleWriter,
-    ) -> types::TimestampRange {
+    ) -> Option<types::TimestampRange> {
         writer.finalize().await.unwrap();
 
         let record = db::topic_find_by_locator(&mut context.db.connection(), locator)
             .await
             .unwrap();
         assert!(record.completion_timestamp().is_some());
-        record.timestamp_range().unwrap()
+        record.timestamp_range()
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
@@ -1088,20 +1086,20 @@ mod tests {
         write_chunk(&context, &mut writer, &uuid, &[50, 40]).await;
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
-        assert_eq!(range.start.as_i64(), 10);
-        assert_eq!(range.end.as_i64(), 50);
+        assert_eq!(
+            range,
+            Some(types::TimestampRange::between(10.into(), 50.into()))
+        );
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    async fn topic_finalize_without_chunks_stores_unbounded_range(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) {
+    async fn topic_finalize_without_chunks_stores_no_range(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, _, writer) = create_topic_writer(&context).await;
 
         // Only empty batches sent: no chunk is written nor recorded.
         let range = finalize_and_get_range(&context, &locator, writer).await;
-        assert!(range.is_unbounded());
+        assert_eq!(range, None);
     }
 
     /// Regression test for #1103: the store listing missed the newest chunk file, and the
@@ -1119,8 +1117,10 @@ mod tests {
         std::fs::remove_file(store.root.join(&newest)).unwrap();
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
-        assert_eq!(range.start.as_i64(), 10);
-        assert_eq!(range.end.as_i64(), 50);
+        assert_eq!(
+            range,
+            Some(types::TimestampRange::between(10.into(), 50.into()))
+        );
     }
 
     /// Aborting the session while a topic is being uploaded deletes the topic: the writer
@@ -1175,7 +1175,9 @@ mod tests {
         std::fs::write(store.root.join(&unreadable), b"not a parquet file").unwrap();
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
-        assert_eq!(range.start.as_i64(), 10);
-        assert_eq!(range.end.as_i64(), 50);
+        assert_eq!(
+            range,
+            Some(types::TimestampRange::between(10.into(), 50.into()))
+        );
     }
 }

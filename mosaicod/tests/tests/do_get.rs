@@ -51,9 +51,9 @@ async fn test_do_get_basic(pool: sqlx::Pool<db::DatabaseType>) {
         marshal::flight::topic_info_from_bytes(&info.endpoint[0].clone().app_metadata).unwrap();
 
     assert_eq!(app_metadata.data_info.total_row_count, 7);
-    let interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(interval.start.as_i64(), 10000);
-    assert_eq!(interval.end.as_i64(), 10030);
+    let interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(interval.start, Some(10000.into()));
+    assert_eq!(interval.end, Some(10030.into()));
     assert!(app_metadata.time_window_info.is_none());
 
     assert_eq!(received_batches.len(), 1);
@@ -111,15 +111,15 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_row_count, 7);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(whole_data_interval.start.as_i64(), 10000);
-    assert_eq!(whole_data_interval.end.as_i64(), 10030);
+    let whole_data_interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(whole_data_interval.start, Some(10000.into()));
+    assert_eq!(whole_data_interval.end, Some(10030.into()));
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 1);
-    let time_window_interval = time_window_info.timestamp_range;
-    assert_eq!(time_window_interval.start.as_i64(), 10015);
-    assert_eq!(time_window_interval.end.as_i64(), 10015);
+    let time_window_interval = time_window_info.timestamp_range.unwrap();
+    assert_eq!(time_window_interval.start, Some(10015.into()));
+    assert_eq!(time_window_interval.end, Some(10015.into()));
 
     let received_batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
@@ -155,15 +155,15 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_row_count, 7);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(whole_data_interval.start.as_i64(), 10000);
-    assert_eq!(whole_data_interval.end.as_i64(), 10030);
+    let whole_data_interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(whole_data_interval.start, Some(10000.into()));
+    assert_eq!(whole_data_interval.end, Some(10030.into()));
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 2);
-    let time_window_interval = time_window_info.timestamp_range;
-    assert_eq!(time_window_interval.start.as_i64(), 10015);
-    assert_eq!(time_window_interval.end.as_i64(), 10020);
+    let time_window_interval = time_window_info.timestamp_range.unwrap();
+    assert_eq!(time_window_interval.start, Some(10015.into()));
+    assert_eq!(time_window_interval.end, Some(10020.into()));
 
     let received_batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
@@ -192,15 +192,15 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_row_count, 7);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(whole_data_interval.start.as_i64(), 10000);
-    assert_eq!(whole_data_interval.end.as_i64(), 10030);
+    let whole_data_interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(whole_data_interval.start, Some(10000.into()));
+    assert_eq!(whole_data_interval.end, Some(10030.into()));
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 7);
-    let time_window_interval = time_window_info.timestamp_range;
-    assert_eq!(time_window_interval.start.as_i64(), 10000);
-    assert_eq!(time_window_interval.end.as_i64(), 10030);
+    let time_window_interval = time_window_info.timestamp_range.unwrap();
+    assert_eq!(time_window_interval.start, Some(10000.into()));
+    assert_eq!(time_window_interval.end, Some(10030.into()));
 
     let received_batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
@@ -229,13 +229,13 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_row_count, 7);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(whole_data_interval.start.as_i64(), 10000);
-    assert_eq!(whole_data_interval.end.as_i64(), 10030);
+    let whole_data_interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(whole_data_interval.start, Some(10000.into()));
+    assert_eq!(whole_data_interval.end, Some(10030.into()));
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
-    assert!(time_window_info.timestamp_range.is_unbounded());
+    assert!(time_window_info.timestamp_range.is_none());
 
     let received_batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
@@ -260,13 +260,13 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(app_metadata.data_info.total_chunks, 1);
     assert_eq!(app_metadata.data_info.total_row_count, 7);
     assert_eq!(app_metadata.data_info.total_bytes, 893);
-    let whole_data_interval = app_metadata.data_info.timestamp_range;
-    assert_eq!(whole_data_interval.start.as_i64(), 10000);
-    assert_eq!(whole_data_interval.end.as_i64(), 10030);
+    let whole_data_interval = app_metadata.data_info.timestamp_range.unwrap();
+    assert_eq!(whole_data_interval.start, Some(10000.into()));
+    assert_eq!(whole_data_interval.end, Some(10030.into()));
 
     let time_window_info = app_metadata.time_window_info.unwrap();
     assert_eq!(time_window_info.row_count, 0);
-    assert!(time_window_info.timestamp_range.is_unbounded());
+    assert!(time_window_info.timestamp_range.is_none());
 
     let received_batches = actions::do_get_with_ticket(&mut client, ticket)
         .await

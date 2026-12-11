@@ -272,8 +272,8 @@ pub async fn topic_update_index_timestamp_range(
             WHERE locator_name = $3
             RETURNING *
     "#,
-        ts_range.start.as_i64(),
-        ts_range.end.as_i64(),
+        ts_range.start.map(i64::from),
+        ts_range.end.map(i64::from),
         loc.to_string(),
     )
     .fetch_one(exe.as_exec())
