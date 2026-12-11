@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            DELETE FROM session_t\n            WHERE session_id = $1\n              AND completion_unix_tstamp IS NOT NULL\n              AND NOT EXISTS (SELECT 1 FROM topic_t WHERE session_id = $1)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6c6dff5fa234875765674c751d30bbc611ab8d246bf2a97e168c7b2c7338aef"
+}

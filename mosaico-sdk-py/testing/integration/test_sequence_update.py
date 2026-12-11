@@ -171,9 +171,10 @@ def test_topic_delete_rolls_back_update(
     seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
     assert seqhandler is not None
     with seqhandler.update() as seq_updater:
-        twriter = seq_updater.topic_create("/test_topic_abort", {}, Pressure)
-        assert twriter is not None
-        twriter.push(Message(timestamp_ns=0, data=Pressure(value=100)))
+        for topic in ("/test_topic_abort", "/test_topic_abort_2"):
+            twriter = seq_updater.topic_create(topic, {}, Pressure)
+            assert twriter is not None
+            twriter.push(Message(timestamp_ns=0, data=Pressure(value=100)))
 
     assert seqhandler.reload() is True
     assert "/test_topic_abort" in seqhandler.topics
@@ -184,9 +185,15 @@ def test_topic_delete_rolls_back_update(
     assert seqhandler.reload() is True
     assert "/test_topic_abort" not in seqhandler.topics
 
-    # The session is kept, with no topics left
-    [empty_session] = [s for s in seqhandler.sessions if s.locator == session.locator]
-    assert empty_session.topics == []
+    # The session is kept while it has topics left
+    [kept_session] = [s for s in seqhandler.sessions if s.locator == session.locator]
+    assert kept_session.topics == ["/test_topic_abort_2"]
+
+    # The session is removed with its last topic
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_abort_2")
+    assert seqhandler.reload() is True
+    assert "/test_topic_abort_2" not in seqhandler.topics
+    assert all(s.locator != session.locator for s in seqhandler.sessions)
 
     # Deleting a missing topic fails
     with pytest.raises(ArrowKeyError):

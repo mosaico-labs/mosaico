@@ -175,7 +175,7 @@ If an update turns out to be wrong (a bad estimation run, the wrong Topic name, 
                 client.topic_delete("multi_sensor_ingestion", topic_name)
 ```
 
-Deleting every Topic of a Session leaves the Session empty: it is still listed in `seq_handler.sessions`, with no Topics.
+Deleting the last Topic of a finalized Session removes the Session too: it is no longer listed in `seq_handler.sessions`.
 
 :::warning
 This is destructive and immediate: every deleted Topic is gone, with no undo. Topics created by other sessions are never touched. If connecting through an API-Key, this requires the `delete` permission.
