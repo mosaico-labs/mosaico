@@ -25,6 +25,7 @@ def create_ros_configs(
     tls_cert_path: Optional[str],
     enable_tls: bool,
     log_level: str,
+    call_timeout: Optional[float] = None,
 ) -> ROSInjectionConfig:
     """
     Builds the `ROSInjectionConfig` the Watchdog uses to inject a ROS bag file.
@@ -45,6 +46,7 @@ def create_ros_configs(
         tls_cert_path=tls_cert_path,
         enable_tls=enable_tls,
         dry_run=False,
+        call_timeout=call_timeout,
     )
 
 
@@ -57,6 +59,7 @@ def create_mcap_configs(
     tls_cert_path: Optional[str],
     enable_tls: bool,
     log_level: str,
+    call_timeout: Optional[float] = None,
 ) -> MCAPInjectionConfig:
     """
     Builds the `MCAPInjectionConfig` the Watchdog uses to inject an MCAP file, with the same
@@ -78,6 +81,7 @@ def create_mcap_configs(
         tls_cert_path=tls_cert_path,
         enable_tls=enable_tls,
         dry_run=False,
+        call_timeout=call_timeout,
     )
 
 
@@ -91,6 +95,7 @@ def instantiate_injector(
     enable_tls: bool,
     log_level: str,
     injector_cls: Type[RosbagInjector] | Type[MCAPInjector],
+    call_timeout: Optional[float] = None,
 ) -> RosbagInjector | MCAPInjector:
     """
     Creates an injector of class `injector_cls`, with the config built for it by
@@ -106,6 +111,7 @@ def instantiate_injector(
             tls_cert_path=tls_cert_path,
             enable_tls=enable_tls,
             log_level=log_level,
+            call_timeout=call_timeout,
         )
         return injector_cls(configs)
     elif injector_cls is MCAPInjector:
@@ -118,6 +124,7 @@ def instantiate_injector(
             tls_cert_path=tls_cert_path,
             enable_tls=enable_tls,
             log_level=log_level,
+            call_timeout=call_timeout,
         )
         return injector_cls(configs)
     else:

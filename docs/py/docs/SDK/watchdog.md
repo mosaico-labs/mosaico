@@ -87,6 +87,7 @@ The Watchdog is driven by `WatchdogConfig`. Note that `mode` and `on_error` must
 | `host`, `port` | `"localhost"`, `6726` | Address of the Mosaico server. |
 | `mosaico_api_key`, `tls_cert_path`, `enable_tls` | `None`, `None`, `False` | Authentication and TLS settings. |
 | `log_level` | `"INFO"` | Logging verbosity, also passed to the injectors. |
+| `call_timeout` | `None` (no limit) | Maximum seconds to wait for each request to the server, see [Call Timeout](client.md#call-timeout). |
 
 ### Error Handling (`on_error`)
 
@@ -144,7 +145,7 @@ mosaicolabs.watchdog /data/recordings \
   --port 6726
 ```
 
-Unlike `WatchdogConfig`, the CLI skips by default the files modified in the last 30 seconds (`--min-file-age`). The API key can be passed with `--api-key` or, to keep it out of the shell history, through the `MOSAICO_API_KEY` environment variable. The command exits with code `130` on Ctrl-C, and with code `1` if the Watchdog cannot start or stops on an error with `--on-error raise`.
+Unlike `WatchdogConfig`, the CLI skips by default the files modified in the last 30 seconds (`--min-file-age`). The API key can be passed with `--api-key` or, to keep it out of the shell history, through the `MOSAICO_API_KEY` environment variable. `--call-timeout` limits how long each request to the server may take. The command exits with code `130` on Ctrl-C, and with code `1` if the Watchdog cannot start or stops on an error with `--on-error raise`.
 
 ## Known Issues & Limitations
 

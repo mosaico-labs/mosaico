@@ -187,6 +187,15 @@ class TestRun:
         assert "certificate" not in plain(result, "stdout")
         assert fake.main_calls == 1
 
+    def test_call_timeout_is_reported_as_ignored(self, profile_env, fake_import):
+        fake = fake_import()
+        result = runner.invoke(
+            app, ["--call-timeout", "30", "examples", "data_inspection"]
+        )
+        assert result.exit_code == 0, result.output
+        assert "--call-timeout" in plain(result, "stderr")
+        assert fake.main_calls == 1
+
     def test_no_profile_exits_before_import(self, no_profile_env, fake_import):
         fake = fake_import()
         result = runner.invoke(app, ["examples", "data_inspection"])

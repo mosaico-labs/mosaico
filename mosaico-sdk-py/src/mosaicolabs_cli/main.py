@@ -2,6 +2,7 @@ from typing import Optional
 
 import typer
 
+from mosaicolabs.comm.connection import _check_call_timeout
 from mosaicolabs_cli.commands import (
     examples,
     extension,
@@ -27,6 +28,7 @@ app = typer.Typer(
     MOSAICO_API_KEY      Authentication credentials bearer token key.
     MOSAICO_TLS          Enable TLS/SSL connection (set to any value to enable). When enabled, the client will attempt to use TLS for secure communication with the Mosaico server. If MOSAICO_CERT_PATH is provided, it will be used as the CA certificate for verifying the server's TLS certificate. If MOSAICO_TLS is set but MOSAICO_CERT_PATH is not provided, the client will attempt to establish a TLS connection without a custom CA certificate, which may succeed if the server's certificate is signed by a well-known CA trusted by the system.
     MOSAICO_CERT_PATH    Path location pointing to a custom TLS CA certificate file.
+    MOSAICO_CALL_TIMEOUT Maximum seconds to wait for each request to the server (same as --call-timeout). No limit by default.
     MOSAICO_CONFIG_PATH  Override the default configuration file path (~/.mosaico/config.toml).
 
     \b
@@ -49,11 +51,25 @@ def main_callback(
         envvar=MosaicoEnv.PROFILE,
         help="Specify which connection profile to use.",
     ),
+    call_timeout: Optional[float] = typer.Option(
+        None,
+        "--call-timeout",
+        envvar=MosaicoEnv.CALL_TIMEOUT,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server. Data transfers are not limited.",
+    ),
 ):
     """
     Resolve the Mosaico connection profile before any command runs.
     """
-    ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
+    try:
+        _check_call_timeout(call_timeout)
+    except ValueError as e:
+        raise typer.BadParameter(str(e), param_hint="--call-timeout")
+
+    ctx.obj = MosaicoProfile.resolve(
+        profile_name=profile_name, call_timeout=call_timeout
+    )
 
 
 app.add_typer(profile.app, name="profile", help="Manage connection profiles.")

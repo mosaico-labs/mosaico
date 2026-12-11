@@ -16,6 +16,16 @@ pip install "mosaicolabs"
 The commands below need a connection profile to reach a `mosaicod` instance. If you haven't configured one yet, start with [Connection Profiles](profiles.md), then come back here.
 :::
 
+## Time limit
+
+By default a command waits for the server without a time limit. The global `--call-timeout <SECONDS>` option, or the `MOSAICO_CALL_TIMEOUT` environment variable, limits how long each request may take. It goes before the command:
+
+```bash
+mosaico --call-timeout 600 sequence ls
+```
+
+Data transfers are not limited. A request that times out may still be applied by the server. `mosaico examples` ignores the limit.
+
 
 ## `mosaico sequence`
 

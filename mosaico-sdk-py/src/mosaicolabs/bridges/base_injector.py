@@ -18,19 +18,26 @@ Typical usage (through a subclass):
     injector.run()
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import Dict, Iterator, Optional, Union
+
+import pyarrow.flight as fl
 
 from mosaicolabs.enum import (
     SerializationFormat,
     SessionLevelErrorPolicy,
     TopicLevelErrorPolicy,
 )
+from mosaicolabs.logging_config import get_logger
 
 _DEFAULT_TOPIC_ON_ERROR = TopicLevelErrorPolicy.Raise
 _DEFAULT_SESSION_ON_ERROR = SessionLevelErrorPolicy.Report
+
+# Set the hierarchical logger
+logger = get_logger(__name__)
 
 
 class InjectionStatus(Enum):
@@ -55,6 +62,21 @@ class InjectionStatus(Enum):
 
     DRY_RUN = "dry_run"
     """`dry_run` was set: the file was only analysed and nothing was written to the server."""
+
+
+@contextmanager
+def _tolerate_summary_timeout(sequence_name: str) -> Iterator[None]:
+    """
+    Wraps the final report of an injection. The sequence is already finalized at that
+    point, so a server that does not answer in time must not make the injection fail.
+    """
+    try:
+        yield
+    except fl.FlightTimedOutError as e:
+        logger.warning(
+            f"Sequence '{sequence_name}' was uploaded, but its summary could not be "
+            f"retrieved: '{e}'"
+        )
 
 
 # --- Configuration ---
@@ -102,6 +124,9 @@ class InjectionConfigBase:
         enable_tls (bool): Enable the TLS communication protocol. Defaults to False.
         dry_run (bool): If `True`, resolves and reports which topics would be ingested without
             connecting to the Mosaico server or writing any data. Default: False.
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to the
+            server, see [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect].
+            Data uploads are not limited. Default: None (no limit).
     """
 
     file_path: Path
@@ -232,4 +257,10 @@ class InjectionConfigBase:
     If `True`, resolves and reports which topics would be ingested (and with which adapter),
     which topics would be rejected (and why), and which `topic_metadata` entries would be
     unused, without connecting to the Mosaico server or writing any data. Default: False.
+    """
+
+    call_timeout: Optional[float] = None
+    """
+    Maximum time in seconds to wait for each request to the server. Data uploads are not
+    limited. Default: None (no limit).
     """

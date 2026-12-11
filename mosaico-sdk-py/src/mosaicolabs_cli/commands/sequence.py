@@ -114,6 +114,7 @@ def list_sequences(
             api_key=profile.api_key,
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
+            call_timeout=profile.call_timeout,
         ) as client:
             query = QuerySequence().with_name_match(locator if locator else "*")
 
@@ -191,6 +192,7 @@ def stat_sequence(
             api_key=profile.api_key,
             tls_cert_path=profile.tls_cert_path,
             enable_tls=profile.enable_tls,
+            call_timeout=profile.call_timeout,
         ) as client:
             for item in requested:
                 handler = client.sequence_handler(item.locator)
