@@ -674,7 +674,7 @@ class MosaicoClient:
             ),
         )
 
-    def sequence_delete(self, sequence_name: str, recursive: bool = True):
+    def sequence_delete(self, sequence_name: str, only_if_empty: bool = False):
         """
         Permanently deletes a sequence, with all its sessions and topics, from the server.
 
@@ -686,25 +686,25 @@ class MosaicoClient:
         if one fails, or a new session is started meanwhile, the sequence is left partially
         emptied and the call can be repeated.
 
-        With `recursive=False`, the method only asks the server to delete the sequence, which
-        fails if the sequence still has sessions, open or finalized.
+        With `only_if_empty=True`, the method only asks the server to delete the sequence,
+        which fails if the sequence still has sessions, open or finalized.
 
         This operation is destructive: deleted data cannot be recovered.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method requires the
-            `delete` permission. Unless `recursive=False`, it also requires the `read`
+            `delete` permission. Unless `only_if_empty=True`, it also requires the `read`
             permission, to list the sessions of the sequence.
 
         Args:
             sequence_name (str): The unique name of the sequence to remove.
-            recursive (bool): If True, abort the open sessions and delete the topics of the
-                sequence before deleting it. If False, fail if the sequence still has
-                sessions. Defaults to True.
+            only_if_empty (bool): If True, fail if the sequence still has sessions. If
+                False, abort the open sessions and delete the topics of the sequence before
+                deleting it. Defaults to False.
 
         Raises:
             Exception: If the sequence does not exist, still has sessions (with
-                `recursive=False`), or any other error occurs during deletion.
+                `only_if_empty=True`), or any other error occurs during deletion.
 
         Example:
             ```python
@@ -715,10 +715,10 @@ class MosaicoClient:
                 client.sequence_delete("mission_alpha")
 
                 # Fails if the sequence still has sessions
-                client.sequence_delete("mission_beta", recursive=False)
+                client.sequence_delete("mission_beta", only_if_empty=True)
             ```
         """
-        if recursive:
+        if not only_if_empty:
             self._sequence_empty(sequence_name)
 
         try:

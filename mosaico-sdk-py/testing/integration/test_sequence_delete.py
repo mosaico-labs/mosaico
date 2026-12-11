@@ -23,17 +23,17 @@ def _write_topic(writer: SequenceWriter | SequenceUpdater, topic_name: str):
     )
 
 
-def test_sequence_delete_not_recursive_fails_with_finalized_session(
+def test_sequence_delete_only_if_empty_fails_with_finalized_session(
     mosaico_client: MosaicoClient,
 ):
-    """With `recursive=False`, a sequence with a finalized session is not deleted and
+    """With `only_if_empty=True`, a sequence with a finalized session is not deleted and
     keeps its data"""
-    sequence_name = "test_sequence_delete_not_recursive_fails_with_finalized_session"
+    sequence_name = "test_sequence_delete_only_if_empty_fails_with_finalized_session"
     with mosaico_client.sequence_create(sequence_name, {}) as writer:
         _write_topic(writer, "/imu")
 
     with pytest.raises(ArrowInvalid, match="is not empty"):
-        mosaico_client.sequence_delete(sequence_name, recursive=False)
+        mosaico_client.sequence_delete(sequence_name, only_if_empty=True)
 
     shandler = mosaico_client.sequence_handler(sequence_name)
     assert shandler is not None
@@ -41,16 +41,16 @@ def test_sequence_delete_not_recursive_fails_with_finalized_session(
 
     # Deleting the last topic removes its session, then the sequence can be deleted
     mosaico_client.topic_delete(sequence_name, "/imu")
-    mosaico_client.sequence_delete(sequence_name, recursive=False)
+    mosaico_client.sequence_delete(sequence_name, only_if_empty=True)
     assert not mosaico_client.sequence_exists(sequence_name)
 
 
-def test_sequence_delete_not_recursive_fails_with_open_session(
+def test_sequence_delete_only_if_empty_fails_with_open_session(
     mosaico_client: MosaicoClient,
 ):
-    """With `recursive=False`, an open session blocks the delete, even if it has no
+    """With `only_if_empty=True`, an open session blocks the delete, even if it has no
     topics"""
-    sequence_name = "test_sequence_delete_not_recursive_fails_with_open_session"
+    sequence_name = "test_sequence_delete_only_if_empty_fails_with_open_session"
     with mosaico_client.sequence_create(sequence_name, {}) as writer:
         _write_topic(writer, "/imu")
     mosaico_client.topic_delete(sequence_name, "/imu")
@@ -59,17 +59,17 @@ def test_sequence_delete_not_recursive_fails_with_open_session(
     mosaico_client.sequence_update(sequence_name).__enter__()
 
     with pytest.raises(ArrowInvalid, match="is not empty"):
-        mosaico_client.sequence_delete(sequence_name, recursive=False)
+        mosaico_client.sequence_delete(sequence_name, only_if_empty=True)
     assert mosaico_client.sequence_exists(sequence_name)
 
-    # Cleanup: only the recursive delete can abort the open session
+    # Cleanup: only the default delete can abort the open session
     mosaico_client.sequence_delete(sequence_name)
 
 
-def test_sequence_delete_recursive(mosaico_client: MosaicoClient):
+def test_sequence_delete_empties_the_sequence(mosaico_client: MosaicoClient):
     """By default, the open sessions are aborted and the topics of the finalized ones are
     deleted before deleting the sequence"""
-    sequence_name = "test_sequence_delete_recursive"
+    sequence_name = "test_sequence_delete_empties_the_sequence"
     with mosaico_client.sequence_create(sequence_name, {}) as writer:
         _write_topic(writer, "/imu")
     with mosaico_client.sequence_update(sequence_name) as updater:
