@@ -48,7 +48,7 @@ Iterating over the loader yields one `LeRobotEpisodeLoader` per episode, in epis
 
 #### Reading Back the Sequences (`MosaicoToLeRobotLoader`)
 
-**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info` and the episode `tasks`. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset, with the `chunks_size` and `data_files_size_in_mb` given to the loader (LeRobot's defaults otherwise) in place of those of the source dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
+**`MosaicoToLeRobotLoader`** reads the `_lerobot_` metadata of each sequence in `sequence_names`, in that order: the `info`, the episode `tasks` and the episode `extra` columns. The episode `length` is not read from `_lerobot_`: it is the number of rows of the sequence in Mosaico. The `info` of the first accepted sequence becomes the `info` of the exported dataset, with the `chunks_size` and `data_files_size_in_mb` given to the loader (LeRobot's defaults otherwise) in place of those of the source dataset. Each next sequence only has its `info` checked against it, and its episode is appended after the previous ones.
 
 A sequence is **dropped** with a warning, and the export goes on without it, if:
 
@@ -228,7 +228,7 @@ For example, exporting the sequences `sharpie_episode_000003` (episode `tasks`: 
 
 Every sequence created by the bridge carries a reserved `_lerobot_` block, encapsulated by `LeRobotSchemaMetadata`. Topics carry no `_lerobot_` metadata. The block holds:
 
-* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
+* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`, and `extra`: the other columns of that row, such as columns added by the user, keyed by column name. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
 * `info`: the content of `meta/info.json`, without the columns excluded by `column_names`.
 * `source_file`: the name of the dataset folder.
 
@@ -238,6 +238,7 @@ The Mosaico server rejects metadata keys containing `.` and non-finite numbers, 
 
 * the feature names in `episode.stats` are nested on `.`: the mean of `observation.state` is stored at `_lerobot_.episode.stats.observation.state.mean`;
 * `NaN` and infinite values are stored as `null`;
+* an `extra` column is not stored, with a warning, and is therefore not exported, if the server rejects its name or a key of its value (for example a name containing `.` or `/`), or if its value cannot be stored as JSON (for example a timestamp or bytes);
 * `info.features` is stored as a JSON string, so it cannot be queried field by field.
 
 `_lerobot_` is fully reserved: the user `metadata` is applied first, then the `_lerobot_` block on top, so a `_lerobot_` key in `metadata` is overwritten. Every other key is user-owned. `topic_metadata` goes only to its topics.
@@ -246,6 +247,7 @@ On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and t
 
 * `info` becomes the new `info.json`. Its totals (`total_episodes`, `total_frames`, `total_tasks`) and its `splits` (a single `train` split over every episode) are computed for the exported episodes, and the video features are left out.
 * `episode.tasks` gives the tasks of each exported episode.
+* `episode.extra` is written back as columns of `meta/episodes`. When the exported episodes have different extra columns, every column is kept, and an episode that does not have one gets `null` in it.
 * `episode.stats` is not reused, because it describes the source dataset. The statistics of each exported episode are computed from the data file written, as LeRobot computes them (images are decoded and downsampled), and `meta/stats.json` is combined from them. They can therefore differ slightly from those of the source dataset.
 
 !!! tip "Querying these keys"

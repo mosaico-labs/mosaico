@@ -134,3 +134,53 @@ def test_builder_fails_create_metadata_when_no_episodes(lerobot_dataset):
 
     with pytest.raises(RuntimeError, match="Add episodes using add_episode()"):
         builder.build_lerobot_metadata(lerobot_dataset)
+
+
+def test_builder_keeps_the_extra_columns_of_every_episode(lerobot_dataset):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    builder = LeRobotDatasetBuilder()
+
+    builder.add_episode("a", meta.info, meta.tasks, 5, extra={"success": True})
+    builder.add_episode("b", meta.info, meta.tasks, 7, extra={"success": False})
+
+    assert [e.extra for e in builder.episodes] == [
+        {"success": True},
+        {"success": False},
+    ]
+    episode = builder.get_episode_by_sequence_name("b")
+    assert episode is not None
+    assert episode.extra == {"success": False}
+
+
+def test_builder_fills_the_missing_extra_columns_with_none(lerobot_dataset):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    builder = LeRobotDatasetBuilder()
+
+    builder.add_episode(
+        "a", meta.info, meta.tasks, 5, extra={"success": True, "score": 1.0}
+    )
+    builder.add_episode(
+        "b", meta.info, meta.tasks, 7, extra={"success": False, "license": "cc-by"}
+    )
+    builder.add_episode("c", meta.info, meta.tasks, 4)
+
+    assert [e.extra for e in builder.episodes] == [
+        {"success": True, "score": 1.0, "license": None},
+        {"success": False, "score": None, "license": "cc-by"},
+        {"success": None, "score": None, "license": None},
+    ]
+
+
+def test_builder_extra_columns_survive_a_dump_and_load(lerobot_dataset, tmp_path):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    builder = LeRobotDatasetBuilder()
+    builder.add_episode("a", meta.info, meta.tasks, 5, extra={"consent": True})
+    builder.add_episode("b", meta.info, meta.tasks, 7, extra={"license": "cc-by"})
+
+    builder.build_lerobot_metadata(tmp_path).dump()
+    reloaded = LeRobotDatasetMeta.load(tmp_path)
+
+    assert [e.extra for e in reloaded.episodes_map.values()] == [
+        {"consent": True, "license": None},
+        {"consent": None, "license": "cc-by"},
+    ]
