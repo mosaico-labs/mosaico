@@ -179,7 +179,7 @@ pub(super) mod internal {
         // Here we use a single file and not the directory path since will improve performance.
         // Timeseries engine backend (datafusion) needs to scan only a single file avoiding to
         // read metadata about all files in the directory.
-        let path = path_in_store.path_data(0, format.to_properties().as_ref());
+        let path = path_in_store.path_data(0, &format.to_properties());
 
         // If there is an error retrieving the schema return an empty
         let Ok(schema) = ts_engine.schema(path, format).await else {
@@ -454,7 +454,7 @@ pub async fn writer(
         move |chunk_number| {
             data_folder.join(types::TopicPathInStore::data_file(
                 chunk_number,
-                format.to_properties().as_ref(),
+                &format.to_properties(),
             ))
         },
     );

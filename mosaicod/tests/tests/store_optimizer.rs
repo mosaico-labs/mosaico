@@ -152,16 +152,10 @@ async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
     assert!(
         server
             .store
-            .exists(
-                topic_record.path_in_store().unwrap().path_data(
-                    0,
-                    topic_record
-                        .serialization_format()
-                        .unwrap()
-                        .to_properties()
-                        .as_ref()
-                )
-            )
+            .exists(topic_record.path_in_store().unwrap().path_data(
+                0,
+                &topic_record.serialization_format().unwrap().to_properties()
+            ))
             .await
             .unwrap()
     );
@@ -180,16 +174,10 @@ async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
     assert!(
         !server
             .store
-            .exists(
-                topic_record.path_in_store().unwrap().path_data(
-                    0,
-                    topic_record
-                        .serialization_format()
-                        .unwrap()
-                        .to_properties()
-                        .as_ref()
-                )
-            )
+            .exists(topic_record.path_in_store().unwrap().path_data(
+                0,
+                &topic_record.serialization_format().unwrap().to_properties()
+            ))
             .await
             .unwrap()
     );
@@ -472,11 +460,10 @@ async fn test_store_optimization_3(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -663,11 +650,10 @@ async fn test_store_optimization_4(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -728,11 +714,10 @@ async fn test_store_optimization_4(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -868,11 +853,10 @@ async fn test_store_optimization_5(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -1071,11 +1055,10 @@ async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -1136,11 +1119,10 @@ async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
@@ -1201,11 +1183,10 @@ async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
             .meta(
                 optimized_topic_record.path_in_store().unwrap().path_data(
                     i,
-                    optimized_topic_record
+                    &optimized_topic_record
                         .serialization_format()
                         .unwrap()
-                        .to_properties()
-                        .as_ref(),
+                        .to_properties(),
                 ),
             )
             .await
