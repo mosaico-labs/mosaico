@@ -28,8 +28,9 @@ class LeRobotDatasetBuilder:
     them (totals and `splits`). Every accepted episode has the extra columns of all of them:
     a column that an episode does not have is set to `None` in it. The new index of each
     episode is kept by the name of its sequence (`episode_index_by_sequence`). The metadata
-    of the episodes are written to a single episodes file. The data file of each episode is chosen when it is written (see
-    `LeRobotWriter`). The video features, not supported yet, are dropped.
+    of the episodes are written to a single episodes file. The data file of each episode is
+    chosen when it is written (see `LeRobotWriter`). The video features, not supported yet,
+    are dropped.
 
     Example:
         ```python
