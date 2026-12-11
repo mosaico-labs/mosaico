@@ -21,8 +21,8 @@ Mosaico Server Host: localhost
 Mosaico Server Port (leave empty for 6726):
 API Key:
 Enable TLS? [y/N]:
-Success: Profile 'dev' saved to ~/.mosaico/config.toml
-Profile 'dev' has been configured as your active default.
+Created profile dev in ~/.mosaico/config.toml
+Default profile is now dev
 ```
 
 The **first profile you ever add is automatically set as the default**, so from this point on every command uses it without needing a `--profile` flag:
@@ -44,8 +44,8 @@ mosaico profile ls
 ```
 
 ```
-  name    host        port    default
-  dev     localhost   6726    ✓
+NAME  HOST       PORT  DEFAULT
+dev   localhost  6726  *
 ```
 
 ## Working with multiple profiles
@@ -66,9 +66,9 @@ mosaico profile ls
 ```
 
 ```
-  name    host                       port    default
-  dev     localhost                  6726    ✓
-  prod    api.mosaico.example.com    6726
+NAME  HOST                     PORT  DEFAULT
+dev   localhost                6726  *
+prod  api.mosaico.example.com  6726
 ```
 
 `dev` is still the default, so plain commands keep talking to it. There are two ways to reach `prod` instead:
@@ -185,6 +185,7 @@ Sometimes you want to override a single connection detail for one shell session,
 | `MOSAICO_TLS` | Overrides whether TLS is enabled. Accepted truthy values are `1`, `true`, or `yes` (case-insensitive); anything else, including unset, is treated as disabled. |
 | `MOSAICO_CERT_PATH` | Overrides the path to a custom TLS CA certificate. |
 | `MOSAICO_CONFIG_PATH` | Overrides the configuration file path (default `~/.mosaico/config.toml`). |
+| `MOSAICO_DEBUG` | Set to any value to print the full Python traceback of an unexpected error, instead of a one-line message. |
 
 Resolution order is:
 

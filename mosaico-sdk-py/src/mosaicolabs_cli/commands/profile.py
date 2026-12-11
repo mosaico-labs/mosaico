@@ -8,8 +8,9 @@ from mosaicolabs.profiles import (
     ProfileNotFoundError,
     ProfileStore,
 )
-from mosaicolabs_cli.utils.config import console, error_console
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
     NoHeaderOption,
@@ -19,15 +20,15 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 def _fail(error: Exception) -> NoReturn:
-    error_console.print(f"[bold red]Error:[/bold red] {error}")
+    print_message(str(error))
     raise typer.Exit(code=1)
 
 
-@app.command(name="add")
+@app.command(name="add", cls=MosaicoCommand)
 def add_profile(
     name: str = typer.Argument(..., help="Unique name for the new connection profile."),
     is_default: bool = typer.Option(
@@ -92,21 +93,18 @@ def add_profile(
             )
     else:
         if not host:
-            error_console.print(
-                "[bold red]Error:[/bold red] `--host` is strictly required in non-interactive mode."
-            )
+            print_message("--host is required with --no-interactive.")
             raise typer.Exit(code=1)
 
     if exists:
         if interactive:
             overwrite = typer.confirm(f"Profile '{name}' already exists. Overwrite?")
             if not overwrite:
-                console.print("[yellow]Operation aborted.[/yellow]")
+                print_message("Operation aborted.")
                 return
         elif not force:
-            error_console.print(
-                f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] already exists. "
-                f"Use `--force` to overwrite."
+            print_message(
+                f"Profile '{name}' already exists. Use --force to overwrite it."
             )
             raise typer.Exit(code=1)
 
@@ -124,16 +122,14 @@ def add_profile(
     except (ProfileError, ValueError) as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Profile [yellow]'{name}'[/yellow] saved to {store.path}"
+    print_message(
+        f"{'Updated' if exists else 'Created'} profile {name} in {store.path}"
     )
     if saved.default:
-        console.print(
-            f"Profile [yellow]'{name}'[/yellow] has been configured as your active default."
-        )
+        print_message(f"Default profile is now {name}")
 
 
-@app.command(name="remove")
+@app.command(name="remove", cls=MosaicoCommand)
 def remove_profile(
     name: str = typer.Argument(..., help="The name of the profile you want to remove."),
     force: bool = typer.Option(
@@ -147,9 +143,8 @@ def remove_profile(
     try:
         store.get(name)
     except ProfileNotFoundError:
-        error_console.print(
-            f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] does not exist. "
-            f"Use `mosaico profile ls` to see available profiles."
+        print_message(
+            f"Profile '{name}' does not exist. Run mosaico profile ls to list the profiles."
         )
         raise typer.Exit(code=1)
     except ProfileError as e:
@@ -158,7 +153,7 @@ def remove_profile(
     if not force:
         confirm = typer.confirm(f"Are you sure you want to delete profile '{name}'?")
         if not confirm:
-            console.print("[yellow]Operation aborted.[/yellow]")
+            print_message("Operation aborted.")
             return
 
     try:
@@ -166,14 +161,9 @@ def remove_profile(
     except ProfileError as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Profile [yellow]'{name}'[/yellow] removed."
-    )
+    print_message(f"Removed profile {name}")
     if promoted:
-        console.print(
-            f"[info]Notice:[/info] Deleted profile was the default. "
-            f"Profile [yellow]'{promoted.name}'[/yellow] has been automatically set as the new default."
-        )
+        print_message(f"Default profile is now {promoted.name}")
 
 
 _LS_FIELDS = [
@@ -184,15 +174,17 @@ _LS_FIELDS = [
         "default",
         "bool",
         "Whether this is the default profile.",
-        human=lambda is_default: "✓" if is_default else "",
+        human=lambda is_default: "*" if is_default else "",
+        style=lambda is_default: "green" if is_default else None,
     ),
 ]
 
 
 @app.command(
     name="ls",
-    help="List the configured profiles. The API key is never printed.\n\n"
-    + fields_help(_LS_FIELDS),
+    cls=MosaicoCommand,
+    help="List the configured profiles. The API key is never printed.",
+    epilog=fields_help(_LS_FIELDS),
 )
 def list_profiles(
     output: OutputOption = None,
@@ -204,9 +196,7 @@ def list_profiles(
         _fail(e)
 
     if not profiles:
-        error_console.print(
-            "[yellow]No profiles configured yet.[/yellow] Use `mosaico profile add` to create one."
-        )
+        print_message("no profiles configured; add one with mosaico profile add")
 
     records = [
         {"name": p.name, "host": p.host, "port": p.port, "default": p.default}
@@ -217,11 +207,10 @@ def list_profiles(
         _LS_FIELDS,
         resolve_output(output),
         header=not no_header,
-        title="Mosaico Connection Profiles",
     )
 
 
-@app.command(name="default")
+@app.command(name="default", cls=MosaicoCommand)
 def set_default_profile(
     name: str = typer.Argument(
         ..., help="The name of the profile you want to set as default."
@@ -234,18 +223,15 @@ def set_default_profile(
     try:
         is_default = store.get(name).default
     except ProfileNotFoundError:
-        error_console.print(
-            f"[bold red]Error:[/bold red] Profile [yellow]'{name}'[/yellow] does not exist. "
-            f"Use `mosaico profile ls` to see available profiles."
+        print_message(
+            f"Profile '{name}' does not exist. Run mosaico profile ls to list the profiles."
         )
         raise typer.Exit(code=1)
     except ProfileError as e:
         _fail(e)
 
     if is_default:
-        console.print(
-            f"Profile [yellow]'{name}'[/yellow] is already set as the default."
-        )
+        print_message(f"Profile {name} is already the default")
         return
 
     try:
@@ -253,6 +239,4 @@ def set_default_profile(
     except ProfileError as e:
         _fail(e)
 
-    console.print(
-        f"[bold green]Success:[/bold green] Switched active profile to [yellow]'{name}'[/yellow]."
-    )
+    print_message(f"Default profile is now {name}")

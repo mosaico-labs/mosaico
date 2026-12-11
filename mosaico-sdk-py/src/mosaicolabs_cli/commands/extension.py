@@ -6,9 +6,9 @@ from pathlib import Path
 
 import click
 import typer
-from typer.core import TyperGroup
 
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import print_message
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
     NoHeaderOption,
@@ -18,10 +18,10 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
-class MosaicoRouter(TyperGroup):
+class MosaicoRouter(MosaicoGroup):
     """Custom TyperGroup to dynamically discover and execute external plugins."""
 
     def get_command(self, ctx, cmd_name: str):
@@ -52,9 +52,7 @@ class MosaicoRouter(TyperGroup):
                     result = subprocess.run([ext_binary] + args, env=env)
                     sys.exit(result.returncode)
                 except Exception as e:
-                    error_console.print(
-                        f"Error executing extension '{ext_binary}': {e}"
-                    )
+                    print_message(f"Cannot run extension '{ext_binary}': {e}")
                     sys.exit(1)
 
             return dynamic_extension
@@ -104,7 +102,10 @@ _LS_FIELDS = [
 
 
 @app.command(
-    name="ls", help="List the extensions found in $PATH.\n\n" + fields_help(_LS_FIELDS)
+    name="ls",
+    cls=MosaicoCommand,
+    help="List the extensions found in $PATH.",
+    epilog=fields_help(_LS_FIELDS),
 )
 def list_extensions(
     output: OutputOption = None,
@@ -113,11 +114,9 @@ def list_extensions(
     extensions = discover_extensions()
 
     if not extensions:
-        error_console.print(
-            "[yellow]No external extensions discovered in your $PATH.[/yellow]"
-        )
-        error_console.print(
-            "To add an extension, place an executable named 'mosaico-<command>' in your PATH."
+        print_message(
+            "no extensions found in $PATH; an extension is an executable named "
+            "mosaico-<command>"
         )
 
     records = [
@@ -129,5 +128,4 @@ def list_extensions(
         _LS_FIELDS,
         resolve_output(output),
         header=not no_header,
-        title="Mosaico Installed Extensions",
     )

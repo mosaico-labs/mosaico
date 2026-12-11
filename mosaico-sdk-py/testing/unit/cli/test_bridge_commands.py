@@ -97,7 +97,7 @@ class TestHelp:
     def test_command_help(self, no_profile_env, bridge, command):
         result = runner.invoke(app, [command, bridge, "--help"])
         assert result.exit_code == 0
-        assert "Usage" in result.output
+        assert "USAGE" in result.output
 
 
 class TestRequiresProfile:

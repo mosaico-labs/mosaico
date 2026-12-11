@@ -73,7 +73,7 @@ class TestTopicLs:
         )
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No topics found" in result.stderr
+        assert "no topics match your search" in result.stderr
 
     def test_ls_long_json(
         self,
