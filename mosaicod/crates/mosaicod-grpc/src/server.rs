@@ -1,10 +1,13 @@
+use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 
+use http::{Request, Response};
 use mosaicod_config::default;
 use mosaicod_core::{error::PublicResult as Result, types::auth::Permissions};
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::middleware::AuthMiddleware;
 use mosaicod_grpc_flight as grpc_flight;
 use mosaicod_hook as hook;
 use mosaicod_instance_registry::InstanceHeartbeat;
@@ -12,7 +15,10 @@ use mosaicod_store as store;
 #[cfg(feature = "usage-reporting")]
 use mosaicod_usage as usage;
 use tokio::sync::watch;
+use tonic::body::Body;
+use tonic::service::Routes;
 use tonic::transport::Server as TonicServer;
+use tower::util::BoxCloneServiceLayer;
 use tracing::{debug, error, info, warn};
 
 use crate::health;
@@ -38,6 +44,12 @@ pub struct TlsConfig {
     pub private_key_file: std::path::PathBuf,
 }
 
+/// The gRPC services behind the API key check.
+pub type Services = AuthMiddleware<Routes>;
+
+/// A tower layer that another crate adds around the gRPC services with [`Options::layer`].
+pub type Layer = BoxCloneServiceLayer<Services, Request<Body>, Response<Body>, Infallible>;
+
 #[derive(Clone)]
 pub struct Options {
     pub host: IpAddr,
@@ -57,6 +69,9 @@ pub struct Options {
     /// Where the server sends usage events, when usage reporting is on.
     #[cfg(feature = "usage-reporting")]
     usage: Option<usage::UsageReporter>,
+
+    /// Added around the gRPC services, outside the API key check.
+    layer: Option<Layer>,
 }
 
 impl Options {
@@ -69,6 +84,7 @@ impl Options {
             gzip: false,
             #[cfg(feature = "usage-reporting")]
             usage: None,
+            layer: None,
         }
     }
 
@@ -91,6 +107,11 @@ impl Options {
     #[cfg(feature = "usage-reporting")]
     pub fn usage_reporting(&mut self, reporter: usage::UsageReporter) {
         self.usage = Some(reporter);
+    }
+
+    /// Adds `layer` around the gRPC services, outside the API key check.
+    pub fn layer(&mut self, layer: Layer) {
+        self.layer = Some(layer);
     }
 }
 
@@ -199,7 +220,10 @@ pub async fn serve(
     if !opts.enable_api_key_management {
         auth_layer = auth_layer.with_permission_passthrough(Permissions::all());
     }
-    let layer = tower::ServiceBuilder::new().layer(auth_layer).into_inner();
+    let layer = tower::ServiceBuilder::new()
+        .option_layer(opts.layer)
+        .layer(auth_layer)
+        .into_inner();
 
     let mut builder = TonicServer::builder();
 

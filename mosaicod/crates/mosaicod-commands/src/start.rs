@@ -11,6 +11,7 @@ use std::process::ExitCode;
 use clap::Args;
 use mosaicod_config::{self as config, default};
 use mosaicod_core::{self as core, error::PublicResult as Result};
+use mosaicod_grpc as grpc;
 use mosaicod_log as log;
 use tracing::debug;
 
@@ -34,15 +35,17 @@ pub struct GlobalArgs {
     pub log_level: Option<log::Level>,
 }
 
-/// What the global flags resolved to, for the command being run.
+/// What the command being run gets from the binary.
 pub struct Context {
     pub is_json_output: bool,
+    pub grpc_layer: Option<grpc::Layer>,
 }
 
 impl Context {
     pub fn new(log_settings: LogSettings) -> Self {
         Self {
             is_json_output: matches!(log_settings.format, log::Format::Json),
+            grpc_layer: None,
         }
     }
 }
