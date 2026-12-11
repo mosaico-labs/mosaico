@@ -306,6 +306,13 @@ mod tests {
 
     use super::*;
 
+    /// Number of completed cleanup passes `test_run` waits for.
+    const EXPECTED_PASSES: usize = 4;
+    /// Longest time `test_run` waits for the expected passes.
+    const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+    /// Time between two checks of the cleanup history in `test_run`.
+    const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
     /// Sets the modification time of the file at `path` to `unix_seconds`.
     fn set_mtime(path: &std::path::Path, unix_seconds: i64) {
         let mtime = std::time::UNIX_EPOCH
@@ -501,9 +508,6 @@ mod tests {
         let mut cleanup = Cleanup::new((*context.db).clone(), (*context.store).clone());
         cleanup = cleanup.with_retention_duration(retention_duration);
 
-        // This should simulate the internal time used by do_cleanup() to check against retention_duration.
-        let now_unix_ts = chrono::Utc::now().timestamp();
-
         let cleanup_stats = cleanup
             .try_cleanup(&CancellationToken::new())
             .await
@@ -522,6 +526,11 @@ mod tests {
                 && latest_cleanup.end_datetime().unwrap().timestamp()
                     <= chrono::Utc::now().timestamp()
         );
+
+        // The time the pass compared the markers against. The markers have whole-second
+        // modification times, so comparing them with the recorded start (in whole seconds)
+        // gives the same result as the cleanup.
+        let start_ts = latest_cleanup.start_datetime().timestamp();
 
         let test_marked_seqs = stats
             .0
@@ -546,7 +555,7 @@ mod tests {
                 x.1.is_none()
                     && (retention_duration.num_seconds() == 0
                         || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.num_seconds()))
+                            .is_some_and(|t| start_ts >= t + retention_duration.num_seconds()))
             })
             .count();
         let test_deleted_topics = stats
@@ -556,7 +565,7 @@ mod tests {
                 x.1.is_none()
                     && (retention_duration.num_seconds() == 0
                         || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.num_seconds()))
+                            .is_some_and(|t| start_ts >= t + retention_duration.num_seconds()))
             })
             .count();
 
@@ -579,7 +588,7 @@ mod tests {
             } else if retention_duration.num_seconds() > 0
                 && seq
                     .2
-                    .is_none_or(|t| now_unix_ts <= t + retention_duration.num_seconds())
+                    .is_none_or(|t| start_ts < t + retention_duration.num_seconds())
             {
                 // Folder near to deletion.
                 assert!(
@@ -610,7 +619,7 @@ mod tests {
             } else if retention_duration.num_seconds() > 0
                 && topic
                     .2
-                    .is_none_or(|t| now_unix_ts <= t + retention_duration.num_seconds())
+                    .is_none_or(|t| start_ts < t + retention_duration.num_seconds())
             {
                 // Folder near to deletion.
                 assert!(
@@ -656,24 +665,67 @@ mod tests {
             cleanup.run(notifier_clone).await
         });
 
-        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        // Wait for the expected number of completed passes, instead of a fixed time that a slow
+        // machine may not fit them in. The routine normally is in its sleep when the cancellation
+        // arrives; if one more pass has started it finds nothing to do, which the checks below
+        // allow.
+        let mut cx = context.db.connection();
+        tokio::time::timeout(WAIT_TIMEOUT, async {
+            loop {
+                let history = db::cleanup_log_history(&mut cx, 10).await.unwrap();
+                let completed_passes = history
+                    .iter()
+                    .filter(|x| x.end_datetime().is_some())
+                    .count();
+                if completed_passes >= EXPECTED_PASSES {
+                    break;
+                }
+                assert!(
+                    !handle_cleanup_task.is_finished(),
+                    "the cleanup routine ended after {completed_passes} completed passes, \
+                     expected {EXPECTED_PASSES}"
+                );
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!("{EXPECTED_PASSES} cleanup passes did not complete within {WAIT_TIMEOUT:?}")
+        });
 
         notifier.cancel();
 
-        let _ = tokio::join!(handle_cleanup_task);
+        handle_cleanup_task.await.unwrap().unwrap();
 
-        let mut cx = context.db.connection();
-        let cleanup_history = db::cleanup_log_history(&mut cx, 10).await.unwrap();
-        assert_eq!(cleanup_history.len(), 4);
-
+        // In chronological order: the query returns the most recent pass first.
+        let mut cleanup_history = db::cleanup_log_history(&mut cx, 10).await.unwrap();
+        cleanup_history.reverse();
         assert!(
-            cleanup_history
-                .iter()
-                .zip(cleanup_history.iter().skip(1))
-                .all(|x| x.0.start_datetime() > x.1.start_datetime())
+            cleanup_history.len() >= EXPECTED_PASSES,
+            "found {} cleanup passes, expected at least {EXPECTED_PASSES}",
+            cleanup_history.len()
         );
 
-        let first_cleanup_log = cleanup_history.last().unwrap();
+        // Two consecutive passes start at least `time_interval` apart, which also means they
+        // are in increasing order.
+        for (prev, next) in cleanup_history.iter().zip(cleanup_history.iter().skip(1)) {
+            let gap = next.start_datetime().timestamp() - prev.start_datetime().timestamp();
+            assert!(
+                gap >= time_interval.num_seconds(),
+                "two consecutive passes started {gap} seconds apart, expected at least {}",
+                time_interval.num_seconds()
+            );
+        }
+
+        let first_cleanup_log = &cleanup_history[0];
+        let second_cleanup_log = &cleanup_history[1];
+
+        // The pre-populated markers are compared with the recorded pass starts, as in
+        // `test_try_cleanup`. The markers written by the first pass are not compared by time:
+        // the second pass starts at least `time_interval` later, which is longer than
+        // `retention_duration`, so it deletes all of them.
+        let first_start_ts = first_cleanup_log.start_datetime().timestamp();
+        let second_start_ts = second_cleanup_log.start_datetime().timestamp();
 
         // The time the first pass checked the markers against. The log keeps it in whole
         // seconds, like the markers' times, so checking against it gives the pass's results.
@@ -701,8 +753,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.num_seconds() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.num_seconds()))
+                        || x.2.is_some_and(|t| {
+                            first_start_ts >= t + retention_duration.num_seconds()
+                        }))
             })
             .count();
         let test_deleted_topics_1st_cleanup = test_stats
@@ -711,8 +764,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.num_seconds() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.num_seconds()))
+                        || x.2.is_some_and(|t| {
+                            first_start_ts >= t + retention_duration.num_seconds()
+                        }))
             })
             .count();
 
@@ -734,9 +788,8 @@ mod tests {
                         || x.2.is_some_and(|t| {
                             // Exclude the elements that should have been deleted during the first cleanup
                             // and keep the ones left with a TO_DELETE exceeding the retention period.
-                            now_unix_ts < t + retention_duration.num_seconds()
-                                && now_unix_ts + time_interval.num_seconds()
-                                    >= t + retention_duration.num_seconds()
+                            first_start_ts < t + retention_duration.num_seconds()
+                                && second_start_ts >= t + retention_duration.num_seconds()
                         }))
             })
             .count();
@@ -749,14 +802,11 @@ mod tests {
                         || x.2.is_some_and(|t| {
                             // Exclude the elements that should have been deleted during the first cleanup
                             // and keep the ones left with a TO_DELETE exceeding the retention period.
-                            now_unix_ts < t + retention_duration.num_seconds()
-                                && now_unix_ts + time_interval.num_seconds()
-                                    >= t + retention_duration.num_seconds()
+                            first_start_ts < t + retention_duration.num_seconds()
+                                && second_start_ts >= t + retention_duration.num_seconds()
                         }))
             })
             .count();
-
-        let second_cleanup_log = &cleanup_history[2];
 
         assert_eq!(
             second_cleanup_log.deleted_folders().len(),
@@ -769,7 +819,7 @@ mod tests {
         assert!(second_cleanup_log.failed_folders().is_empty());
 
         // All subsequent cleanup must not have marked or deleted anything.
-        assert!(cleanup_history.iter().rev().skip(2).all(|x| {
+        assert!(cleanup_history.iter().skip(2).all(|x| {
             x.failed_folders().is_empty()
                 && x.deleted_folders().is_empty()
                 && x.marked_folders().is_empty()
