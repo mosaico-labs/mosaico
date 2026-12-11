@@ -1,18 +1,63 @@
+use std::collections::BTreeMap;
 use std::string::FromUtf8Error;
 use std::sync::OnceLock;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, ErrorKind, Result};
 
 mod finite;
 
+/// User-defined metadata attached to a sequence or to a topic: a JSON object.
+///
+/// Build it with [`Self::new`] and [`Self::insert`], from any [`Serialize`] value with
+/// [`Self::from_serialize`], or from JSON text with [`Self::from_json`] or [`str::parse`].
+/// Pass it to [`MosaicoClient::sequence_create`] or [`SequenceWriter::topic_create`], and
+/// filter on it in queries with [`QuerySequence::with_user_metadata`] and
+/// [`QueryTopic::with_user_metadata`], which reach nested keys with dotted paths.
+///
+/// Every key, at every level of nesting and also in the objects inside arrays, must be
+/// non-empty, must not contain `--`, and may use only ASCII letters, digits, spaces, `_` and
+/// `-`. Numbers must be finite, since JSON cannot hold NaN or infinity. These rules are checked
+/// when the metadata is built, and deserializing it with serde checks the keys too. Metadata
+/// read back from the server is returned as it is stored, without these checks.
+///
+/// Two values are equal when their JSON objects are equal, whatever text they were parsed from.
+///
+/// [`Self::to_json`] gives the JSON text that is sent to the server. Metadata parsed with
+/// [`Self::from_json`] or [`str::parse`], or read from the server, keeps the original text of
+/// each top-level value until that key is replaced or removed, so integers too large for 64
+/// bits keep their exact digits there. [`Self::get`], [`Self::as_map`], equality and serde
+/// work on the parsed [`Value`]s, which hold such integers as floating-point numbers.
+///
+/// # Examples
+///
+/// ```
+/// use mosaico_core::UserMetadata;
+///
+/// let mut metadata = UserMetadata::new();
+/// metadata.insert("robot", "demo")?;
+/// metadata.insert("rate hz", 100)?;
+/// assert_eq!(metadata.get("rate hz").and_then(|rate| rate.as_u64()), Some(100));
+/// assert!(metadata.insert("rate.hz", 100).is_err());
+///
+/// let parsed = UserMetadata::from_json(r#"{"robot": "demo", "rate hz": 100}"#)?;
+/// assert_eq!(parsed, metadata);
+/// # Ok::<(), mosaico_core::Error>(())
+/// ```
+///
+/// [`MosaicoClient::sequence_create`]: crate::MosaicoClient::sequence_create
+/// [`SequenceWriter::topic_create`]: crate::SequenceWriter::topic_create
+/// [`QuerySequence::with_user_metadata`]: crate::QuerySequence::with_user_metadata
+/// [`QueryTopic::with_user_metadata`]: crate::QueryTopic::with_user_metadata
 #[derive(Debug, Clone, Default)]
 pub struct UserMetadata {
     map: Map<String, Value>,
     text: Option<String>,
+    raw: BTreeMap<String, Box<RawValue>>,
 }
 
 impl PartialEq for UserMetadata {
@@ -42,10 +87,18 @@ impl<'de> Deserialize<'de> for UserMetadata {
 }
 
 impl UserMetadata {
+    /// Creates empty metadata, whose JSON text is `{}`.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Creates metadata from any value that serializes to a JSON object, such as a struct or a
+    /// map with string keys.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidArgument`] when the value cannot be converted to JSON, is not a JSON
+    /// object, holds an invalid key, or holds a NaN or infinite number.
     pub fn from_serialize<T: Serialize + ?Sized>(value: &T) -> Result<Self> {
         let json = serde_json::to_value(value).map_err(|e| {
             Error::invalid_argument(format!("user metadata cannot be converted to JSON: {e}"))
@@ -55,6 +108,17 @@ impl UserMetadata {
         Ok(metadata)
     }
 
+    /// Parses metadata from JSON text that holds a JSON object.
+    ///
+    /// The text is kept: [`Self::to_json`] returns it unchanged until the metadata is modified,
+    /// and after a change it still writes each top-level value that was not replaced or
+    /// removed with its original text. Integers too large for 64 bits therefore keep their
+    /// exact digits.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidArgument`] when the text is not valid JSON, is not a JSON object, or
+    /// holds an invalid key.
     pub fn from_json(text: &str) -> Result<Self> {
         let value: Value = serde_json::from_str(text).map_err(|e| {
             Error::invalid_argument(format!("user metadata is not valid JSON: {e}"))
@@ -64,6 +128,15 @@ impl UserMetadata {
         Ok(metadata)
     }
 
+    /// Inserts a top-level key with a value, and returns the previous value of the key, if any.
+    ///
+    /// The value can be anything that serializes to JSON, including nested objects and arrays.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidArgument`] when the key or a key nested in the value is not valid,
+    /// when the value cannot be converted to JSON, or when it holds a NaN or infinite number.
+    /// The metadata is then unchanged.
     pub fn insert(
         &mut self,
         key: impl Into<String>,
@@ -80,48 +153,89 @@ impl UserMetadata {
         }
         check_value(&json, &key)?;
         check_finite(&value, &key)?;
-        self.text = None;
+        self.changed(&key);
         Ok(self.map.insert(key, json))
     }
 
+    /// Removes a top-level key and returns its value, or `None` when the key is absent.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let removed = self.map.remove(key);
         if removed.is_some() {
-            self.text = None;
+            self.changed(key);
         }
         removed
     }
 
+    fn changed(&mut self, key: &str) {
+        if let Some(text) = self.text.take() {
+            self.raw = serde_json::from_str(&text).unwrap_or_default();
+        }
+        self.raw.remove(key);
+    }
+
+    /// Returns the value of a top-level key, or `None` when the key is absent.
+    ///
+    /// The key is not a path: read nested values through the returned [`Value`].
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.map.get(key)
     }
 
+    /// Returns the number of top-level keys.
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
+    /// Returns `true` when the metadata has no keys.
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
 
+    /// Returns the JSON object as a map.
     pub fn as_map(&self) -> &Map<String, Value> {
         &self.map
     }
 
+    /// Returns the JSON object as a map, consuming the metadata.
     pub fn into_map(self) -> Map<String, Value> {
         self.map
     }
 
+    /// Deserializes the metadata into a `T`, such as a struct with the expected keys.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::Schema`] when the metadata does not match `T`.
     pub fn deserialize_as<T: DeserializeOwned>(&self) -> Result<T> {
         T::deserialize(&self.map)
             .map_err(|e| Error::schema(format!("user metadata does not match the type: {e}")))
     }
 
+    /// Returns the metadata as JSON text, the text that is sent to the server.
+    ///
+    /// For metadata parsed with [`Self::from_json`] or read from the server, and not modified
+    /// since, it is the original text, unchanged. Otherwise it is a compact JSON object with
+    /// the keys in the order of [`Self::as_map`]. In that object, each value that came from
+    /// the original text and whose key was not replaced or removed since is written with its
+    /// original text, unchanged down to its spacing, so integers too large for 64 bits keep
+    /// their exact digits. The other values are written compactly from their [`Value`].
     pub fn to_json(&self) -> String {
-        match &self.text {
-            Some(text) => text.clone(),
-            None => serde_json::to_string(&self.map).unwrap_or_default(),
+        if let Some(text) = &self.text {
+            return text.clone();
         }
+        let mut json = String::from("{");
+        for (key, value) in &self.map {
+            if json.len() > 1 {
+                json.push(',');
+            }
+            json.push_str(&Value::from(key.as_str()).to_string());
+            json.push(':');
+            match self.raw.get(key) {
+                Some(raw) => json.push_str(raw.get()),
+                None => json.push_str(&value.to_string()),
+            }
+        }
+        json.push('}');
+        json
     }
 
     pub(crate) fn to_wire(&self) -> Vec<u8> {
@@ -134,7 +248,11 @@ impl TryFrom<Map<String, Value>> for UserMetadata {
 
     fn try_from(map: Map<String, Value>) -> Result<Self> {
         check_keys(&map, "")?;
-        Ok(Self { map, text: None })
+        Ok(Self {
+            map,
+            text: None,
+            raw: BTreeMap::new(),
+        })
     }
 }
 
@@ -277,6 +395,7 @@ fn parse_stored(text: &str) -> Parsed {
         Ok(Value::Object(map)) => Ok(Some(UserMetadata {
             map,
             text: Some(text.to_owned()),
+            raw: BTreeMap::new(),
         })),
         Ok(Value::Null) => Ok(None),
         Ok(other) => Err(format!(
@@ -309,10 +428,78 @@ mod tests {
         let text = r#"{"big": 1180591620717411303424, "neg": -1180591620717411303425}"#;
         let mut metadata = UserMetadata::from_json(text).unwrap();
         assert_eq!(metadata.to_wire(), text.as_bytes());
+        assert_eq!(metadata.remove("absent"), None);
         assert_eq!(metadata.to_json(), text);
         metadata.insert("rate", 10).unwrap();
-        let sent: Value = serde_json::from_slice(&metadata.to_wire()).unwrap();
-        assert_eq!(sent["rate"], 10);
+        assert_eq!(
+            metadata.to_json(),
+            r#"{"big":1180591620717411303424,"neg":-1180591620717411303425,"rate":10}"#
+        );
+        assert_eq!(metadata.to_wire(), metadata.to_json().as_bytes());
+    }
+
+    #[test]
+    fn nested_big_integers_kept() {
+        let pose = r#"{"id": 36893488147419103232, "ids": [18446744073709551616, -1]}"#;
+        let text = format!(r#"{{"pose": {pose}, "b": 1}}"#);
+        let mut metadata = UserMetadata::from_json(&text).unwrap();
+        metadata.insert("b", 2).unwrap();
+        assert_eq!(metadata.to_json(), format!(r#"{{"b":2,"pose":{pose}}}"#));
+    }
+
+    #[test]
+    fn replaced_key_rewritten() {
+        let text = r#"{"big": 1180591620717411303424, "k": 1}"#;
+        let mut metadata = UserMetadata::from_json(text).unwrap();
+        metadata.insert("k", "v").unwrap();
+        assert_eq!(
+            metadata.to_json(),
+            r#"{"big":1180591620717411303424,"k":"v"}"#
+        );
+        metadata.insert("big", 5).unwrap();
+        assert_eq!(metadata.to_json(), r#"{"big":5,"k":"v"}"#);
+    }
+
+    #[test]
+    fn removed_key_dropped() {
+        let text = r#"{"a": 1180591620717411303424, "b": 1, "c": [2]}"#;
+        let mut metadata = UserMetadata::from_json(text).unwrap();
+        assert_eq!(metadata.remove("b"), Some(json!(1)));
+        assert_eq!(
+            metadata.to_json(),
+            r#"{"a":1180591620717411303424,"c":[2]}"#
+        );
+        metadata.remove("a");
+        metadata.insert("a", 7).unwrap();
+        assert_eq!(metadata.to_json(), r#"{"a":7,"c":[2]}"#);
+    }
+
+    #[test]
+    fn failed_insert_keeps_text() {
+        let text = r#"{"big": 1180591620717411303424}"#;
+        let mut metadata = UserMetadata::from_json(text).unwrap();
+        assert!(metadata.insert("bad key!", 1).is_err());
+        assert_eq!(metadata.to_json(), text);
+    }
+
+    #[test]
+    fn duplicate_keys_last_wins() {
+        let text = r#"{"a": 1, "a": 1180591620717411303424}"#;
+        let mut metadata = UserMetadata::from_json(text).unwrap();
+        metadata.insert("b", 2).unwrap();
+        assert_eq!(metadata.to_json(), r#"{"a":1180591620717411303424,"b":2}"#);
+    }
+
+    #[test]
+    fn stored_keeps_big_integers() {
+        let stored = StoredMetadata::from_wire(br#"{"big": 1180591620717411303424}"#.to_vec());
+        let stored = stored.unwrap();
+        let mut metadata = stored.get(|| "seq".to_owned()).unwrap().unwrap().clone();
+        metadata.insert("rate", 10).unwrap();
+        assert_eq!(
+            metadata.to_json(),
+            r#"{"big":1180591620717411303424,"rate":10}"#
+        );
     }
 
     #[test]

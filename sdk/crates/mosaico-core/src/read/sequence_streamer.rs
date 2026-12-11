@@ -27,6 +27,36 @@ struct Current {
     columns: OnceLock<Cached>,
 }
 
+/// A read of several topics of a sequence, merged in timestamp order, as windows of Arrow
+/// batches.
+///
+/// Opened by [`SequenceHandler::get_window_streamer`] or
+/// [`SequenceHandler::get_window_streamer_for`]. Each [`MergeWindow`] holds the batches that
+/// arrived and the order of their rows, without building rows, for callers that work on
+/// columns. [`SequenceDataStreamer`] gives the same rows one at a time.
+///
+/// The topics are indexed in the order they were given, or in the order of
+/// [`SequenceHandler::topics`] when none was given, and rows with equal timestamps follow
+/// that order. A topic with nothing to read, because it has no data, is still being written
+/// or has no rows in the time range, gives no rows and adds nothing to the counts and time
+/// bounds.
+///
+/// Each topic is read by its own stream. The streams open together and read ahead in the
+/// background as a [`TopicBatchStreamer`] does, each within a read window that shrinks as
+/// the number of topics grows; [`ConnectOptions::read_window_size`] sets one window for every
+/// stream instead.
+///
+/// At the end of the data, [`Self::next_window`] returns `Ok(None)`, and again at later
+/// calls. An error in any topic closes the whole read. The read is also closed by
+/// [`Self::close`], by any of its [`Self::close_handles`], and by a close of the sequence
+/// handler it was opened from, of the handler of one of its topics or of the client: later
+/// calls to [`Self::next_window`] then fail with [`ErrorKind::Closed`]. Dropping the streamer
+/// also stops the read.
+///
+/// [`SequenceHandler::get_window_streamer`]: crate::SequenceHandler::get_window_streamer
+/// [`SequenceHandler::get_window_streamer_for`]: crate::SequenceHandler::get_window_streamer_for
+/// [`SequenceHandler::topics`]: crate::SequenceHandler::topics
+/// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
 pub struct SequenceWindowStreamer {
     topics: Vec<TopicHandler>,
     reader: MergeReader,
@@ -64,38 +94,75 @@ impl SequenceWindowStreamer {
         })
     }
 
+    /// Returns the handlers of the topics of the read, in the order of the topic indexes of
+    /// the windows.
     pub fn topics(&self) -> &[TopicHandler] {
         &self.topics
     }
 
+    /// Returns the Arrow schema of the batches of each topic, in the order of [`Self::topics`].
+    ///
+    /// The schema of a topic with nothing to read has no fields.
     pub fn schemas(&self) -> Vec<SchemaRef> {
         self.reader.schemas()
     }
 
+    /// Returns handles that close this read from another task or thread.
+    ///
+    /// The first handle closes the read and the streams of all its topics at once. Each other
+    /// handle, one for each topic in the order of [`Self::topics`], closes the stream of its
+    /// topic, which stops the whole read: the read closes its other streams at its next call,
+    /// or at once if a call is waiting for data. Either way, a waiting call wakes up and fails
+    /// with [`ErrorKind::Closed`], and so do later calls. The read is closed as soon as any of
+    /// its handles is, so check them all with [`CloseHandle::is_closed`] to know.
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.reader.close_handles()
     }
 
+    /// Returns the number of rows that the read gives, over all its topics.
     pub fn msg_count(&self) -> u64 {
         self.info.msg_count
     }
 
+    /// Returns the lowest timestamp that the read gives, or `None` when it gives no rows.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_min
     }
 
+    /// Returns the highest timestamp that the read gives, or `None` when it gives no rows.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_max
     }
 
+    /// Returns the next window, or `Ok(None)` at the end of the read.
+    ///
+    /// Waits until each topic that has used up its batch has a new one or has ended. After the
+    /// end, later calls return `Ok(None)` again. The call is cancel safe: if its future is
+    /// dropped before it completes, no data is lost, and the next call goes on with the read.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`] if the read is closed, also while the call waits.
+    /// - [`ErrorKind::Schema`] if a batch has no `Int64` `timestamp_ns` column, or has nulls in
+    ///   it.
+    /// - Any error of the server or the connection while reading a topic.
+    ///
+    /// Every error closes the read, and every error but [`ErrorKind::Closed`] names its topic.
     pub async fn next_window(&mut self) -> Result<Option<MergeWindow>> {
         self.reader.next_window().await
     }
 
+    /// Turns the streamer into a [`Stream`] of windows.
+    ///
+    /// The stream ends at the end of the data or after its first error. Take
+    /// [`Self::close_handles`] first to close it from elsewhere.
     pub fn into_stream(self) -> impl Stream<Item = Result<MergeWindow>> + Send + 'static {
         until_error(self, |streamer| Box::pin(streamer.next_window()))
     }
 
+    /// Closes the read and the streams of all its topics.
+    ///
+    /// Later calls to [`Self::next_window`] fail with [`ErrorKind::Closed`].
     pub fn close(&mut self) {
         self.reader.close();
     }
@@ -105,6 +172,19 @@ impl SequenceWindowStreamer {
     }
 }
 
+/// A read of several topics of a sequence, merged into one stream of rows in timestamp order.
+///
+/// Opened by [`SequenceHandler::get_data_streamer`] or
+/// [`SequenceHandler::get_data_streamer_for`]. Each call to [`Self::next`] returns a
+/// [`RowRef`]: the timestamp of the row, the handler of its topic and its place in an Arrow
+/// batch, with a typed view from [`RowRef::view`]. Rows with equal timestamps follow the
+/// order of [`Self::topics`], and the rows of one topic keep their order.
+///
+/// It reads the topics as a [`SequenceWindowStreamer`] does, with the same counts, time
+/// bounds, read-ahead limits and closing rules.
+///
+/// [`SequenceHandler::get_data_streamer`]: crate::SequenceHandler::get_data_streamer
+/// [`SequenceHandler::get_data_streamer_for`]: crate::SequenceHandler::get_data_streamer_for
 pub struct SequenceDataStreamer {
     windows: SequenceWindowStreamer,
     current: Vec<Option<Current>>,
@@ -150,26 +230,44 @@ impl SequenceDataStreamer {
         }
     }
 
+    /// Returns the handlers of the topics of the read, in the order that rows with equal
+    /// timestamps follow.
     pub fn topics(&self) -> &[TopicHandler] {
         self.windows.topics()
     }
 
+    /// Returns the number of rows that the read gives, over all its topics.
     pub fn msg_count(&self) -> u64 {
         self.windows.msg_count()
     }
 
+    /// Returns the lowest timestamp that the read gives, or `None` when it gives no rows.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.windows.timestamp_ns_min()
     }
 
+    /// Returns the highest timestamp that the read gives, or `None` when it gives no rows.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.windows.timestamp_ns_max()
     }
 
+    /// Returns handles that close this read from another task or thread.
+    ///
+    /// They work as the handles of [`SequenceWindowStreamer::close_handles`].
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.windows.close_handles()
     }
 
+    /// Returns the next row, or `Ok(None)` at the end of the read.
+    ///
+    /// Waits for data when the rows already received are used up. The row borrows the streamer
+    /// until it is dropped. After the end, later calls return `Ok(None)` again. The call is
+    /// cancel safe: if its future is dropped before it completes, no row is lost, and the next
+    /// call goes on with the read.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`SequenceWindowStreamer::next_window`] does.
     pub async fn next(&mut self) -> Result<Option<RowRef<'_>>> {
         if !self.ready().await? {
             return Ok(None);
@@ -192,6 +290,12 @@ impl SequenceDataStreamer {
         }))
     }
 
+    /// Returns the timestamp of the next row without consuming the row, or `Ok(None)` at the
+    /// end of the read.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::next`] does.
     pub async fn next_timestamp(&mut self) -> Result<Option<Timestamp>> {
         if !self.ready().await? {
             return Ok(None);
@@ -206,6 +310,9 @@ impl SequenceDataStreamer {
         }
     }
 
+    /// Closes the read and the streams of all its topics.
+    ///
+    /// Later calls to [`Self::next`] fail with [`ErrorKind::Closed`].
     pub fn close(&mut self) {
         self.windows.close();
         self.clear();
@@ -250,7 +357,14 @@ impl SequenceDataStreamer {
     }
 }
 
+/// A row of a [`SequenceDataStreamer`]: its timestamp, its topic and its place in an Arrow
+/// batch.
+///
+/// [`Self::view`] reads the row as an [`Ontology`] type. The row borrows the streamer, so drop
+/// it before the next call to [`SequenceDataStreamer::next`]; clone the batch or the topic
+/// handler to keep them longer.
 pub struct RowRef<'a> {
+    /// The timestamp of the row.
     pub timestamp_ns: Timestamp,
     topic: &'a TopicHandler,
     current: &'a Current,
@@ -268,18 +382,33 @@ impl std::fmt::Debug for RowRef<'_> {
 }
 
 impl<'a> RowRef<'a> {
+    /// Returns the handler of the topic of the row, the same for every row of the topic.
     pub fn topic(&self) -> &'a TopicHandler {
         self.topic
     }
 
+    /// Returns the Arrow record batch that holds the row, with the `timestamp_ns` column.
     pub fn batch(&self) -> &'a RecordBatch {
         &self.current.batch
     }
 
+    /// Returns the index of the row in [`Self::batch`].
     pub fn row(&self) -> usize {
         self.row
     }
 
+    /// Returns a view of the row as `T`, or `Ok(None)` if the topic holds another ontology.
+    ///
+    /// The view is made only when the ontology tag of the topic equals [`Ontology::TAG`] of
+    /// `T`. The batch of the row is checked against `T` at the first call for one of its rows;
+    /// later calls for rows of the same batch reuse the result, a failure included. A failure
+    /// is an error of this batch only: the read goes on.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Schema`] if the batch does not match `T`; the message names the topic.
+    /// - [`ErrorKind::InvalidArgument`] if rows of the same batch were already read as another
+    ///   type with the same tag.
     pub fn view<T: Ontology>(&self) -> Result<Option<T::View<'a>>> {
         if self.topic.ontology_tag() != T::TAG {
             return Ok(None);

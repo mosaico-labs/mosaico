@@ -62,7 +62,7 @@ For deployments over public or shared networks, the client supports [**Transport
 
 In both modes, the client automatically switches from an insecure channel to an encrypted one via the `grpc+tls` protocol. Note that both remain server-authenticated only: the client never presents a certificate of its own, so there is no mutual TLS (mTLS) mode. When `tls_cert_path` is set, there is no need to also set `enable_tls=True`.
 
-`tls_cert_path` must be the CA certificate, not the server certificate: a server certificate signed by a CA is refused when it is passed there. The rules that the server certificate must follow are in [Secure Connection](https://docs.mosaico.dev/learn/secure_connection).
+`tls_cert_path` must be the CA certificate, not the server certificate: a server certificate signed by a CA is refused when it is passed there. The file must hold the certificate in PEM format: a file with a malformed PEM block or with no valid PEM certificate, such as a DER file or a PEM file with only a private key, raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] when connecting, before the server is contacted. The rules that the server certificate must follow are in [Secure Connection](https://docs.mosaico.dev/learn/secure_connection).
 
 ### 2. Authentication (API Key)
 Mosaico uses an [**API Key** system](https://docs.mosaico.dev/daemon/api_key) to authorize every operation. When a key is provided, the client automatically attaches your unique credentials to the metadata of every gRPC and Flight call. This ensures that even if your endpoint is public, only requests with a valid, non-revoked key are processed by the server.
@@ -185,6 +185,6 @@ The errors of the connection and of the server are subclasses of [`MosaicoError`
 | :--- | :--- |
 | [`ConnectError`][mosaicolabs.errors.ConnectError] | The server cannot be reached within `timeout`, or its certificate is not trusted; the second case is raised at once, with a message that says what to change. It is also a `ConnectionError`. |
 | [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] | The API key is wrong or missing. It is also a `PermissionError`, not a `ConnectionError`. |
-| [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] | An argument is invalid, such as a port outside 1-65535, a malformed API key or an unknown compression. It is raised before any call to the server, and it is also a `ValueError`. |
+| [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] | An argument is invalid, such as a port outside 1-65535, a malformed API key, an unknown compression or a certificate file that is not a valid PEM certificate. It is raised before any call to the server, and it is also a `ValueError`. |
 | [`ServerError`][mosaicolabs.errors.ServerError] | The server refuses the connection settings, for example `"gzip"` compression on a server without it. |
 | `FileNotFoundError` | The certificate file given as `tls_cert_path` does not exist. |

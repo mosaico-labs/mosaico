@@ -15,6 +15,73 @@ use crate::write::topic::{Close, Reporter, TopicLevelErrorPolicy, TopicState, To
 
 const INTERRUPTED: &str = "interrupted";
 
+/// A write session that adds topics to a sequence.
+///
+/// [`crate::MosaicoClient::sequence_create`] creates a sequence and opens a session on it;
+/// [`crate::MosaicoClient::sequence_update`] opens a session on an existing sequence, to add
+/// topics to it. The session creates topics with [`Self::topic_create`] or
+/// [`Self::topic_create_for`], writes each through its [`TopicWriter`], and ends with one of:
+/// - [`Self::finish`], which finalizes the topics and the session, so that the data becomes
+///   readable;
+/// - [`Self::abort`], which ends the session with its [`SessionLevelErrorPolicy`];
+/// - [`Self::complete`], which calls one or the other from the outcome of your code.
+///
+/// Dropping the writer without one of them applies no policy: the uploads of its topics are
+/// cancelled, the data not uploaded yet is lost, the pushes on its [`TopicWriter`]s fail with
+/// [`crate::ErrorKind::Closed`], and the session stays open on the server, neither finalized
+/// nor deleted. [`crate::MosaicoClient::session_delete`], given [`Self::session_locator`],
+/// removes it. A `?` that returns early drops the writer, so prefer [`Self::complete`] to end
+/// a session whatever the outcome.
+///
+/// One task drives the session: [`Self::topic_create`] takes `&mut self`, and the methods that
+/// end the session take `self`. The [`TopicWriter`]s can be moved to other tasks, and
+/// [`Self::interrupter`] stops the session from another task or thread.
+///
+/// # Examples
+///
+/// The session writes one batch and ends with [`Self::complete`], so that the
+/// [`SessionLevelErrorPolicy::Delete`] policy deletes the new sequence if a step fails:
+///
+/// ```rust,no_run
+/// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
+/// use std::sync::Arc;
+///
+/// use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
+/// use arrow_schema::{DataType, Field, Schema};
+/// use mosaico_core::{
+///     ConnectOptions, Format, MosaicoClient, SessionLevelErrorPolicy, TopicLevelErrorPolicy,
+/// };
+///
+/// let schema = Arc::new(Schema::new(vec![
+///     Field::new("timestamp_ns", DataType::Int64, false),
+///     Field::new("celsius", DataType::Float64, false),
+/// ]));
+/// let timestamps: ArrayRef = Arc::new(Int64Array::from(vec![1_000, 2_000, 3_000]));
+/// let celsius: ArrayRef = Arc::new(Float64Array::from(vec![21.5, 21.6, 21.8]));
+/// let batch = RecordBatch::try_new(schema.clone(), vec![timestamps, celsius])?;
+///
+/// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+/// let mut writer = client
+///     .sequence_create("run_042", None, SessionLevelErrorPolicy::Delete)
+///     .await?;
+/// let result = async {
+///     let topic = writer
+///         .topic_create(
+///             "sensors/temperature",
+///             "Temperature",
+///             Format::Default,
+///             schema,
+///             None,
+///             TopicLevelErrorPolicy::Raise,
+///         )
+///         .await?;
+///     topic.push_batch(batch).await
+/// }
+/// .await;
+/// writer.complete(result).await?;
+/// # Ok(())
+/// # }
+/// ```
 pub struct SequenceWriter {
     session: Session,
     topics: Vec<Arc<TopicState>>,
@@ -55,18 +122,55 @@ impl SequenceWriter {
         })
     }
 
+    /// Returns the name of the sequence the session writes to.
     pub fn name(&self) -> &str {
         self.session.sequence()
     }
 
+    /// Returns the locator of the session on the server, as
+    /// `sequence_name:session_identifier`, the form that
+    /// [`crate::MosaicoClient::session_delete`] takes.
     pub fn session_locator(&self) -> &str {
         self.session.locator()
     }
 
+    /// Returns a handle that interrupts the session from another task or thread, see
+    /// [`Interrupter`].
     pub fn interrupter(&self) -> Interrupter {
         self.session.interrupter().clone()
     }
 
+    /// Creates a topic in the sequence and returns its writer.
+    ///
+    /// The topic is created on the server at once, with `ontology_tag`, `format` and
+    /// `metadata`, and its upload starts in the background. `topic_name` is normalized with
+    /// [`crate::topic_name`], so `imu` becomes `/imu`; after its leading `/`, the normalized
+    /// name must begin with an ASCII letter or digit and hold only ASCII letters, digits, `-`,
+    /// `_` and `/`. A topic name can be created only once in a sequence.
+    ///
+    /// `schema` is the Arrow schema of every record of the topic. It needs a non-nullable
+    /// Int64 `timestamp_ns` column, field names made only of ASCII letters, digits and `_`,
+    /// and distinct names among sibling fields, nested ones included. It is not checked against
+    /// `ontology_tag`: the readers of a tag expect the schema of its type.
+    /// [`Self::topic_create_for`] takes the tag, the format and the schema from a type.
+    /// `on_error` is the policy that [`TopicWriter::handle_error`] applies.
+    ///
+    /// If the returned future is dropped, or its answer is lost, the server may have created a
+    /// topic that the session does not know: [`Self::finish`] then deletes that topic, with a
+    /// notification of the sequence, so that the session can be finalized. With an API key
+    /// ([`crate::ConnectOptions::api_key`]), this deletion needs a key with the delete
+    /// permission; otherwise [`Self::finish`] fails.
+    ///
+    /// # Errors
+    ///
+    /// - [`crate::ErrorKind::Closed`] if the session was interrupted.
+    /// - [`crate::ErrorKind::InvalidArgument`] if `topic_name` is not a valid name.
+    /// - [`crate::ErrorKind::AlreadyExists`] if the topic was already created, in this session
+    ///   or in an earlier one.
+    /// - [`crate::ErrorKind::Schema`] if `schema` breaks the rules above.
+    /// - Any other error of the server or the connection, such as
+    ///   [`crate::ErrorKind::PermissionDenied`] or [`crate::ErrorKind::Connection`], with the
+    ///   topic named in the message.
     pub async fn topic_create(
         &mut self,
         topic_name: &str,
@@ -114,6 +218,15 @@ impl SequenceWriter {
         Ok(TopicWriter::new(topic))
     }
 
+    /// Creates a topic for the type `T` and returns its writer.
+    ///
+    /// The topic gets the [`crate::Ontology::TAG`] and the [`Encode::FORMAT`] of `T`, and the
+    /// schema of [`crate::record_schema`]; [`TopicWriter::push`] then adds values of `T`. It
+    /// works otherwise as [`Self::topic_create`].
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Self::topic_create`].
     pub async fn topic_create_for<T: Encode>(
         &mut self,
         topic_name: &str,
@@ -125,6 +238,15 @@ impl SequenceWriter {
             .await
     }
 
+    /// Returns a new handle to a topic created earlier in this session.
+    ///
+    /// `topic_name` is normalized with [`crate::topic_name`], so `imu` and `/imu` name the same
+    /// topic. The handle writes the same topic as the writer that [`Self::topic_create`]
+    /// returned, also once that topic is finalized.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::ErrorKind::NotFound`] if no topic of that name was created in this session.
     pub fn topic_writer(&self, topic_name: &str) -> Result<TopicWriter> {
         let name = locator::topic_name(topic_name);
         self.topics
@@ -139,6 +261,25 @@ impl SequenceWriter {
             })
     }
 
+    /// Finalizes the topics and the session, so that the data becomes readable.
+    ///
+    /// Each topic still open sends the data it holds and ends its upload, as
+    /// [`TopicWriter::finalize`] does; the topics already finalized keep their status. Once
+    /// every upload has ended, the session is finalized on the server. If any of this fails,
+    /// the session is then closed with its [`SessionLevelErrorPolicy`], and the error is
+    /// returned.
+    ///
+    /// # Errors
+    ///
+    /// - The error of a topic that could not be closed or whose upload failed, of the kind of
+    ///   its cause.
+    /// - [`crate::ErrorKind::FailedPrecondition`] if the server refuses to finalize the
+    ///   session, for example because it has no topic.
+    /// - [`crate::ErrorKind::Closed`] if the session was interrupted, see [`Interrupter`].
+    ///
+    /// If the error policy could not close the session either, the message says so and
+    /// [`crate::Error::left_open`] returns `true`: the session, or the sequence, may still be
+    /// on the server.
     pub async fn finish(self) -> Result<()> {
         if self.session.interrupter().interrupted() {
             return self.close_interrupted(Vec::new()).await;
@@ -166,6 +307,39 @@ impl SequenceWriter {
         }
     }
 
+    /// Ends the session from the outcome of the work done in it: [`Self::finish`] if `result`
+    /// is `Ok`, [`Self::abort`] with the error's message as reason if it is an error.
+    ///
+    /// This applies the session's error policy to a failure of your code, as the `with` block
+    /// of a session does in the Python package. On success it returns the value of `result`.
+    ///
+    /// # Errors
+    ///
+    /// - If `result` is an error, that error, once the session is aborted. If the abort could
+    ///   not close the session, the message says so and [`crate::Error::left_open`] returns
+    ///   `true`.
+    /// - Otherwise, the errors of [`Self::finish`].
+    ///
+    /// # Examples
+    ///
+    /// Here `record_run` stands for your code, which creates the topics and pushes the data:
+    ///
+    /// ```rust,no_run
+    /// # use mosaico_core::{MosaicoClient, Result, SequenceWriter};
+    /// # async fn record_run(_: &mut SequenceWriter) -> Result<u64> {
+    /// #     Ok(0)
+    /// # }
+    /// # async fn example(client: MosaicoClient) -> Result<()> {
+    /// use mosaico_core::SessionLevelErrorPolicy;
+    ///
+    /// let mut writer = client
+    ///     .sequence_create("run_042", None, SessionLevelErrorPolicy::Report)
+    ///     .await?;
+    /// let result = record_run(&mut writer).await;
+    /// let records = writer.complete(result).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn complete<T>(self, result: Result<T>) -> Result<T> {
         let error = match result {
             Ok(value) => return self.finish().await.map(|()| value),
@@ -177,6 +351,23 @@ impl SequenceWriter {
         }
     }
 
+    /// Ends the session without finalizing it normally, applying its
+    /// [`SessionLevelErrorPolicy`].
+    ///
+    /// `reason` is the cause of the failure. With [`SessionLevelErrorPolicy::Report`], each
+    /// topic still open drops the data its writer still buffers, ends its upload with the data
+    /// already handed to it, and gets `reason` as a notification; the sequence gets one too,
+    /// and the session is finalized with the data uploaded, or deleted if it has no topic.
+    /// With [`SessionLevelErrorPolicy::Delete`], the uploads are cancelled at once and the
+    /// session is deleted, with the sequence if this session created it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the policy could not be applied, for example because the
+    /// connection was lost; [`crate::Error::left_open`] then tells whether the session, or the
+    /// sequence, may still be on the server. With [`SessionLevelErrorPolicy::Report`], a
+    /// session that was closed but whose notification could not be sent gives an error that
+    /// says so, with `left_open` returning `false`.
     pub async fn abort(self, reason: &str) -> Result<()> {
         let close = if self.session.deletes_on_error() {
             self.session.cancel_uploads();

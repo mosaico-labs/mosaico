@@ -16,19 +16,40 @@ use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
 };
 
+/// The format in which the bytes of an image are stored.
+///
+/// Each format has a lowercase name, the string stored in the `format` column and returned
+/// by [`as_str`](Self::as_str); [`Display`](fmt::Display) writes the same name. Parsing a
+/// name with [`str::parse`] fails with
+/// [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) for an unknown
+/// name, and names are case-sensitive.
+///
+/// An [`Image`] stores its pixels as [`Raw`](Self::Raw) or [`Png`](Self::Png); a
+/// [`CompressedImage`] can use any format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ImageFormat {
+    /// Uncompressed pixel bytes, stored as they are (`raw`).
     Raw,
+    /// Portable Network Graphics, a lossless format (`png`).
     Png,
+    /// JPEG, the usual lossy format for natural images (`jpeg`).
     Jpeg,
+    /// JPEG under its other name (`jpg`). Parsing `jpg` gives this variant, not
+    /// [`Jpeg`](Self::Jpeg).
     Jpg,
+    /// Tagged Image File Format, common for 16-bit or scientific images (`tiff`).
     Tiff,
+    /// An H.264 (AVC) video frame (`h264`). A frame can depend on the earlier frames of its
+    /// stream, so frames must be decoded in order.
     H264,
+    /// An H.265 (HEVC) video frame (`hevc`). A frame can depend on the earlier frames of its
+    /// stream, so frames must be decoded in order.
     Hevc,
 }
 
 impl ImageFormat {
+    /// Returns the lowercase name of the format, as stored in the `format` column.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Raw => "raw",
@@ -77,15 +98,37 @@ impl fmt::Display for ImageFormat {
     }
 }
 
+/// An image stored as its pixel buffer, either raw or in a lossless PNG container.
+///
+/// The pixels are `height` rows of `stride` bytes each, row after row. `encoding` names the
+/// pixel format, such as `rgb8` or `mono16`, and `is_bigendian` the byte order of
+/// multi-byte values. With [`ImageFormat::Raw`], `data` holds these bytes as they are. With
+/// [`ImageFormat::Png`], it holds them as an 8-bit grayscale PNG that is `stride` pixels
+/// wide and `height` pixels tall, so every byte, padding included, is kept losslessly
+/// whatever the pixel format. With the `png` crate feature, `Image::from_linear_pixels` and
+/// `Image::to_linear_pixels` convert between the pixel bytes and this storage.
+///
+/// Images that a camera or a codec has already compressed, such as JPEG files or H.264
+/// frames, belong in a [`CompressedImage`]. Reads give an [`ImageView`] of each row. It
+/// matches the Python class of the same name, and its topics have the ontology tag `Image`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Image {
+    /// Optional metadata of the image: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The image bytes, stored as [`format`](Self::format) says.
     pub data: Bytes,
+    /// How `data` is stored: [`ImageFormat::Raw`] or [`ImageFormat::Png`].
     pub format: ImageFormat,
+    /// The width of the image, in pixels.
     pub width: i32,
+    /// The height of the image, in pixels: the number of rows.
     pub height: i32,
+    /// The length of one row, in bytes, padding included.
     pub stride: i32,
+    /// The pixel format, such as `rgb8`, `bgr8`, `mono8`, `mono16` or `32FC1`.
     pub encoding: String,
+    /// Whether multi-byte pixel values are big-endian. When `None`, the byte order of the
+    /// system that reads the image is assumed.
     pub is_bigendian: Option<bool>,
 }
 
@@ -100,6 +143,17 @@ pub struct ImageColumns {
     is_bigendian: OptionalBool,
 }
 
+/// A view of one [`Image`] row of an Arrow record batch, read in place without copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`Image`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made.
+/// The accessors that return [`Result`] then fail only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when a required field is null, or
+/// when [`format`](Self::format) finds a name that is not an [`ImageFormat`]. Those that
+/// return [`Option`] give `None` when the field is null or the batch has no such column.
 #[derive(Clone, Copy)]
 pub struct ImageView<'a> {
     columns: &'a ImageColumns,
@@ -107,39 +161,48 @@ pub struct ImageView<'a> {
 }
 
 impl<'a> ImageView<'a> {
+    /// Returns the header, or `None` if the row has none.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
+    /// Returns the image bytes, stored as [`format`](Self::format) says.
     pub fn data(&self) -> Result<&'a [u8]> {
         self.columns.data.get(self.row)
     }
 
+    /// Returns how the image bytes are stored.
     pub fn format(&self) -> Result<ImageFormat> {
         ImageFormat::read(self.columns.format.get(self.row)?)
     }
 
+    /// Returns the width of the image, in pixels.
     pub fn width(&self) -> Result<i32> {
         self.columns.width.get(self.row)
     }
 
+    /// Returns the height of the image, in pixels.
     pub fn height(&self) -> Result<i32> {
         self.columns.height.get(self.row)
     }
 
+    /// Returns the length of one row, in bytes.
     pub fn stride(&self) -> Result<i32> {
         self.columns.stride.get(self.row)
     }
 
+    /// Returns the pixel format, such as `rgb8` or `mono16`.
     pub fn encoding(&self) -> Result<&'a str> {
         self.columns.encoding.get(self.row)
     }
 
+    /// Returns whether multi-byte pixel values are big-endian, or `None` if not given.
     pub fn is_bigendian(&self) -> Option<bool> {
         self.columns.is_bigendian.get(self.row)
     }
 
+    /// Copies the row into an owned [`Image`].
     pub fn to_model(&self) -> Result<Image> {
         Ok(Image {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -182,10 +245,23 @@ impl Ontology for Image {
     }
 }
 
+/// An image stored as a compressed blob, such as a JPEG or PNG file or an H.264 frame.
+///
+/// Unlike [`Image`], it has no width, height, stride or pixel encoding: the compressed data
+/// carries them. This crate does not decode it: use an image or video decoder for its
+/// [`format`](Self::format). Frames of video formats, [`ImageFormat::H264`] and
+/// [`ImageFormat::Hevc`], can depend on the earlier frames of their stream, so decode the
+/// frames of each topic in order, with one decoder per topic.
+///
+/// Reads give a [`CompressedImageView`] of each row. It matches the Python class of the
+/// same name, and its topics have the ontology tag `CompressedImage`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompressedImage {
+    /// Optional metadata of the image: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The compressed image bytes.
     pub data: Bytes,
+    /// The compression format of `data`.
     pub format: ImageFormat,
 }
 
@@ -195,6 +271,18 @@ pub struct CompressedImageColumns {
     format: RequiredString,
 }
 
+/// A view of one [`CompressedImage`] row of an Arrow record batch, read in place without
+/// copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`CompressedImage`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made.
+/// The accessors that return [`Result`] then fail only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when a required field is null, or
+/// when [`format`](Self::format) finds a name that is not an [`ImageFormat`].
+/// [`header`](Self::header) gives `None` when the row has no header.
 #[derive(Clone, Copy)]
 pub struct CompressedImageView<'a> {
     columns: &'a CompressedImageColumns,
@@ -202,19 +290,23 @@ pub struct CompressedImageView<'a> {
 }
 
 impl<'a> CompressedImageView<'a> {
+    /// Returns the header, or `None` if the row has none.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
+    /// Returns the compressed image bytes.
     pub fn data(&self) -> Result<&'a [u8]> {
         self.columns.data.get(self.row)
     }
 
+    /// Returns the compression format of the image bytes.
     pub fn format(&self) -> Result<ImageFormat> {
         ImageFormat::read(self.columns.format.get(self.row)?)
     }
 
+    /// Copies the row into an owned [`CompressedImage`].
     pub fn to_model(&self) -> Result<CompressedImage> {
         Ok(CompressedImage {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -249,6 +341,14 @@ impl Ontology for CompressedImage {
 
 const IMAGE_FIXED_BYTES: usize = 16;
 
+/// Collects [`Image`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`Image`]: a [`TopicWriter`](mosaico_core::TopicWriter)
+/// uses it to turn pushed values into record batches, so most code never needs it.
+/// [`append`](RecordBuilder::append) adds one value, and [`finish`](RecordBuilder::finish)
+/// returns one column per field of [`Encode::fields`], in the same order, and leaves the
+/// builder empty. `append` panics if the image bytes appended since the last `finish` pass
+/// `i32::MAX`, the most an Arrow `Binary` column holds.
 #[derive(Default)]
 pub struct ImageBuilder {
     header: OptionalHeader,
@@ -317,6 +417,15 @@ impl Encode for Image {
     }
 }
 
+/// Collects [`CompressedImage`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`CompressedImage`]: a
+/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
+/// and [`finish`](RecordBuilder::finish) returns one column per field of
+/// [`Encode::fields`], in the same order, and leaves the builder empty. `append` panics if
+/// the image bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow
+/// `Binary` column holds.
 #[derive(Default)]
 pub struct CompressedImageBuilder {
     header: OptionalHeader,

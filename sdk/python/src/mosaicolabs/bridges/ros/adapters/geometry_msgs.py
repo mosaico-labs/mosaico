@@ -61,9 +61,12 @@ class PoseAdapter(ROSAdapterBase[Pose]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import PoseAdapter
+
         # Internal usage within the ROS Bridge
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/pose",
             msg_type="geometry_msgs/msg/PoseStamped",
             data={
@@ -307,8 +310,11 @@ class TwistAdapter(ROSAdapterBase[Velocity]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import TwistAdapter
+
         ros_msg = ROSMessage(
-            timestamp=1700000000000,
+            bag_timestamp_ns=1700000000000,
             topic="/cmd_vel",
             msg_type="geometry_msgs/msg/TwistStamped",
             data = {
@@ -552,9 +558,12 @@ class AccelAdapter(ROSAdapterBase[Acceleration]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import AccelAdapter
+
         ros_msg = ROSMessage(
             topic="/accel",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/AccelStamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -793,9 +802,12 @@ class Vector3Adapter(ROSAdapterBase[Vector3d]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import Vector3Adapter
+
         ros_msg = ROSMessage(
             topic="/vector3",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/Vector3Stamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -990,9 +1002,12 @@ class PointAdapter(ROSAdapterBase[Point3d]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import PointAdapter
+
         ros_msg = ROSMessage(
             topic="/point",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/PointStamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -1184,9 +1199,12 @@ class QuaternionAdapter(ROSAdapterBase[Quaternion]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import QuaternionAdapter
+
         ros_msg = ROSMessage(
             topic="/quaternion",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/QuaternionStamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -1384,9 +1402,12 @@ class TransformAdapter(ROSAdapterBase[Transform]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import TransformAdapter
+
         ros_msg = ROSMessage(
             topic="/transform",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/TransformStamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -1590,9 +1611,12 @@ class WrenchAdapter(ROSAdapterBase[ForceTorque]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import WrenchAdapter
+
         ros_msg = ROSMessage(
             topic="/wrench",
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             msg_type="geometry_msgs/msg/WrenchStamped",
             data = {
                 "header": {"frame_id": "map", "stamp": {"sec": 17000, "nanosec": 0}},
@@ -1778,9 +1802,12 @@ class PolygonAdapter(ROSAdapterBase[Polygon]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import PolygonAdapter
+
     ros_msg = ROSMessage(
         topic="/polygon",
-        timestamp=17000,
+        bag_timestamp_ns=17000,
         msg_type="geometry_msgs/msg/Polygon",
         data={
             "points": [
@@ -1961,9 +1988,12 @@ class InertiaAdapter(ROSAdapterBase[Inertia]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import InertiaAdapter
+
     ros_msg = ROSMessage(
         topic="/inertia",
-        timestamp=17000,
+        bag_timestamp_ns=17000,
         msg_type="geometry_msgs/msg/Inertia",
         data={
             "m": 10.0,

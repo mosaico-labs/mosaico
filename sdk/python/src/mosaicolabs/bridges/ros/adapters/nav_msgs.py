@@ -37,8 +37,11 @@ class OdometryAdapter(ROSAdapterBase[MotionState]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import OdometryAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/odometry",
             msg_type="nav_msgs/msg/Odometry",
             data = {
@@ -213,8 +216,11 @@ class RobotPathAdapter(ROSAdapterBase[RobotPath]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import RobotPathAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/path",
             msg_type="nav_msgs/msg/Path",
             data = {
@@ -406,9 +412,12 @@ class GridCellsAdapter(ROSAdapterBase[GridCells]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import GridCellsAdapter
+
     ros_msg = ROSMessage(
         topic="/gridcells",
-        timestamp=17000,
+        bag_timestamp_ns=17000,
         msg_type="nav_msgs/msg/GridCells",
         data={
             "cell_width": 10,
@@ -574,9 +583,12 @@ class MapMetadataAdapter(ROSAdapterBase[MapMetadata]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import MapMetadataAdapter
+
     ros_msg = ROSMessage(
         topic="/mapmetadata",
-        timestamp=17000,
+        bag_timestamp_ns=17000,
         msg_type="nav_msgs/msg/MapMetaData",
         data={
             "map_load_time": {
@@ -731,9 +743,12 @@ class OccupancyGridAdapter(ROSAdapterBase[OccupancyGrid]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import OccupancyGridAdapter
+
     ros_msg = ROSMessage(
         topic="/occupancygrid",
-        timestamp=17000,
+        bag_timestamp_ns=17000,
         msg_type="nav_msgs/msg/OccupancyGrid",
         data={
             "info": {
@@ -749,7 +764,7 @@ class OccupancyGridAdapter(ROSAdapterBase[OccupancyGrid]):
                     "orientation": {"x": 0, "y": 0, "z": 0, "w": 1}
                 }
             },
-            data: [1, -1, 0.5, 0]
+            "data": [1, -1, 50, 0]
         }
     )
 

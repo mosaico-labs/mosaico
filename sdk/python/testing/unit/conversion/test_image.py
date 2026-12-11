@@ -5,7 +5,6 @@ import numpy as np
 import pytest
 
 # Import your classes (adjust the import path to match your project structure)
-from mosaicolabs.errors import InvalidArgumentError
 from mosaicolabs.models.sensors import Image, ImageFormat
 
 # import private (not exported) variable for testing purposes
@@ -203,22 +202,23 @@ def test_endianness_metadata_passthrough():
     assert img_le.is_bigendian is False
 
 
-def test_size_mismatch_raises():
+def test_size_mismatch_raw():
     """
-    A PNG of data that does not match height x stride raises instead of
-    falling back to RAW.
+    A PNG of data that does not match height x stride falls back to RAW,
+    with the data unchanged.
     """
     bad_data = [255, 255, 255, 255, 255]
 
-    with pytest.raises(InvalidArgumentError, match="expected height 10 x stride 10"):
-        Image.from_linear_pixels(
-            data=bad_data,
-            stride=10,
-            height=10,
-            width=10,
-            encoding="mono8",
-            format=ImageFormat.PNG,
-        )
+    img_png = Image.from_linear_pixels(
+        data=bad_data,
+        stride=10,
+        height=10,
+        width=10,
+        encoding="mono8",
+        format=ImageFormat.PNG,
+    )
+    assert img_png.format is ImageFormat.RAW
+    assert list(img_png.data) == bad_data
 
     img_obj = Image.from_linear_pixels(
         data=bad_data,

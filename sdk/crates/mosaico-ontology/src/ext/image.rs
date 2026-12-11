@@ -4,6 +4,36 @@ use mosaico_core::{Error, Result};
 use crate::{Image, ImageFormat};
 
 impl Image {
+    /// Builds an [`Image`] from a raw pixel buffer, stored raw or as PNG.
+    ///
+    /// `pixels` gives the bytes, the number of rows and the length of a row in bytes;
+    /// `width` is the width in pixels, `encoding` the pixel format (such as `rgb8` or
+    /// `mono16`) and `is_bigendian` the byte order of multi-byte values, if known. With
+    /// [`ImageFormat::Png`] the bytes are encoded with [`encode_png`](crate::encode_png), so
+    /// any pixel format is stored losslessly; an empty image (no bytes, with a `height` or
+    /// `stride` of 0) is stored as [`ImageFormat::Raw`] instead. With [`ImageFormat::Raw`]
+    /// the bytes are copied as they are, without checking their length. The returned image
+    /// has no header. Available with the `png` crate feature.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument)
+    /// if `format` is neither `Png` nor `Raw`, if `pixels.height` or `pixels.stride` is
+    /// above `i32::MAX`, or if the PNG cannot be encoded, for example because `pixels.data`
+    /// is not `height * stride` bytes long.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use mosaico_ontology::{Image, ImageFormat, Pixels};
+    ///
+    /// let data = [0u8, 10, 20, 30, 40, 50];
+    /// let pixels = Pixels { data: &data, height: 2, stride: 3 };
+    /// let image = Image::from_linear_pixels(pixels, 3, "mono8", None, ImageFormat::Png)?;
+    /// assert_eq!(image.format, ImageFormat::Png);
+    /// assert_eq!(&image.to_linear_pixels()?[..], &data[..]);
+    /// # Ok::<(), mosaico_core::Error>(())
+    /// ```
     pub fn from_linear_pixels(
         pixels: crate::Pixels<'_>,
         width: i32,
@@ -41,6 +71,16 @@ impl Image {
         })
     }
 
+    /// Returns the raw pixel bytes of the image, decoding them if they are stored as PNG.
+    ///
+    /// With [`ImageFormat::Raw`] it returns `data` without copying it; with
+    /// [`ImageFormat::Png`] it decodes `data` with [`decode_png`](crate::decode_png).
+    /// Available with the `png` crate feature.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument)
+    /// for any other format, or if `data` is not a valid PNG or is too large to decode.
     pub fn to_linear_pixels(&self) -> Result<Bytes> {
         match self.format {
             ImageFormat::Raw => Ok(self.data.clone()),

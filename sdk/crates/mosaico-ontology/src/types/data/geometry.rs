@@ -15,28 +15,61 @@ use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
 };
 
+/// A 3D vector, with optional covariance and header.
+///
+/// It represents quantities such as a velocity, an acceleration or a force, and its units
+/// depend on the quantity. [`Vector3d::new`] sets the components only; set the optional fields
+/// with struct update syntax, for example
+/// `Vector3d { covariance: Some(vec![0.01; 9]), ..Vector3d::new(0.0, 0.0, 9.81) }`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vector3d {
+    /// The x component.
     pub x: f64,
+    /// The y component.
     pub y: f64,
+    /// The z component.
     pub z: f64,
+    /// Optional flattened covariance matrix of the vector.
+    ///
+    /// It is usually 3x3 (9 values); the SDK does not check its length.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
 }
 
+/// A rotation in 3D space as a quaternion, with optional covariance and header.
+///
+/// The components are in the order x, y, z, w, where `w` is the scalar part, so the identity
+/// rotation is `Quaternion::new(0.0, 0.0, 0.0, 1.0)`. It should be a unit quaternion: the SDK
+/// neither checks nor normalizes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quaternion {
+    /// The x component of the vector part.
     pub x: f64,
+    /// The y component of the vector part.
     pub y: f64,
+    /// The z component of the vector part.
     pub z: f64,
+    /// The scalar part.
     pub w: f64,
+    /// Optional flattened covariance matrix of the rotation.
+    ///
+    /// Its size depends on the data source; the SDK does not check it.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
 }
 
 impl Vector3d {
+    /// Creates a vector from its components, with no covariance and no header.
     pub fn new(x: f64, y: f64, z: f64) -> Self {
         Self {
             x,
@@ -50,6 +83,8 @@ impl Vector3d {
 }
 
 impl Quaternion {
+    /// Creates a quaternion from its components, scalar part `w` last, with no covariance and
+    /// no header.
     pub fn new(x: f64, y: f64, z: f64, w: f64) -> Self {
         Self {
             x,
@@ -130,6 +165,21 @@ impl QuaternionColumns {
     }
 }
 
+/// A read-only view of one [`Vector3d`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Vector3d`]. Get one from the view that contains the vector,
+/// such as [`ImuView::acceleration`] or [`TransformView::translation`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when a component is null or when the covariance list
+/// contains a null item; optional values that are null, or whose column is missing, are
+/// returned as `None`. [`to_model`](Self::to_model) fails on the same errors, including those
+/// of the header view.
+///
+/// [`ImuView::acceleration`]: crate::ImuView::acceleration
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct Vector3dView<'a> {
     columns: &'a Vector3dColumns,
@@ -141,30 +191,37 @@ impl<'a> Vector3dView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the x component.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
+    /// Returns the y component.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
+    /// Returns the z component.
     pub fn z(&self) -> Result<f64> {
         self.columns.z.get(self.row)
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Copies the vector into an owned [`Vector3d`].
     pub fn to_model(&self) -> Result<Vector3d> {
         Ok(Vector3d {
             x: self.x()?,
@@ -177,6 +234,20 @@ impl<'a> Vector3dView<'a> {
     }
 }
 
+/// A read-only view of one [`Quaternion`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Quaternion`]. Get one from the view that contains the rotation,
+/// such as [`PoseView::orientation`] or [`TransformView::rotation`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when a component is null or when the covariance list
+/// contains a null item; optional values that are null, or whose column is missing, are
+/// returned as `None`. [`to_model`](Self::to_model) fails on the same errors, including those
+/// of the header view.
+///
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct QuaternionView<'a> {
     columns: &'a QuaternionColumns,
@@ -188,34 +259,42 @@ impl<'a> QuaternionView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the x component of the vector part.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
+    /// Returns the y component of the vector part.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
+    /// Returns the z component of the vector part.
     pub fn z(&self) -> Result<f64> {
         self.columns.z.get(self.row)
     }
 
+    /// Returns the scalar part.
     pub fn w(&self) -> Result<f64> {
         self.columns.w.get(self.row)
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Copies the quaternion into an owned [`Quaternion`].
     pub fn to_model(&self) -> Result<Quaternion> {
         Ok(Quaternion {
             x: self.x()?,
@@ -373,16 +452,33 @@ impl StructBuilder<Quaternion> for QuaternionBuilder {
     }
 }
 
+/// A 2D vector, with optional covariance and header.
+///
+/// Its units depend on the quantity: for example, the offset of a [`Roi`] is in pixels.
+/// [`Vector2d::new`] sets the components only; set the optional fields with struct update
+/// syntax.
+///
+/// [`Roi`]: crate::Roi
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vector2d {
+    /// The x component.
     pub x: f64,
+    /// The y component.
     pub y: f64,
+    /// Optional flattened covariance matrix of the vector.
+    ///
+    /// It is usually 2x2 (4 values); the SDK does not check its length.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
 }
 
 impl Vector2d {
+    /// Creates a vector from its components, with no covariance and no header.
     pub fn new(x: f64, y: f64) -> Self {
         Self {
             x,
@@ -394,7 +490,12 @@ impl Vector2d {
     }
 }
 
+/// A point in 3D space, such as the position of a [`Pose`].
+///
+/// It is the same type as [`Vector3d`]: the name marks a location rather than a direction.
 pub type Point3d = Vector3d;
+/// A view of a [`Point3d`]: the same type as [`Vector3dView`], returned by
+/// [`PoseView::position`].
 pub type Point3dView<'a> = Vector3dView<'a>;
 
 pub(crate) struct Vector2dColumns {
@@ -413,6 +514,22 @@ impl Vector2dColumns {
     }
 }
 
+/// A read-only view of one [`Vector2d`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Vector2d`]. Get one from the view that contains the vector,
+/// such as [`RoiView::offset`] or [`CameraInfoView::binning`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when a component is null or when the covariance list
+/// contains a null item; optional values that are null, or whose column is missing, are
+/// returned as `None`. [`to_model`](Self::to_model) fails on the same errors, including those
+/// of the header view.
+///
+/// [`RoiView::offset`]: crate::RoiView::offset
+/// [`CameraInfoView::binning`]: crate::CameraInfoView::binning
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct Vector2dView<'a> {
     columns: &'a Vector2dColumns,
@@ -424,26 +541,32 @@ impl<'a> Vector2dView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the x component.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
+    /// Returns the y component.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Copies the vector into an owned [`Vector2d`].
     pub fn to_model(&self) -> Result<Vector2d> {
         Ok(Vector2d {
             x: self.x()?,
@@ -497,13 +620,32 @@ impl StructBuilder<Vector2d> for Vector2dBuilder {
     }
 }
 
+/// A rigid-body transformation between two coordinate frames, with optional covariance and
+/// header.
+///
+/// It is made of a translation and a rotation, and typically describes where a component is
+/// relative to another, for example a camera relative to the robot base. The header's
+/// `frame_id` usually names the parent frame and `target_frame_id` the child frame. A
+/// [`FrameTransform`] holds a list of transforms.
+///
+/// [`FrameTransform`]: crate::FrameTransform
 #[derive(Debug, Clone, PartialEq)]
 pub struct Transform {
+    /// The translation, usually in meters.
     pub translation: Vector3d,
+    /// The rotation.
     pub rotation: Quaternion,
+    /// The identifier of the destination coordinate frame, or `None` if not given.
     pub target_frame_id: Option<String>,
+    /// Optional flattened covariance matrix of the translation and rotation together.
+    ///
+    /// Its size depends on the data source; the SDK does not check it.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
 }
 
@@ -525,6 +667,20 @@ impl TransformColumns {
     }
 }
 
+/// A read-only view of one [`Transform`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Transform`]. Get them from [`FrameTransformView::transforms`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when the translation or the rotation is null or when
+/// the covariance list contains a null item; optional values that are null, or whose column is
+/// missing, are returned as `None`. [`to_model`](Self::to_model) fails on the same errors,
+/// including those of the nested views.
+///
+/// [`FrameTransformView::transforms`]: crate::FrameTransformView::transforms
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct TransformView<'a> {
     columns: &'a TransformColumns,
@@ -536,32 +692,39 @@ impl<'a> TransformView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the translation.
     pub fn translation(&self) -> Result<Vector3dView<'a>> {
         let columns = self.columns.translation.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
+    /// Returns the rotation.
     pub fn rotation(&self) -> Result<QuaternionView<'a>> {
         let columns = self.columns.rotation.get(self.row)?;
         Ok(QuaternionView::new(columns, self.row))
     }
 
+    /// Returns the identifier of the destination coordinate frame, or `None` if it is not set.
     pub fn target_frame_id(&self) -> Option<&'a str> {
         self.columns.target_frame_id.get(self.row)
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Copies the transform into an owned [`Transform`].
     pub fn to_model(&self) -> Result<Transform> {
         Ok(Transform {
             translation: self.translation()?.to_model()?,
@@ -629,12 +792,26 @@ impl StructBuilder<Transform> for TransformBuilder {
     }
 }
 
+/// The position and orientation of an object, with optional covariance and header.
+///
+/// Unlike a [`Transform`], which describes the shift between two coordinate frames, a pose
+/// describes the state of an object: where it is and which way it faces, in a global or local
+/// frame that the header's `frame_id` usually names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pose {
+    /// The position of the object, usually in meters.
     pub position: Point3d,
+    /// The orientation of the object.
     pub orientation: Quaternion,
+    /// Optional flattened covariance matrix of the position and orientation together.
+    ///
+    /// Its size depends on the data source; the SDK does not check it.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
 }
 
@@ -654,6 +831,20 @@ impl PoseColumns {
     }
 }
 
+/// A read-only view of one [`Pose`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Pose`]. Get one from [`MotionStateView::pose`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when the position or the orientation is null or when
+/// the covariance list contains a null item; optional values that are null, or whose column is
+/// missing, are returned as `None`. [`to_model`](Self::to_model) fails on the same errors,
+/// including those of the nested views.
+///
+/// [`MotionStateView::pose`]: crate::MotionStateView::pose
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct PoseView<'a> {
     columns: &'a PoseColumns,
@@ -665,28 +856,34 @@ impl<'a> PoseView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the position.
     pub fn position(&self) -> Result<Point3dView<'a>> {
         let columns = self.columns.position.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
+    /// Returns the orientation.
     pub fn orientation(&self) -> Result<QuaternionView<'a>> {
         let columns = self.columns.orientation.get(self.row)?;
         Ok(QuaternionView::new(columns, self.row))
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Copies the pose into an owned [`Pose`].
     pub fn to_model(&self) -> Result<Pose> {
         Ok(Pose {
             position: self.position()?.to_model()?,

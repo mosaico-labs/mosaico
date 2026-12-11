@@ -18,50 +18,195 @@ use crate::write::rows::{BatchRows, Chunk, Ready, RowBuffer, Rows, ValueRows};
 use crate::write::session::interrupted_error;
 use crate::write::values::Row;
 
+/// What a topic does with an error of the code that feeds it, applied by
+/// [`TopicWriter::handle_error`].
+///
+/// The policy is given to [`crate::SequenceWriter::topic_create`] or
+/// [`crate::SequenceWriter::topic_create_for`]. It decides whether such an error fails the
+/// whole session: [`Self::Ignore`] and [`Self::Finalize`] let the session go on, [`Self::Raise`]
+/// passes the error on to the session. It applies only when your code calls
+/// [`TopicWriter::handle_error`] with the error, as the `with` block of a topic writer does in
+/// the Python package; it does not change what the push methods return.
+///
+/// A failed upload of the topic fails the session whatever the policy:
+/// [`crate::SequenceWriter::finish`] returns its error and applies the
+/// [`crate::SessionLevelErrorPolicy`]. The topic policy decides only whether the failure is
+/// also sent to the server as a notification of the topic: with [`Self::Ignore`] and
+/// [`Self::Finalize`] it is, with [`Self::Raise`] it is not. When the session is aborted, the
+/// topics still open are closed as the [`crate::SessionLevelErrorPolicy`] says, whatever their
+/// policy; with [`crate::SessionLevelErrorPolicy::Report`], an upload failure found while
+/// closing them is still sent or not as above. Nothing is sent when the session is dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TopicLevelErrorPolicy {
+    /// Passes the error on to the session.
+    ///
+    /// [`TopicWriter::handle_error`] sets the status to [`TopicWriterStatus::Raised`] and
+    /// returns `false`, so your code returns the error, for example to
+    /// [`crate::SequenceWriter::complete`], where the session policy applies. The topic stays
+    /// open.
     Raise,
+    /// Reports the error and closes the topic, while the other topics go on.
+    ///
+    /// [`TopicWriter::handle_error`] finalizes the topic with the error, as
+    /// [`TopicWriter::finalize`] does: the data the writer still buffers is dropped, the data
+    /// already handed to the upload is kept in the topic, and the error is sent to the server
+    /// as a notification of the topic. It then returns `true`, or the error of the close.
     Finalize,
+    /// Reports the error and goes on.
+    ///
+    /// [`TopicWriter::handle_error`] sends the error to the server as a notification of the
+    /// topic, sets the status to [`TopicWriterStatus::IgnoredLastError`] and returns `true`.
+    /// The topic stays open and keeps accepting data.
     Ignore,
 }
 
+/// The state of a [`TopicWriter`], as [`TopicWriter::status`] returns it.
+///
+/// Only [`Self::Finalized`] and [`Self::FinalizedWithError`] are final. In the other states
+/// the topic is open, and the next successful push sets [`Self::Active`] again. An open topic
+/// can still refuse data: after an interrupt of its session (see [`crate::Interrupter`]) every
+/// push fails with [`crate::ErrorKind::Closed`] and sets [`Self::Raised`], and after its client
+/// is closed or its session dropped, the status becomes [`Self::FinalizedWithError`] only when
+/// a later call fails. [`TopicWriter::last_error`] gives the message behind the error states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TopicWriterStatus {
+    /// The topic is open, and no error happened since its last successful push.
     Active,
+    /// The topic was finalized without an error, by [`TopicWriter::finalize`] without an
+    /// error or by [`crate::SequenceWriter::finish`]. The writer no longer accepts data.
     Finalized,
+    /// The topic was closed because of an error: [`TopicWriter::finalize`] with an error, the
+    /// [`TopicLevelErrorPolicy::Finalize`] policy, a failed upload or close, or a session that
+    /// was aborted or dropped. The writer no longer accepts data.
     FinalizedWithError,
+    /// [`TopicWriter::handle_error`] applied the [`TopicLevelErrorPolicy::Ignore`] policy to
+    /// the last error. The topic is open.
     IgnoredLastError,
+    /// A call on the writer failed, or [`TopicWriter::handle_error`] applied the
+    /// [`TopicLevelErrorPolicy::Raise`] policy. The topic is open.
     Raised,
+    /// A record larger than the server's message size limit, even alone, was dropped without
+    /// an error; [`TopicWriter::dropped_record_count`] counts the dropped records. The topic is
+    /// open.
     RecordTooLarge,
 }
 
+/// When a [`TopicWriter`] sends the data it holds, set with [`TopicWriter::set_flush_policy`].
+///
+/// By default, with no limit set, a writer joins the pushed data into messages of up to about
+/// the server's message size limit ([`crate::ServerInfo::max_batch_size_bytes`]) and sends a
+/// message when it is full. Each limit set here makes the writer send what it holds as soon as
+/// that limit is reached. The limits are checked when data is pushed or the policy is set, not
+/// on a timer: when a topic receives no more data, [`TopicWriter::flush`],
+/// [`TopicWriter::finalize`] or the end of the session sends what it holds.
+///
+/// Build a policy from [`FlushPolicy::default`] with the methods of the same names as the
+/// fields, for example `FlushPolicy::default().max_rows(100)`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FlushPolicy {
+    /// Sends once the held data reaches this many bytes, or `None` for the server's limit.
+    ///
+    /// The bytes are an estimate of the size of the Arrow data. A value above the server's
+    /// message size limit acts as that limit.
     pub max_bytes: Option<usize>,
+    /// Sends once the held data reaches this many rows, or `None` for no row limit.
     pub max_rows: Option<usize>,
+    /// Sends once the oldest held row has waited this long, or `None` for no age limit.
     pub max_age: Option<Duration>,
 }
 
 impl FlushPolicy {
+    /// Returns this policy with a limit of `bytes` bytes.
     pub fn max_bytes(mut self, bytes: usize) -> Self {
         self.max_bytes = Some(bytes);
         self
     }
 
+    /// Returns this policy with a limit of `rows` rows.
     pub fn max_rows(mut self, rows: usize) -> Self {
         self.max_rows = Some(rows);
         self
     }
 
+    /// Returns this policy with an age limit of `age`.
     pub fn max_age(mut self, age: Duration) -> Self {
         self.max_age = Some(age);
         self
     }
 }
 
+/// Writes the records of one topic during a write session.
+///
+/// [`crate::SequenceWriter::topic_create`] and [`crate::SequenceWriter::topic_create_for`]
+/// return a writer, and [`crate::SequenceWriter::topic_writer`] gives it back by name. A writer
+/// is a handle: its clones write the same topic, and dropping one changes nothing. The topic
+/// stays open until [`Self::finalize`] or the end of the session.
+///
+/// [`Self::push`] adds a value of an [`Encode`] type and [`Self::push_row`] a record already in
+/// Arrow; both are buffered and joined with the next records. [`Self::push_batch`] adds a whole
+/// [`RecordBatch`], and [`Self::push_stream`] every batch of a stream.
+///
+/// # Timestamps
+///
+/// Every record has an Int64 `timestamp_ns`, in nanoseconds. The timestamps of a topic must
+/// not decrease, within a batch and across all the pushes of the topic: a record may have the
+/// timestamp of the previous one, but a lower timestamp is refused with
+/// [`crate::ErrorKind::InvalidArgument`].
+///
+/// # Sending and back-pressure
+///
+/// The writer sends the data in the background. By default it joins the pushed records into
+/// messages of up to about the server's message size limit
+/// ([`crate::ServerInfo::max_batch_size_bytes`]) and sends a message when it is full, or
+/// earlier when the memory budget that the topics of a client share runs short.
+/// [`Self::set_flush_policy`] sets earlier limits, [`Self::flush`] sends what the writer holds
+/// at once, and [`Self::finalize`] or the end of the session sends the rest.
+///
+/// The queue of each topic holds at most about four times the server's message size limit,
+/// and all the topics of a client share one memory budget. When either is full, a push waits
+/// until the upload frees space, so a slow server slows the pushes down instead of filling
+/// memory.
+///
+/// # Records too large
+///
+/// A record larger than the server's message size limit, even alone, cannot be sent: it is
+/// dropped without an error. The status becomes [`TopicWriterStatus::RecordTooLarge`],
+/// [`Self::dropped_record_count`] counts the record, and the server gets a notification of the
+/// topic. The records of [`Self::push`] and [`Self::push_row`] are checked at the push, and
+/// every record again when it is encoded in the background, so the count may grow after a
+/// call has returned. A record dropped in the background does not replace the status
+/// [`TopicWriterStatus::Raised`] or [`TopicWriterStatus::IgnoredLastError`].
+///
+/// # Errors
+///
+/// When a push, flush or change of the flush policy fails, the status becomes
+/// [`TopicWriterStatus::Raised`] and the writer goes on accepting data, unless the topic is
+/// finalized or its session interrupted, as described below. [`Self::handle_error`] applies
+/// the topic's [`TopicLevelErrorPolicy`] to an error. Besides their own errors, these calls
+/// fail with:
+/// - [`crate::ErrorKind::Closed`] if the topic is finalized, or if its session was
+///   interrupted, aborted or dropped, or its client closed;
+/// - the error of the upload, of the kind of its cause, such as
+///   [`crate::ErrorKind::Connection`] or [`crate::ErrorKind::Server`], when the upload failed
+///   in the background. That call finalizes the topic with
+///   [`TopicWriterStatus::FinalizedWithError`], and the later ones fail with
+///   [`crate::ErrorKind::Closed`];
+/// - [`crate::ErrorKind::Schema`] if the records that [`Self::push`] buffered do not make a
+///   batch of the topic schema when they are sent, because the builder of their type does not
+///   follow its fields. Those records are dropped.
+///
+/// # Concurrency
+///
+/// The calls on one topic, through any of its clones, run one at a time: each waits for the
+/// previous one to end. Different topics can be written at the same time from different
+/// tasks. The methods that read the state, such as [`Self::status`], do not wait for the calls
+/// in progress.
+///
+/// Dropping the future of a push while it waits is safe: the writer keeps either all of its
+/// data, to send like the rest of the data it holds, or none of it.
 #[derive(Clone)]
 pub struct TopicWriter {
     topic: Arc<TopicState>,
@@ -81,14 +226,24 @@ impl TopicWriter {
         Self { topic }
     }
 
+    /// Returns the name of the topic, in the normalized form of [`crate::topic_name`], such as
+    /// `/imu`.
     pub fn name(&self) -> &str {
         &self.topic.reporter.name
     }
 
+    /// Returns the ontology tag the topic was created with.
     pub fn ontology_tag(&self) -> &str {
         &self.topic.ontology_tag
     }
 
+    /// Returns whether the topic is open: `false` from the moment it starts to close, with or
+    /// without an error.
+    ///
+    /// It reads only the [`TopicWriterStatus`]. After an interrupt of the session (see
+    /// [`crate::Interrupter`]) it stays `true` while every push fails with
+    /// [`crate::ErrorKind::Closed`], and after the client is closed or the session dropped it
+    /// turns `false` only when a later call on the writer fails.
     pub fn is_active(&self) -> bool {
         !matches!(
             self.status(),
@@ -96,18 +251,44 @@ impl TopicWriter {
         )
     }
 
+    /// Returns the number of records dropped because each was larger than the server's
+    /// message size limit, see [`TopicWriterStatus::RecordTooLarge`].
     pub fn dropped_record_count(&self) -> u64 {
         self.topic.reporter.status.dropped()
     }
 
+    /// Returns the current status of the writer.
     pub fn status(&self) -> TopicWriterStatus {
         self.topic.reporter.status.lock().status
     }
 
+    /// Returns the message of the error behind the current status, or `None` while the status
+    /// is [`TopicWriterStatus::Active`] or [`TopicWriterStatus::Finalized`].
     pub fn last_error(&self) -> Option<String> {
         self.topic.reporter.status.lock().last_error.clone()
     }
 
+    /// Adds a batch of records to the topic.
+    ///
+    /// The batch must have the columns of the topic schema, with the same names, in the same
+    /// order and of the same types. Top-level columns may differ in nullability, and string or
+    /// binary view columns (`Utf8View`, `BinaryView`) are accepted and converted. Its Int64
+    /// `timestamp_ns` column must have no nulls and must not decrease, also from the last
+    /// timestamp pushed before.
+    ///
+    /// The records that [`Self::push`] and [`Self::push_row`] buffered are sent first, so the
+    /// order is kept. A batch larger than the server's message size limit is split, and a row
+    /// that alone is larger than the limit is dropped, see [`TopicWriter`]. An empty batch adds
+    /// nothing. The call may wait for room in the topic's queue.
+    ///
+    /// # Errors
+    ///
+    /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
+    /// - [`crate::ErrorKind::Schema`] if the batch does not match the topic schema, has no
+    ///   Int64 `timestamp_ns` column, or holds nulls in a column that does not allow them,
+    ///   `timestamp_ns` included;
+    /// - [`crate::ErrorKind::InvalidArgument`] if `timestamp_ns` decreases within the batch, or
+    ///   starts lower than the last timestamp pushed.
     pub async fn push_batch(&self, batch: RecordBatch) -> Result<()> {
         let mut guard = self.topic.slot.lock().await;
         let slot = self.topic.open(&mut guard).await?;
@@ -115,6 +296,23 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
+    /// Adds one value of type `T` to the topic, with the timestamp `timestamp_ns` in
+    /// nanoseconds.
+    ///
+    /// `T` must have the ontology tag and the format of the topic, and its schema
+    /// ([`crate::record_schema`]) must match the topic schema, as for a topic created with
+    /// [`crate::SequenceWriter::topic_create_for`]. The value is checked with
+    /// [`Encode::check`] and appended to the writer's buffer, which is sent as described on
+    /// [`TopicWriter`]. A value larger than the server's message size limit is dropped without
+    /// an error. The call may wait for room in the topic's queue.
+    ///
+    /// # Errors
+    ///
+    /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
+    /// - [`crate::ErrorKind::InvalidArgument`] if `timestamp_ns` is lower than the last
+    ///   timestamp pushed, or if the tag or format of `T` differs from the topic's;
+    /// - [`crate::ErrorKind::Schema`] if the schema of `T` does not match the topic schema;
+    /// - the error of [`Encode::check`], if it refuses the value.
     pub async fn push<T: Encode>(
         &self,
         timestamp_ns: impl Into<Timestamp>,
@@ -127,6 +325,21 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
+    /// Adds one record given as a one-row batch, for topics whose type has no [`Encode`]
+    /// implementation.
+    ///
+    /// The row is checked as by [`Self::push_batch`], then buffered and joined with the next
+    /// records, as a value of [`Self::push`] is, instead of being queued as a batch of its own.
+    /// A row larger than the server's message size limit is dropped without an error. The call
+    /// may wait for room in the topic's queue.
+    ///
+    /// # Errors
+    ///
+    /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
+    /// - [`crate::ErrorKind::InvalidArgument`] if the batch does not have exactly one row, or
+    ///   if its timestamp is null or lower than the last timestamp pushed;
+    /// - [`crate::ErrorKind::Schema`] if the row does not match the topic schema, has no Int64
+    ///   `timestamp_ns` column, or holds a null in a column that does not allow it.
     pub async fn push_row(&self, row: RecordBatch) -> Result<()> {
         let mut guard = self.topic.slot.lock().await;
         let slot = self.topic.open(&mut guard).await?;
@@ -134,6 +347,10 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
+    /// Adds one record given as a row of values in the order of the topic schema.
+    ///
+    /// The row is checked against the topic schema before anything is appended, then buffered
+    /// as a value of [`Self::push`] is.
     #[doc(hidden)]
     pub async fn push_values(&self, timestamp_ns: impl Into<Timestamp>, row: &Row) -> Result<()> {
         let timestamp_ns = timestamp_ns.into().as_ns();
@@ -143,6 +360,11 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
+    /// Records a push that failed before its data reached the writer, and returns its error.
+    ///
+    /// The status becomes [`TopicWriterStatus::Raised`] with the message of `error`. On a
+    /// finalized topic the status is kept, and the error that a push would get is returned
+    /// instead of `error`.
     #[doc(hidden)]
     pub async fn reject(&self, error: Error) -> Error {
         let guard = self.topic.slot.lock().await;
@@ -154,6 +376,55 @@ impl TopicWriter {
         error
     }
 
+    /// Applies the topic's [`TopicLevelErrorPolicy`] to an error of the code that feeds the
+    /// topic, and returns whether the caller can go on.
+    ///
+    /// Call it when the work for this topic fails, with the error message as `reason`. It
+    /// returns `true` when the policy absorbed the error, so the session can go on with the
+    /// other topics, and `false` when the caller should return its error, for example to
+    /// [`crate::SequenceWriter::complete`]:
+    /// - [`TopicLevelErrorPolicy::Raise`] sets the status to [`TopicWriterStatus::Raised`] and
+    ///   returns `false`;
+    /// - [`TopicLevelErrorPolicy::Ignore`] sends `reason` to the server as a notification of
+    ///   the topic, sets the status to [`TopicWriterStatus::IgnoredLastError`] and returns
+    ///   `true`; the topic keeps accepting data;
+    /// - [`TopicLevelErrorPolicy::Finalize`] finalizes the topic with `reason`, as
+    ///   [`Self::finalize`] does, and returns `true`.
+    ///
+    /// On a topic already finalized it applies no policy, and returns `true` under
+    /// [`TopicLevelErrorPolicy::Ignore`] and `false` under the other policies. Stop pushing
+    /// once [`Self::is_active`] returns `false` or a push fails with
+    /// [`crate::ErrorKind::Closed`], as the example does: after an interrupt of the session,
+    /// every push fails with that kind while [`Self::is_active`] stays `true`.
+    ///
+    /// # Errors
+    ///
+    /// Under [`TopicLevelErrorPolicy::Finalize`], the errors of [`Self::finalize`]. Under the
+    /// other policies it does not fail.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # async fn example(
+    /// #     topic: mosaico_core::TopicWriter,
+    /// #     batches: Vec<arrow_array::RecordBatch>,
+    /// # ) -> mosaico_core::Result<()> {
+    /// use mosaico_core::ErrorKind;
+    ///
+    /// for batch in batches {
+    ///     if !topic.is_active() {
+    ///         break;
+    ///     }
+    ///     if let Err(error) = topic.push_batch(batch).await {
+    ///         let closed = error.kind() == ErrorKind::Closed;
+    ///         if closed || !topic.handle_error(&error.to_string()).await? {
+    ///             return Err(error);
+    ///         }
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn handle_error(&self, reason: &str) -> Result<bool> {
         let mut guard = self.topic.slot.lock().await;
         if guard.is_none() {
@@ -180,6 +451,33 @@ impl TopicWriter {
         }
     }
 
+    /// Closes the topic before its session ends.
+    ///
+    /// With `error` set to `None`, it sends the data the writer holds and ends the upload: the
+    /// status becomes [`TopicWriterStatus::Finalized`]. With an error message, it drops the
+    /// data the writer still buffers, ends the upload with the data already handed to it, and
+    /// sends the message to the server as a notification of the topic: the status becomes
+    /// [`TopicWriterStatus::FinalizedWithError`]. Either way it waits for the server to answer
+    /// the upload, and the topic no longer accepts data but stays in the session. On a topic
+    /// already finalized it does nothing.
+    ///
+    /// This stops one topic, for example a failing sensor, while the other topics go on.
+    /// [`crate::SequenceWriter::finish`] finalizes the topics still open, so the call is not
+    /// needed otherwise.
+    ///
+    /// If the returned future is dropped once the topic has started to close, the topic still
+    /// closes in the background; the next call on the writer, and the end of the session, wait
+    /// for it. Dropped earlier, for example while it waits for room in the topic's queue to send
+    /// the data the writer holds, the call leaves the topic open, with that data.
+    ///
+    /// # Errors
+    ///
+    /// - The error of the upload, of the kind of its cause, if the upload failed; the status
+    ///   becomes [`TopicWriterStatus::FinalizedWithError`].
+    /// - [`crate::ErrorKind::Closed`] if the session was interrupted or dropped, or its client
+    ///   closed.
+    /// - [`crate::ErrorKind::Schema`] if the records that [`Self::push`] buffered do not make a
+    ///   batch of the topic schema, as described on [`TopicWriter`].
     pub async fn finalize(&self, error: Option<&str>) -> Result<()> {
         let close = match error {
             Some(reason) => Close::Report(reason),
@@ -188,6 +486,15 @@ impl TopicWriter {
         self.topic.close(close).await
     }
 
+    /// Sends the data the writer holds now, without waiting for the flush policy.
+    ///
+    /// The call returns once the data has been handed to the upload; it does not wait for the
+    /// server to store it, so an error of the server shows up at a later call or when the topic
+    /// is finalized.
+    ///
+    /// # Errors
+    ///
+    /// The errors common to the calls of the writer, see [`TopicWriter`].
     pub async fn flush(&self) -> Result<()> {
         let mut guard = self.topic.slot.lock().await;
         let slot = self.topic.open(&mut guard).await?;
@@ -201,6 +508,13 @@ impl TopicWriter {
         Ok(())
     }
 
+    /// Sets when the writer sends the data it holds, replacing the previous policy.
+    ///
+    /// The data already held beyond the new limits is sent at once. See [`FlushPolicy`].
+    ///
+    /// # Errors
+    ///
+    /// The errors common to the calls of the writer, see [`TopicWriter`].
     pub async fn set_flush_policy(&self, policy: FlushPolicy) -> Result<()> {
         let mut guard = self.topic.slot.lock().await;
         let slot = self.topic.open(&mut guard).await?;
@@ -218,6 +532,19 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
+    /// Adds every batch of a stream to the topic, in order, as [`Self::push_batch`] does.
+    ///
+    /// It stops at the end of the stream or at the first error. To copy a topic without
+    /// decoding its records, pass the batches of a topic read, from
+    /// [`crate::TopicBatchStreamer::into_stream`]: `writer.push_stream(streamer.into_stream())`.
+    ///
+    /// # Errors
+    ///
+    /// - The errors of [`Self::push_batch`], for the first batch it refuses.
+    /// - An error read from the stream, returned with the message `cannot read batch` and its
+    ///   cause: of the kind of the cause when that is an [`Error`], of kind
+    ///   [`crate::ErrorKind::Stream`] otherwise. The status becomes
+    ///   [`TopicWriterStatus::Raised`].
     pub async fn push_stream<S, E>(&self, batches: S) -> Result<()>
     where
         S: Stream<Item = std::result::Result<RecordBatch, E>>,

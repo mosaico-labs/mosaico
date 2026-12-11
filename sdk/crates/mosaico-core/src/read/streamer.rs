@@ -11,6 +11,15 @@ use crate::read::batch_reader::BatchReader;
 use crate::scope::{self, Token};
 use crate::time::Timestamp;
 
+/// A handle that closes a stream from anywhere, such as another task or thread.
+///
+/// Get one from [`TopicBatchStreamer::close_handle`], [`TopicDataStreamer::close_handle`],
+/// [`SequenceWindowStreamer::close_handles`] or [`SequenceDataStreamer::close_handles`]. It
+/// can be cloned and sent to other threads, and it does not keep the stream alive.
+///
+/// [`TopicDataStreamer::close_handle`]: crate::TopicDataStreamer::close_handle
+/// [`SequenceWindowStreamer::close_handles`]: crate::SequenceWindowStreamer::close_handles
+/// [`SequenceDataStreamer::close_handles`]: crate::SequenceDataStreamer::close_handles
 #[derive(Clone)]
 pub struct CloseHandle {
     token: Arc<Token>,
@@ -37,10 +46,22 @@ impl CloseHandle {
         }
     }
 
+    /// Returns whether the stream is closed.
+    ///
+    /// A stream is closed by its `close` method, by a close handle, by an error, or when a
+    /// handler it was opened from, or the client, is closed. A stream that reached the end of
+    /// its data is not closed.
     pub fn is_closed(&self) -> bool {
         self.token.is_closed()
     }
 
+    /// Closes the stream.
+    ///
+    /// A call waiting for data on the stream wakes up and fails with
+    /// [`ErrorKind::Closed`](crate::ErrorKind::Closed), and so do later calls. For the handles
+    /// of a merged read, [`SequenceWindowStreamer::close_handles`] tells what each one closes.
+    ///
+    /// [`SequenceWindowStreamer::close_handles`]: crate::SequenceWindowStreamer::close_handles
     pub fn close(&self) {
         self.token.close();
         self.linked.iter().for_each(|token| token.close());
@@ -86,6 +107,29 @@ pub(crate) struct ReadInfo {
     pub(crate) timestamp_ns_max: Option<Timestamp>,
 }
 
+/// A stream of the Arrow record batches of one topic, in timestamp order.
+///
+/// Opened by [`TopicHandler::get_batch_streamer`] or, one for each topic, by
+/// [`SequenceHandler::get_batch_streamers`]. Each batch holds the `timestamp_ns` column, then
+/// the fields of the ontology of the topic; the schema is known before the first batch
+/// arrives. Read the batches with [`Self::next_batch`], or turn the streamer into a
+/// [`Stream`] with [`Self::into_stream`].
+///
+/// The streamer reads ahead in the background: it decodes one batch before it is asked for,
+/// and the server sends at most one read window of data beyond that, then waits for the
+/// stream to be read. The client chooses the window, smaller when several topics are read at
+/// once; [`ConnectOptions::read_window_size`] sets one window for every read instead.
+///
+/// At the end of the data, [`Self::next_batch`] returns `Ok(None)`, and again at later calls.
+/// After an error, [`Self::close`], or a close of a [`CloseHandle`] of the stream, of its topic
+/// handler, of the sequence handler that gave that topic handler or opened the stream, or of
+/// the client, the stream is closed: later calls to [`Self::next_batch`] fail with
+/// [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
+///
+/// [`TopicHandler::get_batch_streamer`]: crate::TopicHandler::get_batch_streamer
+/// [`SequenceHandler::get_batch_streamers`]: crate::SequenceHandler::get_batch_streamers
+/// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
+/// [`ErrorKind::Closed`]: crate::ErrorKind::Closed
 pub struct TopicBatchStreamer {
     schema: SchemaRef,
     source: Option<BatchReader>,
@@ -121,6 +165,10 @@ impl TopicBatchStreamer {
         }
     }
 
+    /// Returns a handle that closes this stream from another task or thread.
+    ///
+    /// Closing through the handle also wakes up a call to [`Self::next_batch`] that is waiting
+    /// for data.
     pub fn close_handle(&self) -> CloseHandle {
         CloseHandle::new(self.token.clone())
     }
@@ -129,18 +177,27 @@ impl TopicBatchStreamer {
         &self.token
     }
 
+    /// Returns the Arrow schema of the batches.
+    ///
+    /// The schema has no fields when the stream has nothing to read from the server: for a
+    /// topic with no data and, in a read of several topics, for a topic still being written or
+    /// with no rows in the time range.
     pub fn schema(&self) -> &SchemaRef {
         &self.schema
     }
 
+    /// Returns the number of rows that the stream reads: of the whole topic, or of the time
+    /// range.
     pub fn msg_count(&self) -> u64 {
         self.info.msg_count
     }
 
+    /// Returns the lowest timestamp that the stream reads, or `None` when it reads no rows.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_min
     }
 
+    /// Returns the highest timestamp that the stream reads, or `None` when it reads no rows.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_max
     }
@@ -149,6 +206,18 @@ impl TopicBatchStreamer {
         self.info
     }
 
+    /// Returns the next batch, or `Ok(None)` at the end of the stream.
+    ///
+    /// Waits until the batch arrives. Batches are never empty. After the end, later calls
+    /// return `Ok(None)` again. The call is cancel safe: if its future is dropped before it
+    /// completes, no batch is lost, and the next call goes on with the stream.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`](crate::ErrorKind::Closed) if the stream is closed, also while the
+    ///   call waits.
+    /// - Any error of the server or the connection while reading, such as
+    ///   [`ErrorKind::Stream`](crate::ErrorKind::Stream); the stream is then closed.
     pub async fn next_batch(&mut self) -> Result<Option<RecordBatch>> {
         self.ensure_open()?;
         let Some(source) = self.source.as_mut() else {
@@ -166,10 +235,22 @@ impl TopicBatchStreamer {
         item
     }
 
+    /// Turns the streamer into a [`Stream`] of batches.
+    ///
+    /// The stream ends at the end of the data or after its first error. It can feed
+    /// [`TopicWriter::push_stream`] to copy the topic. Take a [`Self::close_handle`] first to
+    /// close it from elsewhere.
+    ///
+    /// [`TopicWriter::push_stream`]: crate::TopicWriter::push_stream
     pub fn into_stream(self) -> impl Stream<Item = Result<RecordBatch>> + Send + 'static {
         until_error(self, |streamer| Box::pin(streamer.next_batch()))
     }
 
+    /// Closes the stream and stops its read.
+    ///
+    /// Later calls to [`Self::next_batch`] fail with
+    /// [`ErrorKind::Closed`](crate::ErrorKind::Closed). Other streams, even of the same topic,
+    /// are not affected.
     pub fn close(&mut self) {
         self.token.close();
         self.source = None;

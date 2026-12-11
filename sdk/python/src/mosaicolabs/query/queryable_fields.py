@@ -12,7 +12,10 @@ expression on the wrong operator is a type error, not a runtime surprise.
 
 The same holds for the aggregators, which compare a single value computed over
 the whole topic instead of the single samples (e.g. `.max()`, `.mean()`,
-`.count()`): each class only exposes the aggregators supported by its data type.
+`.count()`): each class only exposes the aggregators of its data type. Boolean
+fields are the exception: they expose `.max()` and `.min()`, but a query that
+aggregates a boolean field is refused (see
+[`QueryableBool`][mosaicolabs.query.queryable_fields.QueryableBool]).
 
 Because a `Queryable*` field only needs a fully-qualified, dot-notated path
 (`f"{ontology_tag}.field.subfield"`) to build its `_QueryCatalogExpression`, the
@@ -134,8 +137,12 @@ class QueryableBool(_QueryableField, _QueryableBool):
     available. Booleans only support equality, so it exposes just `.eq()`.
     Values passed to the operator must be `bool`.
 
-    It also exposes the aggregators `.max()` (`True` if at least one sample is
-    `True`) and `.min()` (`True` if every sample is `True`).
+    It also exposes the aggregators `.max()` and `.min()`, but no query can use
+    them: building the expression raises nothing, but
+    [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an
+    [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a query
+    that aggregates a boolean field, before any request. To find the topics
+    where at least one sample is `True`, use `.eq(True)` without an aggregator.
 
     Use it directly when you know the exact server-side field path you want to
     filter on but don't have (or don't want to construct) a `Serializable` class

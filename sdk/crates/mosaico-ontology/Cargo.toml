@@ -1,7 +1,13 @@
 [package]
 name = "mosaico-ontology"
 version = "0.1.0"
-edition = "2024"
+description = "Typed robotics data for the Mosaico client: IMU samples, images, poses and the other standard types"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
 
 [dependencies]
 mosaico-core.workspace = true

@@ -14,7 +14,12 @@ class SessionLevelErrorPolicy(Enum):
     Report = "report"
     """
     Notify the server of the error but retain partial data.
-    
+
+    This is the default policy of
+    [`MosaicoClient.sequence_create()`][mosaicolabs.comm.MosaicoClient.sequence_create],
+    [`MosaicoClient.sequence_update()`][mosaicolabs.comm.MosaicoClient.sequence_update]
+    and [`SequenceHandler.update()`][mosaicolabs.handlers.SequenceHandler.update].
+
     The system will attempt to finalize the session and notify the server of the 
     specific failure, allowing existing data chunks to remain accessible for 
     inspection. 
@@ -34,7 +39,7 @@ class SessionLevelErrorPolicy(Enum):
     """
     Abort the sequence and instruct the server to discard all data.
 
-    This is the default "all-or-nothing" strategy. If a failure occurs, the 
+    This is the "all-or-nothing" strategy. If a failure occurs, the
     [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] or the 
     [`SequenceUpdater`][mosaicolabs.handlers.SequenceUpdater] will send an abort 
     command to ensure the server purges all traces of the failed ingestion, 

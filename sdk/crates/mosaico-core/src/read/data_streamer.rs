@@ -13,6 +13,22 @@ struct Current<T: Ontology> {
     row: usize,
 }
 
+/// A stream of the messages of one topic, typed as the [`Ontology`] type `T`, in timestamp
+/// order.
+///
+/// Opened by [`TopicHandler::get_data_streamer`]. Each call to [`Self::next`] returns a
+/// [`Message`] with the timestamp of a row and a view of the row, of type `T::View`, made
+/// from the Arrow batch that holds the row; [`Message::to_model`] builds an owned `T` from
+/// it. The message borrows the streamer, so drop it before the next call, and build the
+/// model to keep the data longer.
+///
+/// The streamer reads ahead, ends and closes as a [`TopicBatchStreamer`] does: once it is
+/// closed, by an error, [`Self::close`], a [`CloseHandle`] or a close of a handler it was
+/// opened from or of the client, later calls to [`Self::next`] fail with
+/// [`ErrorKind::Closed`].
+///
+/// [`TopicHandler::get_data_streamer`]: crate::TopicHandler::get_data_streamer
+/// [`ErrorKind::Closed`]: crate::ErrorKind::Closed
 pub struct TopicDataStreamer<T: Ontology> {
     batches: TopicBatchStreamer,
     current: Option<Current<T>>,
@@ -38,6 +54,20 @@ impl<T: Ontology> TopicDataStreamer<T> {
         })
     }
 
+    /// Returns the next message, or `Ok(None)` at the end of the stream.
+    ///
+    /// Waits for the next batch when the current one is used up. The message borrows the
+    /// streamer until it is dropped. After the end, later calls return `Ok(None)` again. The
+    /// call is cancel safe: if its future is dropped before it completes, no message is lost,
+    /// and the next call goes on with the stream.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`](crate::ErrorKind::Closed) if the stream is closed, also while the
+    ///   call waits.
+    /// - [`ErrorKind::Schema`](crate::ErrorKind::Schema) if a batch does not match `T`, such as
+    ///   one with a null `timestamp_ns`; the stream is then closed.
+    /// - Any error of the server or the connection while reading; the stream is then closed.
     pub async fn next(&mut self) -> Result<Option<Message<'_, T>>> {
         self.batches.ensure_open()?;
         while (self.current.as_ref()).is_none_or(|c| c.row >= c.timestamps.len()) {
@@ -62,22 +92,36 @@ impl<T: Ontology> TopicDataStreamer<T> {
         }))
     }
 
+    /// Returns the number of messages that the stream reads: of the whole topic, or of the time
+    /// range.
     pub fn msg_count(&self) -> u64 {
         self.batches.msg_count()
     }
 
+    /// Returns the lowest timestamp that the stream reads, or `None` when it reads no
+    /// messages.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.batches.timestamp_ns_min()
     }
 
+    /// Returns the highest timestamp that the stream reads, or `None` when it reads no
+    /// messages.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.batches.timestamp_ns_max()
     }
 
+    /// Returns a handle that closes this stream from another task or thread.
+    ///
+    /// Closing through the handle also wakes up a call to [`Self::next`] that is waiting for
+    /// data.
     pub fn close_handle(&self) -> CloseHandle {
         self.batches.close_handle()
     }
 
+    /// Closes the stream and stops its read.
+    ///
+    /// Later calls to [`Self::next`] fail with [`ErrorKind::Closed`](crate::ErrorKind::Closed).
+    /// Other streams, even of the same topic, are not affected.
     pub fn close(&mut self) {
         self.batches.close();
         self.current = None;

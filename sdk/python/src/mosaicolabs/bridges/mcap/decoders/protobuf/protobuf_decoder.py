@@ -30,6 +30,26 @@ class MscoPrinter(_Printer):
 
 @register_decoder
 class MCAPProtobufMsgDecoder(MCAPMsgDecoderBase[ProtobufMsg]):
+    """Decodes the messages of the MCAP channels whose message encoding is `protobuf` into
+    plain dicts.
+
+    It is registered in the
+    [`DecoderRegistry`][mosaicolabs.bridges.mcap.decoders.DecoderRegistry] for the
+    `protobuf` encoding. Use one instance per channel:
+    [`register_schema`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder.register_schema]
+    loads the `FileDescriptorSet` embedded in the channel's schema into the instance's own
+    descriptor pool, so that no generated Python class is needed, and replaces the
+    postprocessing rules of the instance with those of the schema's fields, found by
+    [`ProtobufRulesMatcher`][mosaicolabs.bridges.mcap.decoders.protobuf.rules_matcher.ProtobufRulesMatcher].
+
+    Each message is converted through protobuf's JSON mapping, then fixed by those rules.
+    The field names are kept as written in the schema, enum values are given as integers,
+    and the fields without presence (repeated fields, maps, and proto3 scalars not marked
+    `optional`) are included even when they hold their default value.
+    `google.protobuf.Any` fields are kept as their `type_url` and the raw bytes of their
+    `value`, without unpacking the packed message.
+    """
+
     SUPPORTED_CHANNEL_ENCODING: ClassVar[str] = "protobuf"
 
     def __init__(self) -> None:
@@ -44,6 +64,14 @@ class MCAPProtobufMsgDecoder(MCAPMsgDecoderBase[ProtobufMsg]):
 
     @staticmethod
     def decoder_factory() -> DecoderFactory:
+        """The `mcap.decoder.DecoderFactory` to register on the shared reader.
+
+        Returns:
+            DecoderFactory: A new protobuf decoder factory from `mcap_protobuf.decoder`,
+                which turns the bytes of a message whose channel and schema are both
+                `protobuf` into a protobuf message, built from the `FileDescriptorSet` of
+                the schema.
+        """
         return ProtobufDecoderFactory()
 
     def _get_schema_descriptor(self, schema_name: str, schema_def: bytes) -> Descriptor:

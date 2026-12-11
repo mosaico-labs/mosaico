@@ -569,8 +569,8 @@ For example:
 
 | Aggregator | Description | Data Types |
 | --- | --- | --- |
-| [`.max()`][mosaicolabs.query.queryable_fields.QueryableNumeric.max] | Maximum value of the field over the topic | Numeric, String, Boolean |
-| [`.min()`][mosaicolabs.query.queryable_fields.QueryableNumeric.min] | Minimum value of the field over the topic | Numeric, String, Boolean |
+| [`.max()`][mosaicolabs.query.queryable_fields.QueryableNumeric.max] | Maximum value of the field over the topic | Numeric, String |
+| [`.min()`][mosaicolabs.query.queryable_fields.QueryableNumeric.min] | Minimum value of the field over the topic | Numeric, String |
 | [`.range()`][mosaicolabs.query.queryable_fields.QueryableNumeric.range] | Spread of the field over the topic, i.e. `max() - min()` | Numeric |
 | [`.count()`][mosaicolabs.query.queryable_fields.QueryableNumeric.count] | Number of samples of the field over the topic, null and NaN included | Numeric, String |
 | [`.count_valid()`][mosaicolabs.query.queryable_fields.QueryableNumeric.count_valid] | Number of valid samples of the field over the topic, i.e. neither null nor NaN | Numeric, String |
@@ -581,7 +581,7 @@ For example:
 | [`.last()`][mosaicolabs.query.queryable_fields.QueryableNumeric.last] | Value of the field at the last timestamp of the topic | Numeric, String |
 | [`.rate()`][mosaicolabs.query.queryable_fields.QueryableNumeric.rate] | Samples per second (Hz) of the field over the topic, null and NaN included, i.e. `(count - 1) / duration`, where the duration goes from the first to the last timestamp of the topic | Numeric, String |
 
-On **String** fields, `.max()` and `.min()` compare values lexicographically. On **Boolean** fields, `.max().eq(True)` matches the topics where **at least one** sample is `True`, while `.min().eq(True)` matches the topics where **every** sample is `True`.
+On **String** fields, `.max()` and `.min()` compare values lexicographically. **Boolean** fields can't be aggregated, see the constraints below.
 
 An aggregator returns a queryable field, so it's followed by the usual comparison operators (`.eq()`, `.neq()`, `.lt()`, `.leq()`, `.gt()`, `.geq()`, `.in_()`, `.between()`, `.outside()`, `.match()`):
 
@@ -634,6 +634,7 @@ The following constraints apply to aggregators:
 
 * **One aggregator per expression**: aggregators can't be chained, e.g. `.max().min()` raises a `TypeError`.
 * **No quantifiers**: a list element narrowed by a quantifier or an index can't be aggregated, e.g. `RobotJoint.Q.positions.any().max()` raises a `TypeError`. Aggregate the list as a whole instead, see [Aggregators on List Fields](#aggregators-on-list-fields).
+* **No booleans**: boolean fields expose `.max()` and `.min()`, and building an expression with them raises nothing, but [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a query that aggregates a boolean field, before any request. To find the topics where at least one sample is `True`, use the simple expression `.eq(True)`.
 
 An aggregator never modifies the field it is called on, so a field stored in a variable can be used for both simple and aggregated expressions:
 

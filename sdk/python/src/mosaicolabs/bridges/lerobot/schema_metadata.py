@@ -73,6 +73,33 @@ class LeRobotSchemaMetadata(BaseSchemaMetadata):
         super().__init__(**self._sanitize(fields))
 
     def update(self, **fields: Any) -> "LeRobotSchemaMetadata":
+        """
+        Merges additional fields into this block, in place. Returns `self` for chaining.
+
+        The fields are first made server-compatible, as in the constructor: their non-finite
+        floats (`NaN`, `inf`) become `None`, the `features` of `info` are stored as a JSON
+        string, and the feature names of the episode `stats` are split on `.` into nested
+        dicts (`observation.state` -> `observation` / `state`). The resulting keys are then
+        validated, so that an invalid key is reported before any request reaches the server.
+        As in
+        [`BaseSchemaMetadata.update`][mosaicolabs.bridges.base_schema_metadata.BaseSchemaMetadata.update],
+        a field that is already set is replaced as a whole: passing `episode`, for example,
+        replaces the whole `episode` block.
+
+        Args:
+            **fields (Any): Additional fields to merge, given as they would be passed to the
+                constructor (e.g. `info`, `episode` or `source_file`).
+
+        Returns:
+            LeRobotSchemaMetadata: The updated metadata instance.
+
+        Raises:
+            KeyError: If `info` has no `features`.
+            TypeError: If the `features` of `info` cannot be encoded as JSON.
+            ValueError: If a key is not a valid metadata key, or if splitting the feature
+                names of the episode `stats` makes a key both a value and a nested object
+                (e.g. a feature `a.mean` next to a feature `a` with a `mean` statistic).
+        """
         super().update(**self._sanitize(fields))
         return self
 

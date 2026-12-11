@@ -7,17 +7,29 @@ use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
 use crate::time::Timestamp;
 
+#[doc(hidden)]
 pub mod build;
+#[doc(hidden)]
 pub mod columns;
 
 pub(crate) const TIMESTAMP_COLUMN: &str = "timestamp_ns";
 
+/// The storage format of a topic, which tells the server how to store its data.
+///
+/// A topic created with [`crate::SequenceWriter::topic_create_for`] gets the format of its
+/// type ([`Encode::FORMAT`]); one created from a raw schema with
+/// [`crate::SequenceWriter::topic_create`] gets the format given there. Readers get it back
+/// with [`crate::TopicHandler::serialization_format`]. The format affects only how the server
+/// stores the data, not the data that is written or read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Format {
+    /// Records with a fixed set of fields, such as IMU samples. This is the default.
     #[default]
     Default,
+    /// Records with variable-length lists, such as point clouds or lists of detections.
     Ragged,
+    /// Images and dense multi-dimensional arrays.
     Image,
 }
 
@@ -41,38 +53,207 @@ impl Format {
     }
 }
 
+/// A data type that can be read from topics: the read side of an ontology.
+///
+/// An ontology type, such as `Imu` of the `mosaico-ontology` crate, describes the records of a
+/// topic. Reading is column-oriented: [`Self::columns`] looks up and checks the columns of the
+/// type once per batch, [`Self::view`] gives a cheap view of one row of those columns, and
+/// [`Self::from_view`] copies a view into an owned value.
+///
+/// [`crate::TopicHandler::get_data_streamer`] reads a topic as [`Message`]s of a type, and
+/// [`crate::RowRef::view`] reads the rows of a multi-topic read. Both read a topic as a type
+/// only if the topic's ontology tag is the type's [`Self::TAG`]. The write side is [`Encode`],
+/// whose documentation has an example that implements both traits.
 pub trait Ontology: Sized + Send + Sync + 'static {
+    /// The ontology tag: the name of the type stored with every topic of this type, such as
+    /// `"IMU"`.
+    ///
+    /// A typed read compares it with the tag of the topic exactly, case included: a type
+    /// reads only the topics written with the same tag.
     const TAG: &'static str;
+    /// The columns of the type in one batch, looked up and checked by [`Self::columns`].
     type Columns: Send + Sync;
+    /// A view of one row, which reads its values from [`Self::Columns`] without copying the
+    /// row.
     type View<'a>
     where
         Self: 'a;
 
+    /// Looks up and checks the columns of the type in a batch read from a topic.
+    ///
+    /// The batch has the columns of the topic as stored: `timestamp_ns` and the fields of the
+    /// type. It is called once per batch, and may also be called with an empty batch of the
+    /// topic schema, to check the schema before any data is read. Top-level string and binary
+    /// columns may arrive as `Utf8View` and `BinaryView` columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, by convention of kind [`crate::ErrorKind::Schema`], if a column of
+    /// the type is missing or has another type.
     fn columns(batch: &RecordBatch) -> Result<Self::Columns>;
+    /// Returns a view of the row at index `row` of `columns`.
+    ///
+    /// `row` is lower than the number of rows of the batch the columns come from. This call
+    /// cannot fail: the view reports the problems of its row, such as a null in a required
+    /// field, when its values are read.
     fn view(columns: &Self::Columns, row: usize) -> Self::View<'_>;
+    /// Builds an owned value from a view.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the row cannot be read, by convention of kind
+    /// [`crate::ErrorKind::Schema`], for example when a required field is null.
     fn from_view(view: &Self::View<'_>) -> Result<Self>;
 }
 
+/// A data type that can be written to topics: the write side of an ontology.
+///
+/// [`crate::SequenceWriter::topic_create_for`] creates a topic for the type, with its
+/// [`Ontology::TAG`], its [`Self::FORMAT`] and the schema of [`crate::record_schema`];
+/// [`crate::TopicWriter::push`] then adds values to it. The writer checks each value with
+/// [`Self::check`], weighs it with [`Self::size`] and appends it to a [`Self::Builder`], which
+/// turns the buffered values into Arrow columns when they are sent.
+///
+/// # Examples
+///
+/// A temperature reading with one `Float64` field, which can be written and read:
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use arrow_array::cast::AsArray;
+/// use arrow_array::types::Float64Type;
+/// use arrow_array::{ArrayRef, Float64Array, RecordBatch};
+/// use arrow_schema::{DataType, Field, Fields};
+/// use mosaico_core::{Encode, Error, Format, Ontology, RecordBuilder, Result};
+///
+/// pub struct Temperature {
+///     pub celsius: f64,
+/// }
+///
+/// impl Ontology for Temperature {
+///     const TAG: &'static str = "Temperature";
+///     type Columns = Float64Array;
+///     type View<'a> = f64;
+///
+///     fn columns(batch: &RecordBatch) -> Result<Float64Array> {
+///         batch
+///             .column_by_name("celsius")
+///             .and_then(|column| column.as_primitive_opt::<Float64Type>())
+///             .cloned()
+///             .ok_or_else(|| Error::schema("missing Float64 column 'celsius'"))
+///     }
+///
+///     fn view(columns: &Float64Array, row: usize) -> f64 {
+///         columns.value(row)
+///     }
+///
+///     fn from_view(view: &f64) -> Result<Self> {
+///         Ok(Self { celsius: *view })
+///     }
+/// }
+///
+/// #[derive(Default)]
+/// pub struct TemperatureBuilder(Vec<f64>);
+///
+/// impl RecordBuilder<Temperature> for TemperatureBuilder {
+///     fn append(&mut self, value: &Temperature) {
+///         self.0.push(value.celsius);
+///     }
+///
+///     fn finish(&mut self) -> Vec<ArrayRef> {
+///         vec![Arc::new(Float64Array::from(std::mem::take(&mut self.0)))]
+///     }
+/// }
+///
+/// impl Encode for Temperature {
+///     const FORMAT: Format = Format::Default;
+///     type Builder = TemperatureBuilder;
+///
+///     fn fields() -> Fields {
+///         Fields::from(vec![Field::new("celsius", DataType::Float64, false)])
+///     }
+///
+///     fn size(&self) -> usize {
+///         8
+///     }
+///
+///     fn check(&self) -> Result<()> {
+///         if self.celsius.is_finite() {
+///             Ok(())
+///         } else {
+///             Err(Error::invalid_argument("field 'celsius' must be finite"))
+///         }
+///     }
+/// }
+///
+/// let schema = mosaico_core::record_schema::<Temperature>();
+/// assert_eq!(schema.field(0).name(), "timestamp_ns");
+/// assert_eq!(schema.field(1).name(), "celsius");
+/// ```
 pub trait Encode: Ontology {
+    /// The storage format of the topics of this type, sent to the server when a topic is
+    /// created.
     const FORMAT: Format;
+    /// The builder that turns the pushed values into Arrow columns.
     type Builder: RecordBuilder<Self>;
 
+    /// Returns the Arrow fields of the type, without the `timestamp_ns` column.
+    ///
+    /// [`crate::record_schema`] puts them after the `timestamp_ns` column to make the schema
+    /// of a topic of this type. Field names may contain only ASCII letters, digits and `_`,
+    /// and sibling fields need distinct names: [`crate::SequenceWriter::topic_create_for`]
+    /// refuses other schemas.
     fn fields() -> Fields;
+    /// Returns the approximate size of the value in its Arrow columns, in bytes.
+    ///
+    /// The writer uses it for the byte limit of its [`crate::FlushPolicy`], and drops, without
+    /// an error, a value whose size is larger than the server's message size limit, since it
+    /// cannot be sent.
     fn size(&self) -> usize;
 
+    /// Checks the value before it is pushed.
+    ///
+    /// The default accepts every value. A type refuses here the values that readers could not
+    /// read back, such as a field out of its range.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error, by convention of kind [`crate::ErrorKind::InvalidArgument`] and
+    /// naming the field, if the value cannot be written. [`crate::TopicWriter::push`] then
+    /// returns this error and adds nothing.
     fn check(&self) -> Result<()> {
         Ok(())
     }
 }
 
+/// Appends values of `T` to Arrow columns: the builder of an [`Encode`] type.
+///
+/// A topic writer keeps one builder per topic: it appends each pushed value with
+/// [`Self::append`], and calls [`Self::finish`] each time it sends the buffered values, then
+/// reuses the builder. See [`Encode`] for an example.
 pub trait RecordBuilder<T>: Default + Send + 'static {
+    /// Appends one value as a new row.
     fn append(&mut self, value: &T);
+    /// Returns the columns of the rows appended since the last call, and empties the builder.
+    ///
+    /// The result has one array per field of [`Encode::fields`], in the same order, with the
+    /// type and nullability of that field and one row per appended value. Columns that do not
+    /// match make the call that sends them fail with [`crate::ErrorKind::Schema`], and their
+    /// rows are dropped.
     fn finish(&mut self) -> Vec<ArrayRef>;
 }
 
+/// One message read from a topic: its timestamp and a view of its data.
+///
+/// [`crate::TopicDataStreamer::next`] returns one message per row. The view borrows the
+/// streamer, so a message must be dropped before the next call to `next`; [`Self::to_model`]
+/// copies its data into an owned value.
 #[non_exhaustive]
 pub struct Message<'a, T: Ontology + 'a> {
+    /// The timestamp of the message, in nanoseconds.
     pub timestamp_ns: Timestamp,
+    /// The data of the message, as a view of its row.
     pub data: T::View<'a>,
 }
 
@@ -86,11 +267,18 @@ impl<'a, T: Ontology + 'a> std::fmt::Debug for Message<'a, T> {
 }
 
 impl<'a, T: Ontology + 'a> Message<'a, T> {
+    /// Returns the data of the message as an owned value, built with [`Ontology::from_view`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of [`Ontology::from_view`]; the types of the `mosaico-ontology` crate
+    /// return a [`crate::ErrorKind::Schema`] error when a required field is null.
     pub fn to_model(&self) -> Result<T> {
         T::from_view(&self.data)
     }
 }
 
+#[doc(hidden)]
 pub fn at(name: impl Display, result: Result<()>) -> Result<()> {
     result.map_err(|error| {
         if error.kind() != ErrorKind::InvalidArgument {

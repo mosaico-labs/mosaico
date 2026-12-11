@@ -5,18 +5,29 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::comm::proto;
 use crate::error::{Error, Result};
 
+/// A point in time, in nanoseconds since the Unix epoch (1970-01-01 00:00:00 UTC).
+///
+/// It holds an `i64`, so it spans from 1677-09-21 to 2262-04-11, and times before the epoch
+/// are negative. It converts from and to `i64` nanoseconds and [`SystemTime`]; the conversion
+/// from [`SystemTime`] fails with
+/// [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument) outside that span. Its
+/// [`Display`](fmt::Display) form is the number of nanoseconds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
 pub struct Timestamp(i64);
 
 impl Timestamp {
+    /// The earliest timestamp, `i64::MIN` nanoseconds, in 1677-09-21.
     pub const MIN: Self = Self(i64::MIN);
+    /// The latest timestamp, `i64::MAX` nanoseconds, in 2262-04-11.
     pub const MAX: Self = Self(i64::MAX);
 
+    /// Creates a timestamp from nanoseconds since the Unix epoch.
     pub const fn from_ns(ns: i64) -> Self {
         Self(ns)
     }
 
+    /// Returns the nanoseconds since the Unix epoch.
     pub const fn as_ns(self) -> i64 {
         self.0
     }
@@ -139,6 +150,33 @@ impl fmt::Display for Timestamp {
     }
 }
 
+/// A range of timestamps, from a start, included, to an end, excluded.
+///
+/// A missing bound leaves its side open, and [`TimestampRange::ALL`], the default, has neither.
+/// The read methods take a range to select the rows whose timestamp is in it, and the queries
+/// take one to filter by creation time.
+///
+/// These methods take `impl Into<TimestampRange>`, so Rust ranges of [`Timestamp`] or of `i64`
+/// nanoseconds can be passed directly: `..`, `start..end`, `start..` and `..end`.
+///
+/// A range is checked when it is used, not when it is built: its start must be before its end,
+/// where a missing start counts as `i64::MIN` and a missing end as `i64::MAX`. Otherwise the
+/// method that takes it fails with
+/// [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument). The
+/// [`Display`](fmt::Display) form is `[start, end)`, with `..` for a missing bound.
+///
+/// # Examples
+///
+/// ```
+/// use mosaico_core::{Timestamp, TimestampRange};
+///
+/// let start = Timestamp::from_ns(1_700_000_000_000_000_000);
+/// let end = Timestamp::from_ns(start.as_ns() + 60_000_000_000);
+/// let minute = TimestampRange::from(start..end);
+/// assert_eq!(minute.start(), Some(start));
+/// assert_eq!(TimestampRange::from(..end).start(), None);
+/// assert!(TimestampRange::from(..).is_all());
+/// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TimestampRange {
     start: Option<Timestamp>,
@@ -146,23 +184,30 @@ pub struct TimestampRange {
 }
 
 impl TimestampRange {
+    /// The range with neither a start nor an end, which selects everything.
     pub const ALL: Self = Self {
         start: None,
         end: None,
     };
 
+    /// Creates a range from an optional start, included, and an optional end, excluded.
+    ///
+    /// The bounds are not checked here: see the type for when they are.
     pub const fn new(start: Option<Timestamp>, end: Option<Timestamp>) -> Self {
         Self { start, end }
     }
 
+    /// Returns the start of the range, included, or `None` when the range has no start.
     pub const fn start(&self) -> Option<Timestamp> {
         self.start
     }
 
+    /// Returns the end of the range, excluded, or `None` when the range has no end.
     pub const fn end(&self) -> Option<Timestamp> {
         self.end
     }
 
+    /// Returns `true` when the range has neither a start nor an end.
     pub const fn is_all(&self) -> bool {
         self.start.is_none() && self.end.is_none()
     }

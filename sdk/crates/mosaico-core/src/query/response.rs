@@ -21,15 +21,31 @@ use super::lower::cluster_filter;
 
 const CLUSTER_CALLS: usize = 4;
 
+/// A time interval where the data expressions of a query hold.
+///
+/// Clusters come from [`QueryResponseItemTopic::clusterize`] and
+/// [`QueryResponseItem::clusterize_all`], in time order, and from the intersect calls. Both
+/// bounds are included; [`Self::range`] gives the interval with the end excluded, as reads
+/// take it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct TopicCluster {
+    /// The position of the cluster in its result, counted from 0.
     pub id: u64,
+    /// The start of the interval, included: for a clusterize call, the timestamp of the first
+    /// matching sample of the cluster.
     pub first_timestamp_ns: Timestamp,
+    /// The end of the interval, included: for a clusterize call, the timestamp of the last
+    /// matching sample of the cluster.
     pub last_timestamp_ns: Timestamp,
 }
 
 impl TopicCluster {
+    /// Returns the interval as a [`TimestampRange`], with the end excluded.
+    ///
+    /// Reads take that form, such as [`crate::TopicHandler::get_batch_streamer`], so a read
+    /// over the range returns the samples of the topic within the interval. When
+    /// [`Self::last_timestamp_ns`] is [`Timestamp::MAX`], the range has no end.
     pub fn range(&self) -> TimestampRange {
         let end = self
             .last_timestamp_ns
@@ -68,23 +84,39 @@ impl TopicCluster {
     }
 }
 
+/// The clustering gaps of [`QueryResponseItem::clusterize_all`], by ontology tag.
+///
+/// The gap of a topic, in nanoseconds, is the largest time between two consecutive matching
+/// samples of one cluster: a longer time starts a new cluster. A gap of `0` gives one cluster
+/// from the first match to the last. A topic takes the gap of its ontology tag in
+/// [`Self::clustering_map`], or [`Self::clustering_dt_ns`] when its tag has none; by default
+/// every topic has a gap of `0`.
+///
+/// Build the options with [`Self::new`] and the setters, such as
+/// `ClusterOptions::new().clustering_dt_ns_for("IMU", 100_000_000)`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ClusterOptions {
+    /// The gap, in nanoseconds, of the topics whose ontology tag isn't in
+    /// [`Self::clustering_map`].
     pub clustering_dt_ns: u64,
+    /// The gap, in nanoseconds, of the topics of each ontology tag.
     pub clustering_map: HashMap<String, u64>,
 }
 
 impl ClusterOptions {
+    /// Creates options that give every topic a gap of `0`.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the gap, in nanoseconds, of the topics whose ontology tag has no gap of its own.
     pub fn clustering_dt_ns(mut self, dt_ns: u64) -> Self {
         self.clustering_dt_ns = dt_ns;
         self
     }
 
+    /// Sets the gap, in nanoseconds, of the topics with the ontology tag `ontology_tag`.
     pub fn clustering_dt_ns_for(mut self, ontology_tag: impl Into<String>, dt_ns: u64) -> Self {
         self.clustering_map.insert(ontology_tag.into(), dt_ns);
         self
@@ -99,29 +131,47 @@ fn dt_for(map: &HashMap<String, u64>, fallback: u64, ontology_tag: &str) -> u64 
     map.get(ontology_tag).copied().unwrap_or(fallback)
 }
 
+/// The options of [`QueryResponseItemTopic::intersect`] and [`QueryResponseItem::intersect`].
+///
+/// Each topic is first clustered with the gap of its ontology tag, as described on
+/// [`ClusterOptions`]. The clusters of different topics then count as simultaneous when they
+/// overlap, or when they are at most [`Self::intersect_dt_ns`] apart. By default every gap and
+/// the tolerance are `0`.
+///
+/// Build the options with [`Self::new`] and the setters, such as
+/// `IntersectOptions::new().intersect_dt_ns(200_000_000)`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct IntersectOptions {
+    /// The tolerance, in nanoseconds, between the clusters of different topics: clusters at
+    /// most this far apart still count as simultaneous. `0` requires them to overlap.
     pub intersect_dt_ns: u64,
+    /// The gap, in nanoseconds, of the topics whose ontology tag isn't in
+    /// [`Self::clustering_map`].
     pub clustering_dt_ns: u64,
+    /// The gap, in nanoseconds, of the topics of each ontology tag.
     pub clustering_map: HashMap<String, u64>,
 }
 
 impl IntersectOptions {
+    /// Creates options with a tolerance of `0` and a gap of `0` for every topic.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Sets the tolerance, in nanoseconds, between the clusters of different topics.
     pub fn intersect_dt_ns(mut self, dt_ns: u64) -> Self {
         self.intersect_dt_ns = dt_ns;
         self
     }
 
+    /// Sets the gap, in nanoseconds, of the topics whose ontology tag has no gap of its own.
     pub fn clustering_dt_ns(mut self, dt_ns: u64) -> Self {
         self.clustering_dt_ns = dt_ns;
         self
     }
 
+    /// Sets the gap, in nanoseconds, of the topics with the ontology tag `ontology_tag`.
     pub fn clustering_dt_ns_for(mut self, ontology_tag: impl Into<String>, dt_ns: u64) -> Self {
         self.clustering_map.insert(ontology_tag.into(), dt_ns);
         self
@@ -132,6 +182,37 @@ impl IntersectOptions {
     }
 }
 
+/// The result of [`crate::MosaicoClient::query`]: the matching sequences, each with its
+/// matching topics.
+///
+/// The items are sorted by sequence name, and the topics of each item by topic name. A query
+/// that matches nothing gives an empty response. `&QueryResponse` implements
+/// [`IntoIterator`], so a `for` loop goes over the items. Two responses are equal when their
+/// items are equal, in order.
+///
+/// [`Self::to_query_sequence`] and [`Self::to_query_topic`] turn the response into query parts,
+/// to chain queries.
+///
+/// # Examples
+///
+/// List the sequences that have an IMU topic, with their matching topics:
+///
+/// ```rust,no_run
+/// # async fn example() -> mosaico_core::Result<()> {
+/// use mosaico_core::{ConnectOptions, MosaicoClient, Query, QueryTopic};
+///
+/// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+/// let query = Query::new().append(QueryTopic::new().with_ontology_tag("IMU"));
+/// let response = client.query(&query).await?;
+/// for item in &response {
+///     println!("sequence {}", item.sequence_name());
+///     for topic in item.topics() {
+///         println!("  topic {} ({})", topic.name(), topic.ontology_tag());
+///     }
+/// }
+/// # Ok(())
+/// # }
+/// ```
 #[derive(Clone, Default, PartialEq)]
 pub struct QueryResponse {
     items: Vec<QueryResponseItem>,
@@ -166,22 +247,37 @@ impl QueryResponse {
         Ok(Self { items })
     }
 
+    /// Returns the matching sequences, sorted by name.
     pub fn items(&self) -> &[QueryResponseItem] {
         &self.items
     }
 
+    /// Returns the number of matching sequences.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    /// Returns `true` when no sequence matched the query.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
+    /// Returns an iterator over the matching sequences, sorted by name.
     pub fn iter(&self) -> std::slice::Iter<'_, QueryResponseItem> {
         self.items.iter()
     }
 
+    /// Builds a [`QuerySequence`] that matches the sequences of the response, by name.
+    ///
+    /// It chains queries: appended to a new query, it restricts that query to the sequences
+    /// found by this one. Chaining helps when the conditions concern different topics, since
+    /// in a single query every topic of the response satisfies the [`QueryTopic`] part. The
+    /// part already holds a condition on the name, so adding another one, such as
+    /// [`QuerySequence::with_name_match`], makes [`Query::check`] fail.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind [`crate::ErrorKind::InvalidArgument`] if the response is empty.
     pub fn to_query_sequence(&self) -> Result<QuerySequence> {
         if self.items.is_empty() {
             return Err(Error::invalid_argument(
@@ -198,6 +294,17 @@ impl QueryResponse {
         })
     }
 
+    /// Builds a [`QueryTopic`] that matches the topics of the response, by name.
+    ///
+    /// A topic name matches in every sequence, so append [`Self::to_query_sequence`] too to
+    /// stay within the sequences of the response; even then, a name found in one of them also
+    /// matches the topics of that name in the others. The part already holds a condition on
+    /// the name, so adding another one, such as [`QueryTopic::with_name`], makes
+    /// [`Query::check`] fail.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind [`crate::ErrorKind::InvalidArgument`] if the response is empty.
     pub fn to_query_topic(&self) -> Result<QueryTopic> {
         if self.items.is_empty() {
             return Err(Error::invalid_argument(
@@ -236,6 +343,11 @@ impl fmt::Debug for QueryResponse {
     }
 }
 
+/// A sequence that matched a query, with its topics that matched.
+///
+/// [`Self::clusterize_all`] and [`Self::intersect`] ask the server when, in time, the data
+/// expressions of the query hold on these topics. Two items are equal when they have the same
+/// sequence name and equal topics, in order.
 #[derive(Clone, PartialEq)]
 pub struct QueryResponseItem {
     sequence_name: String,
@@ -262,14 +374,33 @@ impl QueryResponseItem {
         })
     }
 
+    /// Returns the name of the sequence.
     pub fn sequence_name(&self) -> &str {
         &self.sequence_name
     }
 
+    /// Returns the topics of the sequence that matched the query, sorted by name.
     pub fn topics(&self) -> &[QueryResponseItemTopic] {
         &self.topics
     }
 
+    /// Calls [`QueryResponseItemTopic::clusterize`] on every topic of the item, over its whole
+    /// time span, and returns the clusters of each topic by topic name.
+    ///
+    /// Each topic uses the gap that `options` gives for its ontology tag. Aggregated
+    /// expressions are left out, as in [`QueryResponseItemTopic::clusterize`]. All the topics
+    /// are checked before the first clusterize request is sent; the requests then run a few at
+    /// a time, and the first error stops the others.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind:
+    ///
+    /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+    /// - [`crate::ErrorKind::InvalidArgument`] if a topic has no data expression without an
+    ///   aggregator on its ontology tag, or is still being written;
+    /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
+    /// - another kind if the server or the connection fails.
     pub async fn clusterize_all(
         &self,
         options: &ClusterOptions,
@@ -278,6 +409,23 @@ impl QueryResponseItem {
         clusterize_topics(&topics, options).await
     }
 
+    /// Computes the time intervals where all the topics of this item and of `others` match at
+    /// once.
+    ///
+    /// It works as [`QueryResponseItemTopic::intersect`] on all these topics, which must belong
+    /// to one sequence: `others` are items of the same sequence, for example from other
+    /// queries.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind:
+    ///
+    /// - [`crate::ErrorKind::InvalidArgument`] if there are no topics at all, if the topics
+    ///   come from different sequences or clients, or if a topic has no data expression without
+    ///   an aggregator on its ontology tag, or is still being written;
+    /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+    /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
+    /// - another kind if the server or the connection fails.
     pub async fn intersect(
         &self,
         others: &[&QueryResponseItem],
@@ -301,6 +449,15 @@ impl fmt::Debug for QueryResponseItem {
     }
 }
 
+/// A topic that matched a query.
+///
+/// The topic keeps the data expressions of the query and a handle on the client, so
+/// [`Self::clusterize`] and [`Self::intersect`] can ask the server when, in the data of the
+/// topic, the expressions on its ontology tag hold. Changing or dropping the query afterwards
+/// changes nothing; closing the client makes these calls fail.
+///
+/// Two topics are equal when they come from the same client, with the same locator and
+/// ontology tag, and the same data expressions on that tag.
 #[derive(Clone)]
 pub struct QueryResponseItemTopic {
     locator: String,
@@ -345,22 +502,82 @@ impl QueryResponseItemTopic {
         })
     }
 
+    /// Returns the locator of the topic: the sequence name followed by the topic name, such as
+    /// `run_1/sensors/imu`.
     pub fn locator(&self) -> &str {
         &self.locator
     }
 
+    /// Returns the name of the sequence the topic belongs to.
     pub fn sequence_name(&self) -> &str {
         &self.sequence_name
     }
 
+    /// Returns the name of the topic in its sequence, starting with `/`, such as
+    /// `/sensors/imu`.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Returns the ontology tag of the data of the topic, such as `IMU`.
     pub fn ontology_tag(&self) -> &str {
         &self.ontology_tag
     }
 
+    /// Computes the time intervals where the data expressions of the query hold on this topic.
+    ///
+    /// It sends the expressions whose path starts with the ontology tag of the topic, leaving
+    /// out the aggregated ones, which describe the whole topic and not single samples. The
+    /// samples that satisfy all of them, taken in time order, form the clusters: a new cluster
+    /// starts wherever two consecutive matches are more than `clustering_dt_ns` nanoseconds
+    /// apart, and `0` gives one cluster from the first match to the last. `range` limits the
+    /// search to a time window, start included and end excluded as in reads, and `..` searches
+    /// the whole topic.
+    ///
+    /// Returns the clusters in time order, none if nothing matches.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind:
+    ///
+    /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+    /// - [`crate::ErrorKind::InvalidArgument`] if the start of `range` isn't before its end, if
+    ///   the query has no data expression without an aggregator on the ontology tag of the
+    ///   topic, or if the topic is still being written;
+    /// - [`crate::ErrorKind::NotFound`] if the topic no longer exists;
+    /// - another kind if the server or the connection fails.
+    ///
+    /// # Examples
+    ///
+    /// Find when the acceleration on x of each matching IMU topic went above 5, merging the
+    /// matches less than 100 ms apart:
+    ///
+    /// ```rust,no_run
+    /// # async fn example() -> mosaico_core::Result<()> {
+    /// use mosaico_core::{
+    ///     ConnectOptions, MosaicoClient, Query, QueryOntologyCatalog, QueryableField,
+    /// };
+    ///
+    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+    /// let query = Query::new().append(
+    ///     QueryOntologyCatalog::new()
+    ///         .with_expression(QueryableField::new("IMU.acceleration.x").gt(5.0)),
+    /// );
+    /// for item in &client.query(&query).await? {
+    ///     for topic in item.topics() {
+    ///         for cluster in topic.clusterize(100_000_000, ..).await? {
+    ///             println!(
+    ///                 "{}: from {} to {} ns",
+    ///                 topic.locator(),
+    ///                 cluster.first_timestamp_ns,
+    ///                 cluster.last_timestamp_ns,
+    ///             );
+    ///         }
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn clusterize(
         &self,
         clustering_dt_ns: u64,
@@ -374,6 +591,30 @@ impl QueryResponseItemTopic {
         self.run(params).await
     }
 
+    /// Computes the time intervals where this topic and `others` all match at once.
+    ///
+    /// Each topic is clustered as by [`Self::clusterize`], over its whole time span, with the
+    /// gap that `options` gives for its ontology tag. Each interval of the result stands for
+    /// one cluster of every topic, all overlapping: it is the time they have in common. With a
+    /// tolerance of `options.intersect_dt_ns`, clusters at most that far apart count as
+    /// overlapping too, and the interval of clusters that don't overlap is a short one around
+    /// the gap between them. A topic without any match gives an empty result.
+    ///
+    /// The topics may come from different queries, each with the expressions of its own query,
+    /// but they must belong to one sequence and one client. Their order doesn't change the
+    /// result, a topic given twice with the same expressions counts once, and a single topic
+    /// gives its own clusters.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error of kind:
+    ///
+    /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+    /// - [`crate::ErrorKind::InvalidArgument`] if the topics come from different sequences or
+    ///   clients, or if a topic has no data expression without an aggregator on its ontology
+    ///   tag, or is still being written;
+    /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
+    /// - another kind if the server or the connection fails.
     pub async fn intersect(
         &self,
         others: &[&QueryResponseItemTopic],
@@ -487,6 +728,28 @@ async fn check_finalized(topic: &QueryResponseItemTopic) -> Result<()> {
     )))
 }
 
+/// Calls [`QueryResponseItemTopic::clusterize`] on each of `topics`, over its whole time span,
+/// and returns the clusters of each topic by topic name.
+///
+/// [`QueryResponseItem::clusterize_all`] calls it on the topics of an item. Each topic uses the
+/// gap that `options` gives for its ontology tag, and the aggregated expressions are left out.
+/// All the topics are checked before the first clusterize request is sent, so one topic
+/// without a data expression on its ontology tag, once the aggregated ones are left out, or
+/// still being written, makes the whole call fail. The requests then run a few at a time, and
+/// the first error stops the others.
+///
+/// With two topics of the same name, such as topics of different sequences, the clusters of
+/// the last one in `topics` are kept. An empty `topics` gives an empty map without any call.
+///
+/// # Errors
+///
+/// Returns an error of kind:
+///
+/// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+/// - [`crate::ErrorKind::InvalidArgument`] if a topic has no data expression without an
+///   aggregator on its ontology tag, or is still being written;
+/// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
+/// - another kind if the server or the connection fails.
 #[doc(hidden)]
 pub async fn clusterize_topics(
     topics: &[&QueryResponseItemTopic],
@@ -518,6 +781,23 @@ pub async fn clusterize_topics(
         .collect())
 }
 
+/// Computes the time intervals where all of `topics` match at once.
+///
+/// [`QueryResponseItemTopic::intersect`] and [`QueryResponseItem::intersect`] call it on their
+/// topics; it works as described there. The topics are sent in the order of their locators, a
+/// topic given twice with the same expressions is sent once, and when one topic is left it is
+/// clusterized instead.
+///
+/// # Errors
+///
+/// Returns an error of kind:
+///
+/// - [`crate::ErrorKind::InvalidArgument`] if `topics` is empty, if the topics come from
+///   different sequences or clients, or if a topic has no data expression without an
+///   aggregator on its ontology tag, or is still being written;
+/// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
+/// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
+/// - another kind if the server or the connection fails.
 #[doc(hidden)]
 pub async fn intersect_topics(
     topics: &[&QueryResponseItemTopic],

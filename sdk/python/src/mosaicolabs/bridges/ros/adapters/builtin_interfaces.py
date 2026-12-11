@@ -33,14 +33,17 @@ class TimeAdapter(ROSAdapterBase[Time]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters.builtin_interfaces import TimeAdapter
+
         # Internal usage within the ROS Bridge
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/clock",
             msg_type="builtin_interfaces/msg/Time",
             data={
                 "sec": 1000,
-                "nanosec": 1000000000
+                "nanosec": 500000000
             }
         )
         # Automatically resolves to a flat Mosaico Time with attached metadata
@@ -171,14 +174,17 @@ class DurationAdapter(ROSAdapterBase[Duration]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters.builtin_interfaces import DurationAdapter
+
         # Internal usage within the ROS Bridge
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/duration",
             msg_type="builtin_interfaces/msg/Duration",
             data={
                 "sec": 1000,
-                "nanosec": 1000000000
+                "nanosec": 500000000
             }
         )
         # Automatically resolves to a flat Mosaico Duration with attached metadata

@@ -12,12 +12,24 @@ use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
 };
 
+/// The state of a robot's joints at one instant: positions, velocities and efforts.
+///
+/// The lists are aligned by index: `names[i]` names the joint whose state is
+/// `positions[i]`, `velocities[i]` and `efforts[i]`. Their lengths are not checked. Units
+/// depend on the joint: radians for a revolute joint, meters for a prismatic one. Reads give
+/// a [`RobotJointView`] of each row. It matches the Python class of the same name, and its
+/// topics have the ontology tag `RobotJoint`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RobotJoint {
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The names of the joints.
     pub names: Vec<String>,
+    /// The position of each joint, in rad or m.
     pub positions: Vec<f64>,
+    /// The velocity of each joint, in rad/s or m/s.
     pub velocities: Vec<f64>,
+    /// The effort applied to each joint: a torque in N·m or a force in N.
     pub efforts: Vec<f64>,
 }
 
@@ -29,6 +41,17 @@ pub struct RobotJointColumns {
     efforts: RequiredList<Float64Type>,
 }
 
+/// A view of one [`RobotJoint`] row of an Arrow record batch, read in place without
+/// copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`RobotJoint`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made.
+/// The accessors that return [`Result`] then fail only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when a list is null or holds a
+/// null item. [`header`](Self::header) gives `None` when the row has no header.
 #[derive(Clone, Copy)]
 pub struct RobotJointView<'a> {
     columns: &'a RobotJointColumns,
@@ -36,27 +59,33 @@ pub struct RobotJointView<'a> {
 }
 
 impl<'a> RobotJointView<'a> {
+    /// Returns the header, or `None` if the row has none.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
+    /// Returns an iterator over the names of the joints.
     pub fn names(&self) -> Result<impl ExactSizeIterator<Item = &'a str> + Clone + 'a> {
         self.columns.names.get(self.row)
     }
 
+    /// Returns the position of each joint, in rad or m.
     pub fn positions(&self) -> Result<&'a [f64]> {
         self.columns.positions.get(self.row)
     }
 
+    /// Returns the velocity of each joint, in rad/s or m/s.
     pub fn velocities(&self) -> Result<&'a [f64]> {
         self.columns.velocities.get(self.row)
     }
 
+    /// Returns the effort applied to each joint, in N·m or N.
     pub fn efforts(&self) -> Result<&'a [f64]> {
         self.columns.efforts.get(self.row)
     }
 
+    /// Copies the row into an owned [`RobotJoint`].
     pub fn to_model(&self) -> Result<RobotJoint> {
         Ok(RobotJoint {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -93,6 +122,13 @@ impl Ontology for RobotJoint {
     }
 }
 
+/// Collects [`RobotJoint`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`RobotJoint`]: a
+/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
+/// and [`finish`](RecordBuilder::finish) returns one column per field of
+/// [`Encode::fields`], in the same order, and leaves the builder empty.
 #[derive(Default)]
 pub struct RobotJointBuilder {
     header: OptionalHeader,

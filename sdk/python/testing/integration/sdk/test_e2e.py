@@ -2526,12 +2526,17 @@ def test_png_roundtrip(client: m.MosaicoClient, name: str) -> None:
 
 def test_notifications(client: m.MosaicoClient, name: str) -> None:
     assert not client.sequence_exists(name)
+    assert client.list_sequence_notifications(name) == []
+    assert client.list_topic_notifications(name, "/imu") == []
+    client.clear_sequence_notifications(name)
+    client.clear_topic_notifications(name, "/imu")
     with client.sequence_create(name, {}) as seq:
         write_imu(seq.topic_create("/imu", {}, IMU), 10)
     assert client.sequence_exists(name)
     assert client.topic_exists(name, "imu")
     assert not client.topic_exists(name, "/missing")
     assert client.list_sequence_notifications(name) == []
+    assert client.list_topic_notifications(name, "/missing") == []
 
     with pytest.raises(RuntimeError, match="boom"):
         with client.sequence_update(name) as update:
@@ -2544,6 +2549,11 @@ def test_notifications(client: m.MosaicoClient, name: str) -> None:
     assert any("boom" in note.message for note in notes)
     topic_notes = client.list_topic_notifications(name, "/extra")
     assert all(note.topic_name == "/extra" for note in topic_notes)
+    client.clear_topic_notifications(name, "/missing")
+    kept = client.list_sequence_notifications(name) + client.list_topic_notifications(
+        name, "/extra"
+    )
+    assert len(kept) == len(notes)
     client.clear_sequence_notifications(name)
     client.clear_topic_notifications(name, "/extra")
     assert client.list_sequence_notifications(name) == []
