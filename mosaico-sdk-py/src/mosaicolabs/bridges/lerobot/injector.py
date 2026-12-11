@@ -25,6 +25,7 @@ Typical usage as a library:
 """
 
 import argparse
+import json
 import os
 import sys
 from dataclasses import dataclass
@@ -64,8 +65,9 @@ logger = get_logger(__name__)
 def _storable_extra_columns(episode_loader: LeRobotEpisodeLoader) -> Dict[str, Any]:
     """
     Returns the extra columns of an episode (see `LeRobotEpisodeLoader.extra`) that can be
-    stored as sequence metadata. A column whose name or value has a key that the Mosaico server
-    rejects is skipped with a warning.
+    stored as sequence metadata. A column is skipped with a warning if the Mosaico server rejects
+    its name or a key of its value, or if its value cannot be stored as JSON, such as a timestamp
+    or bytes.
 
     Args:
         episode_loader (LeRobotEpisodeLoader): The episode.
@@ -77,7 +79,8 @@ def _storable_extra_columns(episode_loader: LeRobotEpisodeLoader) -> Dict[str, A
     for column, value in episode_loader.extra.items():
         try:
             _validate_metadata_keys({column: value})
-        except ValueError as e:
+            json.dumps(value)
+        except (TypeError, ValueError) as e:
             logger.warning(
                 f"Column '{column}' of episode {episode_loader.episode_index} in "
                 f"'meta/episodes' is not stored and will not be exported: {e}"
