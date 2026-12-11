@@ -4,10 +4,16 @@ name: mosaicod
 # - What: every crate in `Cargo.lock`, including dependencies of dependencies.
 # - Fails on: `*` version requirements, licenses not in the allowed list, and crates
 #   from a source other than crates.io. Crates in several versions are only reported.
+#   When the Release workflow (release.yml) runs it, it also checks the security
+#   advisories from the RustSec database and fails if any crate has a known
+#   vulnerability, or if a crate we depend on directly is unmaintained.
 # - When: on PRs that change a `Cargo.toml`, `Cargo.lock`, `deny.toml` or this file.
 #   Every dependency change, transitive updates included, shows up in one of these
 #   files, and dependencies change only through PRs, so no other run is needed.
-#   Security advisories are checked separately by cargo-audit.yml.
+#   The Release workflow also runs it on the commit to release.
+#   PRs don't check advisories. Otherwise, a new advisory would fail every PR that
+#   changes `Cargo.lock`, even a PR that doesn't touch the affected crate.
+#   cargo-audit.yml also checks advisories every week.
 on:
   pull_request:
     branches: ["main"]
@@ -17,9 +23,16 @@ on:
       - "mosaicod/Cargo.lock"
       - "mosaicod/deny.toml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      advisories:
+        description: "Also check the security advisories from the RustSec database"
+        type: boolean
+        default: false
 
+# `github.workflow` is the caller's name, so a release and a manual run don't cancel each other.
 concurrency:
-  group: cargo-deny-${{ github.ref }}
+  group: ${{ github.workflow }}-cargo-deny-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -34,10 +47,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check bans, licenses and sources
+      - name: Check ${{ inputs.advisories && 'advisories, ' || '' }}bans, licenses and sources
         uses: EmbarkStudios/cargo-deny-action@v2.1.5
         with:
           manifest-path: mosaicod/Cargo.toml
           arguments: --all-features --locked
-          command: check bans licenses sources
+          command: check ${{ inputs.advisories && 'advisories ' || '' }}bans licenses sources
           rust-version: "1.95"
