@@ -1,6 +1,6 @@
 name: Release
 
-# Weekly release (see docs/main/docs/dev/release_cycle.md). Started by hand from the Actions tab on
+# Release (see docs/main/docs/dev/release_cycle.md), started by hand from the Actions tab on
 # `main`: it tests the current commit, tags it as `v0.N.0` with a signed tag and bumps `main` to
 # `0.(N+1).0`. The tag push then triggers the Publish release workflow (publish.yml).
 # A dry run pushes nothing and also runs the Publish release workflow in dry run on the same commit,
@@ -64,20 +64,21 @@ jobs:
           echo "::error::Version mismatch: mosaicod is $VERSION, the Python SDK is $PY_VERSION."
           exit 1
 
-      # N of a weekly release version 0.N.0, empty for any other version.
-      - name: Parse weekly version
+      # Extracts N from a version in the form 0.N.0. The output is empty for any other version, such
+      # as the 0.N.S of a security update.
+      - name: Parse release version
         id: parse
         env:
           VERSION: ${{ steps.versions.outputs.version }}
         run: echo "minor=$(sed -nE 's/^0\.([0-9]+)\.0$/\1/p' <<< "$VERSION")" >> "$GITHUB_OUTPUT"
 
-      # Only weekly versions (0.N.0) are released by this workflow.
-      - name: Fail on non-weekly version
+      # Only 0.N.0 versions are released by this workflow.
+      - name: Fail on a version other than 0.N.0
         if: steps.parse.outputs.minor == ''
         env:
           VERSION: ${{ steps.versions.outputs.version }}
         run: |
-          echo "::error::Version $VERSION is not a weekly release version (0.N.0)."
+          echo "::error::Version $VERSION is not a release version (0.N.0)."
           exit 1
 
       # Whether the release tag already exists.
