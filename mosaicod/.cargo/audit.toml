@@ -3,6 +3,9 @@
 # Every ignore needs a reason that says what it waits for. Remove it once that is done.
 [advisories]
 ignore = [
+    # humantime is unmaintained but needed by object_store. Waits for object_store 0.14.3,
+    # which includes https://github.com/apache/arrow-rs-object-store/pull/938
+    "RUSTSEC-2026-0542",
     # chrono is unmaintained. mosaicod uses jiff, but arrow, datafusion and object_store still
     # depend on chrono. Waits for:
     # https://github.com/apache/arrow-rs/issues/9183
