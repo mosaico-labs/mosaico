@@ -71,8 +71,8 @@ def ingested_dataset(
 def test_loader_renumbers_the_episodes_in_the_order_of_the_sequences(
     mosaico_client, ingested_dataset
 ):
-    """The episodes are exported in the order of the sequences, not of their source dataset,
-    and the video feature is dropped (its topic is ingested, but not exported yet)."""
+    """The episodes are exported in the order of the sequences, not of their source
+    dataset."""
     names = [_sequence_name(2), _sequence_name(0)]
     lengths = [EPISODE_LENGTHS[2], EPISODE_LENGTHS[0]]
 

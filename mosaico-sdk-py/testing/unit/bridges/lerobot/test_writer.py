@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional, Sequence, cast
 
@@ -8,6 +9,7 @@ import pytest
 from PIL import Image
 
 from mosaicolabs import CompressedImage
+from mosaicolabs.bridges.helpers import _dotted_name_to_topic_name
 from mosaicolabs.bridges.lerobot.metadata import (
     LeRobotEpisode,
     LeRobotFeature,
@@ -500,3 +502,94 @@ def test_write_episode_measures_the_data_file_while_it_is_written(tmp_path):
         assert len(set(_episode_indexes(data_path))) > 1
     for data_path in data_files:
         assert data_path.stat().st_size < 1024**2
+
+
+# --- Video files ---
+
+VIDEO_KEY = "observation.images.cam"
+
+VIDEO_PATH = "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4"
+"""The `video_path` template of LeRobot v3.0."""
+
+
+def _video_info(
+    chunks_size: Optional[int] = None, video_files_size_in_mb: Optional[int] = None
+) -> LeRobotInfo:
+    """`_info`, with the video feature `VIDEO_KEY`."""
+    return replace(
+        _info(chunks_size),
+        features=[*FEATURES, LeRobotFeature(VIDEO_KEY, "video", (64, 64, 3))],
+        video_path=VIDEO_PATH,
+        video_files_size_in_mb=video_files_size_in_mb,
+    )
+
+
+def _video_streamers(lengths: List[int]) -> List[LeRobotEpisodeStreamer]:
+    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with a 64x64
+    frame per row."""
+    frame = CompressedImage.from_image(Image.new("RGB", (64, 64)), ImageFormat.PNG)
+    streamers, start = [], 0
+    for episode_index, length in enumerate(lengths):
+        timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
+        frames = _camera_batch([frame] * length).append_column(
+            "timestamp_ns", timeseries.column("timestamp_ns")
+        )
+        streamers.append(
+            episode_streamer(
+                {
+                    TIMESERIES_TOPIC: [timeseries],
+                    _dotted_name_to_topic_name(VIDEO_KEY): [frames],
+                },
+                length=length,
+                episode_index=episode_index,
+                dataset_from_index=start,
+            )
+        )
+        start += length
+    return streamers
+
+
+def _video_file(root: Path, chunk_index: int, file_index: int) -> Path:
+    return root / VIDEO_PATH.format(
+        video_key=VIDEO_KEY, chunk_index=chunk_index, file_index=file_index
+    )
+
+
+def test_write_episode_starts_a_new_video_file_at_the_size_limit(
+    tmp_path, mb_is_one_byte
+):
+    """With a limit of 1 byte, every episode after the first one starts a new video file, and
+    a new chunk once the chunk holds `chunks_size` files. Each one starts at 0 s. The episodes
+    are long enough for the codec to output packets: it buffers the first ~18 frames."""
+    with LeRobotWriter(
+        _video_info(chunks_size=2, video_files_size_in_mb=1), tmp_path, TASKS
+    ) as writer:
+        episodes = [
+            writer.write_episode(s, None) for s in _video_streamers([30, 30, 30])
+        ]
+
+    videos = [e.videos_metadata[VIDEO_KEY] for e in episodes]
+    assert [(v.chunk_index, v.file_index) for v in videos] == [(0, 0), (0, 1), (1, 0)]
+    assert [v.from_timestamp for v in videos] == [0.0] * 3
+    assert sorted(tmp_path.rglob("*.mp4*")) == sorted(
+        [
+            _video_file(tmp_path, 0, 0),
+            _video_file(tmp_path, 0, 1),
+            _video_file(tmp_path, 1, 0),
+        ]
+    )
+
+
+def test_write_episode_failing_keeps_the_complete_video_files(tmp_path, mb_is_one_byte):
+    """An episode failing in a new video file: only its temporary file is deleted."""
+    first, second = _video_streamers([30, 30])
+    failing = _FailingStreamer(second, _data_file(tmp_path, 0, 1))
+
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        with LeRobotWriter(
+            _video_info(video_files_size_in_mb=1), tmp_path, TASKS
+        ) as writer:
+            writer.write_episode(first, None)
+            writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
+
+    assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
