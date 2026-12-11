@@ -9,6 +9,11 @@ from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import error_console
 from mosaicolabs_cli.utils.handlers import read_handlers
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
+from mosaicolabs_cli.utils.notifications import (
+    NotificationTarget,
+    list_notifications,
+    purge_notifications,
+)
 from mosaicolabs_cli.utils.output import (
     Field,
     LongOption,
@@ -19,12 +24,6 @@ from mosaicolabs_cli.utils.output import (
     fields_help,
     render,
     resolve_output,
-)
-
-from mosaicolabs_cli.utils.notifications import (
-    NotificationTarget,
-    list_notifications,
-    purge_notifications,
 )
 
 app = typer.Typer(no_args_is_help=True)

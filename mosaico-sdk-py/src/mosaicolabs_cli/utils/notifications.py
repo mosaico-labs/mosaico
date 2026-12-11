@@ -142,10 +142,7 @@ def list_notifications(
         console.print("No notifications found.")
     else:
         render(
-            [
-                dict(zip(("locator", "type", "created", "message"), row))
-                for row in rows
-            ],
+            [dict(zip(("locator", "type", "created", "message"), row)) for row in rows],
             _NOTIFICATION_FIELDS,
             output,
             title=f"Mosaico {target.kind.capitalize()} Notifications",
