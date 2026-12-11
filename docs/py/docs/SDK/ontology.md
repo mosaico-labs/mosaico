@@ -417,8 +417,8 @@ class MyCustomSensor(Serializable):  # <--- __pydantic_init_subclass__ triggers 
 When this happens, `Serializable` performs the following steps automatically:
 
 1.  **Generate the schema:** Introspect `model_fields` to extract the PyArrow type embedded in each field's `Annotated` metadata via `MosaicoType` aliases or raw `Annotated[T, pa.SomeType()]` annotations and build the `__msco_pyarrow_struct__` automatically. 
-2.  **Generates Tag:** If the class doesn't define `__ontology_tag__`, it is set as the class name.
-3.  **Registers Class:** It adds the new class to the global types registry, keyed by `__registry_key__`. For every hand-authored class this defaults to `__ontology_tag__` itself, so the two are interchangeable in practice; they only diverge for dynamically-resolved schema variants (see [Advanced: Ingesting Unmodeled Ontologies](#advanced-ingesting-unmodeled-ontologies)).
+2.  **Generates Tag:** If the class doesn't define `__ontology_tag__`, it is set as the class name. A subclass of another ontology class, such as a subclass of `IMU`, inherits the tag of its parent instead.
+3.  **Registers Class:** It adds the new class to the global types registry, keyed by `__registry_key__`. For a hand-authored class that subclasses `Serializable` directly this defaults to `__ontology_tag__` itself, so the two are interchangeable in practice; they diverge for dynamically-resolved schema variants (see [Advanced: Ingesting Unmodeled Ontologies](#advanced-ingesting-unmodeled-ontologies)). A subclass of another ontology class inherits the key of its parent too, so it must set its own `__registry_key__`, or its definition raises `ValueError`.
 4.  **Injects Query Proxy:** It dynamically adds a `.Q` attribute to the class, enabling the fluent query syntax (e.g., `MyCustomSensor.Q.voltage > 12.0`).
 
 !!! note "The ontology tag is exactly the class name"
@@ -534,7 +534,7 @@ Mosaico uses **Mixins** to inject standard uncertainty fields across different d
 ??? question "API Reference"
     [`mosaicolabs.models.data.CovarianceMixin`][mosaicolabs.models.data.CovarianceMixin]
 
-Injects multidimensional uncertainty fields, typically used for flattened covariance matrices (e.g., 3x3 or 6x6) in sensor fusion applications.
+Injects multidimensional uncertainty fields, typically used for covariance matrices flattened row-major (e.g., 3x3 or 6x6) in sensor fusion applications. The size of the matrix depends on the source of the data and is not checked.
 
 ```python
 class MySensor(Serializable, CovarianceMixin):

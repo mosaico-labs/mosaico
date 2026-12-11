@@ -97,8 +97,8 @@ QueryOntologyCatalog(
 
 - Numeric fields: `.max()` `.min()` `.range()` `.count()` `.count_valid()` `.mean()` `.var()` `.std()`
   `.first()` `.last()` `.rate()`. Strings: `.max()` `.min()` `.first()` `.last()` (lexicographic),
-  `.count()` `.count_valid()` `.rate()`. Booleans: `.max()` (some sample `True`), `.min()` (every
-  sample `True`). Lists, as a whole: `.max()` `.min()` `.range()` over the elements, `.count()`
+  `.count()` `.count_valid()` `.rate()`. Booleans: none (`.max()`/`.min()` raise `InvalidArgumentError`
+  at query time; `.eq(True)` finds topics with some `True` sample). Lists, as a whole: `.max()` `.min()` `.range()` over the elements, `.count()`
   `.rate()` over the samples. Counts and rates always compare against a number, not another aggregate.
 - `.count()` includes null and NaN samples, `.count_valid()` excludes both (it cannot tell null from
   NaN). For topics with some invalid samples, read N with `.count()` first, then `.count_valid().lt(N)`;

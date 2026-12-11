@@ -50,6 +50,12 @@ class McapSchemaRegistry:
 
     @classmethod
     def all_supported_encodings(cls) -> List[str]:
+        """Lists the schema encodings that have a registered converter.
+
+        Returns:
+            List[str]: A new list with every registered schema encoding (e.g.
+                ``"protobuf"``), in the order the converters were registered.
+        """
         return list(cls._registry.keys())
 
     @classmethod

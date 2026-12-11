@@ -1,3 +1,106 @@
+//! Client for Mosaico, the data platform for robotics and Physical AI.
+//!
+//! This crate connects to a Mosaico server (`mosaicod`) over Apache Arrow Flight and lets a Rust
+//! program write, read and query recorded data. The Python package is built on it.
+//!
+//! # Concepts
+//!
+//! - A **sequence** is one recording, such as a robot run. It has a unique name, optional user
+//!   metadata and a set of topics.
+//! - A **topic** is one stream of timestamped messages in a sequence, such as `/imu`. Its
+//!   ontology tag names the data type of its messages (e.g. `IMU`). Its data are Apache Arrow
+//!   record batches with a `timestamp_ns` column followed by the fields of that type.
+//! - A **session** is one write to a sequence: [`MosaicoClient::sequence_create`] starts the
+//!   first one, [`MosaicoClient::sequence_update`] adds topics to an existing sequence.
+//! - An **ontology type** implements [`Ontology`] to read messages as typed views and [`Encode`]
+//!   to write them. The `mosaico-ontology` crate provides them for the standard data types
+//!   (`Imu`, `Image`, `CompressedImage`, ...).
+//!
+//! # Getting started
+//!
+//! [`MosaicoClient::connect`] opens a connection with the given [`ConnectOptions`]. Then:
+//!
+//! - To write, [`MosaicoClient::sequence_create`] returns a [`SequenceWriter`], which creates
+//!   topics and returns a [`TopicWriter`] for each. Rows are pushed as typed values with
+//!   [`TopicWriter::push`] or as record batches with [`TopicWriter::push_batch`].
+//! - To read, [`MosaicoClient::sequence_handler`] returns a [`SequenceHandler`], and its
+//!   [`SequenceHandler::topic_handler`] a [`TopicHandler`]. Handlers give the metadata and open
+//!   streamers: a [`TopicBatchStreamer`] yields record batches, a [`TopicDataStreamer`] typed
+//!   messages, and a [`SequenceDataStreamer`] the messages of several topics merged in
+//!   timestamp order.
+//! - To search, [`MosaicoClient::query`] runs a [`Query`] and returns the sequences and topics
+//!   that match it.
+//!
+//! This example reads every topic of every sequence as record batches. It skips the topics
+//! still being written, which can be read only once finalized:
+//!
+//! ```no_run
+//! use mosaico_core::{ConnectOptions, MosaicoClient};
+//!
+//! # async fn example() -> mosaico_core::Result<()> {
+//! let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+//! for name in client.list_sequences().await? {
+//!     let sequence = client.sequence_handler(&name).await?;
+//!     for topic_name in sequence.topics() {
+//!         let topic = sequence.topic_handler(topic_name)?;
+//!         if topic.completed_timestamp().is_none() {
+//!             continue;
+//!         }
+//!         let mut streamer = topic.get_batch_streamer(..).await?;
+//!         while let Some(batch) = streamer.next_batch().await? {
+//!             println!("{name} {topic_name}: {} rows", batch.num_rows());
+//!         }
+//!     }
+//! }
+//! client.close();
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! The documentation of the `mosaico-ontology` crate shows how to write and read typed messages.
+//!
+//! # Runtime
+//!
+//! The API is async and has no blocking variant. Call it from a Tokio runtime with I/O and time
+//! enabled, such as the one `#[tokio::main]` creates.
+//!
+//! # Time
+//!
+//! Times are [`Timestamp`]s: nanoseconds since the Unix epoch. Reads take a time range, a
+//! [`TimestampRange`] or a standard range over [`Timestamp`] or `i64`: `..` reads everything and
+//! `t0..t1` a window, with the start included and the end excluded.
+//!
+//! # Errors
+//!
+//! Every call that can fail returns a [`Result`]. Its [`Error`] has an [`ErrorKind`], such as
+//! [`ErrorKind::NotFound`] or [`ErrorKind::InvalidArgument`], and a message that names the
+//! sequence or topic involved when there is one.
+//!
+//! # Closing
+//!
+//! [`MosaicoClient::close`] closes the client and everything opened from it: their calls then
+//! fail with [`ErrorKind::Closed`], except those that only return what was already read. A
+//! [`TopicWriter`] learns of the close from its upload, so a push made just after it can still
+//! succeed.
+//! Closing a [`SequenceHandler`] or a [`TopicHandler`] closes the streamers opened from it,
+//! whose calls fail the same way, but the handler itself stays usable for new reads.
+//!
+//! # Differences from the Python package
+//!
+//! The two share their concepts and names, with these differences:
+//!
+//! - Errors are values of [`Result`] instead of exceptions.
+//! - The fields of a view are methods that return a [`Result`], since a required field can be
+//!   null in the stored data. The owned copy of a message is [`Message::to_model`], where the
+//!   Python package has `get_data()`.
+//! - Connection settings are methods of [`ConnectOptions`], and the TLS certificate is given as
+//!   PEM bytes instead of a file path.
+//! - The `match` query condition is `match_`, since `match` is a Rust keyword.
+//! - [`TopicCluster::range`] gives the time span of a cluster with the end excluded, ready for a
+//!   read, where the Python class gives a time range that includes both ends.
+
+#![warn(missing_docs)]
+
 mod client;
 mod comm;
 mod error;

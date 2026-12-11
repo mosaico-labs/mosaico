@@ -4,24 +4,87 @@ use std::fmt;
 use arrow_flight::error::FlightError;
 use tonic::{Code, Status};
 
+/// The cause of an [`Error`], returned by [`Error::kind`] to tell failures apart.
+///
+/// The errors returned by the server get their kind from their gRPC status code. The client
+/// uses the same kinds for the failures that it detects itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
+    /// The connection to the server failed.
+    ///
+    /// The server cannot be reached within the connect timeout, its certificate is not
+    /// trusted, or the connection breaks or fails during a call. A request that fails this way
+    /// may or may not have reached the server.
     Connection,
+    /// A resource does not exist.
+    ///
+    /// The server has no sequence, topic or session with that name, or a handler or a write
+    /// session has no topic with that name.
     NotFound,
+    /// A resource to create already exists: a sequence name already used, or a topic created
+    /// twice.
     AlreadyExists,
+    /// An argument is not valid.
+    ///
+    /// Most arguments are checked before any request: names, user metadata, time ranges and
+    /// connection options. The server refuses invalid arguments with this kind too, and so does
+    /// a read of a topic that is still being written.
     InvalidArgument,
+    /// The server refused the request because it could not authenticate it.
     Unauthenticated,
+    /// The server refused the request: the API key is missing, unknown or expired, or it lacks
+    /// the permission that the call needs. A malformed API key, such as a mistyped one, gets
+    /// [`Self::InvalidArgument`] instead.
     PermissionDenied,
+    /// The server refused the call because of the state of a resource.
+    ///
+    /// For example a write session that ends without any topic, a session or a topic that is
+    /// already finalized, or a topic that is already receiving data. The message of the server
+    /// says which case it is.
     FailedPrecondition,
+    /// The server cancelled the call, for example because the data stream of an upload failed
+    /// on its side.
     Cancelled,
+    /// An object was used after it was closed, or it was closed while a call was waiting.
+    ///
+    /// The message names what was closed, such as `client closed`, `sequence handler closed`,
+    /// `topic handler closed` or `stream closed`. The calls of a
+    /// [`TopicWriter`](crate::TopicWriter) say `the write session was closed` when its client
+    /// was closed or its [`SequenceWriter`](crate::SequenceWriter) dropped, and
+    /// `topic '/imu' is finalized`, possibly followed by a cause, once the topic is finalized.
+    /// A write session stopped through its [`Interrupter`](crate::Interrupter) fails with this
+    /// kind too. A request cut this way may or may not have reached the server.
     Closed,
+    /// A data stream failed in the client, for example a batch that cannot be decoded or
+    /// encoded, or a background task of a read or of an upload that failed.
     Stream,
+    /// The server sent an answer that the client cannot decode, or that lacks a required part.
     Protocol,
+    /// Data does not match its schema.
+    ///
+    /// For example a topic schema without the columns that an ontology needs, a null in a
+    /// required field, a pushed batch that does not match the schema of its topic, or user
+    /// metadata that does not match the type asked by
+    /// [`UserMetadata::deserialize_as`](crate::UserMetadata::deserialize_as).
     Schema,
+    /// The server failed the request for a cause that no other kind covers, such as an
+    /// internal error of the server or a feature that it does not support.
     Server,
 }
 
+/// The error of every fallible call of the SDK.
+///
+/// [`Error::kind`] tells the causes apart. The [`Display`](fmt::Display) form is a message for
+/// people, followed by the root cause of the failure when the message does not already hold
+/// it, and [`source`](StdError::source) returns the underlying error, such as the gRPC status
+/// sent by the server.
+///
+/// When a write fails, the cleanup that the [`SessionLevelErrorPolicy`] asks for can fail too
+/// and leave a write session, or a sequence just created, on the server: [`Error::left_open`]
+/// says so.
+///
+/// [`SessionLevelErrorPolicy`]: crate::SessionLevelErrorPolicy
 #[derive(Debug)]
 pub struct Error {
     kind: ErrorKind,
@@ -44,6 +107,7 @@ enum Remains {
     Sequence,
 }
 
+/// The result type of the SDK, with [`Error`] as the error.
 pub type Result<T> = std::result::Result<T, Error>;
 
 impl Error {
@@ -143,22 +207,52 @@ impl Error {
         Self::new(self.kind, self.to_string())
     }
 
+    /// Creates an error of kind [`ErrorKind::Schema`] with the given message.
+    ///
+    /// Implementations of [`Ontology`](crate::Ontology) and [`Encode`](crate::Encode) return
+    /// it when data does not match the schema they need.
     pub fn schema(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Schema, message)
     }
 
+    /// Creates an error of kind [`ErrorKind::InvalidArgument`] with the given message.
+    ///
+    /// Code built on the SDK can use it to refuse an invalid value with the same kind as the
+    /// SDK.
     pub fn invalid_argument(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::InvalidArgument, message)
     }
 
+    /// Returns the cause of the error.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
 
+    /// Returns `true` when the failure left a write session open, or a sequence that the
+    /// write created, on the server.
+    ///
+    /// Only the calls that open or end a write session can set it:
+    /// [`MosaicoClient::sequence_create`](crate::MosaicoClient::sequence_create),
+    /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update), and the
+    /// [`SequenceWriter`](crate::SequenceWriter) methods that end the session. It is `true`
+    /// when the cleanup chosen by the [`SessionLevelErrorPolicy`] failed too, or when the
+    /// request that created the sequence or opened the session was cut; in the second case
+    /// [`Self::left_open_uncertain`] is `true` as well. Remove what stays with
+    /// [`MosaicoClient::session_delete`](crate::MosaicoClient::session_delete) or
+    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete).
+    ///
+    /// [`SessionLevelErrorPolicy`]: crate::SessionLevelErrorPolicy
     pub fn left_open(&self) -> bool {
         self.left_open != LeftOpen::No
     }
 
+    /// Returns `true` when the session or the sequence may have been left on the server, but
+    /// the client cannot tell.
+    ///
+    /// This happens when the request that opened the session or created the sequence, or the
+    /// request of the cleanup, failed with [`ErrorKind::Connection`] or [`ErrorKind::Closed`]:
+    /// the server may or may not have received it. When it returns `true`, [`Self::left_open`]
+    /// returns `true` too.
     pub fn left_open_uncertain(&self) -> bool {
         self.left_open == LeftOpen::Maybe
     }

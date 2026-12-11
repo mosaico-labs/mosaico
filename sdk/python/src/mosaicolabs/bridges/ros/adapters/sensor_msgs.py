@@ -74,8 +74,11 @@ class CameraInfoAdapter(ROSAdapterBase[CameraInfo]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import CameraInfoAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/camera_info",
             msg_type="sensor_msgs/msg/CameraInfo",
             data = {
@@ -342,8 +345,11 @@ class NavSatStatusAdapter(ROSAdapterBase[GPSStatus]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import NavSatStatusAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/gps_status",
             msg_type="sensor_msgs/msg/NavSatStatus",
             data = {
@@ -486,8 +492,11 @@ class GPSAdapter(ROSAdapterBase[GPS]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import GPSAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/gps",
             msg_type="sensor_msgs/msg/NavSatFix",
             data = {
@@ -676,8 +685,11 @@ class IMUAdapter(ROSAdapterBase[IMU]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import IMUAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/imu",
             msg_type="sensor_msgs/msg/Imu",
             data = {
@@ -897,8 +909,11 @@ class NMEASentenceAdapter(ROSAdapterBase[NMEASentence]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import NMEASentenceAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/nmea_sentence",
             msg_type="nmea_msgs/msg/Sentence",
             data = {
@@ -1044,12 +1059,15 @@ class ImageAdapter(ROSAdapterBase[Image]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import ImageAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/image",
             msg_type="sensor_msgs/msg/Image",
             data = {
-                "data": [...],
+                "data": [255, 0, 0, 0],
                 "width": 1,
                 "height": 1,
                 "step": 4,
@@ -1229,12 +1247,17 @@ class CompressedImageAdapter(ROSAdapterBase[CompressedImage]):
 
     Example:
         ```python
+        from pathlib import Path
+
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import CompressedImageAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/compressed_image",
             msg_type="sensor_msgs/msg/CompressedImage",
             data = {
-                "data": [...],
+                "data": Path("image.jpg").read_bytes(),
                 "format": "jpeg",
             }
         )
@@ -1427,8 +1450,11 @@ class ROIAdapter(ROSAdapterBase[ROI]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import ROIAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/roi",
             msg_type="sensor_msgs/msg/RegionOfInterest",
             data = {
@@ -1588,8 +1614,11 @@ class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import BatteryStateAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/battery_state",
             msg_type="sensor_msgs/msg/BatteryState",
             data = {
@@ -1601,11 +1630,10 @@ class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
                 "charge": 100,
                 "current": 0,
                 "design_capacity": 100,
-                "location": "battery",
-                "percentage": 100,
-                "power_supply_health": "good",
-                "power_supply_status": "charging",
-                "power_supply_technology": "li-ion",
+                "percentage": 1.0,
+                "power_supply_health": 1,
+                "power_supply_status": 1,
+                "power_supply_technology": 2,
                 "present": True,
                 "serial_number": "1234567890",
                 "temperature": 25,
@@ -1663,6 +1691,8 @@ class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
 
         Example:
             ```python
+            from mosaicolabs.bridges.ros.adapters import BatteryStateAdapter
+
             ros_data = {
                 "voltage": 12.6,
                 "capacity": 100,
@@ -1672,11 +1702,10 @@ class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
                 "charge": 100,
                 "current": 0,
                 "design_capacity": 100,
-                "location": "battery",
-                "percentage": 100,
-                "power_supply_health": "good",
-                "power_supply_status": "charging",
-                "power_supply_technology": "li-ion",
+                "percentage": 1.0,
+                "power_supply_health": 1,
+                "power_supply_status": 1,
+                "power_supply_technology": 2,
                 "present": True,
                 "serial_number": "1234567890",
                 "temperature": 25,
@@ -1836,8 +1865,11 @@ class RobotJointAdapter(ROSAdapterBase[RobotJoint]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import RobotJointAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/joint_states",
             msg_type="sensor_msgs/msg/JointState",
             data={
@@ -2339,10 +2371,13 @@ class PointCloudAdapter(PointCloudAdapterBase[PointCloud2]):
 
     Example:
     ```python
+    from mosaicolabs.bridges.ros import ROSMessage
+    from mosaicolabs.bridges.ros.adapters import PointCloudAdapter
+
     ros_msg = ROSMessage(
-                timestamp=17000,
+                bag_timestamp_ns=17000,
                 topic="/point_cloud",
-                msg_type="sensor_msgs/PointCloud2",
+                msg_type="sensor_msgs/msg/PointCloud2",
                 data = {
                     "height": 1,
                     "width": 3,
@@ -2354,7 +2389,7 @@ class PointCloudAdapter(PointCloudAdapterBase[PointCloud2]):
                 "is_bigendian": False,
                 "point_step": 12,
                 "row_step": 36,
-                "data": ...,
+                "data": [0] * 36,
                 "is_dense": True,
                 }
             )
@@ -2862,8 +2897,11 @@ class MagneticFieldAdapter(ROSAdapterBase[Magnetometer]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import MagneticFieldAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/magnetic_field",
             msg_type="sensor_msgs/msg/MagneticField",
             data={
@@ -3020,8 +3058,11 @@ class JoyAdapter(ROSAdapterBase[Joy]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import JoyAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/joy",
             msg_type="sensor_msgs/msg/Joy",
             data={
@@ -3168,8 +3209,11 @@ class TemperatureAdapter(ROSAdapterBase[Temperature]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import TemperatureAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/temperature",
             msg_type="sensor_msgs/msg/Temperature",
             data={
@@ -3315,8 +3359,11 @@ class PressureAdapter(ROSAdapterBase[Pressure]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import PressureAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/pressure",
             msg_type="sensor_msgs/msg/FluidPressure",
             data={

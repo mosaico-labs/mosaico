@@ -136,7 +136,9 @@ class CovarianceMixin(BaseModel):
         will be raised to prevent schema corruption.
 
     Attributes:
-        covariance: Optional list of 64-bit floats representing the flattened matrix.
+        covariance: Optional list of 64-bit floats representing the covariance
+            matrix, flattened row-major. Its size depends on the source of the data
+            and is not checked.
         covariance_type: Optional 16-bit integer representing the covariance enum.
 
     ### Querying with the **`.Q` Proxy** {: #queryability }
@@ -185,7 +187,11 @@ class CovarianceMixin(BaseModel):
         description="The covariance matrix (flattened) of the data.",
     )
     """
-    Optional list of 64-bit floats representing the flattened matrix.
+    Optional list of 64-bit floats representing the covariance matrix, flattened
+    row-major.
+
+    Its size depends on the source of the data, and the SDK does not check it: a
+    3x3 matrix holds 9 values, a 6x6 matrix 36.
 
     ### Querying with the **`.Q` Proxy**
     The covariance value is queryable via the `covariance` field, on any model integrating this

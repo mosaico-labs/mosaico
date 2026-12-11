@@ -43,9 +43,9 @@ class BatteryState(Serializable, HeaderMixin):
     """The optional battery design capacity in Ah"""
 
     percentage: MosaicoType.float32 = MosaicoField(
-        description="Battery percentage in %."
+        description="Battery state of charge, stored as given (ROS gives it from 0 to 1)."
     )
-    """The battery percentage in %"""
+    """The state of charge, stored as given: ROS gives it from 0 to 1, and the scale is not checked."""
 
     # Status
     power_supply_status: MosaicoType.uint8 = MosaicoField(

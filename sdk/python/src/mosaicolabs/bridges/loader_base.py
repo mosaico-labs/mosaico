@@ -603,7 +603,7 @@ class MosaicoLoader(AdaptedLoader[AdapterT], Generic[AdapterT]):
         Triggers lazy initialization on first access.
 
         Returns:
-            List[str | None]: Ontology tag strings (e.g. ``"imu"``, ``"image"``).
+            List[str | None]: Ontology tag strings (e.g. ``"IMU"``, ``"Image"``).
         """
         self._resolve_sequence()
 

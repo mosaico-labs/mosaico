@@ -14,13 +14,36 @@ use rayon::prelude::*;
 const MAX_COLUMN_BYTES: usize = i32::MAX as usize;
 const MAX_PIXELS: usize = 178_956_970;
 
+/// A borrowed raw image buffer, as the PNG encoders take it.
+///
+/// The buffer is `height` rows of `stride` bytes each. The encoders treat every byte as one
+/// 8-bit grayscale pixel, so the PNG is `stride` pixels wide and `height` pixels tall
+/// whatever the pixel format. Decoding it gives back the same bytes, if the buffer holds at
+/// most 178,956,970 bytes: [`decode_png`] refuses larger images. Available with the `png`
+/// crate feature.
 #[derive(Debug, Clone, Copy)]
 pub struct Pixels<'a> {
+    /// The image bytes, row after row: `height * stride` of them.
     pub data: &'a [u8],
+    /// The number of rows.
     pub height: u32,
+    /// The length of one row, in bytes, padding included.
     pub stride: u32,
 }
 
+/// Encodes a raw image buffer as a PNG.
+///
+/// Returns an 8-bit grayscale PNG that is `pixels.stride` pixels wide and `pixels.height`
+/// pixels tall. [`decode_png`] gives back exactly the bytes of `pixels.data` from it, if
+/// `pixels.data` holds at most 178,956,970 bytes: a larger image is encoded, but
+/// [`decode_png`] refuses it. It is how [`Image`](crate::Image) stores its pixels in
+/// [`ImageFormat::Png`](crate::ImageFormat::Png). Available with the `png` crate feature.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// `pixels.data` is not `height * stride` bytes long, if the image is empty, or if the PNG
+/// encoder fails.
 pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>> {
     let expected = pixels.height as usize * pixels.stride as usize;
     if pixels.data.len() != expected {
@@ -47,6 +70,22 @@ pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Encodes many raw image buffers as PNGs, in parallel.
+///
+/// Each image is encoded as [`encode_png`] does. Returns an Arrow `Binary` array with one
+/// PNG per image, in the order given. Available with the `png` crate feature.
+///
+/// The parallel PNG helpers share one pool of threads per process. Rayon chooses their
+/// number, normally one per logical CPU, unless the `MOSAICO_PNG_THREADS` environment
+/// variable sets a positive number; the variable is read when the pool starts, at the first
+/// parallel call.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// an image cannot be encoded (the message names its row), if the PNGs together exceed
+/// `i32::MAX` bytes, the most a `Binary` array holds, or if the pool of threads cannot
+/// start, for example because `MOSAICO_PNG_THREADS` is not a positive number.
 pub fn encode_png_column(images: &[Pixels<'_>]) -> Result<BinaryArray> {
     let rows: Vec<_> = images.iter().copied().enumerate().collect();
     let encoded = encode_rows(&rows)?;
@@ -159,6 +198,27 @@ fn pool() -> Result<&'static ThreadPool> {
     }
 }
 
+/// Encodes the raw rows of an [`Image`](crate::Image) record batch as PNG.
+///
+/// The batch needs at least the `data`, `format`, `height` and `stride` columns of an
+/// `Image`. Every row whose `format` is `raw` is encoded with [`encode_png`] and marked
+/// `png`, unless it is empty: no bytes, with a `height` or `stride` of 0. The other rows and
+/// columns are kept as they are. The rows are encoded in parallel, on the threads described
+/// at [`encode_png_column`]. Available with the `png` crate feature.
+///
+/// Returns a new batch with the same schema, except that `data` is always `Binary` and
+/// `format` always `Utf8`, whatever their type in the input, so that the batches can be
+/// concatenated. A batch with nothing to encode and these types already is returned as it
+/// is.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// one of the four columns is missing or has an unexpected type (`data` must be binary,
+/// `format` a string, `height` and `stride` `Int32`), if a raw row has a null or negative
+/// `height` or `stride` or a null `data`, if a row cannot be encoded (the message names its
+/// row), if the encoded `data` column would exceed `i32::MAX` bytes, or if the pool of
+/// threads cannot start.
 pub fn encode_png_batch(batch: &RecordBatch) -> Result<RecordBatch> {
     let rows = batch.num_rows();
     let data = binary_values(column(batch, "data")?)?;
@@ -199,6 +259,26 @@ pub fn encode_png_batch(batch: &RecordBatch) -> Result<RecordBatch> {
     replace_rows(batch, &data, &formats, &raw, &encoded, "png")
 }
 
+/// Decodes a PNG back to raw image bytes, row after row.
+///
+/// From a PNG made by [`encode_png`] it returns exactly the bytes that were encoded. Other
+/// PNGs give the bytes that Pillow gives for them:
+///
+/// - bit depths below 8 are expanded to one byte per pixel, with grayscale scaled to 0-255;
+/// - palette images give their palette indices, not colors;
+/// - 8-bit images give their samples unchanged;
+/// - 16-bit grayscale gives little-endian 16-bit values;
+/// - 16-bit RGB and RGBA are reduced to 8 bits per sample;
+/// - 16-bit grayscale with alpha becomes 8-bit RGBA.
+///
+/// Available with the `png` crate feature.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// `data` is not a valid PNG, if the image has more than 178,956,970 pixels (the limit of
+/// Pillow) or would take more than `i32::MAX` bytes once decoded, or if the memory for it
+/// cannot be allocated.
 pub fn decode_png(data: &[u8]) -> Result<Vec<u8>> {
     let limits = png::Limits {
         bytes: MAX_COLUMN_BYTES,
@@ -275,6 +355,18 @@ fn unpack(data: &[u8], info: &png::OutputInfo, scale: usize) -> Vec<u8> {
     out
 }
 
+/// Decodes many PNGs back to raw image bytes, in parallel.
+///
+/// Each PNG is decoded as [`decode_png`] does, on the threads described at
+/// [`encode_png_column`]. Returns an Arrow `Binary` array with the raw bytes of each image,
+/// in the order given. Available with the `png` crate feature.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// a PNG cannot be decoded (the message names its row), if the decoded images together
+/// would exceed `i32::MAX` bytes, the most a `Binary` array holds, or if the pool of threads
+/// cannot start. The headers and the total size are checked before any image is decoded.
 pub fn decode_png_column(images: &[&[u8]]) -> Result<BinaryArray> {
     let rows: Vec<_> = images.iter().copied().enumerate().collect();
     check_decoded(&rows)?;
@@ -292,11 +384,44 @@ fn decode_rows(rows: &[(usize, &[u8])]) -> Result<Vec<Vec<u8>>> {
     })
 }
 
+/// Decodes the PNG rows of an [`Image`](crate::Image) record batch back to raw bytes.
+///
+/// Every row whose `format` is `png` is decoded with [`decode_png`] and marked `raw`; the
+/// other rows and columns are kept as they are. Besides `data` and `format`, the batch must
+/// have the `height` and `stride` columns of an `Image`, so a
+/// [`CompressedImage`](crate::CompressedImage) batch is refused. The rows are decoded in
+/// parallel, on the threads described at [`encode_png_column`]; [`decode_png_batches`]
+/// decodes the rows of many batches together. Available with the `png` crate feature.
+///
+/// Returns a new batch with the same schema, except that `data` is always `Binary` and
+/// `format` always `Utf8`, whatever their type in the input. A batch with nothing to decode
+/// and these types already is returned as it is.
+///
+/// # Errors
+///
+/// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
+/// one of the four columns is missing, if `data` is not binary or `format` not a string,
+/// if a `png` row has a null `data`, is not a valid PNG or is too large to decode (the
+/// message names its row), if the decoded `data` column would exceed `i32::MAX` bytes, or
+/// if the pool of threads cannot start. The headers and the total size are checked before
+/// any row is decoded.
 pub fn decode_png_batch(batch: &RecordBatch) -> Result<RecordBatch> {
     let mut decoded = decode_png_batches(std::slice::from_ref(batch))?;
     Ok(decoded.remove(0))
 }
 
+/// Decodes the PNG rows of many [`Image`](crate::Image) record batches, all rows in
+/// parallel.
+///
+/// Each batch is decoded as [`decode_png_batch`] does, but the rows of all the batches share
+/// the threads, which helps when each batch holds few rows, as image batches read from a
+/// topic often do. Returns one batch per input batch, in the same order. Available with the
+/// `png` crate feature.
+///
+/// # Errors
+///
+/// Fails as [`decode_png_batch`] does, and returns no batch if any of them fails. The rows
+/// named in the messages are counted across all the batches, in order.
 pub fn decode_png_batches(batches: &[RecordBatch]) -> Result<Vec<RecordBatch>> {
     let mut columns = Vec::with_capacity(batches.len());
     let mut rows = Vec::new();

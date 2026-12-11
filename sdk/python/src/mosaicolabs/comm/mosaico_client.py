@@ -287,9 +287,11 @@ class MosaicoClient:
                 permission.
             InvalidArgumentError: If an argument is invalid: a port outside
                 1-65535, a timeout that is not positive, an unknown compression,
-                a malformed API key, an empty `tls_cert_path` or a certificate
-                that cannot be read, or a `read_window_size` or
-                `max_streams_per_connection` out of range.
+                a malformed API key, an empty `tls_cert_path`, a certificate
+                file that cannot be read, holds a malformed PEM block or holds
+                no valid PEM certificate (such as a DER file, or a PEM file with
+                only a private key), or a
+                `read_window_size` or `max_streams_per_connection` out of range.
             FileNotFoundError: If `tls_cert_path` does not exist.
             ServerError: If the server refuses the connection, for example
                 `"gzip"` on a server without it.
@@ -350,7 +352,9 @@ class MosaicoClient:
             PermissionDeniedError: If the API key is missing, wrong, or lacks the
                 permission.
             InvalidArgumentError: If an argument is invalid, or
-                `MOSAICO_TLS_CERT_FILE` is set but empty.
+                `MOSAICO_TLS_CERT_FILE` is set but empty, or names a file that
+                cannot be read, holds a malformed PEM block or holds no valid
+                PEM certificate.
             FileNotFoundError: If the file named by `MOSAICO_TLS_CERT_FILE` does
                 not exist.
             ServerError: If the server refuses the connection.
@@ -891,7 +895,10 @@ class MosaicoClient:
         Retrieves the notifications stored on the server for a sequence.
 
         Notifications report events such as a failed write session or dropped
-        records.
+        records. The server can answer with an empty list, rather than with an
+        error, for a sequence that does not exist: use
+        [`sequence_exists()`][mosaicolabs.comm.MosaicoClient.sequence_exists]
+        when the difference matters.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -901,10 +908,13 @@ class MosaicoClient:
             sequence_name (str): The name of the sequence.
 
         Returns:
-            List[Notification]: The notifications of the sequence.
+            List[Notification]: The notifications of the sequence, empty if the
+                sequence has none.
 
         Raises:
-            SequenceNotFoundError: If the sequence does not exist.
+            InvalidArgumentError: If the name is invalid.
+            SequenceNotFoundError: If the server reports that the sequence does
+                not exist.
             StreamClosedError: If the client is closed.
 
         Example:
@@ -925,6 +935,9 @@ class MosaicoClient:
         """
         Deletes the notifications of a sequence from the server.
 
+        For a sequence that does not exist, the server can do nothing rather
+        than fail.
+
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `delete` permission.
@@ -933,7 +946,9 @@ class MosaicoClient:
             sequence_name (str): The name of the sequence.
 
         Raises:
-            SequenceNotFoundError: If the sequence does not exist.
+            InvalidArgumentError: If the name is invalid.
+            SequenceNotFoundError: If the server reports that the sequence does
+                not exist.
             PermissionDeniedError: If the API key lacks the `delete` permission.
             StreamClosedError: If the client is closed.
         """
@@ -946,6 +961,10 @@ class MosaicoClient:
         Retrieves the notifications stored on the server for a topic.
 
         Notifications report events such as a failed upload or dropped records.
+        The server can answer with an empty list, rather than with an error, for
+        a topic that does not exist or whose sequence does not exist: use
+        [`topic_exists()`][mosaicolabs.comm.MosaicoClient.topic_exists] when the
+        difference matters.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -956,10 +975,13 @@ class MosaicoClient:
             topic_name (str): The name of the topic.
 
         Returns:
-            List[Notification]: The notifications of the topic.
+            List[Notification]: The notifications of the topic, empty if the
+                topic has none.
 
         Raises:
-            TopicNotFoundError: If the topic does not exist.
+            InvalidArgumentError: If a name is invalid.
+            TopicNotFoundError: If the server reports that the topic, or its
+                sequence, does not exist.
             StreamClosedError: If the client is closed.
 
         Example:
@@ -982,6 +1004,9 @@ class MosaicoClient:
         """
         Deletes the notifications of a topic from the server.
 
+        For a topic that does not exist, or whose sequence does not exist, the
+        server can do nothing rather than fail.
+
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `delete` permission.
@@ -991,7 +1016,9 @@ class MosaicoClient:
             topic_name (str): The name of the topic.
 
         Raises:
-            TopicNotFoundError: If the topic does not exist.
+            InvalidArgumentError: If a name is invalid.
+            TopicNotFoundError: If the server reports that the topic, or its
+                sequence, does not exist.
             PermissionDeniedError: If the API key lacks the `delete` permission.
             StreamClosedError: If the client is closed.
         """
@@ -1028,8 +1055,10 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If no query is given, both the parts and
-                `query` are given, a part is given twice, the query is invalid,
-                or `timeout` is not positive.
+                `query` are given, the query is invalid, or `timeout` is not
+                positive.
+            ValueError: If a part is given twice, as when building a
+                [`Query`][mosaicolabs.query.builders.Query].
             TypeError: If a part or `timeout` is of the wrong type.
             QueryTimeoutError: If the query takes longer than `timeout`.
             StreamClosedError: If the client is closed.

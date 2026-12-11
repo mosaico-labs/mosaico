@@ -159,7 +159,7 @@ class QueryOntologyCatalog:
 
         Example:
             ```python
-            from mosaicolabs import MosaicoClient, Topic, QuerySequence
+            from mosaicolabs import MosaicoClient, GPS, QueryOntologyCatalog
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Chain multiple sensor filters together
@@ -395,7 +395,7 @@ class QueryTopic:
 
         Example:
             ```python
-            from mosaicolabs import MosaicoClient, Topic, QuerySequence
+            from mosaicolabs import MosaicoClient, QueryTopic
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Search for all topics containing the word 'camera'
@@ -425,14 +425,14 @@ class QueryTopic:
 
     def with_ontology_tag(self, ontology_tag: str) -> "QueryTopic":
         """
-        Adds an exact match filter for the 'ontology_tag' field.
+        Adds an exact, case-sensitive match filter for the 'ontology_tag' field.
 
         This filter restricts the search to topics belonging to a specific data type
-        identifier (e.g., 'imu', 'gnss').
+        identifier (e.g., 'IMU', 'GPS').
 
         Example:
             ```python
-            from mosaicolabs import MosaicoClient, Topic, QuerySequence
+            from mosaicolabs import MosaicoClient, IMU, QueryTopic
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Filter for IMU-only data streams
@@ -453,7 +453,7 @@ class QueryTopic:
             method of the desired ontology class.
 
         Args:
-            ontology_tag (str): The string tag (e.g., 'imu', 'gps') to filter by.
+            ontology_tag (str): The string tag (e.g., 'IMU', 'GPS') to filter by.
 
         Returns:
             QueryTopic: The `QueryTopic` instance for method chaining.
@@ -677,7 +677,7 @@ class QuerySequence:
 
         Example:
             ```python
-            from mosaicolabs import MosaicoClient, Topic, QuerySequence
+            from mosaicolabs import MosaicoClient, QuerySequence
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find all sequences with name equal to 'test_winter_01'
@@ -726,7 +726,7 @@ class QuerySequence:
 
         Example:
             ```python
-            from mosaicolabs import MosaicoClient, Topic, QuerySequence
+            from mosaicolabs import MosaicoClient, QuerySequence
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find all sequences with name containing 'calibration_run_'

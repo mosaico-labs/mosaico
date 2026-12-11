@@ -4,6 +4,7 @@ from google.protobuf import (
     any_pb2,
     descriptor_pb2,
     descriptor_pool,
+    timestamp_pb2,
 )
 from google.protobuf.message_factory import GetMessageClass
 from mcap.reader import DecodedMessageTuple
@@ -328,3 +329,95 @@ def test_decoded_duration_message_builds_arrow_array():
     array = pa.array([result], type=arrow_type)
 
     assert array.to_pylist()[0]["entities"][0]["lifetime"] == {"seconds": 0, "nanos": 1}
+
+
+def _make_stamped_cls():
+    """Builds, in memory, a `t.Stamped` message holding a `google.protobuf.Timestamp` field
+    and a field of `custom.Timestamp`, a message of another package with the same short
+    name, so no `.proto` file needs to be compiled for it."""
+    field_proto = descriptor_pb2.FieldDescriptorProto
+    timestamp_file = descriptor_pb2.FileDescriptorProto()
+    timestamp_pb2.DESCRIPTOR.CopyToProto(timestamp_file)
+    custom_file = descriptor_pb2.FileDescriptorProto(
+        name="custom_timestamp_test.proto", package="custom", syntax="proto3"
+    )
+    custom_proto = custom_file.message_type.add(name="Timestamp")
+    custom_proto.field.add(
+        name="nanoseconds",
+        number=1,
+        type=field_proto.TYPE_UINT64,
+        label=field_proto.LABEL_OPTIONAL,
+    )
+    custom_proto.field.add(
+        name="clock",
+        number=2,
+        type=field_proto.TYPE_STRING,
+        label=field_proto.LABEL_OPTIONAL,
+    )
+    file_proto = descriptor_pb2.FileDescriptorProto(
+        name="stamped_test.proto",
+        package="t",
+        syntax="proto3",
+        dependency=[timestamp_file.name, custom_file.name],
+    )
+    msg_proto = file_proto.message_type.add(name="Stamped")
+    msg_proto.field.add(
+        name="time",
+        number=1,
+        type=field_proto.TYPE_MESSAGE,
+        type_name=".google.protobuf.Timestamp",
+        label=field_proto.LABEL_OPTIONAL,
+    )
+    msg_proto.field.add(
+        name="stamp",
+        number=2,
+        type=field_proto.TYPE_MESSAGE,
+        type_name=".custom.Timestamp",
+        label=field_proto.LABEL_OPTIONAL,
+    )
+
+    pool = descriptor_pool.DescriptorPool()
+    for proto in (timestamp_file, custom_file, file_proto):
+        pool.Add(proto)
+    return GetMessageClass(pool.FindMessageTypeByName("t.Stamped"))
+
+
+STAMPED_MSGTYPE = "t.Stamped"
+STAMPED_CLS = _make_stamped_cls()
+
+
+def test_google_timestamp_converted():
+    """`MessageToDict` renders a `google.protobuf.Timestamp` as an RFC 3339 string, but its
+    Arrow struct column expects `{"seconds", "nanos"}`: the decoder must convert it."""
+    time = {"seconds": 1_700_000_000, "nanos": 500}
+
+    result = _decode(STAMPED_CLS(time=time), STAMPED_MSGTYPE)
+
+    assert result["time"] == time
+
+
+def test_custom_timestamp_kept():
+    """Regression test: a message named `Timestamp` outside the `google.protobuf` package is
+    an ordinary message. It decodes to the dict of its own fields, each fixed by its own
+    rules, here a `uint64` above 2**53 that the JSON mapping turns into a string."""
+    stamp = {"nanoseconds": 1_700_000_000_123_456_789, "clock": "utc"}
+
+    result = _decode(STAMPED_CLS(stamp=stamp), STAMPED_MSGTYPE)
+
+    assert result["stamp"] == stamp
+
+
+def test_timestamps_build_arrow_array():
+    """Both decoded timestamps match the Arrow structs the schema converter derives."""
+    msg = STAMPED_CLS(
+        time={"seconds": 1, "nanos": 2},
+        stamp={"nanoseconds": 3, "clock": "utc"},
+    )
+    result = _decode(msg, STAMPED_MSGTYPE)
+    arrow_type = ProtobufSchemaConverter.convert_protobuf(
+        build_file_descriptor_set(type(msg)).SerializeToString(), STAMPED_MSGTYPE
+    )
+
+    array = pa.array([result], type=arrow_type)
+
+    assert array.to_pylist() == [result]
