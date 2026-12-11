@@ -77,7 +77,7 @@ def extractor_config(mosaico_client, ulog_config, default_ulog_extractor_config)
         yield default_ulog_extractor_config
     finally:
         if mosaico_client.sequence_exists(sequence_name):
-            mosaico_client.sequence_delete(sequence_name, recursive=True)
+            mosaico_client.sequence_delete(sequence_name)
 
 
 def test_ulog_round_trip(ulog_file, extractor_config):

@@ -34,7 +34,7 @@ def _sequence_names() -> List[str]:
 def _delete_sequences(mosaico_client):
     for sequence_name in _sequence_names():
         if mosaico_client.sequence_exists(sequence_name):
-            mosaico_client.sequence_delete(sequence_name, recursive=True)
+            mosaico_client.sequence_delete(sequence_name)
 
 
 @pytest.fixture

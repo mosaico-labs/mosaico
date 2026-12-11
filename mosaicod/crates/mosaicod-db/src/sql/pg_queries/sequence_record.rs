@@ -205,11 +205,13 @@ fn parse_locator(name: String) -> Result<types::SequenceLocator, Error> {
 
 /// Deletes a sequence record from the database by its name, together with its notifications.
 ///
-/// Returns [`Error::NotFound`] if the sequence does not exist, and
-/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
-///
 /// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
 /// removes the record from the database.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if the sequence does not exist, and
+/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
 pub async fn sequence_delete_by_locator(
     exe: &mut impl AsExec,
     loc: &types::SequenceLocator,
@@ -229,11 +231,13 @@ pub async fn sequence_delete_by_locator(
 
 /// Deletes a sequence record from the database by its id, together with its notifications.
 ///
-/// Returns [`Error::NotFound`] if the sequence does not exist, and
-/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
-///
 /// This function requires a [`DataLossToken`](types::DataLossToken) because it permanently
 /// removes the record from the database.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if the sequence does not exist, and
+/// [`Error::ForeignKeyViolation`] if it still has sessions or topics.
 pub async fn sequence_delete_by_id(
     exe: &mut impl AsExec,
     sequence_id: i32,

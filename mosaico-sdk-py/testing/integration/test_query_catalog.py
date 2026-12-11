@@ -73,7 +73,7 @@ def test_query_ontology_nested_string(
     [_validate_returned_topic_name(topic.name) for topic in query_resp[0].topics]
     assert all([t.name in expected_topic_names for t in query_resp[0].topics])
 
-    mosaico_client.sequence_delete("test_sequence_query_nested_string", recursive=True)
+    mosaico_client.sequence_delete("test_sequence_query_nested_string")
 
 
 def test_query_ontology_top_level_string(
@@ -119,7 +119,7 @@ def test_query_ontology_top_level_string(
 
     # all the expected topics, and only them
     assert all([t.name in expected_topic_names for t in query_resp[0].topics])
-    mosaico_client.sequence_delete("test_sequence_query_string", recursive=True)
+    mosaico_client.sequence_delete("test_sequence_query_string")
 
 
 def test_query_ontology_same_field_predicates(
@@ -164,7 +164,7 @@ def test_query_ontology_same_field_predicates(
         # No topic satisfies both: an OR would select both topics
         assert query_topic_names(Vector3d.Q.x.gt(1.0), Vector3d.Q.x.lt(9.0)) == []
     finally:
-        mosaico_client.sequence_delete(sequence_name, recursive=True)
+        mosaico_client.sequence_delete(sequence_name)
 
 
 def test_query_ontology(

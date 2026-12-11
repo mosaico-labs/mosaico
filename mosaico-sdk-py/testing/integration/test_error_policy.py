@@ -70,7 +70,7 @@ def test_sequence_report(mosaico_client: MosaicoClient):
     assert mosaico_client.topic_handler(sequence_name, topic_name) is not None
 
     # Free resources
-    mosaico_client.sequence_delete(sequence_name, recursive=True)
+    mosaico_client.sequence_delete(sequence_name)
     # This must be True...
     log.info("Expected one (1) error after this line...")
     assert mosaico_client.sequence_handler(sequence_name) is None
@@ -119,7 +119,7 @@ def test_topic_level_error_policy_finalize(mosaico_client: MosaicoClient):
     assert thandler.locked is True
 
     # free resources
-    mosaico_client.sequence_delete(sequence_name, recursive=True)
+    mosaico_client.sequence_delete(sequence_name)
 
 
 def test_topic_level_error_policy_finalize_multi_topic(
@@ -191,7 +191,7 @@ def test_topic_level_error_policy_finalize_multi_topic(
     assert thandler_2.chunks_number > 0
 
     # free resources
-    mosaico_client.sequence_delete(sequence_name, recursive=True)
+    mosaico_client.sequence_delete(sequence_name)
 
 
 def test_topic_level_error_policy_ignore(mosaico_client: MosaicoClient):
@@ -235,7 +235,7 @@ def test_topic_level_error_policy_ignore(mosaico_client: MosaicoClient):
     assert thandler.locked is True
 
     # free resources
-    mosaico_client.sequence_delete(sequence_name, recursive=True)
+    mosaico_client.sequence_delete(sequence_name)
 
 
 def test_topic_level_error_policy_ignore_multi_topic(
@@ -306,7 +306,7 @@ def test_topic_level_error_policy_ignore_multi_topic(
     assert thandler_2.chunks_number > 0
 
     # free resources
-    mosaico_client.sequence_delete(sequence_name, recursive=True)
+    mosaico_client.sequence_delete(sequence_name)
 
 
 def test_topic_level_error_policy_raise(mosaico_client: MosaicoClient):

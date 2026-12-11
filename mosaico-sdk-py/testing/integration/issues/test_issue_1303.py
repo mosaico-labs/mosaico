@@ -64,7 +64,7 @@ def test_neq_on_chunk_range_containing_value(mosaico_client: MosaicoClient):
         assert [c.timerange.start for c in clusters] == expected
         assert [c.timerange.end for c in clusters] == expected
     finally:
-        mosaico_client.sequence_delete(SEQUENCE_NAME, recursive=True)
+        mosaico_client.sequence_delete(SEQUENCE_NAME)
 
 
 @pytest.mark.parametrize(
@@ -126,4 +126,4 @@ def test_neq_matches_any_different_sample(
         assert [c.timerange.start for c in clusters] == expected
         assert [c.timerange.end for c in clusters] == expected
     finally:
-        mosaico_client.sequence_delete(sequence_name, recursive=True)
+        mosaico_client.sequence_delete(sequence_name)

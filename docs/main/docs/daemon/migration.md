@@ -188,16 +188,3 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 ### Database schema changes
 
 This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
-
-### Deleting a sequence
-
-Deleting a sequence no longer deletes its sessions and topics. [`sequence_delete`](actions.md#sequence-management) now fails with `FailedPrecondition` while the sequence has any session, open or finalized, so it never removes an upload in progress or committed data. To delete a sequence, first abort its open sessions with `session_abort` and delete the topics of its finalized sessions with `topic_delete`: deleting the last topic of a finalized session removes the session too.
-
-With the Python SDK, `MosaicoClient.sequence_delete()` does all of this when called with `recursive=True`:
-
-```diff
-- client.sequence_delete("my_sequence")
-+ client.sequence_delete("my_sequence", recursive=True)
-```
-
-Without `recursive=True`, it fails on a sequence that still has sessions.

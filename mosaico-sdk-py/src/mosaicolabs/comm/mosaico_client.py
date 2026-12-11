@@ -674,33 +674,33 @@ class MosaicoClient:
             ),
         )
 
-    def sequence_delete(self, sequence_name: str, recursive: bool = False):
+    def sequence_delete(self, sequence_name: str, recursive: bool = True):
         """
-        Permanently deletes a sequence from the server.
+        Permanently deletes a sequence, with all its sessions and topics, from the server.
 
-        By default, only a sequence with no writing sessions can be deleted: the server
-        refuses to delete a sequence that still has an open session (an upload in progress
-        or abandoned) or a finalized session with topics. The sequence's notifications are
-        deleted with it.
-
-        With `recursive=True`, the method first empties the sequence: it aborts every open
-        session, which deletes the topics being uploaded, and deletes every topic of the
+        The server deletes only a sequence with no sessions. By default, the method first
+        empties the sequence: it aborts every open session (an upload in progress or
+        abandoned), which deletes the topics being uploaded, and deletes every topic of the
         finalized sessions, which removes each session together with its last topic. Then it
-        deletes the sequence. These steps are not atomic: if one fails, or a new session is
-        started meanwhile, the sequence is left partially emptied and the call can be
-        repeated.
+        deletes the sequence, together with its notifications. These steps are not atomic:
+        if one fails, or a new session is started meanwhile, the sequence is left partially
+        emptied and the call can be repeated.
+
+        With `recursive=False`, the method only asks the server to delete the sequence, which
+        fails if the sequence still has sessions, open or finalized.
 
         This operation is destructive: deleted data cannot be recovered.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method requires the
-            `delete` permission. With `recursive=True` it also requires the `read`
+            `delete` permission. Unless `recursive=False`, it also requires the `read`
             permission, to list the sessions of the sequence.
 
         Args:
             sequence_name (str): The unique name of the sequence to remove.
             recursive (bool): If True, abort the open sessions and delete the topics of the
-                sequence before deleting it. Defaults to False.
+                sequence before deleting it. If False, fail if the sequence still has
+                sessions. Defaults to True.
 
         Raises:
             Exception: If the sequence does not exist, still has sessions (with
@@ -711,11 +711,11 @@ class MosaicoClient:
             from mosaicolabs import MosaicoClient
 
             with MosaicoClient.connect("localhost", 6726) as client:
-                # Fails if the sequence still has sessions
+                # Deletes the sessions and topics first, then the sequence
                 client.sequence_delete("mission_alpha")
 
-                # Deletes the sessions and topics first, then the sequence
-                client.sequence_delete("mission_beta", recursive=True)
+                # Fails if the sequence still has sessions
+                client.sequence_delete("mission_beta", recursive=False)
             ```
         """
         if recursive:

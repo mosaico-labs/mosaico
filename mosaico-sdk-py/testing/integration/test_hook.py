@@ -119,4 +119,4 @@ def test_upload_sends_events(events, mosaico_client):
             # The event's names go straight to the client.
             assert mosaico_client.topic_handler(e.sequence_name, e.topic_name)
     finally:
-        mosaico_client.sequence_delete(SEQUENCE, recursive=True)
+        mosaico_client.sequence_delete(SEQUENCE)

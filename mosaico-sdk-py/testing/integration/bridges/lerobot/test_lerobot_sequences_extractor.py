@@ -58,7 +58,7 @@ def _delete_sequences(sequence_names, host, port, api_key_manage, tls_cert_path)
     ) as client:
         for sequence_name in sequence_names:
             if client.sequence_exists(sequence_name):
-                client.sequence_delete(sequence_name, recursive=True)
+                client.sequence_delete(sequence_name)
 
 
 def _ingested_sequences(

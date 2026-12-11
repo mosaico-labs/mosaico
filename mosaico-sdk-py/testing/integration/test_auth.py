@@ -99,7 +99,7 @@ def _test_write_pass(
         sw.topic_create("test_topic", {}, IMU)
         pass
 
-    full_fledged_client.sequence_delete("authorized_sequence_create", recursive=True)
+    full_fledged_client.sequence_delete("authorized_sequence_create")
 
     # Update a Sequence: must pass
     with write_enabled_client.sequence_update(
@@ -305,4 +305,4 @@ def test_delete_policy(
         assert session.topics == ["/test_topic"]
 
         # free resources
-        mosaico_client.sequence_delete("unauthorized_sequence_abort", recursive=True)
+        mosaico_client.sequence_delete("unauthorized_sequence_abort")

@@ -36,7 +36,7 @@ def _delete_sequences(mosaico_client):
     for episode_index in range(len(EPISODE_LENGTHS)):
         sequence_name = _sequence_name(episode_index)
         if mosaico_client.sequence_exists(sequence_name):
-            mosaico_client.sequence_delete(sequence_name, recursive=True)
+            mosaico_client.sequence_delete(sequence_name)
 
 
 @pytest.fixture

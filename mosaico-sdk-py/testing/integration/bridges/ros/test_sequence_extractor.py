@@ -184,4 +184,4 @@ def test_valid_msgtype(mosaico_client):
     assert adapter and adapter.ontology_data_type() is Pose
     assert rosmsg_type is not None and rosmsg_type == "geometry_msgs/msg/PoseStamped"
 
-    mosaico_client.sequence_delete(ros_sequence_name, recursive=True)
+    mosaico_client.sequence_delete(ros_sequence_name)
