@@ -54,7 +54,7 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-shutdown-delay" />`MOSAICOD_SHUTDOWN_DELAY`: Seconds between a termination signal and the start of the drain. During the delay, the health service already reports the server as not ready, so a load balancer can stop sending it new connections. A second signal stops the server at once. Defaults to `0`.
 
-- <Link id="mosaicod-max-connection-age" />`MOSAICOD_MAX_CONNECTION_AGE`: Seconds after which the server closes a connection, so the clients spread again across several replicas. The calls in progress finish first. `0` keeps connections open. Defaults to `0`.
+- <Link id="mosaicod-max-connection-age" />`MOSAICOD_MAX_CONNECTION_AGE`: Maximum lifetime of a connection, in seconds. When it ends, the server closes the connection and the client reconnects, which lets a load balancer spread the clients across the instances again. The calls in progress finish first. `0` keeps connections open. Defaults to `0`.
 
 - <Link id="mosaicod-max-connection-age-grace" />`MOSAICOD_MAX_CONNECTION_AGE_GRACE`: Seconds that the calls in progress get to finish once their connection reaches [`MOSAICOD_MAX_CONNECTION_AGE`](#mosaicod-max-connection-age). It must be at least as long as the longest upload, or the upload fails. `0` waits for them without a limit. Defaults to `0`.
 

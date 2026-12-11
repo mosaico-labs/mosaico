@@ -181,8 +181,9 @@ pub struct Params {
     /// health service already reports the server as not ready. `0` drains at once.
     pub shutdown_delay: Param<u32>,
 
-    /// Seconds after which a connection is closed, so the clients spread again across the
-    /// replicas. `0` keeps connections open.
+    /// Maximum lifetime of a connection, in seconds. When it ends, the server closes the
+    /// connection and the client reconnects, which lets a load balancer spread the clients
+    /// across the instances again. `0` keeps connections open.
     pub max_connection_age: Param<u32>,
 
     /// Seconds that the calls in progress get to finish once a connection reaches its

@@ -96,21 +96,27 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         core::Error::internal(Some("unable to create termination signal".to_owned()))
     })?;
 
+    let grace = params.max_connection_age_grace.value;
     if params.max_connection_age.value != 0 {
-        let grace = params.max_connection_age_grace.value;
         server.options.max_connection_age(
-            seconds(params.max_connection_age.value),
-            (grace != 0).then(|| seconds(grace)),
+            Duration::from_secs(params.max_connection_age.value.into()),
+            (grace != 0).then(|| Duration::from_secs(grace.into())),
         );
+    } else if grace != 0 {
+        return Err(core::Error::invalid_configuration(
+            params.max_connection_age_grace.env.clone(),
+            format!("requires {} to be set", params.max_connection_age.env),
+        )
+        .into());
     }
 
     // The first signal drains the server: the health service reports it as not ready, so
-    // the Service of Kubernetes stops sending it connections, and after the delay the
-    // server sends `GOAWAY` and waits for the calls in progress. A second signal stops it
-    // at once.
+    // the load balancer stops sending it connections, and after the delay the server sends
+    // `GOAWAY` and waits for the calls in progress. A second signal skips what is left of
+    // the delay, but the calls in progress still finish first.
     let drain = server.drain();
     let runtime = rt.handle().clone();
-    let delay = seconds(params.shutdown_delay.value);
+    let delay = Duration::from_secs(params.shutdown_delay.value.into());
     thread::spawn(move || {
         let mut draining = false;
         for sig in signals.forever() {
@@ -168,8 +174,4 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
     }
 
     result
-}
-
-fn seconds(value: u32) -> Duration {
-    Duration::from_secs(u64::from(value))
 }

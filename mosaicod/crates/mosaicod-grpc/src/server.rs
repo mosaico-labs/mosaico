@@ -191,7 +191,7 @@ impl Server {
             // Create a thread in tokio runtime to handle flight requests
             let handle_flight = rt.spawn(async move {
                 debug!("grpc server starting");
-                if let Err(err) = serve_draining(
+                if let Err(err) = serve(
                     server_store,
                     server_db,
                     hooks,
@@ -242,7 +242,8 @@ impl Drain {
         self.shutdown.shutdown();
     }
 
-    /// Stops the server at once, without the delay.
+    /// Stops the server without waiting for the end of the delay. The calls in progress
+    /// still finish first.
     pub fn stop(&self) {
         self.shutdown.shutdown();
     }
@@ -251,22 +252,9 @@ impl Drain {
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
 ///
-/// `db_reachable` drives the readiness health status, see [`health::READINESS_SERVICE`].
+/// `db_reachable` and `draining` drive the readiness health status, see
+/// [`health::READINESS_SERVICE`].
 pub async fn serve(
-    store: store::StoreRef,
-    db: db::Database,
-    hooks: hook::Dispatcher,
-    opts: Options,
-    db_reachable: watch::Receiver<bool>,
-    shutdown: Option<grpc_common::ShutdownNotifier>,
-) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    // Never drains: the sender is dropped, so readiness only follows `db_reachable`.
-    let draining = watch::channel(false).1;
-    serve_draining(store, db, hooks, opts, db_reachable, draining, shutdown).await
-}
-
-/// Like [`serve`], with readiness `NOT_SERVING` once `draining` turns true.
-async fn serve_draining(
     store: store::StoreRef,
     db: db::Database,
     hooks: hook::Dispatcher,
@@ -384,29 +372,65 @@ mod tests {
     async fn test_start_and_wait_joins_all_tasks_on_first_failure(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
+        // "123.123.123.123" is a valid IP address, but no interface has this IP associated.
+        // So `serve()` fails immediately while parsing the bind address.
+        let server = spawn_server(&pool, "123.123.123.123", 0);
+
+        let completed = tokio::time::timeout(StdDuration::from_secs(60), server.stopped).await;
+
+        assert!(
+            completed.is_ok(),
+            "start_and_wait() did not return within the timeout: the cleanup background task \
+             likely never joined after the flight server failed on its first attempt to start"
+        );
+        assert_eq!(
+            completed
+                .unwrap()
+                .expect("start_and_wait thread dropped its result"),
+            Ok(()),
+            "start_and_wait() should return Ok(()) even when the flight server fails to start"
+        );
+
+        server
+            .thread
+            .join()
+            .expect("start_and_wait thread panicked");
+    }
+
+    /// A server started by [`spawn_server`].
+    struct SpawnedServer {
+        /// Drains the server.
+        drain: Drain,
+        /// Receives the result of `start_and_wait` once the server stops.
+        stopped: tokio::sync::oneshot::Receiver<std::result::Result<(), String>>,
+        /// The thread running the server.
+        thread: thread::JoinHandle<()>,
+    }
+
+    /// Starts a server on `host` and `port`, in a new thread with its own runtime.
+    ///
+    /// The instance registration and `start_and_wait`'s queries run on that runtime.
+    /// `pool`, however, was established under the ambient `#[sqlx::test]` runtime: a
+    /// `sqlx::Pool`'s already-open connections are tied to the reactor of whichever runtime
+    /// was driving them when they were opened, and can't be safely reused from a different
+    /// runtime. So the server gets a fresh pool, opened from within its own runtime.
+    fn spawn_server(pool: &sqlx::Pool<db::DatabaseType>, host: &str, port: u16) -> SpawnedServer {
         // `start_and_wait` reads `default::params()` internally, so it must be initialized first.
         mosaicod_config::testing::load();
 
         let test_store =
             store::testing::Store::new_random_on_tmp().expect("failed to create test store");
-
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build tokio runtime");
-
-        // The instance registration below runs on `rt`, and so do `start_and_wait`'s queries.
-        // `pool`, however, was established under the ambient `#[sqlx::test]` runtime: a
-        // `sqlx::Pool`'s already-open connections are tied to the reactor of whichever runtime
-        // was driving them when they were opened, and can't be safely reused from a different
-        // runtime. So a fresh pool, opened from within `rt` itself (from the dedicated thread
-        // below, since `rt.block_on` can't be called from within the ambient test runtime), is
-        // required here.
         let connect_options = pool.connect_options();
+        let host: IpAddr = host.parse().expect("invalid host");
 
-        let (tx, rx) = mpsc::channel();
+        let (drain_tx, drain_rx) = mpsc::channel();
+        let (stopped_tx, stopped) = tokio::sync::oneshot::channel();
+        let thread = thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to build tokio runtime");
 
-        let handle = thread::spawn(move || {
             let test_db = rt.block_on(async {
                 let fresh_pool = sqlx::postgres::PgPoolOptions::new()
                     .connect_with((*connect_options).clone())
@@ -427,33 +451,21 @@ mod tests {
                 .expect("failed to register the instance")
                 .instance_id;
 
-            // "123.123.123.123" is a valid IP address, but no interface has this IP associated.
-            // So `serve()` fails immediately while parsing the bind address.
-            let mut server = Server::new(
-                "123.123.123.123".parse().unwrap(),
-                0,
-                (*test_store).clone(),
-                (*test_db).clone(),
-            );
+            let mut server = Server::new(host, port, (*test_store).clone(), (*test_db).clone());
+            let _ = drain_tx.send(server.drain());
 
             let result = server.start_and_wait(&rt, instance_id, || {});
-            // The receiver may already be gone if the test failed on the timeout below.
-            let _ = tx.send(result.is_ok());
+            // The receiver may already be gone if the test failed on a timeout.
+            let _ = stopped_tx.send(result.map_err(|e| e.to_string()));
         });
 
-        let completed = rx.recv_timeout(StdDuration::from_secs(60));
+        let drain = drain_rx.recv().expect("start_and_wait thread panicked");
 
-        assert!(
-            completed.is_ok(),
-            "start_and_wait() did not return within the timeout: the cleanup background task \
-             likely never joined after the flight server failed on its first attempt to start"
-        );
-        assert!(
-            completed.unwrap(),
-            "start_and_wait() should return Ok(()) even when the flight server fails to start"
-        );
-
-        handle.join().expect("start_and_wait thread panicked");
+        SpawnedServer {
+            drain,
+            stopped,
+            thread,
+        }
     }
 
     /// Returns a port that no process listens on.
@@ -513,7 +525,7 @@ mod tests {
         }
     }
 
-    /// Covers the drain that the probes of Kubernetes see. The drain reports the server as
+    /// Covers the drain that the health probes see. The drain reports the server as
     /// not ready at once, keeps it alive and serving during the delay, then stops the
     /// server.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
@@ -525,56 +537,8 @@ mod tests {
         const NOT_SERVING: Option<i32> = Some(ServingStatus::NotServing as i32);
         const DRAIN_DELAY: StdDuration = StdDuration::from_secs(2);
 
-        mosaicod_config::testing::load();
-
-        let test_store =
-            store::testing::Store::new_random_on_tmp().expect("failed to create test store");
-        let connect_options = pool.connect_options();
-
         let port = free_port();
-
-        let (drain_tx, drain_rx) = mpsc::channel();
-        let (stopped_tx, stopped_rx) = tokio::sync::oneshot::channel();
-        let handle = thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .expect("failed to build tokio runtime");
-
-            // Opened on `rt`, for the reason that the test above explains.
-            let test_db = rt.block_on(async {
-                let fresh_pool = sqlx::postgres::PgPoolOptions::new()
-                    .connect_with((*connect_options).clone())
-                    .await
-                    .expect("failed to open a fresh pool on `rt`");
-                db::testing::Database::new(fresh_pool)
-            });
-
-            let instance_id = rt
-                .block_on(db::instance_registry_create(
-                    &mut test_db.connection(),
-                    InstanceKind::Server,
-                    "test-host",
-                    1,
-                    0,
-                    false,
-                ))
-                .expect("failed to register the instance")
-                .instance_id;
-
-            let mut server = Server::new(
-                "127.0.0.1".parse().unwrap(),
-                port,
-                (*test_store).clone(),
-                (*test_db).clone(),
-            );
-            let _ = drain_tx.send(server.drain());
-
-            let result = server.start_and_wait(&rt, instance_id, || {});
-            let _ = stopped_tx.send(result.map_err(|e| e.to_string()));
-        });
-
-        let drain = drain_rx.recv().expect("start_and_wait thread panicked");
+        let server = spawn_server(&pool, "127.0.0.1", port);
 
         // Running: alive and ready.
         eventually(StdDuration::from_secs(30), async || {
@@ -586,7 +550,7 @@ mod tests {
 
         // Draining: not ready at once, but still alive and serving until the delay ends.
         let drain_started = tokio::time::Instant::now();
-        tokio::spawn(drain.run(DRAIN_DELAY));
+        tokio::spawn(server.drain.run(DRAIN_DELAY));
         eventually(StdDuration::from_secs(1), async || {
             health_status(port, READINESS_SERVICE).await == NOT_SERVING
         })
@@ -594,7 +558,7 @@ mod tests {
         assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
         assert_ne!(flight_code(port).await, tonic::Code::Unavailable);
 
-        let stopped = tokio::time::timeout(StdDuration::from_secs(30), stopped_rx)
+        let stopped = tokio::time::timeout(StdDuration::from_secs(30), server.stopped)
             .await
             .expect("the server did not stop after the drain")
             .expect("start_and_wait thread dropped its result");
@@ -602,6 +566,9 @@ mod tests {
         assert!(drain_started.elapsed() >= DRAIN_DELAY);
         assert_eq!(health_status(port, LIVENESS_SERVICE).await, None);
 
-        handle.join().expect("start_and_wait thread panicked");
+        server
+            .thread
+            .join()
+            .expect("start_and_wait thread panicked");
     }
 }

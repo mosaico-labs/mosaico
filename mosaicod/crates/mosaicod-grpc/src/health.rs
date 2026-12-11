@@ -39,36 +39,37 @@ impl Health {
         let service = HealthServer::new(HealthService::from_health_reporter(reporter.clone()));
 
         // Registered before serving, so that probes never find the readiness service missing.
-        let mut reachable = *db_reachable.borrow_and_update();
-        let mut drain_started = *draining.borrow_and_update();
-        set_readiness(&reporter, reachable && !drain_started).await;
+        let ready = *db_reachable.borrow_and_update() && !*draining.borrow_and_update();
+        set_readiness(&reporter, ready).await;
 
         let track_readiness = tokio::spawn({
             let reporter = reporter.clone();
             async move {
-                // A closed channel keeps its last value, and is no longer watched.
-                let (mut db_open, mut drain_open) = (true, true);
-                loop {
-                    tokio::select! {
-                        res = db_reachable.changed(), if db_open => db_open = res.is_ok(),
-                        res = draining.changed(), if drain_open => drain_open = res.is_ok(),
-                        else => break,
-                    }
-
-                    let now_reachable = *db_reachable.borrow_and_update();
-                    let now_draining = *draining.borrow_and_update();
-                    if (now_reachable, now_draining) == (reachable, drain_started) {
-                        continue;
-                    }
-                    if now_reachable != reachable && !now_draining {
-                        if now_reachable {
+                // Both futures stay pending once their channel closes, so that a closed
+                // channel never ends the tracking of the other one.
+                let follow_db = async {
+                    while db_reachable.changed().await.is_ok() {
+                        let reachable = *db_reachable.borrow_and_update();
+                        if reachable {
                             info!("database reachable again, reporting ready");
                         } else {
                             warn!("database unreachable, reporting not ready");
                         }
+                        set_readiness(&reporter, reachable).await;
                     }
-                    (reachable, drain_started) = (now_reachable, now_draining);
-                    set_readiness(&reporter, reachable && !drain_started).await;
+                    std::future::pending::<()>().await;
+                };
+                let drain_started = async {
+                    if draining.wait_for(|draining| *draining).await.is_err() {
+                        std::future::pending::<()>().await;
+                    }
+                };
+
+                // The drain never ends, so from its start readiness no longer follows the
+                // database.
+                tokio::select! {
+                    () = follow_db => {}
+                    () = drain_started => set_readiness(&reporter, false).await,
                 }
             }
         });

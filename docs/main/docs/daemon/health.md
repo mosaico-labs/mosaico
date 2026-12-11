@@ -19,9 +19,12 @@ description: "How mosaicod reports liveness and readiness through the gRPC healt
 
 ## Shutdown
 
-On the first `SIGTERM` or `SIGINT`, readiness turns `NOT_SERVING` at once, so the load balancer stops sending new connections, while liveness stays `SERVING` and the calls keep being served.
-After [`MOSAICOD_SHUTDOWN_DELAY`](env.md#mosaicod-shutdown-delay), the drain starts: the server stops accepting calls and waits for the ones in progress.
-A second signal stops it at once.
+When the server receives `SIGTERM` or `SIGINT`, it shuts down in steps:
+
+1. Readiness turns `NOT_SERVING` at once, so the load balancer stops sending new connections to the server. Liveness stays `SERVING`, and the server keeps serving calls as usual.
+2. After [`MOSAICOD_SHUTDOWN_DELAY`](env.md#mosaicod-shutdown-delay) seconds, the server stops accepting new calls and waits for the ones in progress to finish, then exits.
+
+A second `SIGTERM` or `SIGINT` skips what is left of the delay, but the calls in progress still finish first.
 
 ## Authentication
 

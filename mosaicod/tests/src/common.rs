@@ -161,8 +161,18 @@ impl ServerBuilder {
             let db = db.clone();
 
             async move {
-                if let Err(err) =
-                    grpc::serve(store, db, hooks, opts, db_reachable, Some(shutdown.clone())).await
+                // The sender is dropped at once, so the server never drains.
+                let draining = watch::channel(false).1;
+                if let Err(err) = grpc::serve(
+                    store,
+                    db,
+                    hooks,
+                    opts,
+                    db_reachable,
+                    draining,
+                    Some(shutdown.clone()),
+                )
+                .await
                 {
                     panic!("flight server error: {}", err);
                 }
