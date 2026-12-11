@@ -30,6 +30,12 @@ class ResourceLocator(_message.Message):
     locator: str
     def __init__(self, locator: _Optional[str] = ...) -> None: ...
 
+class ResourceLocators(_message.Message):
+    __slots__ = ["locators"]
+    LOCATORS_FIELD_NUMBER: _ClassVar[int]
+    locators: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, locators: _Optional[_Iterable[str]] = ...) -> None: ...
+
 class SequenceCreate(_message.Message):
     __slots__ = ["locator", "user_metadata"]
     LOCATOR_FIELD_NUMBER: _ClassVar[int]

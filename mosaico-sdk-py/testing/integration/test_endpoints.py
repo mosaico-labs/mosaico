@@ -4,11 +4,10 @@ import pytest
 
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.handlers import (
-    SequenceHandler,
+    SequenceDataStreamer,
     TopicDataStreamer,
-    TopicHandler,
 )
-from mosaicolabs.platform.app_metadata import TopicAppMetadata
+from mosaicolabs.platform.info import TopicEndpoint
 from testing.integration.config import (
     QUERY_SEQUENCES_MOCKUP,
     UPLOADED_SEQUENCE_NAME,
@@ -20,7 +19,7 @@ from .helpers import (
 )
 
 
-def test_app_metadata_in_data_sequence(
+def test_timestamps_of_data_sequence(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,
@@ -37,7 +36,7 @@ def test_app_metadata_in_data_sequence(
 
 
 @pytest.mark.parametrize("sequence", QUERY_SEQUENCES_MOCKUP.keys())
-def test_app_metadata_in_dataless_sequence(
+def test_timestamps_of_dataless_sequence(
     mosaico_client: MosaicoClient,
     inject_mockup_sequences,  # Ensure the data are available on the data platform
     sequence: str,
@@ -64,27 +63,21 @@ def test_topic_name_in_endpoint_from_topic_handler(
     This is a low level test: private members and methods are called
     """
     # All other tests are made somewhere else..
-    flight_info, _, _ = TopicHandler._get_flight_info(
+    flight_info = TopicDataStreamer._get_flight_info(
         sequence_name=UPLOADED_SEQUENCE_NAME,
         topic_name=topic,
+        start_timestamp_ns=None,
+        end_timestamp_ns=None,
         client=mosaico_client._connection.flight_client,
     )
     # Topic exists!
-    assert len(flight_info.endpoints) == 1 and "Expected 1 endpoint"
-    ep = flight_info.endpoints[0]
-    topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-    # Topic exists!
-    assert (
-        topic_app_metadata.name == topic
-        and f"Expected matching topic name {topic} != {topic_app_metadata.name}"
-    )
-    assert (
-        topic_app_metadata.sequence_name == UPLOADED_SEQUENCE_NAME
-        and f"Expected matching topic name {UPLOADED_SEQUENCE_NAME} != {topic_app_metadata.sequence_name}"
-    )
+    assert len(flight_info.endpoints) == 1, "Expected 1 endpoint"
+    endpoint = TopicEndpoint._from_flight_endpoint(flight_info.endpoints[0])
+    assert endpoint.topic_name == topic
+    assert endpoint.sequence_name == UPLOADED_SEQUENCE_NAME
 
 
-def test_topic_names_in_endpoints_from_sequence_handler(
+def test_topic_names_in_endpoints_from_sequence(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
 ):
@@ -93,37 +86,29 @@ def test_topic_names_in_endpoints_from_sequence_handler(
     This is a low level test: private members and methods are called
     """
     # All other tests are made somewhere else..
-    flight_info, _ = SequenceHandler._get_flight_info(
+    flight_info = SequenceDataStreamer._get_flight_info(
         sequence_name=UPLOADED_SEQUENCE_NAME,
+        start_timestamp_ns=None,
+        end_timestamp_ns=None,
         client=mosaico_client._connection.flight_client,
     )
-    # Topic exists!
-    assert (
-        len(flight_info.endpoints) == len(topic_list)
-        and f"Expected {len(topic_list)} endpoints, got {len(flight_info.endpoints)}"
-    )
-    for ep in flight_info.endpoints:
-        topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-        # Topic exists!
-        assert (
-            topic_app_metadata.name in topic_list
-            and f"Expected matching topic name {topic_app_metadata.name} in topics list {topic_list}"
-        )
-        assert (
-            topic_app_metadata.sequence_name == UPLOADED_SEQUENCE_NAME
-            and f"Expected matching topic name {UPLOADED_SEQUENCE_NAME} != {topic_app_metadata.sequence_name}"
-        )
+    # One endpoint per topic, each naming its own topic
+    endpoints = [
+        TopicEndpoint._from_flight_endpoint(ep) for ep in flight_info.endpoints
+    ]
+    assert sorted(ep.topic_name for ep in endpoints) == sorted(topic_list)
+    assert all(ep.sequence_name == UPLOADED_SEQUENCE_NAME for ep in endpoints)
 
 
 @pytest.mark.parametrize("topic", topic_list)
-def test_topics_app_metadata_timestamps(
+def test_topic_endpoint_timestamps(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,
     topic: str,
 ):
     """
-    Test that the topic app_metadata is coherent wrt the timestamps received.
+    Test that the topic endpoint and the topic handler are coherent wrt the timestamps received.
     This is a low level test: private members and methods are called
     """
     # generate for easier inspection and debug (than using next)
@@ -139,34 +124,35 @@ def test_topics_app_metadata_timestamps(
     # Sequence must exist
     assert thandler is not None
     # All other tests are made somewhere else..
-    flight_info, _, _ = thandler._get_flight_info(
+    flight_info = TopicDataStreamer._get_flight_info(
         sequence_name=UPLOADED_SEQUENCE_NAME,
         topic_name=topic,
+        start_timestamp_ns=None,
+        end_timestamp_ns=None,
         client=mosaico_client._connection.flight_client,
     )
     # The length of the 'endpoints' list is tested elsewhere
-    ep = flight_info.endpoints[0]
-    topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-    # Not asked for time-windowed stream: the min/max timestamps must be equal to start/end
-    assert (
-        _cached_topic_data_stream[0].msg.timestamp_ns
-        == topic_app_metadata.timestamp_ns_min
-    )
-    assert (
-        _cached_topic_data_stream[-1].msg.timestamp_ns
-        == topic_app_metadata.timestamp_ns_max
-    )
+    endpoint = TopicEndpoint._from_flight_endpoint(flight_info.endpoints[0])
+    # Not asked for time-windowed stream: the min/max timestamps must be equal to start/end,
+    # both in the endpoint and in the topic description read by the handler
+    first_ts = _cached_topic_data_stream[0].msg.timestamp_ns
+    last_ts = _cached_topic_data_stream[-1].msg.timestamp_ns
+    assert endpoint.timestamp_ns_min == first_ts
+    assert endpoint.timestamp_ns_max == last_ts
+    assert endpoint.row_count == len(_cached_topic_data_stream)
+    assert thandler.timestamp_ns_min == first_ts
+    assert thandler.timestamp_ns_max == last_ts
 
 
 @pytest.mark.parametrize("topic", topic_list)
-def test_topic_streamer_app_metadata_timestamps(
+def test_topic_endpoint_timestamps_in_time_window(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,
     topic: str,
 ):
     """
-    Test that the topic app_metadata is coherent wrt the timestamps received, when in time-windowed stream.
+    Test that the topic endpoint is coherent wrt the timestamps received, when in time-windowed stream.
     This is a low level test: private members and methods are called
     """
     # generate for easier inspection and debug (than using next)
@@ -207,17 +193,17 @@ def test_topic_streamer_app_metadata_timestamps(
         end_timestamp_ns=timestamp_ns_end,
     )
     # The length of the 'endpoints' list is tested elsewhere
-    ep = flight_info.endpoints[0]
-    topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
+    endpoint = TopicEndpoint._from_flight_endpoint(flight_info.endpoints[0])
     # The start/end timestamp must be equal to the first/last message timestamps WITHIN THE TIME WINDOW of the topic data stream
     assert (
-        topic_app_metadata.timestamp_ns_min
+        endpoint.timestamp_ns_min
         == _cached_topic_data_stream[msg_idx_start].msg.timestamp_ns
     )
     assert (
-        topic_app_metadata.timestamp_ns_max
+        endpoint.timestamp_ns_max
         == _cached_topic_data_stream[msg_idx_stop].msg.timestamp_ns
     )
+    assert endpoint.row_count == msg_idx_stop - msg_idx_start + 1
 
 
 def test_msg_count(

@@ -6,20 +6,17 @@ for an *existing* topic on the server. It allows users to inspect metadata
 and create readers (`TopicDataStreamer`).
 """
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
 import pyarrow as pa
 import pyarrow.flight as fl
 
 from mosaicolabs.enum.serialization_format import SerializationFormat
 from mosaicolabs.models.core.message import Message
-from mosaicolabs.platform.app_metadata import (
-    TopicAppMetadata,
-    TopicAppMetadataError,
-)
 from mosaicolabs.proto.v1 import flight_pb2
 
 from ..comm.connection import ConnectionContext
+from ..comm.resource_info import _topic_info, _topic_user_metadata
 from ..helpers import (
     pack_topic_resource_name,
     sanitize_sequence_name,
@@ -93,7 +90,7 @@ class TopicHandler:
     ) -> Optional["TopicHandler"]:
         """
         Internal factory method to initialize a TopicHandler from the server.
-        This method fetches flight descriptors and system information (size, creation dates,
+        This method reads the topic description and user metadata (size, creation dates,
         etc.) to fully populate the `Topic` data model.
 
 
@@ -113,56 +110,36 @@ class TopicHandler:
             TopicHandler: An initialized handler instance, or `None` if the
                 resource cannot be found or initialized.
         """
-        # Get FlightInfo (Metadata + Endpoints)
+        _stzd_sequence_name = sanitize_sequence_name(sequence_name)
+        _stzd_topic_name = sanitize_topic_name(topic_name)
+        topic_locator = pack_topic_resource_name(_stzd_sequence_name, _stzd_topic_name)
         try:
-            flight_info, _stzd_sequence_name, _stzd_topic_name = cls._get_flight_info(
-                sequence_name=sequence_name,
-                topic_name=topic_name,
-                client=connection.flight_client,
+            topic_info = _topic_info(connection.flight_client, topic_locator)
+            user_metadata = _topic_user_metadata(
+                connection.flight_client, topic_locator
             )
         except fl.FlightUnauthorizedError as e:
             raise e
         except Exception as e:
             logger.error(
-                f"Server error (get_flight_info) while asking for Topic descriptor (in TopicHandler), '{e}'"
+                f"Server error while asking for the description of topic '{topic_locator}', '{e}'"
             )
             return None
 
-        # Extract the Topic app metadata and the ticket
-        ticket: Optional[fl.Ticket] = None
-        topic_app_metadata: Optional[TopicAppMetadata] = None
-        for ep in flight_info.endpoints:
-            try:
-                topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-            except TopicAppMetadataError as e:
-                logger.error(f"Skipping invalid topic endpoint, err: '{e}'")
-                continue
-            # here the topic name is sanitized
-            if topic_app_metadata.name == _stzd_topic_name:
-                ticket = ep.ticket
-                break
-
-        if ticket is None or topic_app_metadata is None:
-            logger.error(
-                f"Unable to init handler for topic '{topic_name}' in sequence '{sequence_name}'"
-            )
-            return None
-
-        # Build Model
-        topic_model = Topic._from_app_metadata(
+        topic_model = Topic._from_info(
             sequence_name=_stzd_sequence_name,
             name=_stzd_topic_name,
-            app_metadata=topic_app_metadata,
+            info=topic_info,
+            user_metadata=user_metadata,
         )
 
         # The ontology schema is not fetched here: `get_schema` requires the server
         # to read the topic data from the store, so it is deferred to `ontology_schema`.
-        # Get the 'min'/'max' timestamps, as we are at a topic-level
         return cls(
             connection=connection,
             topic_model=topic_model,
-            timestamp_ns_min=topic_app_metadata.timestamp_ns_min,
-            timestamp_ns_max=topic_app_metadata.timestamp_ns_max,
+            timestamp_ns_min=topic_info.timestamp_ns_min,
+            timestamp_ns_max=topic_info.timestamp_ns_max,
         )
 
     # -------------------- Public methods --------------------
@@ -387,6 +364,8 @@ class TopicHandler:
             connection=self._connection,
             topic_name=self.name,
             sequence_name=self._topic.sequence_name,
+            ontology_tag=self._topic.ontology_tag,
+            serialization_format=self._topic.serialization_format,
             start_timestamp_ns=start_timestamp_ns,
             end_timestamp_ns=end_timestamp_ns,
         )
@@ -434,26 +413,6 @@ class TopicHandler:
         if self._data_streamer_instance is not None:
             self._data_streamer_instance.close()
         self._data_streamer_instance = None
-
-    @staticmethod
-    def _get_flight_info(
-        sequence_name: str,
-        topic_name: str,
-        client: fl.FlightClient,
-    ) -> Tuple[fl.FlightInfo, str, str]:
-        """Performs the get_flight_info call. Raises if flight function does"""
-        _stzd_sequence_name = sanitize_sequence_name(sequence_name)
-        _stzd_topic_name = sanitize_topic_name(topic_name)
-
-        topic_resrc_name = pack_topic_resource_name(
-            _stzd_sequence_name, _stzd_topic_name
-        )
-        descriptor = fl.FlightDescriptor.for_command(
-            flight_pb2.GetFlightInfoCmd(locator=topic_resrc_name).SerializeToString()
-        )
-
-        # Get FlightInfo (Metadata + Endpoints)
-        return client.get_flight_info(descriptor), _stzd_sequence_name, _stzd_topic_name
 
     @staticmethod
     def _get_schema(

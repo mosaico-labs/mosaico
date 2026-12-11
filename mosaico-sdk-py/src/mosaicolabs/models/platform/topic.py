@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 from typing_extensions import Self
 
 from mosaicolabs.enum.serialization_format import SerializationFormat
-from mosaicolabs.platform.app_metadata import TopicAppMetadata
+from mosaicolabs.platform.info import TopicInfo
 
 
 @dataclass(frozen=True)
@@ -251,31 +251,33 @@ class Topic:
     """
 
     @classmethod
-    def _from_app_metadata(
+    def _from_info(
         cls,
         name: str,
         sequence_name: str,
-        app_metadata: TopicAppMetadata,
+        info: TopicInfo,
+        user_metadata: Dict[str, Any],
     ) -> Self:
         """
-        Factory method to create a Topic view from platform resource information.
+        Factory method to create a Topic view from its description returned by the server.
 
         Args:
-            name (str): The name of the platform resource.
+            name (str): The name of the topic.
             sequence_name (str): The name of the sequence the topic belongs to.
-            app_metadata (TopicAppMetadata): The metadata of the platform resource.
+            info (TopicInfo): The description of the topic.
+            user_metadata (Dict[str, Any]): The user metadata of the topic.
 
         Returns:
             Self: A Topic instance.
         """
         return cls(
-            user_metadata=app_metadata.user_metadata,
+            user_metadata=user_metadata,
             name=name,
             sequence_name=sequence_name,
-            total_size_bytes=app_metadata.total_size_bytes,
-            created_timestamp=app_metadata.created_timestamp,
-            ontology_tag=app_metadata.ontology_tag,
-            serialization_format=app_metadata.serialization_format,
-            chunks_number=app_metadata.total_chunks_count,
-            locked=app_metadata.locked,
+            total_size_bytes=info.size_bytes,
+            created_timestamp=info.created_timestamp,
+            ontology_tag=info.ontology_tag,
+            serialization_format=info.serialization_format,
+            chunks_number=info.chunk_count,
+            locked=info.completed_timestamp is not None,
         )

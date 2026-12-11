@@ -45,15 +45,16 @@ class TopicUploaded(Event):
         session_locator: The session the topic was uploaded in, as
             `sequence_name:session_identifier`.
         ontology_tag: The ontology tag of the topic's data.
-        user_metadata: The metadata given when the topic was created, if any.
         created_timestamp: When the topic was created, in Unix nanoseconds.
+
+    The event doesn't carry the topic's user metadata: read it with
+    [`MosaicoClient.topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler].
     """
 
     sequence_name: str
     topic_name: str
     session_locator: str
     ontology_tag: str
-    user_metadata: dict[str, Any] | None
     created_timestamp: int
 
 
@@ -93,7 +94,6 @@ class _TopicUploadedData(BaseModel):
     sequence: str
     session: str
     ontology_tag: str
-    user_metadata: dict[str, Any] | None = None
     created_at: int
 
 
@@ -131,7 +131,6 @@ def _parse_event(body: bytes) -> Event | None:
                 topic_name=_topic_name(data.topic),
                 session_locator=data.session,
                 ontology_tag=data.ontology_tag,
-                user_metadata=data.user_metadata,
                 created_timestamp=data.created_at,
             )
         case "session_uploaded":

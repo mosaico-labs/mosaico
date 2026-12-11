@@ -26,10 +26,11 @@ from ..handlers.sequence_handler import SequenceHandler
 from ..handlers.sequence_updater import SequenceUpdater
 from ..handlers.sequence_writer import SequenceWriter
 from ..handlers.topic_handler import TopicHandler
-from ..helpers import pack_topic_resource_name
+from ..helpers import pack_topic_resource_name, unpack_topic_full_path
 from ..logging_config import get_logger
+from ..platform.info import ResourceItemError
 from ..platform.server_config import ServerInfo
-from ..proto.v1 import flight_pb2, requests_pb2
+from ..proto.v1 import requests_pb2
 from ..query import Query, QueryResponse
 from ..query.protocols import QueryableProtocol
 from .connection import (
@@ -45,6 +46,7 @@ from .do_action import (
 )
 from .middlewares import MosaicoAuthMiddlewareFactory
 from .notifications import Notification
+from .resource_info import _sequence_info, _topic_info
 from .sequence_page import (
     SequencePage,
     _list_flights_criteria,
@@ -441,14 +443,10 @@ class MosaicoClient:
         Returns:
             bool: True if the sequence exists, False otherwise.
         """
-        descriptor = fl.FlightDescriptor.for_command(
-            flight_pb2.GetFlightInfoCmd(
-                locator=sanitize_sequence_name(sequence_name)
-            ).SerializeToString()
-        )
-        # Get FlightInfo
         try:
-            self._connection.flight_client.get_flight_info(descriptor)
+            _sequence_info(
+                self._connection.flight_client, sanitize_sequence_name(sequence_name)
+            )
         except Exception:
             return False
         return True
@@ -522,17 +520,14 @@ class MosaicoClient:
         Returns:
             bool: True if the topic exists, False otherwise.
         """
-        descriptor = fl.FlightDescriptor.for_command(
-            flight_pb2.GetFlightInfoCmd(
-                locator=pack_topic_resource_name(
+        try:
+            _topic_info(
+                self._connection.flight_client,
+                pack_topic_resource_name(
                     sanitize_sequence_name(sequence_name),
                     sanitize_topic_name(topic_name),
                 ),
-            ).SerializeToString()
-        )
-        # Get FlightInfo
-        try:
-            self._connection.flight_client.get_flight_info(descriptor)
+            )
         except Exception:
             return False
         return True
@@ -742,14 +737,15 @@ class MosaicoClient:
         Internal: aborts the open sessions of the sequence and deletes the topics of its
         finalized sessions. Does nothing if the sequence does not exist.
         """
-        # Read the sessions from the server, not from a possibly stale cached handler.
         self._remove_from_sequence_handlers_cache(sequence_name=sequence_name)
-        sequence = SequenceHandler._connect(
-            sequence_name=sequence_name,
-            connection=self._connection,
-        )
-        if sequence is None:
-            return
+        try:
+            sequence = _sequence_info(
+                self._connection.flight_client, sanitize_sequence_name(sequence_name)
+            )
+        except ResourceItemError as e:
+            if e.not_found:
+                return
+            raise
 
         for session in sequence.sessions:
             if session.completed_timestamp is None:
@@ -768,8 +764,11 @@ class MosaicoClient:
                     )
                     raise
             else:
-                for topic_name in session.topics:
-                    self.topic_delete(sequence_name, topic_name)
+                for topic_locator in session.topics:
+                    topic_names = unpack_topic_full_path(topic_locator)
+                    if topic_names is None:
+                        raise ValueError(f"Invalid topic locator '{topic_locator}'")
+                    self.topic_delete(*topic_names)
 
     def topic_delete(self, sequence_name: str, topic_name: str):
         """

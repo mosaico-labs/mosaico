@@ -10,13 +10,12 @@ from typing import Dict, List, Optional
 import pyarrow.flight as fl
 
 from ..comm.connection import ConnectionContext
+from ..comm.resource_info import _topic_infos
+from ..helpers import pack_topic_resource_name
 from ..logging_config import get_logger
 from ..models.core import Message
 from ..platform._proto_time import to_proto as timestamp_range_to_proto
-from ..platform.app_metadata import (
-    TopicAppMetadata,
-    TopicAppMetadataError,
-)
+from ..platform.info import ResourceItemError, TopicEndpoint, TopicEndpointError
 from ..proto.v1 import flight_pb2
 from .internal.topic_read_state import _TopicReadState
 from .topic_reader import TopicDataStreamer
@@ -158,30 +157,43 @@ class SequenceDataStreamer:
                 f"Server error (get_flight_info) while asking for Sequence descriptor, {e}"
             )
 
-        topic_readers: Dict[str, TopicDataStreamer] = {}
-
-        # Extract the Topics app metadata and their tickets
+        # Keep the endpoints of the selected topics that have data in the window
+        endpoints: Dict[str, TopicEndpoint] = {}
         for ep in flight_info.endpoints:
             try:
-                topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-                topic_name = topic_app_metadata.name
-            except TopicAppMetadataError as e:
+                endpoint = TopicEndpoint._from_flight_endpoint(ep)
+            except TopicEndpointError as e:
                 logger.error(f"Skipping invalid topic endpoint, err: '{e}'")
                 continue
-            # Skip topics with no data
-            if (
-                topic_app_metadata.timestamp_ns_min is None
-                or topic_app_metadata.timestamp_ns_max is None
-            ):
+            if not endpoint.has_data:
                 continue
-            # If not in the selected topics
-            if topics and topic_name not in topics:
+            if topics and endpoint.topic_name not in topics:
                 continue
-            treader = TopicDataStreamer._connect_from_ticket(
+            locator = pack_topic_resource_name(
+                endpoint.sequence_name, endpoint.topic_name
+            )
+            endpoints[locator] = endpoint
+
+        # The ontology tag and serialization format of each topic come from `topic_info`
+        try:
+            topic_infos = _topic_infos(connection.flight_client, list(endpoints))
+        except Exception as e:
+            raise ConnectionError(
+                f"Server error (topic_info) while asking for the topics of sequence '{sequence_name}', {e}"
+            )
+
+        topic_readers: Dict[str, TopicDataStreamer] = {}
+        for locator, topic_info in topic_infos:
+            if isinstance(topic_info, ResourceItemError):
+                logger.warning(
+                    f"Skipping topic '{locator}' of sequence '{sequence_name}': {topic_info.message}"
+                )
+                continue
+            treader = TopicDataStreamer._connect_from_endpoint(
                 connection=connection,
-                topic_name=topic_name,
-                ticket=ep.ticket,
-                app_metadata=topic_app_metadata,
+                ontology_tag=topic_info.ontology_tag,
+                serialization_format=topic_info.serialization_format,
+                endpoint=endpoints[locator],
             )
             # Cache the topic reader instance
             topic_readers[treader.name] = treader
