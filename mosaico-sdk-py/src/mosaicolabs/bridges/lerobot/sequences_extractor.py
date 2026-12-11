@@ -46,6 +46,7 @@ from .metadata.stats import compute_episode_stats
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    _DEFAULT_VIDEO_FILES_SIZE_IN_MB,
     MosaicoToLeRobotLoader,
     _check_files_limit,
 )
@@ -82,6 +83,8 @@ class LeRobotExtractorConfig:
             Defaults to LeRobot's default, `1000`.
         data_files_size_in_mb (int): The size, in MB, beyond which a new data file is started
             (approximate, see `LeRobotWriter`). Defaults to LeRobot's default, `100`.
+        video_files_size_in_mb (int): The size, in MB, beyond which a new video file is
+            started (approximate, see `LeRobotWriter`). Defaults to LeRobot's default, `200`.
     """
 
     saving_path: Path
@@ -120,13 +123,18 @@ class LeRobotExtractorConfig:
     data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB
     """The size, in MB, beyond which a new data file is started (approximate)."""
 
+    video_files_size_in_mb: int = _DEFAULT_VIDEO_FILES_SIZE_IN_MB
+    """The size, in MB, beyond which a new video file is started (approximate)."""
+
     def __post_init__(self):
         """
         Raises:
-            ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
+            ValueError: If `chunks_size`, `data_files_size_in_mb` or `video_files_size_in_mb` is
+                not greater than 0.
         """
         _check_files_limit("chunks_size", self.chunks_size)
         _check_files_limit("data_files_size_in_mb", self.data_files_size_in_mb)
+        _check_files_limit("video_files_size_in_mb", self.video_files_size_in_mb)
 
 
 # --- Main Extractor Class ---
@@ -413,6 +421,7 @@ class LeRobotSequencesExtractor:
                 self._cfg.sequence_names,
                 chunks_size=self._cfg.chunks_size,
                 data_files_size_in_mb=self._cfg.data_files_size_in_mb,
+                video_files_size_in_mb=self._cfg.video_files_size_in_mb,
             ) as loader:
                 saving_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp_path = Path(
@@ -559,6 +568,16 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         ),
     )
     parser.add_argument(
+        "--video-files-size-in-mb",
+        type=_positive_int,
+        default=_DEFAULT_VIDEO_FILES_SIZE_IN_MB,
+        metavar="MB",
+        help=(
+            "Approximate size, in MB, beyond which a new video file is started "
+            f"(Default: {_DEFAULT_VIDEO_FILES_SIZE_IN_MB})"
+        ),
+    )
+    parser.add_argument(
         "--log",
         "-l",
         type=str.upper,  # Automatically converts input (e.g., 'debug') to uppercase
@@ -582,6 +601,7 @@ def lerobot_sequences_extractor(argv: Optional[List[str]] = None):
         overwrite=args.overwrite,
         chunks_size=args.chunks_size,
         data_files_size_in_mb=args.data_files_size_in_mb,
+        video_files_size_in_mb=args.video_files_size_in_mb,
     )
 
     # --- Execution ---

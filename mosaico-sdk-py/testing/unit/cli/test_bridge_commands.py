@@ -438,6 +438,7 @@ class TestLeRobotExtract:
         assert cfg.overwrite is False
         assert cfg.chunks_size == 1000
         assert cfg.data_files_size_in_mb == 100
+        assert cfg.video_files_size_in_mb == 200
         assert cfg.log_level == "INFO"
 
     def test_options(self, profile_env, fake, tmp_path):
@@ -458,6 +459,8 @@ class TestLeRobotExtract:
                 "7",
                 "--data-files-size-in-mb",
                 "3",
+                "--video-files-size-in-mb",
+                "5",
                 "--log",
                 "debug",
             ],
@@ -471,9 +474,13 @@ class TestLeRobotExtract:
         assert cfg.overwrite is True
         assert cfg.chunks_size == 7
         assert cfg.data_files_size_in_mb == 3
+        assert cfg.video_files_size_in_mb == 5
         assert cfg.log_level == "DEBUG"
 
-    @pytest.mark.parametrize("flag", ["--chunks-size", "--data-files-size-in-mb"])
+    @pytest.mark.parametrize(
+        "flag",
+        ["--chunks-size", "--data-files-size-in-mb", "--video-files-size-in-mb"],
+    )
     def test_limit_not_positive(self, profile_env, fake, flag):
         result = runner.invoke(app, ["extract", "lerobot", "my_seq", flag, "0"])
         assert result.exit_code == 2

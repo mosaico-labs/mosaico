@@ -333,6 +333,7 @@ mosaico extract lerobot [OPTIONS] SEQUENCE_NAME...
 | `--overwrite` | | Replace the dataset folder if it already exists. The folder must be empty or hold a LeRobot dataset, and is replaced only once the new dataset is complete: a failed extraction leaves it untouched. |
 | `--chunks-size <N>` | `1000` | Maximum number of data or video files of each `chunk-XXX` folder. |
 | `--data-files-size-in-mb <MB>` | `100` | Size, in MB, beyond which a new data file is started. The limit is approximate: a data file can end up slightly larger. |
+| `--video-files-size-in-mb <MB>` | `200` | Size, in MB, beyond which a new video file is started. The limit is approximate: a video file can end up slightly larger. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
 A sequence that does not exist, was not ingested with `inject lerobot`, or cannot be merged with the previous ones is skipped with a warning, and the dataset is written with the remaining episodes. The command exits with code `1` if any sequence is skipped or the extraction fails.

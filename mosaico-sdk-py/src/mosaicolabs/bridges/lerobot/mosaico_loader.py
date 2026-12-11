@@ -146,8 +146,9 @@ class MosaicoToLeRobotLoader(BaseLoader):
     `_lerobot_` metadata, with its `length` counted from the rows of the sequence in Mosaico,
     and merged with the previous ones by a `LeRobotDatasetBuilder`. The
     metadata of the exported dataset is exposed by `info`, `episodes`, `tasks` and
-    `episode_index_by_sequence`. The `chunks_size` and `data_files_size_in_mb` of the
-    exported dataset are those given to the loader, not those of the source datasets.
+    `episode_index_by_sequence`. The `chunks_size`, `data_files_size_in_mb` and
+    `video_files_size_in_mb` of the exported dataset are those given to the loader, not those
+    of the source datasets.
 
     Its topics (in the `BaseLoader` sense) are the topics of the first accepted sequence. The
     handlers of the accepted sequences stay open until `close` is called (or the `with` block
@@ -160,6 +161,7 @@ class MosaicoToLeRobotLoader(BaseLoader):
         sequence_names: List[str],
         chunks_size: int = _DEFAULT_CHUNKS_SIZE,
         data_files_size_in_mb: int = _DEFAULT_DATA_FILES_SIZE_IN_MB,
+        video_files_size_in_mb: int = _DEFAULT_VIDEO_FILES_SIZE_IN_MB,
     ):
         """
         Initializes the loader against Mosaico sequences.
@@ -175,12 +177,16 @@ class MosaicoToLeRobotLoader(BaseLoader):
                 of the exported dataset. Defaults to LeRobot's default (1000).
             data_files_size_in_mb (int): The size, in MB, beyond which a new data file of
                 the exported dataset is started. Defaults to LeRobot's default (100).
+            video_files_size_in_mb (int): The size, in MB, beyond which a new video file of
+                the exported dataset is started. Defaults to LeRobot's default (200).
 
         Raises:
-            ValueError: If `chunks_size` or `data_files_size_in_mb` is not greater than 0.
+            ValueError: If `chunks_size`, `data_files_size_in_mb` or `video_files_size_in_mb` is
+                not greater than 0.
         """
         _check_files_limit("chunks_size", chunks_size)
         _check_files_limit("data_files_size_in_mb", data_files_size_in_mb)
+        _check_files_limit("video_files_size_in_mb", video_files_size_in_mb)
 
         super().__init__(container_type=list)
 
@@ -195,6 +201,9 @@ class MosaicoToLeRobotLoader(BaseLoader):
 
         self._data_files_size_in_mb = data_files_size_in_mb
         """The size, in MB, beyond which a new data file is started."""
+
+        self._video_files_size_in_mb = video_files_size_in_mb
+        """The size, in MB, beyond which a new video file is started."""
 
         self._seq_handlers: Optional[List[SequenceHandler]] = None
         """The handlers of the accepted sequences, in episode order: `None` until resolved by
@@ -374,7 +383,7 @@ class MosaicoToLeRobotLoader(BaseLoader):
                         info,
                         chunks_size=self._chunks_size,
                         data_files_size_in_mb=self._data_files_size_in_mb,
-                        video_files_size_in_mb=_DEFAULT_VIDEO_FILES_SIZE_IN_MB,
+                        video_files_size_in_mb=self._video_files_size_in_mb,
                     )
                     # Before any stream is opened: a missing topic would fail the export
                     # halfway, when its episode is written

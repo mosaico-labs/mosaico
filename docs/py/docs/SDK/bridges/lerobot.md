@@ -193,7 +193,7 @@ The episodes are written one after the other to the data files, at the paths giv
 
 The video features are not data columns. The frames of each one are decoded from its topic and encoded into the `.mp4` files of its camera, at the paths given by the `video_path` template of the reference `info`. The encoder settings are LeRobot's defaults: AV1 (`libsvtav1`), `yuv420p` pixels, a keyframe every 2 frames, `crf` 30 and `preset` 12. The frame size is taken from the first frame. Because the frames are encoded again, they can differ slightly from those of the source video. No statistics are computed for the video features yet.
 
-The episodes of a camera are written back to back, and `from_timestamp` and `to_timestamp` in `meta/episodes` give where each one lies in its video file. As with the data files, a new video file is started before an episode that would make the current one exceed `video_files_size_in_mb` (LeRobot's default, 200 MB), and a new chunk once a chunk holds `chunks_size` files. Each camera starts its next file on its own. The limit is approximate too: the frames still buffered in the encoder are not counted. A frame ingested with empty `data` stops the export, because a video cannot skip a frame.
+The episodes of a camera are written back to back, and `from_timestamp` and `to_timestamp` in `meta/episodes` give where each one lies in its video file. As with the data files, a new video file is started before an episode that would make the current one exceed `video_files_size_in_mb` (set in `LeRobotExtractorConfig`, LeRobot's default otherwise, 200 MB), and a new chunk once a chunk holds `chunks_size` files. Each camera starts its next file on its own. The limit is approximate too: the frames still buffered in the encoder are not counted. A frame ingested with empty `data` stops the export, because a video cannot skip a frame.
 
 #### Columns That Are Not Ingested
 
@@ -318,6 +318,7 @@ Errors are not a status: `run()` raises them.
 | `overwrite` | `False` | Replace the dataset folder if it already exists. Only an empty folder or a LeRobot dataset is replaced. |
 | `chunks_size` | `1000` | Maximum number of data or video files of each `chunk-XXX` folder. |
 | `data_files_size_in_mb` | `100` | Size, in MB, beyond which a new data file is started (approximate, see [Rebuilding the Data Columns](#rebuilding-the-data-columns)). |
+| `video_files_size_in_mb` | `200` | Size, in MB, beyond which a new video file is started (approximate). |
 
 #### Practical Example: Programmatic Usage
 

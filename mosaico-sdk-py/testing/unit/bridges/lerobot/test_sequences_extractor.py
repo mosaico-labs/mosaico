@@ -63,13 +63,25 @@ def test_script_limits_of_the_data_files(monkeypatch, tmp_path):
         "7",
         "--data-files-size-in-mb",
         "3",
+        "--video-files-size-in-mb",
+        "5",
     )
 
-    assert (default.chunks_size, default.data_files_size_in_mb) == (1000, 100)
-    assert (given.chunks_size, given.data_files_size_in_mb) == (7, 3)
+    assert (
+        default.chunks_size,
+        default.data_files_size_in_mb,
+        default.video_files_size_in_mb,
+    ) == (1000, 100, 200)
+    assert (
+        given.chunks_size,
+        given.data_files_size_in_mb,
+        given.video_files_size_in_mb,
+    ) == (7, 3, 5)
 
 
-@pytest.mark.parametrize("flag", ["--chunks-size", "--data-files-size-in-mb"])
+@pytest.mark.parametrize(
+    "flag", ["--chunks-size", "--data-files-size-in-mb", "--video-files-size-in-mb"]
+)
 def test_script_rejects_a_limit_that_is_not_positive(monkeypatch, tmp_path, flag):
     with pytest.raises(SystemExit) as exc_info:
         _run_script(monkeypatch, tmp_path, ExtractionStatus.COMPLETED, flag, "0")
@@ -158,7 +170,13 @@ class _StopRun(Exception):
 
 @pytest.mark.parametrize(
     "limits, expected",
-    [({}, (1000, 100)), ({"chunks_size": 7, "data_files_size_in_mb": 3}, (7, 3))],
+    [
+        ({}, (1000, 100, 200)),
+        (
+            {"chunks_size": 7, "data_files_size_in_mb": 3, "video_files_size_in_mb": 5},
+            (7, 3, 5),
+        ),
+    ],
     ids=["defaults", "config"],
 )
 def test_run_gives_the_limits_of_the_config_to_the_loader(
@@ -186,16 +204,21 @@ def test_run_gives_the_limits_of_the_config_to_the_loader(
     assert (
         loader_kwargs["chunks_size"],
         loader_kwargs["data_files_size_in_mb"],
+        loader_kwargs["video_files_size_in_mb"],
     ) == expected
 
 
-@pytest.mark.parametrize("name", ["chunks_size", "data_files_size_in_mb"])
+@pytest.mark.parametrize(
+    "name", ["chunks_size", "data_files_size_in_mb", "video_files_size_in_mb"]
+)
 def test_config_rejects_a_limit_that_is_not_positive(tmp_path, name):
     with pytest.raises(ValueError, match=f"`{name}` must be greater than 0"):
         LeRobotExtractorConfig(saving_path=tmp_path, sequence_names=[], **{name: 0})
 
 
-@pytest.mark.parametrize("name", ["chunks_size", "data_files_size_in_mb"])
+@pytest.mark.parametrize(
+    "name", ["chunks_size", "data_files_size_in_mb", "video_files_size_in_mb"]
+)
 def test_loader_rejects_a_limit_that_is_not_positive(name):
     """Checked when the loader is created, before any sequence is fetched."""
     with pytest.raises(ValueError, match=f"`{name}` must be greater than 0"):

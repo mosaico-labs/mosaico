@@ -128,6 +128,14 @@ def extract(
             help="Approximate size, in MB, beyond which a new data file is started.",
         ),
     ] = 100,
+    video_files_size_in_mb: Annotated[
+        int,
+        typer.Option(
+            "--video-files-size-in-mb",
+            min=1,
+            help="Approximate size, in MB, beyond which a new video file is started.",
+        ),
+    ] = 200,
     log_level: LogLevelOpt = LogLevel.INFO,
 ) -> None:
     """
@@ -152,6 +160,7 @@ def extract(
         overwrite=overwrite,
         chunks_size=chunks_size,
         data_files_size_in_mb=data_files_size_in_mb,
+        video_files_size_in_mb=video_files_size_in_mb,
         log_level=log_level.value,
         **connection_kwargs(profile),
     )
