@@ -92,7 +92,11 @@ pub async fn try_create(
         &path_in_store,
         metadata.clone().map(Into::into),
     )
-    .await?;
+    .await
+    .map_err(|e| match e {
+        db::Error::AlreadyExists => core::Error::already_exists(locator.to_string()),
+        _ => e.error(),
+    })?;
 
     // 2. If metadata are present, save them to Store too.
     if let Some(mdata) = metadata {
@@ -223,7 +227,12 @@ pub async fn delete(
     allow_data_loss: types::DataLossToken,
 ) -> Result<()> {
     let mut cx = context.db.connection();
-    db::sequence_delete_by_locator(&mut cx, locator, allow_data_loss).await?;
+    db::sequence_delete_by_locator(&mut cx, locator, allow_data_loss)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            _ => e.error(),
+        })?;
     Ok(())
 }
 
