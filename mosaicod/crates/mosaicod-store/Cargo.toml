@@ -25,6 +25,6 @@ rustls = { workspace = true }
 thiserror = { workspace = true }
 url = { workspace = true }
 bytes = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 tokio = { workspace = true }
 

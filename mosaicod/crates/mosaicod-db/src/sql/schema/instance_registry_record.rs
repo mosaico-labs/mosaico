@@ -38,8 +38,8 @@ impl InstanceRegistryRecord {
             .ok()
     }
 
-    pub fn started_datetime(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::from_timestamp(self.started_unix_tstamp_secs, 0).unwrap_or_else(|| {
+    pub fn started_datetime(&self) -> jiff::Timestamp {
+        jiff::Timestamp::from_second(self.started_unix_tstamp_secs).unwrap_or_else(|_| {
             panic!(
                 "Error converting instance {} start UNIX timestamp {} to DateTime",
                 self.instance_id, self.started_unix_tstamp_secs
@@ -47,15 +47,13 @@ impl InstanceRegistryRecord {
         })
     }
 
-    pub fn last_heartbeat_datetime(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::from_timestamp(self.last_heartbeat_unix_tstamp_secs, 0).unwrap_or_else(
-            || {
-                panic!(
-                    "Error converting instance {} last heartbeat UNIX timestamp {} to DateTime",
-                    self.instance_id, self.last_heartbeat_unix_tstamp_secs
-                )
-            },
-        )
+    pub fn last_heartbeat_datetime(&self) -> jiff::Timestamp {
+        jiff::Timestamp::from_second(self.last_heartbeat_unix_tstamp_secs).unwrap_or_else(|_| {
+            panic!(
+                "Error converting instance {} last heartbeat UNIX timestamp {} to DateTime",
+                self.instance_id, self.last_heartbeat_unix_tstamp_secs
+            )
+        })
     }
 
     /// Derives the instance's liveness from how long it's been since its last heartbeat,
@@ -64,8 +62,8 @@ impl InstanceRegistryRecord {
     /// `last_heartbeat_unix_tstamp_secs` is stamped with the instance's own clock, and compared
     /// here against the caller's clock, so this assumes reasonably synced clocks across hosts.
     pub fn status(&self) -> types::InstanceStatus {
-        let delta =
-            (chrono::Utc::now().timestamp() - self.last_heartbeat_unix_tstamp_secs).max(0) as u64;
+        let delta = (jiff::Timestamp::now().as_second() - self.last_heartbeat_unix_tstamp_secs)
+            .max(0) as u64;
         if delta < INSTANCE_STALE_THRESHOLD_SECS as u64 {
             types::InstanceStatus::Alive
         } else if delta < INSTANCE_DEAD_THRESHOLD_SECS as u64 {

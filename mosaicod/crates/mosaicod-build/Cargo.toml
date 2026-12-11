@@ -12,5 +12,5 @@ build = "build.rs"
 name = "mosaicod_build"
 
 [build-dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 

@@ -134,7 +134,7 @@ pub(crate) fn load_config(
     builder: config::ConfigBuilder,
     config_path: Option<&std::path::Path>,
 ) -> Result<()> {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
     config::set_config(build_config(builder, config_path)?)
 }
 

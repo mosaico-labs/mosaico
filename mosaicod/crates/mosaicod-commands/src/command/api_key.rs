@@ -123,11 +123,10 @@ fn auth(auth: ApiKey) -> Result<()> {
                             .into(),
                 )
             } else if let Some(expires_at) = expires_at {
-                let parsed_datetime: types::Timestamp =
-                    chrono::DateTime::parse_from_rfc3339(&expires_at)
-                        .map_err(|e| core::Error::unsupported_time(e.to_string()))?
-                        .with_timezone(&chrono::Utc)
-                        .into();
+                let parsed_datetime: types::Timestamp = expires_at
+                    .parse::<jiff::Timestamp>()
+                    .map_err(|e| core::Error::unsupported_time(e.to_string()))?
+                    .try_into()?;
 
                 if parsed_datetime < types::Timestamp::now() {
                     Err(core::Error::unsupported_time(

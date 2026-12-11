@@ -37,6 +37,8 @@ pub enum Error {
     ConnectionTimeout(std::time::Duration),
     #[error("connectivity check failed: {0}")]
     ConnectivityCheckFailed(object_store::Error),
+    #[error("unsupported last modification time: {0}")]
+    UnsupportedLastModified(jiff::Error),
 }
 
 impl mosaicod_core::error::PublicError for Error {
@@ -258,7 +260,7 @@ impl Builder {
 
 pub struct ObjectMeta {
     pub size: usize,
-    pub last_modified: chrono::DateTime<chrono::Utc>,
+    pub last_modified: jiff::Timestamp,
 }
 
 #[derive(Debug, Clone)]
@@ -463,7 +465,10 @@ impl Store {
 
         match head_res {
             Ok(head) => Ok(Some(ObjectMeta {
-                last_modified: head.last_modified,
+                last_modified: jiff::Timestamp::try_from(std::time::SystemTime::from(
+                    head.last_modified,
+                ))
+                .map_err(Error::UnsupportedLastModified)?,
                 size: head.size as usize,
             })),
             Err(object_store::Error::NotFound { .. }) => Ok(None),

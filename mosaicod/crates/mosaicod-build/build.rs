@@ -1,6 +1,6 @@
 use std::env;
 
-use chrono::Utc;
+use jiff::{Timestamp, fmt::rfc2822, tz::TimeZone};
 
 #[path = "src/version.rs"]
 mod version;
@@ -20,7 +20,8 @@ fn main() {
     let profile = env::var("PROFILE").unwrap();
     println!("cargo:rustc-env=MOSAICOD_BUILD_PROFILE={profile}");
 
-    let build_time = Utc::now().to_rfc2822();
+    let build_time =
+        rfc2822::to_string(&Timestamp::now().to_zoned_datetime(TimeZone::UTC)).unwrap();
     println!("cargo:rustc-env=MOSAICOD_BUILD_TIME={build_time}");
 
     let version = version::describe(env!("CARGO_PKG_VERSION"));

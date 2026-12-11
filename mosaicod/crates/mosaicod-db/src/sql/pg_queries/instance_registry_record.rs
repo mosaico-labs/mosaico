@@ -141,7 +141,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         let record = instance_registry_create(
             &mut cx,
@@ -167,7 +167,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         let record = instance_registry_create(
             &mut cx,
@@ -205,7 +205,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         let record = instance_registry_create(
             &mut cx,
@@ -240,7 +240,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         instance_registry_create(
             &mut cx,
@@ -293,7 +293,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
 
         let stale = instance_registry_create(
             &mut cx,
