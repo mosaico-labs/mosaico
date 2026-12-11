@@ -49,10 +49,34 @@ class ROSBridge(Generic[T]):
 
     @classmethod
     def get_default_adapters(cls):
+        """
+        Returns every adapter registered with
+        [`register_default_adapter`][mosaicolabs.bridges.ros.register_default_adapter],
+        whatever its `is_default` flag, keyed by the ROS message type it handles.
+
+        An adapter that handles several ROS message types appears once for each of them.
+
+        Returns:
+            (Dict[str, Type[ROSAdapterBase]]): The registry itself, not a copy, mapping
+                each ROS message type (e.g. `"sensor_msgs/msg/Imu"`) to its adapter class.
+        """
         return cls._default_adapters
 
     @classmethod
     def get_default_mosaico_adapters(cls):
+        """
+        Returns the default adapters for translating Mosaico data back to ROS, keyed by
+        ontology tag.
+
+        Only the adapters registered with `is_default=True` are included, at most one per
+        ontology tag.
+        [`from_mosaico_message`][mosaicolabs.bridges.ros.ROSBridge.from_mosaico_message]
+        picks the adapter of a message from this registry.
+
+        Returns:
+            (Dict[str, Type[ROSAdapterBase]]): The registry itself, not a copy, mapping
+                each ontology tag (e.g. `"IMU"`) to its default adapter class.
+        """
         return cls._default_mosaico_adapters
 
     @classmethod
@@ -126,7 +150,7 @@ class ROSBridge(Generic[T]):
         the canonical choices for Mosaico → ROS translation.
 
         Args:
-            mosaico_type (str): The ontology tag string (e.g., ``"imu"``, ``"image"``).
+            mosaico_type (str): The ontology tag string (e.g., ``"IMU"``, ``"Image"``).
 
         Returns:
             Optional[Type[ROSAdapterBase]]: The corresponding ``ROSAdapterBase`` subclass if one is registered,

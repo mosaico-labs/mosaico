@@ -45,7 +45,10 @@ def is_field_any(field: FieldDescriptor) -> bool:
 def is_field_timestamp(field: FieldDescriptor) -> bool:
     """Whether `field` is a `google.protobuf.Timestamp` message field."""
 
-    return bool(field.message_type and field.message_type.name == "Timestamp")
+    return bool(
+        field.message_type
+        and field.message_type.full_name == "google.protobuf.Timestamp"
+    )
 
 
 def is_field_duration(field: FieldDescriptor) -> bool:
@@ -207,6 +210,31 @@ def _coerce_byte_field(data: FieldContainer, key: FieldKey) -> None:
 
 
 class ProtobufRulesMatcher:
+    """
+    Finds the postprocessing rules that each field of a protobuf message schema needs.
+
+    Protobuf's JSON mapping, which
+    [`MCAPProtobufMsgDecoder`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder]
+    uses to turn a message into a dict, does not always produce what the Arrow schema of the
+    topic expects. `PROTOBUF_RULES` lists the fixes, each as a
+    [`Rule`][mosaicolabs.bridges.mcap.decoders.rule.Rule]:
+
+    - `int64`-family values, which the mapping may turn into strings, are coerced to a
+      Python `int`;
+    - `google.protobuf.Timestamp` and `google.protobuf.Duration` values, which the mapping
+      turns into strings, become `{"seconds": ..., "nanos": ...}` dicts;
+    - `bytes` values, which the mapping turns into base64 strings, are decoded back to
+      `bytes`;
+    - unset `oneof` members and singular message fields, which the mapping leaves out, are
+      set to `None`.
+
+    The rules that change a value come before those that fill in a missing one, and a field
+    that matches several rules gets all of them, in this order.
+    [`from_descriptor`][mosaicolabs.bridges.mcap.decoders.protobuf.rules_matcher.ProtobufRulesMatcher.from_descriptor]
+    walks a message schema once, recursing into nested messages, repeated fields and map
+    values, and maps each field path to the rules it matches. Map keys are left as they are.
+    """
+
     # Transforming rules first, `_fill_absent_field` filling rules last (see its docstring)
     PROTOBUF_RULES: List[Rule[FieldDescriptor]] = [
         Rule(is_field_int64, _coerce_int64_field),

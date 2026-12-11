@@ -7,8 +7,15 @@ use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
 
 use crate::types::data::geometry::{Transform, TransformBuilder, TransformColumns, TransformView};
 
+/// A list of transforms between coordinate frames, modeled after ROS
+/// `tf2_msgs/msg/TFMessage`.
+///
+/// It has no header of its own: each [`Transform`] carries its own header and target frame.
+/// Reads give a [`FrameTransformView`] of each row. It matches the `FrameTransform` Python
+/// class of the ROS bridge, and its topics have the ontology tag `FrameTransform`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameTransform {
+    /// The transforms, each between two coordinate frames.
     pub transforms: Vec<Transform>,
 }
 
@@ -16,6 +23,17 @@ pub struct FrameTransformColumns {
     transforms: RequiredStructList<TransformColumns>,
 }
 
+/// A view of one [`FrameTransform`] row of an Arrow record batch, read in place without
+/// copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`FrameTransform`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made.
+/// The accessors then fail only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when the list of transforms is
+/// null or holds a null transform, or when a required field of a transform is null.
 #[derive(Clone, Copy)]
 pub struct FrameTransformView<'a> {
     columns: &'a FrameTransformColumns,
@@ -23,11 +41,13 @@ pub struct FrameTransformView<'a> {
 }
 
 impl<'a> FrameTransformView<'a> {
+    /// Returns an iterator over views of the transforms.
     pub fn transforms(&self) -> Result<impl ExactSizeIterator<Item = TransformView<'a>> + 'a> {
         let (columns, items) = self.columns.transforms.get(self.row)?;
         Ok(items.map(move |item| TransformView::new(columns, item)))
     }
 
+    /// Copies the row into an owned [`FrameTransform`].
     pub fn to_model(&self) -> Result<FrameTransform> {
         Ok(FrameTransform {
             transforms: self
@@ -59,6 +79,13 @@ impl Ontology for FrameTransform {
     }
 }
 
+/// Collects [`FrameTransform`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`FrameTransform`]: a
+/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
+/// and [`finish`](RecordBuilder::finish) returns one column per field of
+/// [`Encode::fields`], in the same order, and leaves the builder empty.
 #[derive(Default)]
 pub struct FrameTransformBuilder {
     transforms: StructList<Transform, TransformBuilder>,

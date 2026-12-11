@@ -16,23 +16,44 @@ use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
 };
 
+/// The state of a battery power supply, modeled after ROS `sensor_msgs/msg/BatteryState`.
+///
+/// Measurements that a battery may not report are optional. Reads give a
+/// [`BatteryStateView`] of each row. It matches the `BatteryState` Python class of the ROS
+/// bridge, and its topics have the ontology tag `BatteryState`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatteryState {
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The battery voltage, in V.
     pub voltage: f32,
+    /// The battery temperature, in °C, if reported.
     pub temperature: Option<f32>,
+    /// The current, in A, if reported; negative while discharging, as in ROS.
     pub current: Option<f32>,
+    /// The charge, in Ah, if reported.
     pub charge: Option<f32>,
+    /// The capacity when last full, in Ah, if reported.
     pub capacity: Option<f32>,
+    /// The capacity the battery was designed for, in Ah, if reported.
     pub design_capacity: Option<f32>,
+    /// The state of charge. ROS gives it from 0 to 1; the scale is not checked.
     pub percentage: f32,
+    /// The charging status, as a `POWER_SUPPLY_STATUS_*` code of ROS (0 means unknown).
     pub power_supply_status: u8,
+    /// The battery health, as a `POWER_SUPPLY_HEALTH_*` code of ROS (0 means unknown).
     pub power_supply_health: u8,
+    /// The battery chemistry, as a `POWER_SUPPLY_TECHNOLOGY_*` code of ROS (0 means unknown).
     pub power_supply_technology: u8,
+    /// Whether the battery is present.
     pub present: bool,
+    /// Where the battery is, such as the name of its slot.
     pub location: String,
+    /// The serial number of the battery.
     pub serial_number: String,
+    /// The voltage of each cell, in V, if reported.
     pub cell_voltage: Option<Vec<f32>>,
+    /// The temperature of each cell, in °C, if reported.
     pub cell_temperature: Option<Vec<f32>>,
 }
 
@@ -55,6 +76,18 @@ pub struct BatteryStateColumns {
     cell_temperature: OptionalList<Float32Type>,
 }
 
+/// A view of one [`BatteryState`] row of an Arrow record batch, read in place without
+/// copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`BatteryState`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made.
+/// The accessors that return [`Result`] then fail only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when a required field is null,
+/// or when a list of cell values holds a null item. An optional field gives `None` when it
+/// is null or the batch has no such column.
 #[derive(Clone, Copy)]
 pub struct BatteryStateView<'a> {
     columns: &'a BatteryStateColumns,
@@ -62,71 +95,88 @@ pub struct BatteryStateView<'a> {
 }
 
 impl<'a> BatteryStateView<'a> {
+    /// Returns the header, or `None` if the row has none.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
+    /// Returns the battery voltage, in V.
     pub fn voltage(&self) -> Result<f32> {
         self.columns.voltage.get(self.row)
     }
 
+    /// Returns the battery temperature, in °C, if reported.
     pub fn temperature(&self) -> Option<f32> {
         self.columns.temperature.get(self.row)
     }
 
+    /// Returns the current, in A, if reported.
     pub fn current(&self) -> Option<f32> {
         self.columns.current.get(self.row)
     }
 
+    /// Returns the charge, in Ah, if reported.
     pub fn charge(&self) -> Option<f32> {
         self.columns.charge.get(self.row)
     }
 
+    /// Returns the capacity when last full, in Ah, if reported.
     pub fn capacity(&self) -> Option<f32> {
         self.columns.capacity.get(self.row)
     }
 
+    /// Returns the capacity the battery was designed for, in Ah, if reported.
     pub fn design_capacity(&self) -> Option<f32> {
         self.columns.design_capacity.get(self.row)
     }
 
+    /// Returns the state of charge.
     pub fn percentage(&self) -> Result<f32> {
         self.columns.percentage.get(self.row)
     }
 
+    /// Returns the charging status code.
     pub fn power_supply_status(&self) -> Result<u8> {
         self.columns.power_supply_status.get(self.row)
     }
 
+    /// Returns the battery health code.
     pub fn power_supply_health(&self) -> Result<u8> {
         self.columns.power_supply_health.get(self.row)
     }
 
+    /// Returns the battery chemistry code.
     pub fn power_supply_technology(&self) -> Result<u8> {
         self.columns.power_supply_technology.get(self.row)
     }
 
+    /// Returns whether the battery is present.
     pub fn present(&self) -> Result<bool> {
         self.columns.present.get(self.row)
     }
 
+    /// Returns where the battery is, such as the name of its slot.
     pub fn location(&self) -> Result<&'a str> {
         self.columns.location.get(self.row)
     }
 
+    /// Returns the serial number of the battery.
     pub fn serial_number(&self) -> Result<&'a str> {
         self.columns.serial_number.get(self.row)
     }
 
+    /// Returns the voltage of each cell, in V, if reported.
     pub fn cell_voltage(&self) -> Result<Option<&'a [f32]>> {
         self.columns.cell_voltage.get(self.row)
     }
 
+    /// Returns the temperature of each cell, in °C, if reported.
     pub fn cell_temperature(&self) -> Result<Option<&'a [f32]>> {
         self.columns.cell_temperature.get(self.row)
     }
 
+    /// Copies the row into an owned [`BatteryState`].
     pub fn to_model(&self) -> Result<BatteryState> {
         Ok(BatteryState {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -186,6 +236,13 @@ impl Ontology for BatteryState {
     }
 }
 
+/// Collects [`BatteryState`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`BatteryState`]: a
+/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
+/// and [`finish`](RecordBuilder::finish) returns one column per field of
+/// [`Encode::fields`], in the same order, and leaves the builder empty.
 #[derive(Default)]
 pub struct BatteryStateBuilder {
     header: OptionalHeader,

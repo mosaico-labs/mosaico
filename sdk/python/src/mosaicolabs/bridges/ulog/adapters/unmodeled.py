@@ -30,11 +30,39 @@ class UnmodeledAdapter(ULogAdapterBase[UnmodeledT]):
 
     @classmethod
     def translate_batch(cls, batch: pa.RecordBatch, **kwargs: Any) -> pa.RecordBatch:
+        """
+        Translates a batch of rows of the topic into the ontology schema.
+
+        The ontology schema of this adapter is the raw ULog schema of the topic, so the
+        batch is returned unchanged.
+
+        Args:
+            batch (pa.RecordBatch): The rows of the topic: the `timestamp_ns` column
+                followed by the columns of the raw ULog schema.
+            **kwargs (Any): Not used.
+
+        Returns:
+            pa.RecordBatch: `batch` itself.
+        """
         # Nothing to translate: the ontology *is* the raw ULog schema
         return batch
 
     @classmethod
     def to_native_batch(cls, batch: pa.RecordBatch, **kwargs: Any) -> pa.RecordBatch:
+        """
+        Converts a batch of rows of the ontology back into the raw ULog schema.
+
+        The ontology schema of this adapter is the raw ULog schema of the topic, so the
+        batch is returned unchanged.
+
+        Args:
+            batch (pa.RecordBatch): The rows of the topic read back from Mosaico: the
+                `timestamp_ns` column followed by the columns of the ontology.
+            **kwargs (Any): Not used.
+
+        Returns:
+            pa.RecordBatch: `batch` itself.
+        """
         # Nothing to convert back either
         return batch
 

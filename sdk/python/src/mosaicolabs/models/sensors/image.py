@@ -424,15 +424,17 @@ class Image(
             is_bigendian (Optional[bool]): True if the source data is Big-Endian.
                 Defaults to system endianness if None.
             format (ImageFormat): Target container ('raw' or 'png'). An empty image
-                (no bytes, `height` or `stride` 0) is always stored as 'raw'.
+                (no bytes, `height` or `stride` 0) is always stored as 'raw'. If the
+                PNG cannot be encoded, for example when the size of `data` is not
+                `height * stride`, a warning is logged and the image is stored as
+                'raw', with `data` unchanged.
 
         Returns:
             Image: An instantiated object.
 
         Raises:
-            InvalidArgumentError: If `format` is not 'raw' or 'png', if `height` or
-                `stride` is not an int64, or if the PNG cannot be encoded (for
-                example when the size of `data` is not `height * stride`).
+            InvalidArgumentError: If `format` is not 'raw' or 'png', or if `height`
+                or `stride` is not an int64.
         """
         if not format:
             format = _DEFAULT_IMG_FORMAT
@@ -452,7 +454,12 @@ class Image(
         if format == ImageFormat.RAW:
             img_bytes = raw_bytes
         else:
-            img_bytes = encode_png(raw_bytes, height, stride)
+            try:
+                img_bytes = encode_png(raw_bytes, height, stride)
+            except InvalidArgumentError as e:
+                logger.warning(f"Encoding failed ('{e}'). Falling back to RAW.")
+                img_bytes = raw_bytes
+                format = ImageFormat.RAW
 
         return cls(
             data=img_bytes,

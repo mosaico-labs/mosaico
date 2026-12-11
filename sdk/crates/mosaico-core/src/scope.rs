@@ -1,6 +1,6 @@
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::Notify;
 use tokio::sync::futures::Notified;
@@ -123,6 +123,7 @@ struct ScopeState {
     parent: Option<Scope>,
     name: &'static str,
     current: Mutex<Arc<Token>>,
+    linked: Mutex<Vec<Weak<Token>>>,
 }
 
 impl Scope {
@@ -139,11 +140,26 @@ impl Scope {
             parent,
             name,
             current: Mutex::new(current),
+            linked: Mutex::default(),
         }))
     }
 
     pub(crate) fn token(&self) -> Arc<Token> {
         self.named_token(None)
+    }
+
+    pub(crate) fn linked_token(&self, other: &Scope) -> Arc<Token> {
+        let link = self.named_token(Some(other.0.name));
+        other.link(&link);
+        Token::new(Some(link), None)
+    }
+
+    fn link(&self, token: &Arc<Token>) {
+        let mut linked = self.linked();
+        if linked.len() == linked.capacity() {
+            linked.retain(|token| token.strong_count() > 0);
+        }
+        linked.push(Arc::downgrade(token));
     }
 
     fn named_token(&self, name: Option<&'static str>) -> Arc<Token> {
@@ -162,6 +178,10 @@ impl Scope {
 
     pub(crate) fn close(&self) {
         self.current().close();
+        let linked = std::mem::take(&mut *self.linked());
+        for token in linked.iter().filter_map(Weak::upgrade) {
+            token.close();
+        }
     }
 
     pub(crate) fn same(&self, other: &Scope) -> bool {
@@ -173,6 +193,10 @@ impl Scope {
             .current
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn linked(&self) -> MutexGuard<'_, Vec<Weak<Token>>> {
+        self.0.linked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -220,5 +244,51 @@ mod tests {
         scope.close();
         let waited = token.run_until_closed(std::future::pending::<()>()).await;
         assert!(waited.is_none());
+    }
+
+    #[tokio::test]
+    async fn linked_token_closes() {
+        let root = Scope::root();
+        let sequence = root.child("sequence handler");
+        let topic = root.child("topic handler");
+        let stream = topic.linked_token(&sequence);
+        let (waited, ()) = tokio::join!(
+            stream.run_until_closed(std::future::pending::<()>()),
+            async {
+                tokio::task::yield_now().await;
+                sequence.clone().close();
+            }
+        );
+        assert!(waited.is_none());
+        assert_eq!(
+            stream.closed("stream").to_string(),
+            "sequence handler closed"
+        );
+        let stream = topic.linked_token(&sequence);
+        assert!(!stream.is_closed());
+        topic.close();
+        assert_eq!(stream.closed("stream").to_string(), "topic handler closed");
+        let stream = topic.linked_token(&sequence);
+        assert!(!stream.is_closed());
+        root.close();
+        assert_eq!(stream.closed("stream").to_string(), "client closed");
+        assert!(topic.linked_token(&sequence).is_closed());
+    }
+
+    #[test]
+    fn dead_links_pruned() {
+        let root = Scope::root();
+        let sequence = root.child("sequence handler");
+        let topic = root.child("topic handler");
+        let kept = topic.linked_token(&sequence);
+        for _ in 0..1000 {
+            drop(topic.linked_token(&sequence));
+        }
+        let links = sequence.linked().len();
+        assert!(links < 16, "{links} links kept");
+        sequence.close();
+        assert!(kept.is_closed());
+        assert!(sequence.linked().is_empty());
+        assert!(!sequence.token().is_closed());
     }
 }

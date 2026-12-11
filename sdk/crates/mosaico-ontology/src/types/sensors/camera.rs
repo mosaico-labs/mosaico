@@ -21,17 +21,37 @@ use crate::types::data::header::{
 };
 use crate::types::data::roi::{Roi, RoiBuilder, RoiColumns, RoiView};
 
+/// The calibration of a camera, needed to interpret its images geometrically.
+///
+/// It mirrors ROS `sensor_msgs/msg/CameraInfo`: the image size, the lens distortion and the
+/// intrinsic, rectification and projection matrices, with which a pipeline can rectify
+/// distorted images or project 3D points onto the image plane. Reads give a
+/// [`CameraInfoView`] of each row. It matches the Python class of the same name, and its
+/// topics have the ontology tag `CameraInfo`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CameraInfo {
+    /// Optional metadata of the calibration: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The height of the image the camera was calibrated with, in pixels.
     pub height: u32,
+    /// The width of the image the camera was calibrated with, in pixels.
     pub width: u32,
+    /// The name of the lens distortion model, such as `plumb_bob` or `rational_polynomial`.
     pub distortion_model: String,
+    /// The distortion coefficients (k1, k2, t1, t2, k3, ...); how many depends on the model.
     pub distortion_parameters: Vec<f64>,
+    /// The 3x3 intrinsic matrix K, flattened row-major. It projects 3D points in the camera
+    /// frame to 2D pixel coordinates.
     pub intrinsic_parameters: [f64; 9],
+    /// The 3x3 rectification matrix R, flattened row-major. Stereo cameras use it to align
+    /// the two image planes.
     pub rectification_parameters: [f64; 9],
+    /// The 3x4 projection matrix P, flattened row-major. It projects 3D points to pixel
+    /// coordinates of the rectified image.
     pub projection_parameters: [f64; 12],
+    /// The hardware binning factor along x and y. `None` means no binning, as (0, 0) does.
     pub binning: Option<Vector2d>,
+    /// The region of interest, when the image is a crop of the full resolution.
     pub roi: Option<Roi>,
 }
 
@@ -48,6 +68,19 @@ pub struct CameraInfoColumns {
     roi: OptionalStruct<RoiColumns>,
 }
 
+/// A view of one [`CameraInfo`] row of an Arrow record batch, read in place without
+/// copying.
+///
+/// Data streamers give one per message, such as the `data` of each
+/// [`mosaico_core::Message`] of a [`mosaico_core::TopicDataStreamer`].
+/// [`to_model`](Self::to_model) copies the row into an owned [`CameraInfo`].
+///
+/// The names and types of the columns are checked once per batch, before any view is made,
+/// including the sizes of the three matrices. The accessors that return [`Result`] then fail
+/// only on the values of this row, with
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when a required field is null,
+/// or when a list of parameters holds a null item. Those that return [`Option`] give `None`
+/// when the field is null or the batch has no such column.
 #[derive(Clone, Copy)]
 pub struct CameraInfoView<'a> {
     columns: &'a CameraInfoColumns,
@@ -55,49 +88,60 @@ pub struct CameraInfoView<'a> {
 }
 
 impl<'a> CameraInfoView<'a> {
+    /// Returns the header, or `None` if the row has none.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
+    /// Returns the height of the calibration image, in pixels.
     pub fn height(&self) -> Result<u32> {
         self.columns.height.get(self.row)
     }
 
+    /// Returns the width of the calibration image, in pixels.
     pub fn width(&self) -> Result<u32> {
         self.columns.width.get(self.row)
     }
 
+    /// Returns the name of the lens distortion model.
     pub fn distortion_model(&self) -> Result<&'a str> {
         self.columns.distortion_model.get(self.row)
     }
 
+    /// Returns the distortion coefficients.
     pub fn distortion_parameters(&self) -> Result<&'a [f64]> {
         self.columns.distortion_parameters.get(self.row)
     }
 
+    /// Returns the 3x3 intrinsic matrix K, flattened row-major.
     pub fn intrinsic_parameters(&self) -> Result<&'a [f64; 9]> {
         self.columns.intrinsic_parameters.get(self.row)
     }
 
+    /// Returns the 3x3 rectification matrix R, flattened row-major.
     pub fn rectification_parameters(&self) -> Result<&'a [f64; 9]> {
         self.columns.rectification_parameters.get(self.row)
     }
 
+    /// Returns the 3x4 projection matrix P, flattened row-major.
     pub fn projection_parameters(&self) -> Result<&'a [f64; 12]> {
         self.columns.projection_parameters.get(self.row)
     }
 
+    /// Returns the hardware binning factor, or `None` if the row has none.
     pub fn binning(&self) -> Option<Vector2dView<'a>> {
         let columns = self.columns.binning.get(self.row)?;
         Some(Vector2dView::new(columns, self.row))
     }
 
+    /// Returns the region of interest, or `None` if the row has none.
     pub fn roi(&self) -> Option<RoiView<'a>> {
         let columns = self.columns.roi.get(self.row)?;
         Some(RoiView::new(columns, self.row))
     }
 
+    /// Copies the row into an owned [`CameraInfo`].
     pub fn to_model(&self) -> Result<CameraInfo> {
         Ok(CameraInfo {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -148,6 +192,13 @@ impl Ontology for CameraInfo {
     }
 }
 
+/// Collects [`CameraInfo`] values into the Arrow columns of a record batch.
+///
+/// It is the [`RecordBuilder`] of [`CameraInfo`]: a
+/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
+/// and [`finish`](RecordBuilder::finish) returns one column per field of
+/// [`Encode::fields`], in the same order, and leaves the builder empty.
 pub struct CameraInfoBuilder {
     header: OptionalHeader,
     height: UInt32Builder,

@@ -508,8 +508,14 @@ class _QueryableBool:
     # --- Aggregators ---
     def max(self) -> Any:
         """
-        Aggregates the field to its maximum value over the topic, i.e. `True`
-        if at least one record is `True`.
+        Aggregates the field to its maximum value over the topic.
+
+        No query can use the result:
+        [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an
+        [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a
+        query that aggregates a boolean field, before any request. To find the
+        topics where at least one record is `True`, use `.eq(True)` without an
+        aggregator.
 
         Returns:
             A copy of the queryable field, whose operators compare the aggregated
@@ -523,8 +529,12 @@ class _QueryableBool:
 
     def min(self) -> Any:
         """
-        Aggregates the field to its minimum value over the topic, i.e. `True`
-        if every record is `True`.
+        Aggregates the field to its minimum value over the topic.
+
+        No query can use the result:
+        [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an
+        [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a
+        query that aggregates a boolean field, before any request.
 
         Returns:
             A copy of the queryable field, whose operators compare the aggregated

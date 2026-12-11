@@ -20,7 +20,7 @@ class Topic:
     """
     Represents a read-only view of a server-side Topic platform resource.
 
-    The `Topic` class provides access to topic-specific system metadata, such as the ontology tag (e.g., 'imu', 'camera') and the serialization format.
+    The `Topic` class provides access to topic-specific system metadata, such as the ontology tag (e.g., 'IMU', 'Image') and the serialization format.
     It serves as a metadata-rich view of an individual data stream within the platform catalog.
 
     Important: Data Retrieval
@@ -181,7 +181,7 @@ class Topic:
 
     ontology_tag: str
     """
-    The ontology type identifier (e.g., 'imu', 'gnss').
+    The ontology type identifier (e.g., 'IMU', 'GPS').
 
     This corresponds to the `__ontology_tag__` defined in the
     [`Serializable`][mosaicolabs.models.core.Serializable] class registry.

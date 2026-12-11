@@ -25,18 +25,43 @@ pub(crate) fn check_topic_count(topics: usize) -> Result<()> {
     Ok(())
 }
 
+/// One step of a merged read of several topics: the batches that arrived and the order of
+/// the rows.
+///
+/// Returned by [`SequenceWindowStreamer::next_window`]. A topic is given by its index in
+/// [`SequenceWindowStreamer::topics`]. To walk the rows in timestamp order, keep the latest
+/// batch of each topic and a row counter for each topic: every entry of [`Self::order`] is
+/// the next row of the batch of that topic.
+///
+/// A window holds a new batch of a topic only after every row of the previous batch of that
+/// topic appeared in the order of an earlier window, so every entry of the order points into
+/// a batch that the caller already has. A batch can arrive before any of its rows appear in
+/// the order. A window ends when a topic has used up its batch, or at 65,536 rows.
+///
+/// [`SequenceWindowStreamer::next_window`]: crate::SequenceWindowStreamer::next_window
+/// [`SequenceWindowStreamer::topics`]: crate::SequenceWindowStreamer::topics
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MergeWindow {
+    /// The batches that arrived since the previous window, at most one for each topic.
     pub batches: Vec<WindowBatch>,
+    /// The rows of the window in timestamp order, each given as the index of its topic.
+    ///
+    /// Rows with equal timestamps follow the order of the topics. It is never empty.
     pub order: Vec<u16>,
 }
 
+/// A batch of one topic, as it arrives in a [`MergeWindow`].
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct WindowBatch {
+    /// The index of the topic in [`SequenceWindowStreamer::topics`].
+    ///
+    /// [`SequenceWindowStreamer::topics`]: crate::SequenceWindowStreamer::topics
     pub topic: u16,
+    /// The record batch, as the stream of the topic gives it, with the `timestamp_ns` column.
     pub batch: RecordBatch,
+    /// The `timestamp_ns` column of the batch, already checked to be `Int64` without nulls.
     pub timestamps: Int64Array,
 }
 

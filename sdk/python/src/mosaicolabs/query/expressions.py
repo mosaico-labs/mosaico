@@ -62,7 +62,7 @@ class _QueryTopicExpression(_QueryExpression):
     | --- | --- |
     | `QueryTopic().with_user_metadata("calibrated", eq=True)` | `_QueryTopicExpression("user_metadata.calibrated", "eq", True)` |
     | `QueryTopic().with_name("camera_front")` | `_QueryTopicExpression("name", "eq", "camera_front")` |
-    | `QueryTopic().with_ontology_tag("imu")` | `_QueryTopicExpression("ontology_tag", "eq", "imu")` |
+    | `QueryTopic().with_ontology_tag("IMU")` | `_QueryTopicExpression("ontology_tag", "eq", "IMU")` |
 
     """
 

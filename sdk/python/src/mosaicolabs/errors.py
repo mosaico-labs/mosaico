@@ -57,10 +57,11 @@ class SequenceNotFoundError(NotFoundError):
 
     Raised by [`MosaicoClient.sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler],
     [`sequence_delete()`][mosaicolabs.comm.MosaicoClient.sequence_delete],
-    [`session_delete()`][mosaicolabs.comm.MosaicoClient.session_delete], the
-    sequence notification calls,
+    [`session_delete()`][mosaicolabs.comm.MosaicoClient.session_delete],
     [`SequenceHandler.reload()`][mosaicolabs.handlers.SequenceHandler.reload], and
-    a write session whose sequence or session is gone.
+    a write session whose sequence or session is gone. The notification calls
+    of a sequence raise it when the server reports that the sequence does not
+    exist; the server can instead answer them with an empty list, or do nothing.
 
     It subclasses [`NotFoundError`][mosaicolabs.errors.NotFoundError] and no builtin
     exception other than `Exception`.
@@ -71,10 +72,12 @@ class TopicNotFoundError(NotFoundError, ValueError):
     """
     Raised when a topic does not exist.
 
-    Raised by the `topic_handler()` methods, the topic notification calls, a
-    sequence read that names an unknown topic, and
+    Raised by the `topic_handler()` methods, a sequence read that names an unknown
+    topic, and
     [`topic_writer()`][mosaicolabs.handlers.SequenceWriter.topic_writer] for a topic
-    not created in the session. Also a
+    not created in the session. The notification calls of a topic raise it when
+    the server reports that the topic, or its sequence, does not exist; the server
+    can instead answer them with an empty list, or do nothing. Also a
     [`NotFoundError`][mosaicolabs.errors.NotFoundError] and a `ValueError`.
     """
 

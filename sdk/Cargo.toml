@@ -2,6 +2,14 @@
 resolver = "3"
 members = ["crates/mosaico-core", "crates/mosaico-ontology", "python/rust"]
 
+[workspace.package]
+authors = ["Mosaico Labs <info@mosaico.dev>"]
+homepage = "https://mosaico.dev"
+repository = "https://github.com/mosaico-labs/mosaico"
+license = "Apache-2.0"
+edition = "2024"
+rust-version = "1.95"
+
 [workspace.dependencies]
 arrow-array = "58"
 arrow-schema = "58"
@@ -29,4 +37,4 @@ mosaico-core = { path = "crates/mosaico-core" }
 mosaico-ontology = { path = "crates/mosaico-ontology" }
 pyo3 = "0.30"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

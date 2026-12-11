@@ -1,7 +1,13 @@
 [package]
 name = "mosaico-core"
 version = "0.1.0"
-edition = "2024"
+description = "Client for Mosaico, the data platform for robotics and Physical AI: write, read and query data over Apache Arrow Flight"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
 
 [dependencies]
 arrow-array.workspace = true

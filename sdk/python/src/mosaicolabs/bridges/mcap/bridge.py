@@ -54,6 +54,17 @@ class MCAPBridge(Generic[T]):
 
     @classmethod
     def get_default_adapters(cls):
+        """
+        Returns every registered default adapter, keyed by the MCAP message type it handles.
+
+        Returns:
+            (Dict[str, Type[MCAPAdapterBase]]): The registry itself, not a copy. Each key
+                is an MCAP message type, `<schema_name>__<schema_encoding>` (e.g.
+                `"foxglove.CompressedImage__protobuf"`, see
+                [`compute_mcap_msg_type`][mosaicolabs.bridges.mcap.adapter_base.compute_mcap_msg_type]),
+                and each value is the adapter class registered for it with
+                [`register_default_adapter`][mosaicolabs.bridges.mcap.register_default_adapter].
+        """
         return cls._default_adapters
 
     @classmethod

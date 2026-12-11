@@ -13,7 +13,9 @@ use futures::Stream;
 use hyper_util::client::legacy::connect::dns::GaiResolver;
 use prost::Message;
 use prost::bytes::Bytes;
-use rustls::CertificateError;
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::{self, PemObject};
+use rustls::{CertificateError, RootCertStore};
 use tokio::sync::OnceCell;
 use tokio::time::Instant;
 use tonic::codec::CompressionEncoding;
@@ -46,31 +48,116 @@ const MIN_READ_WINDOW: u32 = 64 << 10;
 const LANE_STREAMS: usize = 64;
 const API_KEY_HEADER: &str = "mosaico-api-key-token";
 const TLS_CERT_ENV: &str = "MOSAICO_TLS_CERT_FILE";
+const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 const API_KEY_ENV: &str = "MOSAICO_API_KEY";
 
 type Client = FlightServiceClient<InterceptedService<Channel, ApiKey>>;
 
+/// The compression of the data exchanged with the server, set in
+/// [`compression`](field@ConnectOptions::compression).
+///
+/// The default is [`Compression::None`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Compression {
+    /// No compression.
     #[default]
     None,
+    /// LZ4 compression of the Arrow buffers of the data that the client uploads.
     Lz4,
+    /// Zstandard compression of the Arrow buffers of the data that the client uploads.
     Zstd,
+    /// Gzip compression of every gRPC message that the client sends. The client also accepts
+    /// answers compressed with gzip.
+    ///
+    /// A server that does not accept gzip refuses the connection, and
+    /// [`MosaicoClient::connect`](crate::MosaicoClient::connect) then fails with
+    /// [`ErrorKind::Server`].
     Gzip,
 }
 
+/// The address of a Mosaico server and the options of the connection to it.
+///
+/// Create it with [`ConnectOptions::new`] or [`ConnectOptions::from_env`], change the options
+/// with the builder methods or the public fields, and pass it to
+/// [`MosaicoClient::connect`](crate::MosaicoClient::connect). The options are checked there:
+/// an invalid value makes it fail with [`ErrorKind::InvalidArgument`] before any request.
+///
+/// The [`Debug`](std::fmt::Debug) output hides the API key and shows only the length of the
+/// certificate.
+///
+/// # Examples
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use mosaico_core::{Compression, ConnectOptions};
+///
+/// let options = ConnectOptions::new("mosaico.example.com", 6726)
+///     .tls(true)
+///     .api_key("my-api-key")
+///     .compression(Compression::Zstd)
+///     .connect_timeout(Duration::from_secs(10));
+/// assert_eq!(options.port, 6726);
+/// ```
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct ConnectOptions {
+    /// The host name or IPv4 address of the server, such as `localhost`. IPv6 addresses are not
+    /// supported.
+    ///
+    /// With TLS, the server certificate must be valid for this name: it must appear among the
+    /// subject alternative names of the certificate.
     pub host: String,
+    /// The port of the server, such as `6726`.
     pub port: u16,
+    /// Whether to connect with TLS. Defaults to `false`.
+    ///
+    /// Without a [`tls_cert`](field@Self::tls_cert), the server certificate must be signed by
+    /// a certificate authority that the system trusts. A `tls_cert` enables TLS whatever this
+    /// field says.
     pub tls: bool,
+    /// The PEM certificate of the certificate authority (CA) that signed the server
+    /// certificate, or `None` (the default).
+    ///
+    /// Setting it enables TLS, and the server certificate must then be signed by this CA: the
+    /// certificates that the system trusts are not used. It must be the certificate of the CA,
+    /// not the certificate of the server.
+    ///
+    /// It must be in PEM format, a block starting with `-----BEGIN CERTIFICATE-----`.
+    /// [`MosaicoClient::connect`](crate::MosaicoClient::connect) fails with
+    /// [`ErrorKind::InvalidArgument`], before any request, when the bytes hold a malformed PEM
+    /// block or no valid PEM certificate: for example a certificate in DER format, which
+    /// `openssl x509 -inform der -in <file> -out <file>.pem` converts to PEM, or a file that
+    /// holds only a private key.
     pub tls_cert: Option<Vec<u8>>,
+    /// The API key sent with every request, or `None` (the default) to send none.
+    ///
+    /// It must hold only visible ASCII characters. An empty key counts as `None`.
     pub api_key: Option<String>,
+    /// The compression of the data exchanged with the server. Defaults to
+    /// [`Compression::None`].
     pub compression: Compression,
+    /// How long [`MosaicoClient::connect`](crate::MosaicoClient::connect) waits for the
+    /// server. Defaults to 5 seconds.
+    ///
+    /// While the server cannot be reached, the client retries until this time has passed. It
+    /// also bounds every later attempt to open a connection to the server, but not the calls
+    /// made after connecting. It must be above zero.
     pub connect_timeout: Duration,
+    /// The HTTP/2 flow-control window of each read stream, in bytes, or `None` (the default)
+    /// to let the client choose it.
+    ///
+    /// It must be between 64 KiB and 1 GiB. When the streams of one read would add up to more
+    /// than 1 GiB, each gets a smaller window. A small window saves memory and slows down reads
+    /// from a distant server. With `None`, the client picks the window from the number of
+    /// topics read at once and from the latency to the server.
     pub read_window_size: Option<u32>,
+    /// The largest number of long-lived streams (reads, uploads and queries) on one
+    /// connection, or `None` (the default) for 64.
+    ///
+    /// Further streams open more connections. It must be at least 1. Lower it behind a proxy
+    /// that allows fewer streams on one connection.
     pub max_streams_per_connection: Option<u32>,
 }
 
@@ -94,6 +181,9 @@ impl std::fmt::Debug for ConnectOptions {
 }
 
 impl ConnectOptions {
+    /// Creates the options for the server at `host` and `port`, with every other option at its
+    /// default: no TLS, no API key, no compression, a 5-second connect timeout, and read
+    /// windows and stream limits chosen by the client.
     pub fn new(host: impl Into<String>, port: u16) -> Self {
         Self {
             host: host.into(),
@@ -108,41 +198,76 @@ impl ConnectOptions {
         }
     }
 
+    /// Sets whether to connect with TLS: see the [`tls`](field@Self::tls) field.
     pub fn tls(mut self, tls: bool) -> Self {
         self.tls = tls;
         self
     }
 
+    /// Sets the PEM certificate of the certificate authority that signed the server
+    /// certificate, which enables TLS: see the [`tls_cert`](field@Self::tls_cert) field.
+    ///
+    /// The bytes are not checked here: [`MosaicoClient::connect`](crate::MosaicoClient::connect)
+    /// refuses them with [`ErrorKind::InvalidArgument`] when they hold a malformed PEM block or
+    /// no valid PEM certificate, such as a certificate in DER format.
     pub fn tls_cert(mut self, pem: Vec<u8>) -> Self {
         self.tls_cert = Some(pem);
         self
     }
 
+    /// Sets the API key sent with every request: see the [`api_key`](field@Self::api_key)
+    /// field.
     pub fn api_key(mut self, key: impl Into<String>) -> Self {
         self.api_key = Some(key.into());
         self
     }
 
+    /// Sets the compression of the data exchanged with the server.
     pub fn compression(mut self, compression: Compression) -> Self {
         self.compression = compression;
         self
     }
 
+    /// Sets how long [`MosaicoClient::connect`](crate::MosaicoClient::connect) waits for the
+    /// server: see the [`connect_timeout`](field@Self::connect_timeout) field.
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = timeout;
         self
     }
 
+    /// Sets the HTTP/2 window of each read stream, in bytes, instead of letting the client
+    /// choose it: see the [`read_window_size`](field@Self::read_window_size) field.
     pub fn read_window_size(mut self, bytes: u32) -> Self {
         self.read_window_size = Some(bytes);
         self
     }
 
+    /// Sets the largest number of long-lived streams on one connection: see the
+    /// [`max_streams_per_connection`](field@Self::max_streams_per_connection) field.
     pub fn max_streams_per_connection(mut self, streams: u32) -> Self {
         self.max_streams_per_connection = Some(streams);
         self
     }
 
+    /// Creates the options for the server at `host` and `port`, with TLS and the API key taken
+    /// from the environment.
+    ///
+    /// - `MOSAICO_TLS_CERT_FILE`, when set, is the path of the PEM certificate of the
+    ///   certificate authority that signed the server certificate. The file is read now, and
+    ///   TLS is enabled. Its content is checked by
+    ///   [`MosaicoClient::connect`](crate::MosaicoClient::connect), as for
+    ///   [`tls_cert`](field@Self::tls_cert).
+    /// - `MOSAICO_API_KEY`, when set and not empty, is the API key.
+    ///
+    /// Without these variables, it returns the same options as [`Self::new`].
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidArgument`] when `MOSAICO_TLS_CERT_FILE` is set but empty, when the
+    /// file it names cannot be read, or when `MOSAICO_API_KEY` is not valid Unicode. A file
+    /// that holds a malformed PEM block or no valid PEM certificate, such as a certificate in
+    /// DER format, makes [`MosaicoClient::connect`](crate::MosaicoClient::connect) fail with
+    /// [`ErrorKind::InvalidArgument`].
     pub fn from_env(host: impl Into<String>, port: u16) -> Result<Self> {
         Self::new(host, port).with_env(|name| std::env::var_os(name))
     }
@@ -182,32 +307,58 @@ impl ConnectOptions {
     }
 }
 
+/// The version and the limits of the server, read once when the client connects.
+///
+/// Returned by [`MosaicoClient::info`](crate::MosaicoClient::info).
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ServerInfo {
+    /// The version of the server, as text.
     pub version: String,
+    /// The version of the server, split into the parts of a semantic version.
     pub semver: SemVerItem,
+    /// The message size limits of the server.
     pub config: ServerConfig,
 }
 
+/// The semantic version of the server.
+///
+/// Every part is zero, and [`pre`](field@Self::pre) is `None`, when the server does not report
+/// it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SemVerItem {
+    /// The major version number.
     pub major: u64,
+    /// The minor version number.
     pub minor: u64,
+    /// The patch version number.
     pub patch: u64,
+    /// The pre-release identifier, such as `rc.1`, or `None` for a release.
     pub pre: Option<String>,
 }
 
+/// The message size limits of the server, in bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ServerConfig {
+    /// The largest message that the server accepts, in bytes.
+    ///
+    /// The client never sends a larger message: see [`ServerInfo::max_batch_size_bytes`].
     pub grpc_max_decode_message_size: u64,
+    /// The largest message that the server sends, in bytes.
     pub grpc_max_encode_message_size: u64,
+    /// The size, in bytes, that the server aims for in the messages it sends when it streams
+    /// data.
     pub grpc_target_encode_message_size: u64,
 }
 
 impl ServerInfo {
+    /// Returns the largest size, in bytes, of one encoded record batch that the client sends.
+    ///
+    /// It is 10% below [`ServerConfig::grpc_max_decode_message_size`], rounded down. A
+    /// [`TopicWriter`](crate::TopicWriter) splits larger batches, and drops a record that is
+    /// larger than this limit on its own, which it reports in a notification.
     pub fn max_batch_size_bytes(&self) -> u64 {
         let limit = self.config.grpc_max_decode_message_size;
         limit - limit.div_ceil(10)
@@ -359,7 +510,7 @@ impl Connection {
         if tls {
             let config = ClientTlsConfig::new().domain_name(options.host.clone());
             let config = match &options.tls_cert {
-                Some(cert) => config.ca_certificate(Certificate::from_pem(cert)),
+                Some(cert) => config.ca_certificate(ca_certificate(cert)?),
                 None => config.with_native_roots(),
             };
             endpoint = endpoint.tls_config(config).map_err(|e| {
@@ -940,6 +1091,86 @@ fn invalid_certificate<'a>(error: &'a (dyn StdError + 'static)) -> Option<&'a Ce
     None
 }
 
+fn ca_certificate(pem: &[u8]) -> Result<Certificate> {
+    let pem = pem.strip_prefix(UTF8_BOM).unwrap_or(pem);
+    check_tls_cert(pem)?;
+    Ok(Certificate::from_pem(pem))
+}
+
+fn check_tls_cert(pem: &[u8]) -> Result<()> {
+    let certificates = CertificateDer::pem_slice_iter(pem)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| tls_cert_error(&pem_problem(&e), false))?;
+    if certificates.is_empty() {
+        let der = matches!(pem, [0x30, 0x81..=0x84, ..]);
+        let labels = pem_labels(pem);
+        let problem = if der {
+            "it holds no PEM certificate and looks like a DER file".to_owned()
+        } else if labels.is_empty() {
+            "it holds no PEM certificate".to_owned()
+        } else if labels.iter().any(|label| label == "'CERTIFICATE'") {
+            "a CERTIFICATE block is malformed".to_owned()
+        } else {
+            format!(
+                "it holds no CERTIFICATE block, only blocks labelled {}, and only CERTIFICATE blocks are read",
+                labels.join(", ")
+            )
+        };
+        return Err(tls_cert_error(&problem, der));
+    }
+    let (valid, _) = RootCertStore::empty().add_parsable_certificates(certificates);
+    if valid == 0 {
+        return Err(tls_cert_error(
+            "no CERTIFICATE block holds a valid X.509 certificate",
+            false,
+        ));
+    }
+    Ok(())
+}
+
+fn pem_labels(pem: &[u8]) -> Vec<String> {
+    let mut labels = Vec::new();
+    for line in pem.split(|byte| matches!(byte, b'\n' | b'\r')) {
+        let Some(label) = line.strip_prefix(b"-----BEGIN ") else {
+            continue;
+        };
+        let label = format!(
+            "'{}'",
+            String::from_utf8_lossy(label).trim_end_matches(['-', ' '])
+        );
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels
+}
+
+fn pem_problem(error: &pem::Error) -> String {
+    match error {
+        pem::Error::MissingSectionEnd { end_marker } => {
+            let label = String::from_utf8_lossy(end_marker);
+            format!("its {label} block has no -----END {label}----- line")
+        }
+        pem::Error::IllegalSectionStart { .. } => "a -----BEGIN line is malformed".to_owned(),
+        pem::Error::Base64Decode(_) => "a PEM block is not valid base64".to_owned(),
+        other => format!("it is not valid PEM: {other}"),
+    }
+}
+
+fn tls_cert_error(problem: &str, der: bool) -> Error {
+    let convert = match der {
+        true => "; convert a DER file with openssl x509 -inform der -in <file> -out <file>.pem",
+        false => "",
+    };
+    Error::new(
+        ErrorKind::InvalidArgument,
+        format!(
+            "invalid TLS certificate: {problem}; it must be the CA certificate in PEM format, \
+             a block starting with -----BEGIN CERTIFICATE-----{convert}"
+        ),
+    )
+}
+
 fn certificate_hint(problem: &CertificateError, custom_ca: bool) -> Option<&'static str> {
     match problem {
         CertificateError::UnknownIssuer if custom_ca => Some(
@@ -1467,5 +1698,131 @@ mod tests {
         );
         let refused = Error::from(Status::unavailable("refused"));
         assert!(invalid_certificate(&refused).is_none());
+    }
+
+    const CA_PEM: &str = "-----BEGIN CERTIFICATE-----
+MIIBajCCARCgAwIBAgIUJMCzFSsMl95/jyXICU1FEzdgdwIwCgYIKoZIzj0EAwIw
+GjEYMBYGA1UEAwwPTW9zYWljbyBUZXN0IENBMCAXDTI2MTIxMDEwMzMzNloYDzIx
+MjYxMTE2MTAzMzM2WjAaMRgwFgYDVQQDDA9Nb3NhaWNvIFRlc3QgQ0EwWTATBgcq
+hkjOPQIBBggqhkjOPQMBBwNCAAQ199d1rbE8LXOSYWwGyB2k+SYI5wRyjca9L5dN
+aK0TkGvLwqa8c2kEcSLhseaX+Wd3imAzDllN6IWd73ikwzQGozIwMDAdBgNVHQ4E
+FgQUVZtoanmv9ILi1WsSar1c+GgaV2gwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjO
+PQQDAgNIADBFAiBdbWYp1Z7HcYJp4WfCrJAX8x9VqnJ3DvESWkL2V1vUnQIhAMYc
+w0q5gGzzVe5CzCmcayPndWuqf/pRvxTkus2X18G+
+-----END CERTIFICATE-----
+";
+
+    #[tokio::test]
+    async fn non_pem_cert_refused() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let connect = |cert: Vec<u8>| {
+            let options = ConnectOptions::new("127.0.0.1", port)
+                .tls_cert(cert)
+                .connect_timeout(Duration::from_millis(200));
+            Connection::connect(options)
+        };
+        let der = CertificateDer::from_pem_slice(CA_PEM.as_bytes())
+            .unwrap()
+            .to_vec();
+        let key = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n";
+        let cut: String = CA_PEM.lines().take(5).map(|l| format!("{l}\n")).collect();
+        let not_x509 = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+        let unended = "-----BEGIN CERTIFICATE-----\nMIIB\n-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n";
+        let cases = [
+            (
+                b"not a certificate".to_vec(),
+                "it holds no PEM certificate;",
+            ),
+            (
+                b"0 is no certificate".to_vec(),
+                "it holds no PEM certificate;",
+            ),
+            (der, "looks like a DER file"),
+            (
+                key.as_bytes().to_vec(),
+                "only blocks labelled 'PRIVATE KEY', and only CERTIFICATE blocks are read;",
+            ),
+            (cut.into_bytes(), "no -----END CERTIFICATE----- line"),
+            (
+                not_x509.as_bytes().to_vec(),
+                "no CERTIFICATE block holds a valid X.509",
+            ),
+            (
+                unended.as_bytes().to_vec(),
+                "a CERTIFICATE block is malformed;",
+            ),
+        ];
+        for (cert, problem) in cases {
+            let error = connect(cert).await.err().unwrap();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{error}");
+            let message = error.to_string();
+            assert!(message.contains(problem), "{message}");
+            assert!(
+                message.contains("a block starting with -----BEGIN CERTIFICATE-----"),
+                "{message}"
+            );
+            let convert = "openssl x509 -inform der -in <file> -out <file>.pem";
+            assert_eq!(
+                message.contains(convert),
+                problem.contains("DER"),
+                "{message}"
+            );
+        }
+        let error = connect(CA_PEM.as_bytes().to_vec()).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Connection, "{error}");
+    }
+
+    #[test]
+    fn pem_variants_accepted() {
+        let bundle = format!("{CA_PEM}{CA_PEM}");
+        let crlf = CA_PEM.replace('\n', "\r\n");
+        let around = format!("Bag Attributes\n    friendlyName: ca\n{CA_PEM}trailing text\n");
+        for pem in [bundle, crlf, around] {
+            assert!(check_tls_cert(pem.as_bytes()).is_ok(), "{pem}");
+        }
+    }
+
+    #[test]
+    fn bom_cert_accepted() {
+        let bom = [UTF8_BOM, CA_PEM.as_bytes()].concat();
+        let certificate = ca_certificate(&bom).unwrap();
+        assert_eq!(certificate.get_ref(), CA_PEM.as_bytes());
+    }
+
+    #[test]
+    fn other_labels_named() {
+        for label in ["TRUSTED CERTIFICATE", "X509 CERTIFICATE"] {
+            let pem = CA_PEM
+                .replace("BEGIN CERTIFICATE", &format!("BEGIN {label}"))
+                .replace("END CERTIFICATE", &format!("END {label}"));
+            let error = ca_certificate(pem.as_bytes()).err().unwrap();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{error}");
+            let message = error.to_string();
+            let named =
+                format!("only blocks labelled '{label}', and only CERTIFICATE blocks are read;");
+            assert!(message.contains(&named), "{message}");
+        }
+    }
+
+    #[tokio::test]
+    async fn env_cert_checked() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let path = std::env::temp_dir().join(format!("mosaico-der-{}.cer", std::process::id()));
+        let der = CertificateDer::from_pem_slice(CA_PEM.as_bytes()).unwrap();
+        std::fs::write(&path, der.as_ref()).unwrap();
+        let options = ConnectOptions::new("127.0.0.1", port)
+            .with_env(env(&[("MOSAICO_TLS_CERT_FILE", path.to_str().unwrap())]))
+            .map(|options| options.connect_timeout(Duration::from_millis(200)));
+        std::fs::remove_file(&path).unwrap();
+        let error = Connection::connect(options.unwrap()).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{error}");
+        assert!(
+            error.to_string().contains("looks like a DER file"),
+            "{error}"
+        );
     }
 }

@@ -114,6 +114,20 @@ def truncate_long_strings(data, max_length=100):
 
 
 def sanitize_topic_name(name: str):
+    """
+    Normalizes a topic name to the form with a single leading slash.
+
+    Every leading and trailing `/` is removed, then one `/` is prepended: "my/topic",
+    "/my/topic" and "//my/topic/" all become "/my/topic". Only these slashes change: the
+    slashes inside the name are kept, and the name is not otherwise checked, so an empty
+    name, or one made only of slashes, becomes "/".
+
+    Args:
+        name (str): The topic name to normalize.
+
+    Returns:
+        (str): The topic name with a single leading `/` and no trailing `/`.
+    """
     name = name.strip("/")
     if not name.startswith("/"):
         return "/" + name
@@ -121,6 +135,19 @@ def sanitize_topic_name(name: str):
 
 
 def sanitize_sequence_name(name: str):
+    """
+    Normalizes a sequence name by removing every leading and trailing slash.
+
+    For example, "/seq_1/" becomes "seq_1". Only these slashes change: the slashes inside
+    the name are kept, and the name is not otherwise checked, so a name made only of
+    slashes becomes an empty string.
+
+    Args:
+        name (str): The sequence name to normalize.
+
+    Returns:
+        (str): The sequence name without leading or trailing `/`.
+    """
     name = name.strip("/")
     if name.startswith("/"):
         return name[1:]

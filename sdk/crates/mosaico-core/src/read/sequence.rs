@@ -20,23 +20,61 @@ use crate::read::topic::{
 use crate::scope::Scope;
 use crate::time::{Timestamp, TimestampRange};
 
+/// A write session of a sequence, as listed by [`SequenceHandler::sessions`].
+///
+/// A sequence is written in one or more sessions: the session that created it, and one for
+/// each later update. Each session adds its own topics.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct SessionInfo {
+    /// The locator of the session on the server, in the form `sequence_name:session_id`.
+    ///
+    /// It is the locator that [`crate::MosaicoClient::session_delete`] takes.
     pub locator: String,
+    /// When the session was created on the server.
     pub created_timestamp: Timestamp,
+    /// When the session was finalized, or `None` if it was not finalized when the metadata was
+    /// read.
     pub completed_timestamp: Option<Timestamp>,
+    /// The names of the topics written in the session, such as `/imu`.
     pub topics: Vec<String>,
+    /// Whether the session is locked: a session is locked once it is finalized, and its topics
+    /// can no longer change.
     pub locked: bool,
 }
 
+/// A topic of a sequence whose metadata could not be read, as listed by
+/// [`SequenceHandler::skipped_topics`].
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct SkippedTopic {
+    /// The name of the topic, such as `/imu`, or `None` if the name itself could not be read.
     pub topic_name: Option<String>,
+    /// Why the topic could not be read, such as metadata that the client cannot decode.
     pub error: Error,
 }
 
+/// A handler for a sequence stored on the server: its metadata, its topics and their reads.
+///
+/// Get one with [`crate::MosaicoClient::sequence_handler`]. Opening the handler reads the
+/// metadata of the sequence and of all its topics in one request. The accessors return that
+/// snapshot without further requests, until [`Self::reload`] reads it again. For a topic still
+/// being written at that moment, the counts and sizes are those of the data stored by then.
+///
+/// A topic whose metadata cannot be read is listed in [`Self::skipped_topics`] and left out of
+/// [`Self::topics`], of the sums and of the time bounds; the other topics stay readable.
+///
+/// The handler gives the [`TopicHandler`] of each topic with [`Self::topic_handler`], without
+/// a request to the server. It reads several topics at once, merged in timestamp order, with
+/// [`Self::get_data_streamer`] (one row at a time) or [`Self::get_window_streamer`] (windows
+/// of Arrow batches). Reads take a time range with the start included and the end excluded:
+/// `..` reads everything, and `t0..t1` reads from `t0` to just before `t1`, given as
+/// [`Timestamp`]s or as `i64` nanoseconds. Streams are independent: several can be open at
+/// the same time.
+///
+/// [`Self::close`] closes every stream opened from the handler, from its clones and from the
+/// topic handlers they gave, and the handler stays usable for new reads. Closing the client
+/// closes them too.
 #[derive(Clone)]
 pub struct SequenceHandler {
     connection: Connection,
@@ -130,40 +168,76 @@ impl SequenceHandler {
         })
     }
 
+    /// Returns the name of the sequence.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Returns when the sequence was created on the server.
     pub fn created_timestamp(&self) -> Timestamp {
         self.created_timestamp
     }
 
+    /// Returns the user metadata of the sequence, given when it was created.
+    ///
+    /// The metadata is parsed at the first call and kept. Returns `Ok(None)` when the sequence
+    /// has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
+    /// [`Self::user_metadata_json`] still returns it as stored.
     pub fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
         self.metadata.get(|| format!("sequence '{}'", self.name))
     }
 
+    /// Deserializes the user metadata of the sequence into a `T`.
+    ///
+    /// Returns `Ok(None)` when the sequence has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Protocol`] as [`Self::user_metadata`] does, and with
+    /// [`ErrorKind::Schema`] if the metadata does not match `T`.
     pub fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
         self.user_metadata()?
             .map(UserMetadata::deserialize_as)
             .transpose()
     }
 
+    /// Returns the user metadata of the sequence as JSON text, as stored on the server.
+    ///
+    /// Returns `None` when the sequence has no metadata. The text is not parsed, so it is
+    /// available even when [`Self::user_metadata`] fails.
     pub fn user_metadata_json(&self) -> Option<&str> {
         self.metadata.json()
     }
 
+    /// Returns the write sessions of the sequence: the one that created it and those of later
+    /// updates.
     pub fn sessions(&self) -> &[SessionInfo] {
         &self.sessions
     }
 
+    /// Returns the names of the topics of the sequence, sorted by name.
+    ///
+    /// The topics in [`Self::skipped_topics`] are not included.
     pub fn topics(&self) -> impl Iterator<Item = &str> {
         self.topics.iter().map(|t| t.name())
     }
 
+    /// Returns the topics whose metadata could not be read, with the reason.
+    ///
+    /// They are left out of [`Self::topics`], of [`Self::total_size_bytes`] and of the time
+    /// bounds, and they cannot be read. The other topics are not affected.
     pub fn skipped_topics(&self) -> &[SkippedTopic] {
         &self.skipped
     }
 
+    /// Returns the lowest timestamp across the topics of the sequence.
+    ///
+    /// Only the topics that had data and were finalized when the metadata was read count, as
+    /// in [`TopicHandler::timestamp_ns_min`]. Returns `None` when no topic counts.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.topics
             .iter()
@@ -171,6 +245,10 @@ impl SequenceHandler {
             .min()
     }
 
+    /// Returns the highest timestamp across the topics of the sequence.
+    ///
+    /// Only the topics that had data and were finalized when the metadata was read count, as
+    /// in [`TopicHandler::timestamp_ns_max`]. Returns `None` when no topic counts.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.topics
             .iter()
@@ -178,10 +256,25 @@ impl SequenceHandler {
             .max()
     }
 
+    /// Returns the size of the stored data of the sequence on the server, in bytes: the sum
+    /// over its topics.
     pub fn total_size_bytes(&self) -> u64 {
         self.topics.iter().map(TopicHandler::total_size_bytes).sum()
     }
 
+    /// Returns the handler of a topic of the sequence, without a request to the server.
+    ///
+    /// The name is normalized with [`crate::topic_name`], so `imu`, `/imu` and `/imu/` name the
+    /// same topic. Every call for a topic returns a clone of the same handler, the one that the
+    /// reads of this sequence handler use, so closing it also stops those reads: see
+    /// [`TopicHandler::close`].
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`] if the client is closed.
+    /// - [`ErrorKind::NotFound`] if the sequence has no topic with that name, as of when the
+    ///   metadata was read.
+    /// - The error of the topic in [`Self::skipped_topics`], if the topic was skipped.
     pub fn topic_handler(&self, topic_name: &str) -> Result<TopicHandler> {
         self.connection.ensure_open()?;
         let topic = locator::topic_name(topic_name);
@@ -208,6 +301,48 @@ impl SequenceHandler {
             })
     }
 
+    /// Opens a read of several topics of the sequence, merged into one stream of rows in
+    /// timestamp order.
+    ///
+    /// `topics` names the topics to read, normalized as in [`Self::topic_handler`]; an empty
+    /// slice reads every topic of [`Self::topics`]. `range` selects the rows by timestamp, the
+    /// start included and the end excluded: `..` reads everything, `t0..t1` a window, `t0..`
+    /// and `..t1` open-ended ones. Rows with equal timestamps follow the order of `topics`, or
+    /// the order of [`Self::topics`] when `topics` is empty.
+    ///
+    /// A topic still being written is skipped: it gives no rows. If no selected topic has data
+    /// in the range, the stream is empty. [`SequenceDataStreamer`] describes how the topics are
+    /// read ahead and how the read is closed.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::NotFound`] if a name is not a topic of the sequence, or if a topic no
+    ///   longer exists on the server.
+    /// - [`ErrorKind::InvalidArgument`] if a topic is named twice, if more than 65,536 topics
+    ///   would be read, or if the start of `range` is not before its end.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler or the handler of a
+    ///   selected topic is closed while the read opens.
+    /// - The error of the topic in [`Self::skipped_topics`], if a skipped topic is named.
+    /// - Any error of the server or the connection while the topics open, with a message that
+    ///   names the topic.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # async fn example() -> mosaico_core::Result<()> {
+    /// use mosaico_core::{ConnectOptions, MosaicoClient};
+    ///
+    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+    /// let sequence = client.sequence_handler("mission_alpha").await?;
+    /// let start = 1_738_508_778_000_000_000_i64;
+    /// let end = start + 60_000_000_000;
+    /// let mut rows = sequence.get_data_streamer(&["/gps", "/imu"], start..end).await?;
+    /// while let Some(row) = rows.next().await? {
+    ///     println!("{} at {} ns", row.topic().name(), row.timestamp_ns);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn get_data_streamer(
         &self,
         topics: &[&str],
@@ -217,6 +352,19 @@ impl SequenceHandler {
         Ok(SequenceDataStreamer::from_windows(windows))
     }
 
+    /// Opens a read of the given topic handlers, merged into one stream of rows in timestamp
+    /// order.
+    ///
+    /// Works as [`Self::get_data_streamer`], with topic handlers in place of names: rows with
+    /// equal timestamps follow the order of `topics`, and an empty `topics` reads every topic
+    /// of [`Self::topics`]. The handlers must be topics of this sequence, opened by the same
+    /// client or one of its clones, from a sequence handler or with
+    /// [`crate::MosaicoClient::topic_handler`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer`] does, and with [`ErrorKind::InvalidArgument`] if a
+    /// handler is of another sequence or of another client, or if a topic is given twice.
     pub async fn get_data_streamer_for(
         &self,
         topics: Vec<TopicHandler>,
@@ -226,6 +374,46 @@ impl SequenceHandler {
         Ok(SequenceDataStreamer::from_windows(windows))
     }
 
+    /// Opens a read of several topics of the sequence, merged in timestamp order, as windows
+    /// of Arrow batches.
+    ///
+    /// Works as [`Self::get_data_streamer`], but each step gives a [`crate::MergeWindow`]: the
+    /// batches that arrived and the order of their rows, without building rows. It suits
+    /// callers that work on columns.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer`] does.
+    ///
+    /// # Examples
+    ///
+    /// Walking the rows in timestamp order, with the latest batch and a row counter for each
+    /// topic:
+    ///
+    /// ```rust,no_run
+    /// # async fn example() -> mosaico_core::Result<()> {
+    /// use mosaico_core::{ConnectOptions, MosaicoClient, WindowBatch};
+    ///
+    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+    /// let sequence = client.sequence_handler("mission_alpha").await?;
+    /// let mut windows = sequence.get_window_streamer(&[], ..).await?;
+    /// let mut current: Vec<Option<(WindowBatch, usize)>> = vec![None; windows.topics().len()];
+    /// while let Some(window) = windows.next_window().await? {
+    ///     for batch in window.batches {
+    ///         let topic = usize::from(batch.topic);
+    ///         current[topic] = Some((batch, 0));
+    ///     }
+    ///     for topic in window.order {
+    ///         let topic = usize::from(topic);
+    ///         let (batch, row) = current[topic].as_mut().expect("the batch came first");
+    ///         let name = windows.topics()[topic].name();
+    ///         println!("{name} at {} ns", batch.timestamps.value(*row));
+    ///         *row += 1;
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn get_window_streamer(
         &self,
         topics: &[&str],
@@ -239,6 +427,15 @@ impl SequenceHandler {
         self.window_streamer(topics, range).await
     }
 
+    /// Opens a read of the given topic handlers, merged in timestamp order, as windows of
+    /// Arrow batches.
+    ///
+    /// Works as [`Self::get_window_streamer`], with topic handlers in place of names, as in
+    /// [`Self::get_data_streamer_for`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer_for`] does.
     pub async fn get_window_streamer_for(
         &self,
         topics: Vec<TopicHandler>,
@@ -247,6 +444,20 @@ impl SequenceHandler {
         self.window_streamer(topics, range.into()).await
     }
 
+    /// Opens one stream of Arrow record batches for each topic, to read the topics one after
+    /// another rather than merged.
+    ///
+    /// The streams come in the order of `topics`, or of [`Self::topics`] when `topics` is
+    /// empty, and `range` works as in [`Self::get_data_streamer`]. They are opened together,
+    /// as a merged read opens its topics: each one reads ahead within a read window that
+    /// shrinks as the number of topics grows (see [`TopicBatchStreamer`]). A topic with nothing
+    /// to read, because it has no data, is still being written or has no rows in the range,
+    /// gives a stream that ends at once and whose schema has no fields. The streams are
+    /// independent: closing one does not close the others.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer`] does.
     pub async fn get_batch_streamers(
         &self,
         topics: &[&str],
@@ -259,6 +470,17 @@ impl SequenceHandler {
         self.get_batch_streamers_for(topics, range).await
     }
 
+    /// Opens one stream of Arrow record batches for each of the given topic handlers.
+    ///
+    /// Works as [`Self::get_batch_streamers`], with topic handlers in place of names, as in
+    /// [`Self::get_data_streamer_for`]. Each stream closes when its topic handler is closed, as
+    /// one opened by [`TopicHandler::get_batch_streamer`] does, and also when this handler or
+    /// one of its clones is closed, even if the topic handler was opened with
+    /// [`crate::MosaicoClient::topic_handler`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer_for`] does.
     pub async fn get_batch_streamers_for(
         &self,
         topics: Vec<TopicHandler>,
@@ -271,7 +493,7 @@ impl SequenceHandler {
         self.scope
             .token()
             .run(
-                open_streams(&self.connection, &topics, range),
+                open_streams(&self.connection, &topics, range, Some(&self.scope)),
                 "sequence handler",
             )
             .await
@@ -288,13 +510,29 @@ impl SequenceHandler {
         let token = self.scope.token();
         let streams = token
             .run(
-                open_streams(&self.connection, &topics, range),
+                open_streams(&self.connection, &topics, range, None),
                 "sequence handler",
             )
             .await?;
         SequenceWindowStreamer::new(topics, streams, WINDOW_ROWS, token)
     }
 
+    /// Reads the metadata of the sequence and of its topics again from the server, in one
+    /// request.
+    ///
+    /// Use it to see changes made after the handler was opened, such as the topics added by an
+    /// update. The topics, sessions, metadata and skipped topics of this handler are replaced,
+    /// and so are the topic handlers that [`Self::topic_handler`] gives. Streams opened before
+    /// keep running, and [`Self::close`] still closes them. Topic handlers taken before, and
+    /// clones of this handler, keep their old values. On an error, the handler is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::NotFound`] if the sequence no longer exists.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler is closed during the
+    ///   call.
+    /// - [`ErrorKind::Protocol`] if the server sends metadata that the client cannot decode.
+    /// - Any error of the server or the connection.
     pub async fn reload(&mut self) -> Result<()> {
         self.connection.ensure_open()?;
         let fresh = self
@@ -309,6 +547,12 @@ impl SequenceHandler {
         Ok(())
     }
 
+    /// Closes every stream opened from this handler, from its clones and from the topic
+    /// handlers they gave.
+    ///
+    /// The streams then fail with [`ErrorKind::Closed`], also in a call already waiting for
+    /// data, and so do reads still opening. The handler stays usable: reads opened after the
+    /// call work.
     pub fn close(&self) {
         self.scope.close();
     }
@@ -357,11 +601,12 @@ async fn open_streams(
     connection: &Connection,
     topics: &[TopicHandler],
     range: TimestampRange,
+    linked: Option<&Scope>,
 ) -> Result<Vec<TopicBatchStreamer>> {
     let ranged = !range.is_all();
     let calls: Vec<_> = topics
         .iter()
-        .map(|t| t.read_plan(range).map_err(|e| from_topic(e, t)))
+        .map(|t| t.read_plan(range, linked).map_err(|e| from_topic(e, t)))
         .collect();
     let plans: Vec<_> = stream::iter(calls)
         .buffered(INFO_CALLS)
@@ -706,6 +951,59 @@ mod tests {
         let error = opened.err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Closed);
         assert_eq!(error.to_string(), "sequence handler closed");
+    }
+
+    async fn outside_topic() -> (SequenceHandler, TopicHandler) {
+        let (connection, mock) =
+            crate::mock::serve_info(|_| Ok(crate::mock::topic_info("seq/a", Some(2), 7))).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &[]);
+        let connection = &seq.connection;
+        let topic = TopicHandler::offline(
+            connection,
+            connection.scope().child("topic handler"),
+            "seq",
+            "/a",
+            "Value",
+        );
+        (seq, topic)
+    }
+
+    #[tokio::test]
+    async fn close_stops_outside_streams() {
+        let (seq, topic) = outside_topic().await;
+        let mut streams = seq.get_batch_streamers_for(vec![topic], ..).await.unwrap();
+        let mut stream = streams.remove(0);
+        let waiting = tokio::spawn(async move { stream.next_batch().await.map(|b| b.is_some()) });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(!waiting.is_finished());
+        seq.clone().close();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+            .await
+            .expect("the close did not wake the read")
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "sequence handler closed");
+    }
+
+    #[tokio::test]
+    async fn outside_topic_close_stops() {
+        let (seq, topic) = outside_topic().await;
+        seq.close();
+        let mut streams = seq
+            .get_batch_streamers_for(vec![topic.clone()], ..)
+            .await
+            .unwrap();
+        assert!(!streams[0].close_handle().is_closed());
+        topic.close();
+        let error = streams[0].next_batch().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "topic handler closed");
+        let mut streams = seq.get_batch_streamers_for(vec![topic], ..).await.unwrap();
+        seq.connection.close();
+        let error = streams[0].next_batch().await.unwrap_err();
+        assert_eq!(error.to_string(), "client closed");
     }
 
     #[tokio::test]

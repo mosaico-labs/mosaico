@@ -75,6 +75,20 @@ class ULogAdapterBase(BridgeAdapterBase[OntologyT, dict]):
     # Required by BridgeAdapterBase: ULog rows are translated in batches
     @classmethod
     def translate(cls, msg, **kwargs) -> Message:
+        """
+        Translates a native message instance into a Mosaico Message.
+
+        Not supported by ULog adapters, which translate the rows of a topic in batches with
+        [`translate_batch`][mosaicolabs.bridges.ulog.adapter_base.ULogAdapterBase.translate_batch]:
+        this method always raises.
+
+        Args:
+            msg (Any): Not used.
+            **kwargs (Any): Not used.
+
+        Raises:
+            NotImplementedError: Always.
+        """
         raise NotImplementedError(
             f"{cls.__name__}: ULog rows are translated with `translate_batch`."
         )
@@ -82,6 +96,22 @@ class ULogAdapterBase(BridgeAdapterBase[OntologyT, dict]):
     # Required by BridgeAdapterBase: ULog rows are converted back in batches
     @classmethod
     def to_native(cls, mosaico_data, **kwargs) -> dict:
+        """
+        Converts a Mosaico message or ontology object into the adapter's native message
+        type.
+
+        Not supported by ULog adapters, which convert the rows of a topic back in batches
+        with
+        [`to_native_batch`][mosaicolabs.bridges.ulog.adapter_base.ULogAdapterBase.to_native_batch]:
+        this method always raises.
+
+        Args:
+            mosaico_data (Any): Not used.
+            **kwargs (Any): Not used.
+
+        Raises:
+            NotImplementedError: Always.
+        """
         raise NotImplementedError(
             f"{cls.__name__}: ULog rows are converted back with `to_native_batch`."
         )

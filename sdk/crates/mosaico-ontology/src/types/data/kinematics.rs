@@ -15,13 +15,23 @@ use crate::types::data::geometry::{
 use crate::types::data::header::{Header, HeaderView, check_header};
 
 macro_rules! linear_angular {
-    ($name:ident, $columns:ident, $view:ident, $builder:ident) => {
+    ($(#[$meta:meta])* $name:ident, $columns:ident, $view:ident, $builder:ident) => {
+        $(#[$meta])*
         #[derive(Debug, Clone, Default, PartialEq)]
         pub struct $name {
+            /// The linear part, along the x, y and z axes, or `None` if not given.
             pub linear: Option<Vector3d>,
+            /// The angular part, about the x, y and z axes, or `None` if not given.
             pub angular: Option<Vector3d>,
+            /// Optional flattened covariance matrix of the measurement.
+            ///
+            /// Its size depends on the data source; the SDK does not check it.
             pub covariance: Option<Vec<f64>>,
+            /// Optional code for how the covariance matrix is parameterized.
+            ///
+            /// Its values are defined by the application or the data source.
             pub covariance_type: Option<i16>,
+            /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
             pub header: Option<Header>,
         }
 
@@ -41,6 +51,24 @@ macro_rules! linear_angular {
             }
         }
 
+        #[doc = concat!(
+            "A read-only view of one [`",
+            stringify!($name),
+            "`] inside an Arrow record batch."
+        )]
+        ///
+        /// The view reads the values in place, without copying them, and
+        /// [`to_model`](Self::to_model) copies them into an owned value. Get one from a
+        /// [`MotionStateView`].
+        ///
+        /// Column types are checked once per record batch when the batch is read, so the
+        /// accessors fail only on the values of this row. Both parts are optional:
+        /// [`linear`](Self::linear) and [`angular`](Self::angular) return `None` when a part is
+        /// null or its column is missing, like the other optional values.
+        /// [`covariance`](Self::covariance) returns an error of kind
+        /// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) when the list contains a null
+        /// item, and [`to_model`](Self::to_model) fails on the same errors, including those of
+        /// the nested views.
         #[derive(Clone, Copy)]
         pub struct $view<'a> {
             columns: &'a $columns,
@@ -52,28 +80,34 @@ macro_rules! linear_angular {
                 Self { columns, row }
             }
 
+            /// Returns the linear part, or `None` if it is not set.
             pub fn linear(&self) -> Option<Vector3dView<'a>> {
                 let columns = self.columns.linear.get(self.row)?;
                 Some(Vector3dView::new(columns, self.row))
             }
 
+            /// Returns the angular part, or `None` if it is not set.
             pub fn angular(&self) -> Option<Vector3dView<'a>> {
                 let columns = self.columns.angular.get(self.row)?;
                 Some(Vector3dView::new(columns, self.row))
             }
 
+            /// Returns the flattened covariance matrix, or `None` if it is not set.
             pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
                 self.columns.extras.covariance(self.row)
             }
 
+            /// Returns the covariance type code, or `None` if it is not set.
             pub fn covariance_type(&self) -> Option<i16> {
                 self.columns.extras.covariance_type(self.row)
             }
 
+            /// Returns the header, or `None` if it is not set.
             pub fn header(&self) -> Option<HeaderView<'a>> {
                 self.columns.extras.header(self.row)
             }
 
+            #[doc = concat!("Copies the values into an owned [`", stringify!($name), "`].")]
             pub fn to_model(&self) -> Result<$name> {
                 Ok($name {
                     linear: self.linear().map(|v| v.to_model()).transpose()?,
@@ -146,22 +180,94 @@ macro_rules! linear_angular {
     };
 }
 
-linear_angular!(Velocity, VelocityColumns, VelocityView, VelocityBuilder);
 linear_angular!(
+    /// A 6-degree-of-freedom velocity, also called a twist, split into a linear and an angular
+    /// part.
+    ///
+    /// The linear part is usually in meters per second and the angular part in radians per
+    /// second. At least one of the two must be set: pushing a [`MotionState`] whose velocity
+    /// has neither fails with
+    /// [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument). The `Default`
+    /// value has neither, so start from it with struct update syntax, as in the [`MotionState`]
+    /// example.
+    Velocity,
+    VelocityColumns,
+    VelocityView,
+    VelocityBuilder
+);
+linear_angular!(
+    /// A 6-degree-of-freedom acceleration, split into a linear and an angular part.
+    ///
+    /// The linear part is usually in meters per second squared and the angular part in radians
+    /// per second squared. At least one of the two must be set: pushing a [`MotionState`] whose
+    /// acceleration has neither fails with
+    /// [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument).
     Acceleration,
     AccelerationColumns,
     AccelerationView,
     AccelerationBuilder
 );
 
+/// The kinematic state of an object: its pose, velocity and optional acceleration in one
+/// message.
+///
+/// It matches the Python `MotionState` class, and its ontology tag ([`Ontology::TAG`]) is
+/// `"MotionState"`. It suits trajectory tracking, the output of state estimators such as Kalman
+/// filters or SLAM, and ground truth from simulation.
+///
+/// [`TopicWriter::push`] checks the value and fails with [`ErrorKind::InvalidArgument`] when the
+/// velocity, or the acceleration if set, has neither a linear nor an angular part, or when a
+/// header timestamp in it has `nanoseconds` of 1,000,000,000 or more.
+///
+/// # Example
+///
+/// ```
+/// use mosaico_ontology::{Header, MotionState, Point3d, Pose, Quaternion, Vector3d, Velocity};
+///
+/// let state = MotionState {
+///     header: Some(Header {
+///         frame_id: Some("odom".into()),
+///         ..Header::default()
+///     }),
+///     pose: Pose {
+///         position: Point3d::new(1.0, 2.0, 0.0),
+///         orientation: Quaternion::new(0.0, 0.0, 0.0, 1.0),
+///         covariance: None,
+///         covariance_type: None,
+///         header: None,
+///     },
+///     velocity: Velocity {
+///         linear: Some(Vector3d::new(0.5, 0.0, 0.0)),
+///         ..Velocity::default()
+///     },
+///     target_frame_id: "base_link".into(),
+///     acceleration: None,
+///     covariance: None,
+///     covariance_type: None,
+/// };
+/// ```
+///
+/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`ErrorKind::InvalidArgument`]: mosaico_core::ErrorKind::InvalidArgument
 #[derive(Debug, Clone, PartialEq)]
 pub struct MotionState {
+    /// Optional metadata of the measurement: timestamp, reference frame and sample counter.
     pub header: Option<Header>,
+    /// The pose: current position and orientation.
     pub pose: Pose,
+    /// The velocity, also called twist.
     pub velocity: Velocity,
+    /// The identifier of the target coordinate frame, for example `base_link`.
     pub target_frame_id: String,
+    /// The acceleration, or `None` if not given.
     pub acceleration: Option<Acceleration>,
+    /// Optional flattened covariance matrix of the pose, velocity and acceleration together.
+    ///
+    /// Its size depends on the data source; the SDK does not check it.
     pub covariance: Option<Vec<f64>>,
+    /// Optional code for how the covariance matrix is parameterized.
+    ///
+    /// Its values are defined by the application or the data source.
     pub covariance_type: Option<i16>,
 }
 
@@ -173,6 +279,22 @@ pub struct MotionStateColumns {
     acceleration: OptionalStruct<AccelerationColumns>,
 }
 
+/// A read-only view of one [`MotionState`] record inside an Arrow record batch.
+///
+/// When you read a topic with [`TopicHandler::get_data_streamer`], each [`Message::data`] is
+/// such a view. It reads the values in place, without copying them, and
+/// [`to_model`](Self::to_model) copies them into an owned [`MotionState`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when the pose, the velocity or the target frame is null,
+/// or when the covariance list contains a null item; optional values that are null, or whose
+/// column is missing, are returned as `None`. [`to_model`](Self::to_model) fails on the same
+/// errors, including those of the nested views.
+///
+/// [`TopicHandler::get_data_streamer`]: mosaico_core::TopicHandler::get_data_streamer
+/// [`Message::data`]: mosaico_core::Message::data
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct MotionStateView<'a> {
     columns: &'a MotionStateColumns,
@@ -180,37 +302,45 @@ pub struct MotionStateView<'a> {
 }
 
 impl<'a> MotionStateView<'a> {
+    /// Returns the header, or `None` if it is not set.
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
+    /// Returns the pose.
     pub fn pose(&self) -> Result<PoseView<'a>> {
         let columns = self.columns.pose.get(self.row)?;
         Ok(PoseView::new(columns, self.row))
     }
 
+    /// Returns the velocity.
     pub fn velocity(&self) -> Result<VelocityView<'a>> {
         let columns = self.columns.velocity.get(self.row)?;
         Ok(VelocityView::new(columns, self.row))
     }
 
+    /// Returns the identifier of the target coordinate frame.
     pub fn target_frame_id(&self) -> Result<&'a str> {
         self.columns.target_frame_id.get(self.row)
     }
 
+    /// Returns the acceleration, or `None` if it is not set.
     pub fn acceleration(&self) -> Option<AccelerationView<'a>> {
         let columns = self.columns.acceleration.get(self.row)?;
         Some(AccelerationView::new(columns, self.row))
     }
 
+    /// Returns the flattened covariance matrix, or `None` if it is not set.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
+    /// Returns the covariance type code, or `None` if it is not set.
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
+    /// Copies the state into an owned [`MotionState`].
     pub fn to_model(&self) -> Result<MotionState> {
         Ok(MotionState {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -254,6 +384,15 @@ impl Ontology for MotionState {
     }
 }
 
+/// Collects [`MotionState`] values into the Arrow columns of a record batch.
+///
+/// It is the [`Encode::Builder`] of [`MotionState`]: [`TopicWriter::push`] uses it to buffer
+/// the values you push, so you rarely need it directly. [`RecordBuilder::finish`] returns one
+/// array per field of [`Encode::fields`], without the `timestamp_ns` column that the topic
+/// writer adds. The builder does not check the values: call [`Encode::check`] first, as
+/// [`TopicWriter::push`] does.
+///
+/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
 #[derive(Default)]
 pub struct MotionStateBuilder {
     extras: ExtrasBuilder,

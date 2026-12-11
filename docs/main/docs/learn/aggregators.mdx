@@ -159,7 +159,7 @@ The Rust SDK is currently in development.
 </TabItem>
 </Tabs>
 
-String fields support `.max()`, `.min()`, `.first()` and `.last()`, which compare strings lexicographically, and the counting aggregators, which compare against a number, e.g. `IMU.Q.header.frame_id.first().eq("imu_link")` or `IMU.Q.header.frame_id.count().gt(1000)`. Boolean fields support `.max()` (at least one sample is `True`) and `.min()` (every sample is `True`).
+String fields support `.max()`, `.min()`, `.first()` and `.last()`, which compare strings lexicographically, and the counting aggregators, which compare against a number, e.g. `IMU.Q.header.frame_id.first().eq("imu_link")` or `IMU.Q.header.frame_id.count().gt(1000)`. Boolean fields can't be aggregated: a query that uses `.max()` or `.min()` on a boolean field raises an `InvalidArgumentError` before any request. To find the topics where at least one sample is `True`, use `.eq(True)` without an aggregator.
 
 ## Aggregating List Fields
 
@@ -249,7 +249,7 @@ An aggregator describes a topic as a whole, so it tells **which topics** match b
 **Not every aggregator applies to every type.**
 * Numeric fields support all of them: `.max()`, `.min()`, `.range()`, `.count()`, `.count_valid()`, `.mean()`, `.var()`, `.std()`, `.first()`, `.last()` and `.rate()`.
 * String fields support `.max()`, `.min()`, `.first()`, `.last()`, `.count()`, `.count_valid()` and `.rate()`.
-* Boolean fields support `.max()` and `.min()`.
+* Boolean fields can't be aggregated.
 * List fields support `.max()`, `.min()`, `.range()`, `.count()` and `.rate()`.
 
 **Counts and rates are always numbers.** `.count()`, `.count_valid()` and `.rate()` compare against a number, whatever the type of the field.

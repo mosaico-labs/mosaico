@@ -7,18 +7,32 @@ use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
 use crate::read::streamer::until_error;
 
+/// The order of a listing of sequences, always ascending.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SequenceOrder {
+    /// By creation time, oldest first. This is the default.
     #[default]
     CreatedAt,
+    /// By name.
     Name,
 }
 
+/// The position in a listing of sequences after which the next page starts.
+///
+/// It is returned as [`SequencePage::next_cursor`] and carries the order of its listing. Its
+/// bytes are opaque: store them unchanged, for example to resume a listing later, and turn
+/// them back into a cursor with [`SequenceCursor::from_bytes`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SequenceCursor(Box<[u8]>);
 
 impl SequenceCursor {
+    /// Creates a cursor from the bytes returned by [`Self::as_bytes`] or [`Self::into_bytes`].
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::InvalidArgument`] when the bytes are empty or cannot be decoded as a
+    /// cursor.
     pub fn from_bytes(bytes: impl Into<Vec<u8>>) -> Result<Self> {
         let bytes = bytes.into();
         match proto::flight::SequenceCursor::decode(bytes.as_slice()) {
@@ -27,10 +41,12 @@ impl SequenceCursor {
         }
     }
 
+    /// Returns the bytes of the cursor.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
+    /// Returns the bytes of the cursor, consuming it.
     pub fn into_bytes(self) -> Vec<u8> {
         self.0.into_vec()
     }
@@ -39,9 +55,15 @@ impl SequenceCursor {
 const LIST_ITEM_CURSOR_FIELD: u32 = 1;
 const LIST_COMMAND_CURSOR_FIELD: u32 = 3;
 
+/// Where a page of [`MosaicoClient::list_sequences_page`] starts.
+///
+/// It converts from a [`SequenceOrder`] and from a [`SequenceCursor`], so either can be passed
+/// directly. The default is the first page in order of creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageStart {
+    /// The first page of a listing in the given order.
     First(SequenceOrder),
+    /// The page that follows the cursor, in the order of the listing that returned it.
     After(SequenceCursor),
 }
 
@@ -69,13 +91,22 @@ impl From<&SequenceCursor> for PageStart {
     }
 }
 
+/// One page of sequence names, returned by [`MosaicoClient::list_sequences_page`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SequencePage {
+    /// The sequence names of the page, in the order of the listing.
     pub names: Vec<String>,
+    /// The cursor that starts the next page, or `None` on the last page.
+    ///
+    /// A page that is exactly full still has a cursor, and the next page may then be empty.
     pub next_cursor: Option<SequenceCursor>,
 }
 
+/// An async iterator over sequence names, returned by [`MosaicoClient::iter_sequences`].
+///
+/// It fetches one page at a time: [`Self::next`] sends a request only when the names of the
+/// previous page have all been returned. [`Self::into_stream`] turns it into a [`Stream`].
 pub struct SequenceNames {
     client: MosaicoClient,
     page_size: u32,
@@ -102,6 +133,12 @@ impl SequenceNames {
         }
     }
 
+    /// Returns the next sequence name, or `None` once every name has been returned.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the request of a page fails, as [`MosaicoClient::list_sequences_page`] does.
+    /// Calling `next` again then retries the same page.
     pub async fn next(&mut self) -> Result<Option<String>> {
         loop {
             if let Some(name) = self.names.next() {
@@ -119,6 +156,9 @@ impl SequenceNames {
         }
     }
 
+    /// Turns the iterator into a [`Stream`] of names.
+    ///
+    /// The stream ends after the first error, which is its last item.
     pub fn into_stream(self) -> impl Stream<Item = Result<String>> + Send + 'static {
         until_error(self, |names| Box::pin(names.next()))
     }

@@ -32,8 +32,11 @@ class Velocity(
     Attributes:
         linear: Optional [`Vector3d`][mosaicolabs.models.data.geometry.Vector3d] linear velocity vector.
         angular: Optional [`Vector3d`][mosaicolabs.models.data.geometry.Vector3d] angular velocity vector.
-        covariance: Optional flattened 3x3 covariance matrix representing
-            the uncertainty of the point measurement.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the velocity, flattened row-major. Its size depends on the source and
+            is not checked: the ROS Bridge stores the 6x6 matrix of
+            `geometry_msgs/msg/TwistWithCovariance`, in the order linear x, y, z,
+            then angular x, y, z.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata
@@ -179,7 +182,7 @@ class Acceleration(
     CovarianceMixin,  # Adds Covariance matrix support
     HeaderMixin,  # Adds Header support
 ):
-    """
+    r"""
     Represents 6-Degree-of-Freedom Acceleration.
 
     This class provides a standardized way to transmit linear and angular
@@ -188,8 +191,11 @@ class Acceleration(
     Attributes:
         linear: Optional 3D linear acceleration vector ($a_x, a_y, a_z$).
         angular: Optional 3D angular acceleration vector ($\alpha_x, \alpha_y, \alpha_z$).
-        covariance: Optional flattened 3x3 covariance matrix representing
-            the uncertainty of the point measurement.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the acceleration, flattened row-major. Its size depends on the source
+            and is not checked: the ROS Bridge stores the 6x6 matrix of
+            `geometry_msgs/msg/AccelWithCovariance`, in the order linear x, y, z,
+            then angular x, y, z.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata
@@ -353,8 +359,11 @@ class MotionState(
         velocity: The 6D velocity (Twist).
         target_frame_id: A string identifier for the target coordinate frame.
         acceleration: Optional 6D acceleration.
-        covariance: Optional flattened NxN composed covariance matrix representing
-            the uncertainty of the Pose+Velocity+[Acceleration] measurement.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the pose, velocity and acceleration together, flattened row-major. Its
+            size depends on the source and is not checked. The ROS Bridge leaves
+            it unset (`None`): it stores the covariances of a `nav_msgs/msg/Odometry` in
+            `pose` and `velocity`.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata

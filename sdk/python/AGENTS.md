@@ -26,7 +26,7 @@ The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. T
   - `profiles/`: connection profiles (`~/.mosaico/config.toml`), shared with the CLI.
 - `src/mosaicolabs_cli/`: the Typer CLI (`mosaico` command).
 - `rust/`: the PyO3 binding, built by maturin into the native module `mosaicolabs._core`.
-- `../crates/`: the Rust crates the binding uses (`mosaico-core`, `mosaico-ontology`). `../Cargo.toml` is the Cargo workspace of both crates and the binding.
+- `../crates/`: the Rust crates the binding uses (`mosaico-core`, `mosaico-ontology`). `../Cargo.toml` is the Cargo workspace of both crates and the binding. Every public item of the crates needs a `///` doc comment: they set `#![warn(missing_docs)]`, so CI's `cargo clippy -- -D warnings` fails on a missing one.
 - `testing/`: unit and integration tests (`unit/`, `integration/`). **Never** add tests under `src/`.
   - `unit/sdk/proto/`: generated protobuf code, used only by the fake server of the offline tests. Don't edit it, see the root `AGENTS.md`.
 - `benchmarks/`: pytest-benchmark benchmarks of the SDK against a running daemon. The read benchmarks write the sequences they need once and leave them on the server, under names starting with `benchmark_`.

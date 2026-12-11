@@ -12,23 +12,51 @@ use crate::ontology::Format;
 use crate::scope::{Scope, Token};
 use crate::write::topic::TopicState;
 
+/// A handle that stops a write session from another task or thread, for example on Ctrl+C.
+///
+/// [`crate::SequenceWriter::interrupter`] gives one; its clones share the same state. After
+/// [`Self::interrupt`]:
+/// - [`crate::SequenceWriter::topic_create`] and the pushes of the session's topics fail with
+///   [`crate::ErrorKind::Closed`];
+/// - the topics stop sending the data they still hold;
+/// - [`crate::SequenceWriter::finish`] does not end the session normally: it applies its
+///   [`SessionLevelErrorPolicy`], as [`crate::SequenceWriter::abort`] does, and returns a
+///   [`crate::ErrorKind::Closed`] error.
+///
+/// The interrupt does not end the session by itself: the task that writes sees its calls fail,
+/// and then ends the session as usual, for example with [`crate::SequenceWriter::complete`].
+/// An interrupt cannot be undone.
+///
+/// The interrupt wakes no call that is already waiting. A push waiting for room in the topic's
+/// queue fails only once the upload frees room or ends, so it keeps waiting while the server
+/// does not read the upload, and under [`SessionLevelErrorPolicy::Report`] the end of the
+/// session waits for that push and for the upload. Dropping the future of the push, closing the
+/// client, or [`crate::SequenceWriter::abort`] under [`SessionLevelErrorPolicy::Delete`], which
+/// first cancels the uploads, stops the push.
 #[derive(Debug, Clone)]
 pub struct Interrupter(Arc<AtomicBool>);
 
 impl Interrupter {
+    /// Creates a handle that is not attached to a session.
     #[doc(hidden)]
     pub fn new() -> Self {
         Self(Arc::default())
     }
 
+    /// Interrupts the session.
+    ///
+    /// It returns at once, without waiting for the session to stop, and may be called any
+    /// number of times.
     pub fn interrupt(&self) {
         self.0.store(true, Ordering::Relaxed);
     }
 
+    /// Returns whether [`Self::interrupt`] was called on this handle or on one of its clones.
     pub fn interrupted(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 
+    /// Returns an identifier shared by this handle and its clones.
     #[doc(hidden)]
     pub fn id(&self) -> usize {
         Arc::as_ptr(&self.0) as usize
@@ -47,10 +75,47 @@ pub(crate) struct CreatedTopic {
     pub(crate) uuid: String,
 }
 
+/// What a write session does with its data when it fails or is aborted.
+///
+/// The policy is given to [`crate::MosaicoClient::sequence_create`] or
+/// [`crate::MosaicoClient::sequence_update`]. It applies when
+/// [`crate::SequenceWriter::abort`] is called, when [`crate::SequenceWriter::complete`] gets
+/// an error, and when [`crate::SequenceWriter::finish`] fails, for example because the upload
+/// of a topic failed or the session was interrupted. A session that finishes without error is
+/// finalized whatever its policy.
+///
+/// Dropping a [`crate::SequenceWriter`] without ending it applies no policy: the uploads of its
+/// topics are cancelled and nothing is finalized, deleted or reported, so the session stays
+/// open on the server.
+///
+/// When the policy cannot be applied, for example because the connection was lost,
+/// [`crate::Error::left_open`] returns `true` on the returned error. The errors of
+/// [`crate::SequenceWriter::finish`] and [`crate::SequenceWriter::complete`] also say so in
+/// their message, while [`crate::SequenceWriter::abort`] returns the error of the request that
+/// failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SessionLevelErrorPolicy {
+    /// Keeps the data already uploaded and reports the error.
+    ///
+    /// The reason of the failure is sent to the server as a notification of the sequence. On
+    /// abort, each topic still open also gets it as a notification of the topic, and is
+    /// closed: the data already handed to its upload is kept, the data its writer still
+    /// buffers is dropped. The session is then finalized, so that the uploaded data stays
+    /// readable; a session without topics is deleted instead. A topic whose upload failed, or
+    /// whose creation was not confirmed, may be deleted, with a notification of the sequence,
+    /// so that the rest of the session can be finalized. As for [`Self::Delete`], with an API
+    /// key ([`crate::ConnectOptions::api_key`]) these deletions need a key with the delete
+    /// permission: otherwise the session stays open on the server.
     Report,
+    /// Deletes the data of the session.
+    ///
+    /// The uploads of the topics are cancelled at once, and the session is deleted with its
+    /// topics. If the session created the sequence, with
+    /// [`crate::MosaicoClient::sequence_create`], the whole sequence is deleted; a session of
+    /// [`crate::MosaicoClient::sequence_update`] deletes only the topics it added. With an API
+    /// key ([`crate::ConnectOptions::api_key`]), deleting needs a key with the delete
+    /// permission: otherwise the session stays open on the server.
     Delete,
 }
 

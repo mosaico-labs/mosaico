@@ -8,9 +8,28 @@ use mosaico_core::build::StructBuilder;
 use mosaico_core::columns::Required;
 use mosaico_core::{Error, Result};
 
+/// A point in time, as whole seconds and nanoseconds.
+///
+/// The time is `seconds + nanoseconds / 1e9`, counted from the epoch (Unix time) or from the
+/// start of the process (clock time). Before the epoch `seconds` is negative and `nanoseconds`
+/// still counts forward, so -0.5 s is `seconds: -1, nanoseconds: 500_000_000`. Because
+/// `seconds` is an `i32`, a Unix time can represent dates from 1901-12-13 to 2038-01-19.
+/// [`Time::from_nanoseconds`], [`Time::to_nanoseconds`], [`Time::now`] and the other `from_`
+/// and `to_` methods convert from and to other representations.
+///
+/// A `Time` is the timestamp of a [`Header`]. When a value is pushed with
+/// [`TopicWriter::push`], every header timestamp in it must have `nanoseconds` below
+/// 1,000,000,000, otherwise the push fails with [`ErrorKind::InvalidArgument`].
+///
+/// [`Header`]: crate::Header
+/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`ErrorKind::InvalidArgument`]: mosaico_core::ErrorKind::InvalidArgument
 #[derive(Debug, Clone, PartialEq)]
 pub struct Time {
+    /// Whole seconds since the epoch (Unix time) or since the start of the process (clock
+    /// time).
     pub seconds: i32,
+    /// Nanoseconds within the current second, from 0 to 999,999,999.
     pub nanoseconds: u32,
 }
 
@@ -40,6 +59,18 @@ impl TimeColumns {
     }
 }
 
+/// A read-only view of one [`Time`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Time`]. Get one from [`HeaderView::timestamp`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row: they return an
+/// error of kind [`ErrorKind::Schema`] when `seconds` or `nanoseconds` is null, and
+/// [`to_model`](Self::to_model) fails in the same cases.
+///
+/// [`HeaderView::timestamp`]: crate::HeaderView::timestamp
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct TimeView<'a> {
     columns: &'a TimeColumns,
@@ -51,14 +82,17 @@ impl<'a> TimeView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the whole seconds.
     pub fn seconds(&self) -> Result<i32> {
         self.columns.seconds.get(self.row)
     }
 
+    /// Returns the nanoseconds within the current second.
     pub fn nanoseconds(&self) -> Result<u32> {
         self.columns.nanoseconds.get(self.row)
     }
 
+    /// Copies the time into an owned [`Time`].
     pub fn to_model(&self) -> Result<Time> {
         Ok(Time {
             seconds: self.seconds()?,

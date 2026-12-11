@@ -3,17 +3,22 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use arrow_array::RecordBatch;
+use arrow_flight::encode::FlightDataEncoderBuilder;
+use arrow_flight::error::FlightError;
 use arrow_flight::flight_service_server::{FlightService, FlightServiceServer};
 use arrow_flight::{
     Action, ActionType, Criteria, Empty, FlightData, FlightDescriptor, FlightEndpoint, FlightInfo,
     HandshakeRequest, HandshakeResponse, PollInfo, PutResult, SchemaResult, Ticket,
 };
+use arrow_schema::{DataType, Field, Schema};
 use futures::{Stream, StreamExt};
 use prost::Message as _;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::comm::connection::Connection;
 use crate::comm::proto;
+use crate::ontology::TIMESTAMP_COLUMN;
 
 type BoxStream<T> = Pin<Box<dyn Stream<Item = std::result::Result<T, Status>> + Send + 'static>>;
 
@@ -37,6 +42,7 @@ pub(crate) struct Mock {
     info: Option<InfoResponder>,
     infos: AtomicUsize,
     stall_put: AtomicBool,
+    stall_get: AtomicBool,
     info_delay: Mutex<Duration>,
 }
 
@@ -55,6 +61,10 @@ impl Mock {
 
     pub(crate) fn slow_info(&self, delay: Duration) {
         *self.info_delay.lock().unwrap() = delay;
+    }
+
+    pub(crate) fn stall_get(&self) {
+        self.stall_get.store(true, Ordering::SeqCst);
     }
 }
 
@@ -129,7 +139,19 @@ impl FlightService for Service {
         &self,
         _: Request<Ticket>,
     ) -> std::result::Result<Response<Self::DoGetStream>, Status> {
-        Err(Status::unimplemented("do_get"))
+        if !self.0.stall_get.load(Ordering::SeqCst) {
+            return Err(Status::unimplemented("do_get"));
+        }
+        let schema = Schema::new(vec![Field::new(TIMESTAMP_COLUMN, DataType::Int64, false)]);
+        let head = FlightDataEncoderBuilder::new()
+            .with_schema(Arc::new(schema))
+            .build(futures::stream::empty::<
+                std::result::Result<RecordBatch, FlightError>,
+            >())
+            .map(|data| data.map_err(|e| Status::internal(e.to_string())));
+        Ok(Response::new(Box::pin(
+            head.chain(futures::stream::pending()),
+        )))
     }
 
     async fn do_put(
@@ -241,6 +263,7 @@ async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Moc
         info,
         infos: AtomicUsize::new(0),
         stall_put: AtomicBool::new(false),
+        stall_get: AtomicBool::new(false),
         info_delay: Mutex::new(Duration::ZERO),
     });
     let incoming = futures::stream::unfold(listener, |listener| async move {

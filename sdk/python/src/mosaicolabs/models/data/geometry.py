@@ -917,8 +917,11 @@ class Quaternion(
         y: Vector Y component.
         z: Vector Z component.
         w: Vector W component.
-        covariance: Optional flattened 4x4 covariance matrix representing
-            the uncertainty of the quaternion measurement.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the rotation, flattened row-major. Its size depends on the source and
+            is not checked: the ROS Bridge stores the 3x3 matrix of the rotation
+            about the x, y and z axes that `sensor_msgs/msg/Imu` gives for the
+            orientation.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata
@@ -979,8 +982,9 @@ class Transform(
         translation: A `Vector3d` describing the linear shift.
         rotation: A `Quaternion` describing the rotational shift.
         target_frame_id: The identifier of the destination coordinate frame.
-        covariance: Optional flattened 7x7 composed covariance matrix representing
-            the uncertainty of the Translation+Rotation.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the translation and rotation together, flattened row-major. Its size
+            depends on the source and is not checked.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata
@@ -1154,8 +1158,11 @@ class Pose(
     Attributes:
         position: A `Point3d` representing the object's coordinates.
         orientation: A `Quaternion` representing the object's heading.
-        covariance: Optional flattened 7x7 composed covariance matrix representing
-            the uncertainty of the Translation+Rotation.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the position and orientation together, flattened row-major. Its size
+            depends on the source and is not checked: the ROS Bridge stores the
+            6x6 matrix of `geometry_msgs/msg/PoseWithCovariance`, in the order
+            x, y, z, then the rotation about the x, y and z axes.
         covariance_type: Enum integer representing the parameterization of the
             covariance matrix.
         header (optional[Header]): Optional heading containing measurement metadata

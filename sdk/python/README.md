@@ -14,6 +14,8 @@ The **Mosaico SDK** is the primary Python interface for the **Mosaico Data Platf
 
 It treats robotics data as a first-class citizen instead of a bag of generic numbers: sensor streams are validated, typed, time-synchronized, and queryable — down to the physical value level (e.g. *"find every sequence where lateral acceleration exceeded 4 m/s²"*).
 
+Under the Python API, connections, reads and writes run in a native core written in Rust, the same one the Rust crates of the SDK use.
+
 For full documentation, see the [Mosaico Python SDK Documentation](https://docs.mosaico.dev/python-sdk/).
 
 ## Key Features
@@ -23,7 +25,7 @@ For full documentation, see the [Mosaico Python SDK Documentation](https://docs.
 * **Deep Querying** — search across sequence/topic metadata *and* the physical content of sensor streams in a single request, with built-in temporal clustering and cross-sensor correlation.
 * **ROS Bridge** — ingest ROS 1 `.bag` and ROS 2 `.mcap`/`.db3` files out of the box, with adapters for common message types and a clean extension path for custom/proprietary ones.
 * **ML-Ready** — flatten nested sensor data into [`pandas`](https://pandas.pydata.org/) DataFrames and resample multi-rate sensors onto a uniform time grid for model training.
-* **Secure by Default** — one-way/two-way TLS and API-key authentication are first-class options on every connection.
+* **Secure by Default** — TLS, which authenticates the server, and API-key authentication are first-class options on every connection.
 
 ## Installation
 
@@ -45,7 +47,7 @@ from mosaicolabs import MosaicoClient
 # Connect to the Mosaico server
 with MosaicoClient.connect(host="localhost", port=6726) as client:
     # Simple is-alive check
-    print(client.version())
+    print(client.info().version)
 ```
 
 ## Quick Start
@@ -76,9 +78,12 @@ from mosaicolabs import MosaicoClient, Message, IMU, Vector3d
 with MosaicoClient.connect(host="localhost", port=6726) as client:
     # A `with` block ensures buffers are flushed and the sequence is
     # committed on exit, even if the code inside raises.
-    with client.sequence_create(sequence_name="demo_run") as seq_writer:
+    with client.sequence_create(
+        sequence_name="demo_run", metadata={"robot": "demo"}
+    ) as seq_writer:
         imu_writer = seq_writer.topic_create(
             topic_name="sensors/imu",
+            metadata=None,
             ontology_type=IMU,
         )
 
@@ -104,15 +109,14 @@ with MosaicoClient.connect(host="localhost", port=6726) as client:
         QueryOntologyCatalog().with_expression(IMU.Q.acceleration.z.gt(15.0))
     )
 
-    if qresponse is not None:
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 ### Command Line
 
-Install the `mosaico` CLI with `pip install "mosaicolabs"`, set up a connection profile (`mosaico profile add dev`), then move ROS bags and MCAP files in and out of the platform:
+The `mosaico` CLI is installed with the SDK. Set up a connection profile (`mosaico profile add dev`), then move ROS bags and MCAP files in and out of the platform:
 
 ```bash
 # Inject a ROS bag (MCAP, db3 or legacy .bag) or an MCAP file into a new sequence
@@ -126,10 +130,9 @@ mosaico extract mcap my_test_run --mcap-path ./exports
 
 ### Interactive Examples
 
-We provide pre-built examples to help you explore the SDK capabilities. They run through the `mosaico` CLI and connect to the server of your active connection profile, so install the CLI and create a profile first (see [Command Line](#command-line)):
+We provide pre-built examples to help you explore the SDK capabilities. They run through the `mosaico` CLI and connect to the server of your active connection profile, so create a profile first (see [Command Line](#command-line)):
 
 ```bash
-pip install "mosaicolabs"
 mosaico profile add dev
 
 # List all available examples
@@ -139,7 +142,7 @@ mosaico examples ls
 mosaico examples ros_injection
 ```
 
-The older `mosaicolabs.examples` script still works but is deprecated.
+The older `mosaicolabs.examples` script, with its `--host`/`--port`/`--tls`/`--api-key` options, still works but is deprecated and will be removed in a future release.
 
 **Available Examples:**
 
@@ -150,8 +153,6 @@ The older `mosaicolabs.examples` script still works but is deprecated.
   * `data_inspection`: Lists the sequences in the catalog and inspects their topics.
   * `query_catalogs`: Advanced querying based on ontology tags and sensor values.
   * `mujoco_vis`: Retrieves a UR robot sequence, plots its joints and replays it in MuJoCo (requires `pip install mujoco`).
-
-> The `mosaicolabs.examples` script, with its `--host`/`--port`/`--tls`/`--api-key` options, is deprecated and will be removed in a future release.
 
 ## Documentation
 
@@ -165,7 +166,7 @@ The older `mosaicolabs.examples` script still works but is deprecated.
 
 ## Changelog
 
-See [CHANGELOG.md](https://github.com/mosaico-labs/mosaico/blob/main/sdk/python/CHANGELOG.md) for release notes.
+The release notes of every version are on the [GitHub Releases](https://github.com/mosaico-labs/mosaico/releases) page.
 
 ## Contributing
 

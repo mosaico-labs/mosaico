@@ -131,6 +131,25 @@ class ROSAdapterBase(BridgeAdapterBase[T, "MsgType"]):
 
     @classmethod
     def get_default_ros_msg(cls) -> str:
+        """
+        Returns the ROS message type this adapter produces by default when it translates
+        Mosaico data back to ROS.
+
+        It is the type returned by
+        [`ros_msg_type`][mosaicolabs.bridges.ros.adapter_base.ROSAdapterBase.ros_msg_type]
+        when that is a single string, or the first type when it is a tuple. Adapters use it
+        in [`to_ros`][mosaicolabs.bridges.ros.adapter_base.ROSAdapterBase.to_ros] when no
+        `ros_msg_type` is given.
+
+        Returns:
+            str: The default ROS message type (e.g. `"geometry_msgs/msg/Point"` for an
+                adapter of `("geometry_msgs/msg/Point", "geometry_msgs/msg/PointStamped")`).
+
+        Raises:
+            IndexError: If the message types of the adapter are an empty tuple.
+            Exception: If the message types of the adapter are neither a string nor a
+                tuple.
+        """
 
         adapter_rosmsg_type = cls.ros_msg_type()
 

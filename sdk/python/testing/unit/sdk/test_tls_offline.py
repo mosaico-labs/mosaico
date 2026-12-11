@@ -1,3 +1,4 @@
+import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -49,3 +50,11 @@ def test_tls_untrusted(served: str, trusted: Optional[str], message: str) -> Non
             m.MosaicoClient.connect(
                 "localhost", server.port, enable_tls=True, tls_cert_path=path
             )
+
+
+def test_tls_cert_not_pem(tmp_path: Path) -> None:
+    der = tmp_path / "ca.der"
+    der.write_bytes(ssl.PEM_cert_to_DER_cert((CERTS / "ca.pem").read_text()))
+    with tls_server("server") as server:
+        with pytest.raises(m.InvalidArgumentError, match="openssl x509 -inform der"):
+            m.MosaicoClient.connect("localhost", server.port, tls_cert_path=str(der))

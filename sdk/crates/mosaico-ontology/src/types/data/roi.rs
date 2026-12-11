@@ -11,11 +11,25 @@ use mosaico_core::columns::{OptionalBool, Required, RequiredStruct};
 
 use crate::types::data::geometry::{Vector2d, Vector2dBuilder, Vector2dColumns, Vector2dView};
 
+/// A rectangular region of interest in an image, in pixels.
+///
+/// It matches the Python `ROI` class and defines a sub-window of an image for processing or
+/// rectification, as in [`CameraInfo::roi`].
+///
+/// [`CameraInfo::roi`]: crate::CameraInfo::roi
 #[derive(Debug, Clone, PartialEq)]
 pub struct Roi {
+    /// The top-left corner of the region: `x` is the leftmost pixel column and `y` the topmost
+    /// pixel row.
     pub offset: Vector2d,
+    /// The height of the region, in pixels.
     pub height: u32,
+    /// The width of the region, in pixels.
     pub width: u32,
+    /// Whether a sub-window is captured and requires rectification, or `None` if not set.
+    ///
+    /// It is typically `false` when the full image is captured, so the region is not used, and
+    /// `true` when a sub-window is captured. `None` is read as `false`.
     pub do_rectify: Option<bool>,
 }
 
@@ -37,6 +51,20 @@ impl RoiColumns {
     }
 }
 
+/// A read-only view of one [`Roi`] inside an Arrow record batch.
+///
+/// The view reads the values in place, without copying them; [`to_model`](Self::to_model)
+/// copies them into an owned [`Roi`]. Get one from [`CameraInfoView::roi`].
+///
+/// Column types, and the presence of required columns, are checked once per record batch when
+/// the batch is read, so the accessors fail only on the values of this row. They return an
+/// error of kind [`ErrorKind::Schema`] when the offset, the height or the width is null;
+/// [`do_rectify`](Self::do_rectify) returns `None` when the flag is null or its column is
+/// missing. [`to_model`](Self::to_model) fails on the same errors, including those of the
+/// offset view.
+///
+/// [`CameraInfoView::roi`]: crate::CameraInfoView::roi
+/// [`ErrorKind::Schema`]: mosaico_core::ErrorKind::Schema
 #[derive(Clone, Copy)]
 pub struct RoiView<'a> {
     columns: &'a RoiColumns,
@@ -48,23 +76,28 @@ impl<'a> RoiView<'a> {
         Self { columns, row }
     }
 
+    /// Returns the top-left corner of the region.
     pub fn offset(&self) -> Result<Vector2dView<'a>> {
         let columns = self.columns.offset.get(self.row)?;
         Ok(Vector2dView::new(columns, self.row))
     }
 
+    /// Returns the height of the region, in pixels.
     pub fn height(&self) -> Result<u32> {
         self.columns.height.get(self.row)
     }
 
+    /// Returns the width of the region, in pixels.
     pub fn width(&self) -> Result<u32> {
         self.columns.width.get(self.row)
     }
 
+    /// Returns whether the region requires rectification, or `None` if it is not set.
     pub fn do_rectify(&self) -> Option<bool> {
         self.columns.do_rectify.get(self.row)
     }
 
+    /// Copies the region into an owned [`Roi`].
     pub fn to_model(&self) -> Result<Roi> {
         Ok(Roi {
             offset: self.offset()?.to_model()?,

@@ -28,8 +28,11 @@ class FrameTransformAdapter(ROSAdapterBase[FrameTransform]):
 
     Example:
         ```python
+        from mosaicolabs.bridges.ros import ROSMessage
+        from mosaicolabs.bridges.ros.adapters import FrameTransformAdapter
+
         ros_msg = ROSMessage(
-            timestamp=17000,
+            bag_timestamp_ns=17000,
             topic="/tf",
             msg_type="tf2_msgs/msg/TFMessage",
             data={

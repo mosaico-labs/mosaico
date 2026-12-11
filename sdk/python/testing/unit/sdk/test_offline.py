@@ -524,13 +524,11 @@ def test_sessions_are_sdk() -> None:
 
 
 def test_png_empty_image() -> None:
-    for height, stride in ((0, 0), (0, 10), (3, 0)):
+    for height, stride in ((0, 0), (0, 10), (3, 0), (3, 4)):
         image = Image.from_linear_pixels(
             b"", stride=stride, height=height, width=0, encoding="mono8"
         )
         assert image.format is ImageFormat.RAW and image.data == b""
-    with pytest.raises(m.InvalidArgumentError):
-        Image.from_linear_pixels(b"", stride=4, height=3, width=4, encoding="mono8")
     with pytest.raises(m.InvalidArgumentError):
         m.encode_png(b"", height=0, stride=0)
 

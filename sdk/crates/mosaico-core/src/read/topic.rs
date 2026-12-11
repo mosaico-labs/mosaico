@@ -19,6 +19,34 @@ use crate::read::streamer::{ReadInfo, TopicBatchStreamer};
 use crate::scope::{Scope, Token};
 use crate::time::{Timestamp, TimestampRange};
 
+/// A handler for a topic stored on the server: its metadata and its reads.
+///
+/// Get one with [`MosaicoClient::topic_handler`], which reads the metadata of the topic, or
+/// with [`SequenceHandler::topic_handler`], which takes it from the metadata of the sequence.
+/// The accessors return that snapshot without further requests. For a topic still being
+/// written when its metadata was read, the counts and sizes are those of the data stored by
+/// then, and the time bounds are `None`; take a new handler to see newer values.
+///
+/// The handler opens the reads of the topic, each over a time range with the start included
+/// and the end excluded:
+///
+/// - [`Self::get_batch_streamer`]: the Arrow record batches, as the server sends them.
+/// - [`Self::get_data_streamer`]: one typed message per row, for an [`Ontology`] type.
+/// - [`Self::to_arrow`]: every batch of the range, read into memory.
+///
+/// Reads are independent: several can run at the same time on the same handler. A topic with
+/// no data gives an empty read. A topic still being written cannot be read; a handler opened
+/// before the topic was finalized asks the server again at each read, so it can read the
+/// topic once it is finalized.
+///
+/// [`Self::close`] closes every stream opened from the handler or its clones, and the handler
+/// stays usable for new reads. Closing the client closes them too, and so does closing the
+/// sequence handler that gave the handler, or the one whose
+/// [`SequenceHandler::get_batch_streamers_for`] opened the stream.
+///
+/// [`MosaicoClient::topic_handler`]: crate::MosaicoClient::topic_handler
+/// [`SequenceHandler::topic_handler`]: crate::SequenceHandler::topic_handler
+/// [`SequenceHandler::get_batch_streamers_for`]: crate::SequenceHandler::get_batch_streamers_for
 #[derive(Clone)]
 pub struct TopicHandler {
     connection: Connection,
@@ -104,56 +132,107 @@ impl TopicHandler {
         })
     }
 
+    /// Returns the name of the sequence that holds the topic.
     pub fn sequence_name(&self) -> &str {
         &self.sequence
     }
 
+    /// Returns the name of the topic in its sequence, such as `/front/imu`.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Returns the ontology tag of the topic data, such as `IMU`.
+    ///
+    /// [`Self::get_data_streamer`] reads the topic only as an [`Ontology`] type whose
+    /// [`Ontology::TAG`] is the same string, compared exactly.
     pub fn ontology_tag(&self) -> &str {
         &self.ontology_tag
     }
 
+    /// Returns the user metadata of the topic, given when it was created.
+    ///
+    /// The metadata is parsed at the first call and kept. Returns `Ok(None)` when the topic
+    /// has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
+    /// [`Self::user_metadata_json`] still returns it as stored.
     pub fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
         self.metadata.get(|| format!("topic '{}'", self.locator()))
     }
 
+    /// Deserializes the user metadata of the topic into a `T`.
+    ///
+    /// Returns `Ok(None)` when the topic has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Protocol`] as [`Self::user_metadata`] does, and with
+    /// [`ErrorKind::Schema`] if the metadata does not match `T`.
     pub fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
         self.user_metadata()?
             .map(UserMetadata::deserialize_as)
             .transpose()
     }
 
+    /// Returns the user metadata of the topic as JSON text, as stored on the server.
+    ///
+    /// Returns `None` when the topic has no metadata. The text is not parsed, so it is
+    /// available even when [`Self::user_metadata`] fails.
     pub fn user_metadata_json(&self) -> Option<&str> {
         self.metadata.json()
     }
 
+    /// Returns the lowest timestamp of the topic.
+    ///
+    /// Returns `None` if the topic had no data, or was still being written, when its metadata
+    /// was read.
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_min
     }
 
+    /// Returns the highest timestamp of the topic.
+    ///
+    /// Returns `None` if the topic had no data, or was still being written, when its metadata
+    /// was read.
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_max
     }
 
+    /// Returns the number of messages (rows) of the whole topic.
+    ///
+    /// The streams count the messages of their own time range: see
+    /// [`TopicBatchStreamer::msg_count`].
     pub fn msg_count(&self) -> u64 {
         self.info.msg_count
     }
 
+    /// Returns when the topic was created on the server.
     pub fn created_timestamp(&self) -> Timestamp {
         self.created_timestamp
     }
 
+    /// Returns when the topic was finalized, or `None` if it was still being written when its
+    /// metadata was read.
     pub fn completed_timestamp(&self) -> Option<Timestamp> {
         self.completed_timestamp
     }
 
+    /// Returns whether the topic is locked on the server.
+    ///
+    /// A topic is locked once it is finalized: its data can no longer change.
     pub fn locked(&self) -> bool {
         self.locked
     }
 
+    /// Returns the serialization format of the topic data.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Protocol`] if the server reports a format that this client does
+    /// not know.
     pub fn serialization_format(&self) -> Result<Format> {
         Format::from_proto(self.serialization_format).ok_or_else(|| {
             protocol(
@@ -163,14 +242,28 @@ impl TopicHandler {
         })
     }
 
+    /// Returns the number of data chunks stored for the topic.
     pub fn chunks_number(&self) -> u64 {
         self.chunks_number
     }
 
+    /// Returns the size of the stored data of the topic on the server, in bytes.
     pub fn total_size_bytes(&self) -> u64 {
         self.total_size_bytes
     }
 
+    /// Returns the Arrow fields of the topic data, without the `timestamp_ns` column.
+    ///
+    /// Unlike the other accessors, it asks the server at the first call, and then keeps the
+    /// result. A topic with no data has no fields: that result is not kept, so the next call
+    /// asks again.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`] if the server must be asked and the client is closed, or if this
+    ///   handler is closed during the call.
+    /// - [`ErrorKind::NotFound`] if the topic no longer exists.
+    /// - Any error of the server or the connection.
     pub async fn ontology_schema(&self) -> Result<Fields> {
         if let Some(fields) = self.ontology_schema.get() {
             return Ok(fields.clone());
@@ -194,11 +287,44 @@ impl TopicHandler {
         Ok(fields)
     }
 
+    /// Opens a stream of the Arrow record batches of the topic, over a time range.
+    ///
+    /// `range` selects the rows by timestamp, the start included and the end excluded: `..`
+    /// reads the whole topic, `t0..t1` a window, `t0..` and `..t1` open-ended ones, given as
+    /// [`Timestamp`]s or as `i64` nanoseconds. The batches come in timestamp order, as the
+    /// server sends them: `timestamp_ns` first, then the fields of the ontology. They are not
+    /// checked against any [`Ontology`] type. A topic with no data gives a stream that ends at
+    /// once and whose schema has no fields.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::InvalidArgument`] if the start of `range` is not before its end, or if
+    ///   the topic is still being written: it can be read once it is finalized.
+    /// - [`ErrorKind::NotFound`] if the topic no longer exists.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler is closed while the
+    ///   stream opens.
+    /// - Any error of the server or the connection.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # async fn example() -> mosaico_core::Result<()> {
+    /// use mosaico_core::{ConnectOptions, MosaicoClient};
+    ///
+    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+    /// let topic = client.topic_handler("mission_alpha", "/front/imu").await?;
+    /// let mut batches = topic.get_batch_streamer(..).await?;
+    /// while let Some(batch) = batches.next_batch().await? {
+    ///     println!("{} rows, {} columns", batch.num_rows(), batch.num_columns());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn get_batch_streamer(
         &self,
         range: impl Into<TimestampRange>,
     ) -> Result<TopicBatchStreamer> {
-        let plan = self.read_plan(range.into()).await?;
+        let plan = self.read_plan(range.into(), None).await?;
         if plan.writing {
             return Err(Error::new(
                 ErrorKind::InvalidArgument,
@@ -218,8 +344,12 @@ impl TopicHandler {
     pub(crate) fn read_plan(
         &self,
         range: TimestampRange,
+        linked: Option<&Scope>,
     ) -> impl Future<Output = Result<ReadPlan>> + Send + '_ {
-        let token = self.scope.token();
+        let token = match linked {
+            Some(linked) => self.scope.linked_token(linked),
+            None => self.scope.token(),
+        };
         async move {
             self.connection.ensure_open()?;
             range.check()?;
@@ -299,6 +429,40 @@ impl TopicHandler {
         self.connection.same_client(connection)
     }
 
+    /// Opens a stream of the messages of the topic, typed as `T`, over a time range.
+    ///
+    /// `T` is an [`Ontology`] type whose [`Ontology::TAG`] equals [`Self::ontology_tag`], such
+    /// as `mosaico_ontology::Imu` for an `IMU` topic. Each message holds the timestamp of its
+    /// row and a view of the row as `T::View`; [`Message::to_model`] builds a `T` from it.
+    /// `range` works as in [`Self::get_batch_streamer`]. The schema of the topic is checked
+    /// against `T` when the stream opens. A topic with no data gives an empty stream.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_batch_streamer`] does, and also with:
+    ///
+    /// - [`ErrorKind::InvalidArgument`] if the ontology tag of the topic is not `T::TAG`.
+    /// - [`ErrorKind::Schema`] if the schema of the topic does not match `T`.
+    ///
+    /// # Examples
+    ///
+    /// A function that counts the messages of a topic, for any ontology type:
+    ///
+    /// ```rust
+    /// use mosaico_core::{Ontology, Result, TopicHandler};
+    ///
+    /// async fn count<T: Ontology>(topic: &TopicHandler) -> Result<u64> {
+    ///     let mut messages = topic.get_data_streamer::<T>(..).await?;
+    ///     let mut count = 0;
+    ///     while let Some(message) = messages.next().await? {
+    ///         println!("message at {} ns", message.timestamp_ns);
+    ///         count += 1;
+    ///     }
+    ///     Ok(count)
+    /// }
+    /// ```
+    ///
+    /// [`Message::to_model`]: crate::Message::to_model
     pub async fn get_data_streamer<T: Ontology>(
         &self,
         range: impl Into<TimestampRange>,
@@ -326,6 +490,18 @@ impl TopicHandler {
         TopicDataStreamer::new(batches)
     }
 
+    /// Reads the topic, or a time range of it, into memory as Arrow record batches.
+    ///
+    /// Returns the schema of the batches and every batch of the range, in timestamp order.
+    /// `range` works as in [`Self::get_batch_streamer`]. For a topic with no data, the schema
+    /// has no fields and the list is empty. The whole range is held in memory: read a large
+    /// topic in parts with [`Self::get_batch_streamer`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_batch_streamer`] does, and with any error met while reading. A
+    /// close of the client or of this handler during the read fails with
+    /// [`ErrorKind::Closed`].
     pub async fn to_arrow(
         &self,
         range: impl Into<TimestampRange>,
@@ -343,6 +519,12 @@ impl TopicHandler {
         Ok((schema, batches))
     }
 
+    /// Closes every stream opened from this handler or its clones.
+    ///
+    /// The streams then fail with [`ErrorKind::Closed`], also in a call already waiting for
+    /// data, and so do reads still opening. A merged read of a sequence that reads the topic
+    /// through this handler, or through a clone, stops as a whole. The handler stays usable:
+    /// reads opened after the call work.
     pub fn close(&self) {
         self.scope.close();
     }
@@ -627,7 +809,7 @@ mod tests {
             )
             .unwrap();
             let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-            let plan = topic.read_plan(range).await.unwrap();
+            let plan = topic.read_plan(range, None).await.unwrap();
             assert_eq!(plan.writing, now.is_none());
             assert_eq!(*sent.lock().unwrap(), expected, "{at_open:?} {now:?}");
         }
@@ -661,7 +843,7 @@ mod tests {
         .unwrap();
         let ranged = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
         for range in [TimestampRange::from(..), TimestampRange::from(..), ranged] {
-            assert!(topic.read_plan(range).await.unwrap().has_data());
+            assert!(topic.read_plan(range, None).await.unwrap().has_data());
         }
         assert_eq!(mock.infos(), 2);
         let mut empty = endpoint(1, Some(13));
@@ -677,7 +859,7 @@ mod tests {
         )
         .unwrap();
         for range in [TimestampRange::from(..), ranged] {
-            assert!(!topic.read_plan(range).await.unwrap().has_data());
+            assert!(!topic.read_plan(range, None).await.unwrap().has_data());
         }
         assert_eq!(mock.infos(), 2);
     }
@@ -740,7 +922,7 @@ mod tests {
             topic.close();
         };
         let schema = topic.ontology_schema();
-        let plan = topic.read_plan(TimestampRange::new(Some(Timestamp::from_ns(1)), None));
+        let plan = topic.read_plan(TimestampRange::new(Some(Timestamp::from_ns(1)), None), None);
         let (schema, plan, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             futures::future::join3(schema, plan, close),

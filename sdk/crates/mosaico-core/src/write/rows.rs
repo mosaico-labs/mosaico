@@ -15,6 +15,12 @@ use crate::write::values::{Row, RowColumns};
 const CHUNK_BYTES: usize = 1 << 20;
 const TIMESTAMP_BYTES: usize = 8;
 
+/// Returns the Arrow schema of a topic that stores the type `T`.
+///
+/// The schema has a non-nullable Int64 `timestamp_ns` column first, then the fields of
+/// [`Encode::fields`]. [`crate::SequenceWriter::topic_create_for`] creates topics with it, and
+/// it is the schema that the batches of [`crate::TopicWriter::push_batch`] need on such a
+/// topic.
 pub fn record_schema<T: Encode>() -> SchemaRef {
     let timestamp = Arc::new(Field::new(TIMESTAMP_COLUMN, DataType::Int64, false));
     let fields: Vec<_> = std::iter::once(timestamp)
