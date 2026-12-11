@@ -499,7 +499,7 @@ async fn test_cleanup_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
             .iter()
             .zip(history.iter().skip(1))
             .all(|(lhs, rhs)| {
-                lhs.start_datetime() >= rhs.start_datetime() + chrono::Duration::seconds(1) // cleanup time interval.
+                lhs.start_datetime() >= rhs.start_datetime() + jiff::SignedDuration::from_secs(1) // cleanup time interval.
             })
     );
 

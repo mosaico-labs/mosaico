@@ -521,7 +521,7 @@ impl StoreOptimizer {
             types::InstanceKind::StoreOptimizer,
             &local_hostname(),
             std::process::id() as i32,
-            chrono::Utc::now().timestamp(),
+            jiff::Timestamp::now().as_second(),
             self.time_interval.is_zero(),
         )
         .await?;
@@ -586,7 +586,7 @@ impl StoreOptimizer {
 
             tokio::select! {
                 // Here we can call .unwrap() safely because duration is non-negative by construction.
-                _ = tokio::time::sleep(self.time_interval.to_std().unwrap()) => {
+                _ = tokio::time::sleep(self.time_interval.unsigned_abs()) => {
                 }
                 _ = shutdown_notifier.cancelled() => {
                     info!("Exiting store optimization background routine. Shutdown received.");

@@ -125,7 +125,7 @@ mod tests {
 
     #[sqlx::test]
     async fn test_cleanup_log_create(pool: Pool<DatabaseType>) -> sqlx::Result<()> {
-        let start_ts = chrono::Utc::now().timestamp();
+        let start_ts = jiff::Timestamp::now().as_second();
         let database = testing::Database::new(pool);
         let rrecord = cleanup_log_create(&mut database.connection(), start_ts, None)
             .await
@@ -147,7 +147,7 @@ mod tests {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
 
-        let now = chrono::Utc::now().timestamp();
+        let now = jiff::Timestamp::now().as_second();
         let instance = crate::sql::pg_queries::instance_registry_create(
             &mut cx,
             mosaicod_core::types::InstanceKind::Cleanup,
@@ -176,7 +176,7 @@ mod tests {
         assert!(cleanup_log_latest(&mut cx).await.unwrap().is_none());
 
         // Check with one log.
-        let start_ts = chrono::Utc::now().timestamp();
+        let start_ts = jiff::Timestamp::now().as_second();
         cleanup_log_create(&mut cx, start_ts, None).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
@@ -186,13 +186,13 @@ mod tests {
 
         // Check with more than one log.
         for _ in 0..8 {
-            cleanup_log_create(&mut cx, chrono::Utc::now().timestamp(), None)
+            cleanup_log_create(&mut cx, jiff::Timestamp::now().as_second(), None)
                 .await
                 .unwrap();
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
 
-        let start_ts = chrono::Utc::now().timestamp();
+        let start_ts = jiff::Timestamp::now().as_second();
         cleanup_log_create(&mut cx, start_ts, None).await.unwrap();
 
         let latest_log = cleanup_log_latest(&mut cx).await.unwrap().unwrap();
@@ -204,12 +204,12 @@ mod tests {
 
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 
-        let record = cleanup_log_create(&mut cx, chrono::Utc::now().timestamp(), None)
+        let record = cleanup_log_create(&mut cx, jiff::Timestamp::now().as_second(), None)
             .await
             .unwrap();
         assert_eq!(record.cleanup_id, 11);
 
-        let end_unix_ts = chrono::Utc::now().timestamp();
+        let end_unix_ts = jiff::Timestamp::now().as_second();
         assert!(
             cleanup_log_close(
                 &mut cx,
@@ -239,14 +239,14 @@ mod tests {
 
         let mut cx = database.connection();
 
-        let start_unix_ts = chrono::Utc::now().timestamp();
+        let start_unix_ts = jiff::Timestamp::now().as_second();
 
         let record = cleanup_log_create(&mut cx, start_unix_ts, None)
             .await
             .unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
-        let end_unix_ts = chrono::Utc::now().timestamp();
+        let end_unix_ts = jiff::Timestamp::now().as_second();
         assert!(
             cleanup_log_close(
                 &mut cx,

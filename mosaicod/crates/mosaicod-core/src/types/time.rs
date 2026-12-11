@@ -85,9 +85,9 @@ impl From<Timestamp> for i64 {
     }
 }
 
-impl From<chrono::DateTime<chrono::Utc>> for Timestamp {
-    fn from(datetime: chrono::DateTime<chrono::Utc>) -> Self {
-        Self(datetime.timestamp_nanos_opt().unwrap_or_else(|| {
+impl From<jiff::Timestamp> for Timestamp {
+    fn from(datetime: jiff::Timestamp) -> Self {
+        Self(i64::try_from(datetime.as_nanosecond()).unwrap_or_else(|_| {
             panic!(
                 "unable to retrieve unix timestamp from date time {}",
                 datetime
@@ -155,56 +155,57 @@ impl std::fmt::Debug for TimestampRange {
 
 /// `DateTime` format used by mosaico.
 #[derive(Debug)]
-pub struct DateTime(chrono::DateTime<chrono::Utc>);
+pub struct DateTime(jiff::Timestamp);
 
 impl DateTime {
     pub fn now() -> Self {
-        Self(chrono::Utc::now())
+        Self(jiff::Timestamp::now())
     }
 
     pub fn fmt_to_ms(&self) -> String {
-        self.0.format("%Y%m%d%H%M%S%3f").to_string()
+        self.0.strftime("%Y%m%d%H%M%S%3f").to_string()
     }
 }
 
 impl std::fmt::Display for DateTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0.format("%Y-%m-%d %H:%M UTC"))
+        write!(f, "{}", self.0.strftime("%Y-%m-%d %H:%M UTC"))
     }
 }
 
 impl From<Timestamp> for DateTime {
     fn from(value: Timestamp) -> Self {
-        Self(chrono::DateTime::<chrono::Utc>::from_timestamp_nanos(
-            value.0,
-        ))
+        Self(
+            jiff::Timestamp::from_nanosecond(i128::from(value.0))
+                .expect("an i64 of nanoseconds is always a valid timestamp"),
+        )
     }
 }
 
 /// Utility type to accept only non-negative durations (u32).
 #[derive(Debug, Clone, Copy)]
-pub struct Duration(chrono::Duration);
+pub struct Duration(jiff::SignedDuration);
 
 impl Duration {
     pub const fn seconds(secs: u32) -> Self {
-        Self(chrono::Duration::seconds(secs as i64))
+        Self(jiff::SignedDuration::from_secs(secs as i64))
     }
 
     pub const fn minutes(mins: u32) -> Self {
-        Self(chrono::Duration::minutes(mins as i64))
+        Self(jiff::SignedDuration::from_mins(mins as i64))
     }
 
     pub const fn hours(hours: u32) -> Self {
-        Self(chrono::Duration::hours(hours as i64))
+        Self(jiff::SignedDuration::from_hours(hours as i64))
     }
 
     pub const fn days(days: u32) -> Self {
-        Self(chrono::Duration::days(days as i64))
+        Self(jiff::SignedDuration::from_hours(days as i64 * 24))
     }
 }
 
 impl Deref for Duration {
-    type Target = chrono::Duration;
+    type Target = jiff::SignedDuration;
 
     fn deref(&self) -> &Self::Target {
         &self.0

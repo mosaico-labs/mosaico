@@ -140,7 +140,7 @@ impl ServerBuilder {
                     types::InstanceKind::Server,
                     "localhost",
                     std::process::id() as i32,
-                    chrono::Utc::now().timestamp(),
+                    jiff::Timestamp::now().as_second(),
                     false,
                 )
                 .await

@@ -25,13 +25,13 @@ mosaicod-usage = { workspace = true, optional = true }
 
 clap = { workspace = true }
 tokio-util = { workspace = true }
-dotenv = { workspace = true }
+dotenvy = { workspace = true }
 colored = { workspace = true }
 signal-hook = { workspace = true }
 if-addrs = { workspace = true }
 tokio = { workspace = true }
 iso8601 = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 

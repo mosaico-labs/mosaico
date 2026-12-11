@@ -65,7 +65,7 @@ impl InstanceHeartbeat {
                 _ = shutdown.cancelled() => break,
             }
 
-            let now = chrono::Utc::now().timestamp();
+            let now = jiff::Timestamp::now().as_second();
 
             let res =
                 db::instance_registry_heartbeat(&mut self.db.connection(), self.instance_id, now)

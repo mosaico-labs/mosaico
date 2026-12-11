@@ -20,8 +20,8 @@ pub struct CleanupLogRecord {
 }
 
 impl CleanupLogRecord {
-    pub fn start_datetime(&self) -> chrono::DateTime<chrono::Utc> {
-        chrono::DateTime::from_timestamp(self.start_unix_tstamp_secs, 0).unwrap_or_else(|| {
+    pub fn start_datetime(&self) -> jiff::Timestamp {
+        jiff::Timestamp::from_second(self.start_unix_tstamp_secs).unwrap_or_else(|_| {
             panic!(
                 "Error converting cleanup log start UNIX timestamp {} to DateTime",
                 self.start_unix_tstamp_secs
@@ -29,9 +29,9 @@ impl CleanupLogRecord {
         })
     }
 
-    pub fn end_datetime(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+    pub fn end_datetime(&self) -> Option<jiff::Timestamp> {
         self.end_unix_tstamp_secs.map(|t| {
-            chrono::DateTime::from_timestamp(t, 0).unwrap_or_else(|| {
+            jiff::Timestamp::from_second(t).unwrap_or_else(|_| {
                 panic!(
                     "Error converting cleanup log end UNIX timestamp {} to DateTime",
                     t

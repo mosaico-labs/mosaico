@@ -2,4 +2,14 @@
 
 # Every ignore needs a reason that says what it waits for. Remove it once that is done.
 [advisories]
-ignore = []
+ignore = [
+    # chrono is unmaintained. mosaicod uses jiff, but arrow, datafusion and object_store still
+    # depend on chrono. Waits for:
+    # https://github.com/apache/arrow-rs/issues/9183
+    # https://github.com/apache/datafusion/issues/23568
+    # https://github.com/apache/arrow-rs-object-store/issues/909.
+    "RUSTSEC-2026-0543",
+    # chrono-tz is unmaintained but also needed by arrow and datafusion.
+    # Wait for https://github.com/apache/arrow-rs/issues/9183.
+    "RUSTSEC-2026-0555",
+]

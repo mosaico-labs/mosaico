@@ -16,7 +16,7 @@ testing = []
 [dependencies]
 mosaicod-core = { workspace = true }
 mosaicod-db = { workspace = true, features = ["postgres"] }
-chrono = { workspace = true }
+jiff = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }

@@ -19,7 +19,7 @@ mosaicod-instance-registry = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-rw = { workspace = true }
 mosaicod-facade = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 tracing = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }

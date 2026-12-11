@@ -108,10 +108,10 @@ pub fn store_display_name(store: &store::StoreRef) -> String {
     }
 }
 
-fn format_duration_short(delta: chrono::TimeDelta) -> Option<String> {
-    let total_secs = delta.num_seconds().max(0);
+fn format_duration_short(delta: jiff::SignedDuration) -> Option<String> {
+    let total_secs = delta.as_secs().max(0);
 
-    let days = delta.num_days();
+    let days = total_secs / 86400;
     let hours = (total_secs % 86400) / 3600;
     let mins = (total_secs % 3600) / 60;
     let secs = total_secs % 60;
@@ -125,12 +125,12 @@ fn format_duration_short(delta: chrono::TimeDelta) -> Option<String> {
     }
 }
 
-fn format_uptime(delta: chrono::TimeDelta) -> String {
+fn format_uptime(delta: jiff::SignedDuration) -> String {
     format_duration_short(delta).unwrap_or_else(|| "-".to_owned())
 }
 
 /// Formats a duration elapsed since a past event, e.g. "3m 20s ago", "14h 12m ago".
-fn format_elapsed_since(delta: chrono::TimeDelta) -> String {
+fn format_elapsed_since(delta: jiff::SignedDuration) -> String {
     match format_duration_short(delta) {
         Some(s) => format!("{s} ago"),
         None => "just now".to_owned(),
@@ -219,9 +219,9 @@ pub fn print_instance_list(
 
         let uptime = match status {
             types::InstanceStatus::Alive | types::InstanceStatus::Stale => {
-                chrono::Utc::now() - start_datetime
+                jiff::Timestamp::now().duration_since(start_datetime)
             }
-            types::InstanceStatus::Dead => chrono::Duration::seconds(0),
+            types::InstanceStatus::Dead => jiff::SignedDuration::ZERO,
         };
 
         let status_str = match status {
@@ -238,18 +238,15 @@ pub fn print_instance_list(
             format!("{:<W_PID$}", instance.pid),
         ];
         if verbose {
-            row.push(format!(
-                "{:<W_STARTED$}",
-                start_datetime.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-            ));
+            row.push(format!("{:<W_STARTED$}", format!("{start_datetime:.0}")));
         }
         row.push(format!("{:<W_UPTIME$}", format_uptime(uptime)));
         let heartbeat_str = if verbose {
-            last_heartbeat_datetime.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            format!("{last_heartbeat_datetime:.0}")
         } else if matches!(status, types::InstanceStatus::Dead) {
             "-".to_owned()
         } else {
-            format_elapsed_since(chrono::Utc::now() - last_heartbeat_datetime)
+            format_elapsed_since(jiff::Timestamp::now().duration_since(last_heartbeat_datetime))
         };
         row.push(format!("{:<W_HEARTBEAT$}", heartbeat_str));
         row.push(status_str.to_string());
@@ -292,29 +289,26 @@ pub fn print_cleanup_status(
 
             if interrupted {
                 println!(
-                    "{} — started {}{}, run never completed (instance no longer alive)",
+                    "{} — started {:.0}{}, run never completed (instance no longer alive)",
                     "INTERRUPTED".red(),
-                    log.start_datetime()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    log.start_datetime(),
                     by_instance,
                 );
             } else {
                 println!(
-                    "{} — started {}{}",
+                    "{} — started {:.0}{}",
                     "RUNNING".yellow(),
-                    log.start_datetime()
-                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    log.start_datetime(),
                     by_instance,
                 );
             }
         }
         Some(end) => {
             println!(
-                "{} — last run {} .. {}{}",
+                "{} — last run {:.0} .. {:.0}{}",
                 "IDLE".green(),
-                log.start_datetime()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                end.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                log.start_datetime(),
+                end,
                 by_instance,
             );
         }
