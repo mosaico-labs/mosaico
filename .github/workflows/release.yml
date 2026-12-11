@@ -1,10 +1,16 @@
 name: Release
 
-# Weekly release (see docs/main/docs/dev/release_cycle.md). Started by hand from the Actions tab on
-# `main`: it tests the current commit, tags it as `v0.N.0` with a signed tag and bumps `main` to
-# `0.(N+1).0`. The tag push then triggers the Publish release workflow (publish.yml).
-# A dry run pushes nothing and also runs the Publish release workflow in dry run on the same commit,
-# so the whole release is checked before the tag exists.
+# Weekly release (see docs/main/docs/dev/release_cycle.md), started by hand from the Actions tab
+# on `main`. On the current commit, it:
+#   1. runs the tests
+#   2. checks the dependencies with cargo-deny, security advisories included
+#   3. tags the commit as `v0.N.0` with a signed tag
+#   4. bumps the version on `main` to `0.(N+1).0`
+# Pushing the tag starts the Publish release workflow (publish.yml).
+#
+# A dry run goes through the same steps but pushes neither the tag nor the bump. It then runs
+# the Publish release workflow in dry run on the same commit, so the whole release is checked
+# before the tag exists.
 #
 # Requires the secrets:
 #   RELEASE_APP_ID, RELEASE_APP_PRIVATE_KEY   GitHub App allowed to push to `main`. Pushes made with
@@ -122,9 +128,18 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/ci.yml
 
+  # Check the security advisories, bans, licenses and sources of the dependencies on the commit
+  # to release.
+  cargo-deny:
+    name: cargo-deny
+    needs: prepare
+    uses: ./.github/workflows/cargo-deny.yml
+    with:
+      advisories: true
+
   tag-and-bump:
     name: Tag and bump version
-    needs: [prepare, mosaicod-tests, py-tests, full-stack-tests]
+    needs: [prepare, mosaicod-tests, py-tests, full-stack-tests, cargo-deny]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}

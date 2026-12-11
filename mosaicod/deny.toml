@@ -1,5 +1,30 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
+# Security advisories from the RustSec database (https://rustsec.org/).
+# Only the Release workflow checks them, not the checks on pull requests.
+# The release fails when:
+# - any crate in `Cargo.lock` has a known vulnerability
+# - a crate listed in one of our `Cargo.toml` files is unmaintained
+[advisories]
+# Advisories to skip, so that the release can go ahead without a fix. The reason of each one
+# must say what has to happen before it can be removed from this list, for example a fixed
+# version of the crate:
+#   { id = "RUSTSEC-2024-0001", reason = "no fixed version of foo yet: remove once foo 1.2 is out and we update to it" },
+ignore = [
+    # humantime is unmaintained but needed by object_store. Waits for object_store 0.14.3,
+    # which includes https://github.com/apache/arrow-rs-object-store/pull/938
+    "RUSTSEC-2026-0542",
+    # chrono is unmaintained. mosaicod uses jiff, but arrow, datafusion and object_store still
+    # depend on chrono. Waits for:
+    # https://github.com/apache/arrow-rs/issues/9183
+    # https://github.com/apache/datafusion/issues/23568
+    # https://github.com/apache/arrow-rs-object-store/issues/909.
+    "RUSTSEC-2026-0543",
+    # chrono-tz is unmaintained but also needed by arrow and datafusion.
+    # Wait for https://github.com/apache/arrow-rs/issues/9183.
+    "RUSTSEC-2026-0555",
+]
+
 # Rules for the dependency graph. Crates that appear in several versions are only reported.
 [bans]
 # Reject `*` version requirements, which accept any version of a crate.
