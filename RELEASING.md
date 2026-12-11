@@ -1,7 +1,7 @@
 # Releasing
 
 This document describes how a release is cut and published. The release cycle
-itself, with weekly releases and security updates, is described in
+itself, with releases and security updates, is described in
 [`docs/main/docs/dev/release_cycle.md`](docs/main/docs/dev/release_cycle.md).
 
 Two workflows are involved. `release.yml` tests `main`, tags it with a signed
@@ -27,7 +27,7 @@ node:
 - red: a failure;
 - light grey: a stop that is not a failure.
 
-## `release.yml`: weekly release
+## `release.yml`: cut a release
 
 ```mermaid
 flowchart TD
@@ -36,7 +36,7 @@ flowchart TD
     subgraph prep["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;prepare"]
         onMain{"Started<br/>from main?"}
         sameVersion{"mosaicod version =<br/>Python SDK version?"}
-        weekly{"Version in the<br/>form 0.N.0?"}
+        releaseVersion{"Version in the<br/>form 0.N.0?"}
         tagExists{"Tag v0.N.0<br/>already exists?"}
     end
 
@@ -57,7 +57,7 @@ flowchart TD
     allPass{"All pass?"}
     skipped(["Every job skipped"])
     failMismatch(["FAIL: version mismatch"])
-    failWeekly(["FAIL: not a weekly<br/>release version"])
+    failVersion(["FAIL: not a 0.N.0<br/>version"])
     failExists(["FAIL: tag already exists"])
     failTests(["FAIL: no tag, no bump"])
     failSign(["FAIL: nothing pushed"])
@@ -68,9 +68,9 @@ flowchart TD
     onMain -. no .-> skipped
     onMain -- yes --> sameVersion
     sameVersion -. no .-> failMismatch
-    sameVersion -- yes --> weekly
-    weekly -. no .-> failWeekly
-    weekly -- yes --> tagExists
+    sameVersion -- yes --> releaseVersion
+    releaseVersion -. no .-> failVersion
+    releaseVersion -- yes --> tagExists
     tagExists -. yes .-> failExists
     tagExists -- no --> tests
     tests --> allPass
@@ -94,10 +94,10 @@ flowchart TD
     linkStyle 3,5,7,10,13 stroke:#dc2626,stroke-width:2px
 
     class trigger start
-    class onMain,sameVersion,weekly,tagExists,allPass,signed,dryRun check
+    class onMain,sameVersion,releaseVersion,tagExists,allPass,signed,dryRun check
     class mosaicodCi,pyCi,ci,sign,bump,push step
     class publish done
-    class failMismatch,failWeekly,failExists,failTests,failSign fail
+    class failMismatch,failVersion,failExists,failTests,failSign fail
     class skipped,summary skip
 ```
 
@@ -106,7 +106,7 @@ only from `main`, so a run started from another branch skips every job.
 
 1. **prepare** reads the versions of `mosaicod` and of the Python SDK. They
    must be equal, because both are released together. The version must also
-   be in the form `0.N.0`: this workflow cuts only weekly releases, while
+   be in the form `0.N.0`: this workflow cuts only `0.N.0` releases, while
    security updates are tagged by hand. Finally, the tag `v0.N.0` must not
    exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
@@ -194,7 +194,7 @@ flowchart TD
     class failSign,failVersion,failBuild,failPublish fail
 ```
 
-The workflow starts on the push of a release tag. A weekly release is tagged by
+The workflow starts on the push of a release tag. A `0.N.0` release is tagged by
 `release.yml`, while a security update is tagged by hand on a temporary branch.
 A run can also be started again from the tag with `workflow_dispatch`.
 
