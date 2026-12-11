@@ -104,7 +104,6 @@ fn zstd_writer_properties() -> WriterProperties {
 
 /// Strategy for standard columnar data with fixed-width columns.
 /// Uses Parquet 2.0 with default compression settings.
-#[derive(Debug)]
 pub struct DefaultFormatProperties;
 
 impl AsExtension for DefaultFormatProperties {
@@ -131,7 +130,6 @@ impl ParquetFormatProperties for DefaultFormatProperties {
 ///
 /// Uses the same ZSTD-compressed writer properties as [`ImageFormatProperties`],
 /// with an uncompressed and indexed timestamp column.
-#[derive(Debug)]
 pub struct RaggedFormatProperties;
 
 impl AsExtension for RaggedFormatProperties {
@@ -156,7 +154,6 @@ impl ParquetFormatProperties for RaggedFormatProperties {
 ///
 /// Uses the same ZSTD-compressed writer properties as [`RaggedFormatProperties`],
 /// with an uncompressed and indexed timestamp column.
-#[derive(Debug)]
 pub struct ImageFormatProperties;
 
 impl AsExtension for ImageFormatProperties {
@@ -188,7 +185,6 @@ impl ParquetFormatProperties for ImageFormatProperties {
 /// The properties of a format chosen at runtime from a [`types::Format`].
 ///
 /// Dispatches each call to the properties of the selected format.
-#[derive(Debug)]
 pub enum AnyFormatProperties {
     /// Properties of [`types::Format::Default`].
     Default(DefaultFormatProperties),

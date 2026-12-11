@@ -159,10 +159,7 @@ impl TopicPathInStore {
     /// ```txt,ignore
     /// [chunk_number].[extension]
     /// ```
-    pub fn data_file(
-        chunk_number: usize,
-        extension: &(impl traits::AsExtension + ?Sized),
-    ) -> String {
+    pub fn data_file(chunk_number: usize, extension: &impl traits::AsExtension) -> String {
         format!("{chunk_number:05}.{ext}", ext = extension.as_extension())
     }
 
@@ -175,7 +172,7 @@ impl TopicPathInStore {
     pub fn path_data(
         &self,
         chunk_number: usize,
-        extension: &(impl traits::AsExtension + ?Sized),
+        extension: &impl traits::AsExtension,
     ) -> path::PathBuf {
         let filename = Self::data_file(chunk_number, extension);
         self.data_folder_path().join(filename)
