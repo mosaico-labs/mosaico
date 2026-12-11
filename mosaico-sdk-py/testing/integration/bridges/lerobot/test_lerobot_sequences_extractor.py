@@ -39,6 +39,7 @@ from testing.unit.bridges.lerobot.config import (
     IMAGE_HEIGHT,
     IMAGE_WIDTH,
     VIDEO_COLUMN_NAME,
+    VIDEO_OPTIONS,
     VIDEO_PIXEL_TOLERANCE,
     episode_frames,
     make_lerobot_dataset,
@@ -230,8 +231,14 @@ def video_extractor_config(
 
 
 @pytest.fixture
-def exported_video_dataset(video_extractor_config) -> Path:
-    """Exports the sequences ingested with a video feature, returning the dataset root."""
+def exported_video_dataset(video_extractor_config, monkeypatch) -> Path:
+    """Exports the sequences ingested with a video feature, returning the dataset root.
+    The video is encoded with `VIDEO_OPTIONS` at crf 10: the export re-encodes the decoded
+    frames, and at a higher crf the small colour change between frames is lost."""
+    monkeypatch.setattr(
+        "mosaicolabs.bridges.lerobot.writer._VIDEO_CODEC_OPTIONS",
+        {**VIDEO_OPTIONS, "crf": "10"},
+    )
     status = LeRobotSequencesExtractor(video_extractor_config).run()
     assert status is ExtractionStatus.COMPLETED
     return video_extractor_config.saving_path / video_extractor_config.dataset_name
