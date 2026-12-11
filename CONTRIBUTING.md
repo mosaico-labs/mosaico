@@ -24,7 +24,7 @@ If you have a question rather than a change to propose, open a Discussion (see [
 
 [Open an Issue](https://github.com/mosaico-labs/mosaico/issues/new/choose) with one of the three forms: **Bug report**, **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). The form sets the Issue type, adds the `triage` label and asks for the fields described in [Describe the real problem](#describe-the-real-problem).
 
-Always use one of the forms. Blank Issues are meant for maintainers. If you still need to open one, start it by explaining why none of the forms fits your case, otherwise we will close it.
+Always use one of the forms. Only maintainers can open blank Issues.
 
 #### Search before opening an Issue
 
