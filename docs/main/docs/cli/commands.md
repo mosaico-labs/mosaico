@@ -88,6 +88,42 @@ mosaico sequence ls --locator "alpha_*" | mosaico sequence stat
 mosaico sequence ls -o tsv --locator "alpha_*" | mosaico sequence stat -o json
 ```
 
+### `notification ls`
+
+Lists the notifications of one or more sequences, such as the ones left by a failed ingestion.
+
+```bash
+mosaico sequence notification ls [OPTIONS] [SEQUENCE...]
+```
+
+| Option | Description |
+| --- | --- |
+| `-o, --output [table\|csv]` | Force the output format. Defaults to a table in a terminal and CSV when piped. |
+
+Sequences can be passed as positional arguments or piped in via stdin. Piped lines may be handlers, as printed by `sequence ls`: only the name is used. The CSV output is `<locator>,<type>,<created>,<message>`.
+
+### `notification purge`
+
+Deletes all notifications of one or more sequences.
+
+```bash
+mosaico sequence notification purge [OPTIONS] [SEQUENCE...]
+```
+
+| Option | Description |
+| --- | --- |
+| `-f, --force` | Skip the confirmation prompt. Required when sequences are read from stdin, since there is no terminal to confirm on. |
+
+#### Examples
+
+```bash
+mosaico sequence ls --locator "run_*" | mosaico sequence notification ls
+```
+
+```bash
+mosaico sequence notification purge run_1 run_2
+```
+
 ## `mosaico topic`
 
 ### `ls`
@@ -174,6 +210,36 @@ Extract a single field with `jq`:
 
 ```bash
 mosaico topic mcat "my_sequence/imu,1700000000000000000,1700003600000000000" | jq '.x'
+```
+
+### `notification ls`
+
+Lists the notifications of one or more topics.
+
+```bash
+mosaico topic notification ls [OPTIONS] [SEQUENCE/TOPIC...]
+```
+
+Same rules as `sequence notification ls`: topics as positional arguments or piped via stdin (handlers from `topic ls` are accepted), and `-o table|csv`.
+
+### `notification purge`
+
+Deletes all notifications of one or more topics.
+
+```bash
+mosaico topic notification purge [OPTIONS] [SEQUENCE/TOPIC...]
+```
+
+Asks for confirmation unless `-f, --force` is given; `--force` is required when topics are read from stdin.
+
+#### Examples
+
+```bash
+mosaico topic notification ls my_sequence/imu
+```
+
+```bash
+mosaico topic ls --locator "/imu*" | mosaico topic notification purge -f
 ```
 
 ## `mosaico inject`
