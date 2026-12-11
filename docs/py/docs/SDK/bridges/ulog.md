@@ -155,7 +155,7 @@ mosaico inject ulog --name flight_01 --topics "/sensor_accel/*" --dry-run ./flig
 | `topics` | `None` | Topic names or ordered glob patterns, with `!` for exclusions. |
 | `start_timestamp_ns` | `None` | Inclusive start, in nanoseconds since vehicle boot. |
 | `end_timestamp_ns` | `None` | Exclusive end, in nanoseconds since vehicle boot. |
-| `overwrite` | `False` | Delete the sequence's output directory, if it exists, before the export starts: a failed export leaves no file. |
+| `overwrite` | `False` | Delete the sequence's output directory, if it exists, before the export starts. If the export then fails, the previous file is lost too. |
 | `dry_run` | `False` | Connect and report accepted and rejected topics and whether the output directory exists, without writing or deleting files. |
 
 #### Practical Example: Programmatic Usage
@@ -194,3 +194,5 @@ mosaico extract ulog --start-timestamp-ns 1000000000 --end-timestamp-ns 20000000
 * Dropout and in-flight parameter change timestamps are estimated from the surrounding data.
 * Timestamps count from the vehicle boot, so the same `timestamp_ns` in two sequences does not refer to the same moment. To compare sequences, add each sequence's `utc_offset_ns`, when available.
 * The bridge ships with no typed adapters and exports only sequences ingested with the ULog bridge.
+* An export interrupted with `Ctrl+C` ends with no file but exit code `0`.
+* A topic that fails to be written is dropped with an error log while the file is still written without it, also with exit code `0`.

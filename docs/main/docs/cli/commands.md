@@ -389,13 +389,13 @@ mosaico extract ulog [OPTIONS] SEQUENCE_NAME
 | `-t`, `--topics <PATTERN>` | all topics | Topic filter, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
 | `--start-timestamp-ns <TIMESTAMP>` | | Inclusive lower bound in nanoseconds since the vehicle booted. |
 | `--end-timestamp-ns <TIMESTAMP>` | | Exclusive upper bound in nanoseconds since the vehicle booted. |
-| `--overwrite` | | Delete the existing sequence output directory before writing the new file. |
+| `--overwrite` | | Delete the existing sequence output directory before writing the new file, so a failed export also loses the previous file. |
 | `--dry-run` | | Connect to the server and report which topics would be extracted or rejected, without changing the output path. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
 Topics without valid `_ulog_` metadata are rejected. The output file is written under a temporary name and renamed on completion. See the [ULog Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/ulog/) page for details.
 
-The command exits with `0` on completion or after a dry run and `1` on errors such as a missing sequence or an existing output directory without `--overwrite`.
+The command exits with `0` on completion or after a dry run and `1` on errors such as a missing sequence or an existing output directory without `--overwrite`. An interrupted export, or one that dropped a topic after a write error, also exits with `0`.
 
 #### Examples
 
