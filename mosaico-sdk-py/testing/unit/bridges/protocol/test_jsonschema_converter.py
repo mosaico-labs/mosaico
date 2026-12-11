@@ -169,6 +169,11 @@ MAGNETOMETER_EXPECTED_STRUCT = pa.struct(
                         pa.field("axis", pa.string(), nullable=False),
                         pa.field("value", pa.float64(), nullable=False),
                         pa.field("saturated", pa.bool_(), nullable=False),
+                        pa.field(
+                            "axis_value_covariance",
+                            pa.list_(pa.int64()),
+                            nullable=False,
+                        ),
                     ]
                 )
             ),
