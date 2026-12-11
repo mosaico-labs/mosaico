@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,12 +8,20 @@ from rosbags.typesys import Stores
 from typer.testing import CliRunner
 
 import mosaicolabs.bridges.lerobot as lerobot_bridge
+import mosaicolabs.bridges.lerobot.injector as lerobot_legacy
 import mosaicolabs.bridges.mcap as mcap_bridge
 import mosaicolabs.bridges.ros as ros_bridge
 from mosaicolabs.bridges.base_injector import InjectionStatus
+from mosaicolabs.bridges.lerobot import LeRobotQualityThresholds
 from mosaicolabs_cli.main import app
 
 runner = CliRunner()
+
+
+def _plain_error(text: str) -> str:
+    """The CLI error text with the rich box borders and line wrapping removed."""
+    return " ".join(text.replace("│", " ").split())
+
 
 CONNECTION_ENV = (
     "MOSAICO_DAEMON_URL",
@@ -367,6 +376,7 @@ class TestLeRobotInject:
         assert cfg.column_names is None
         assert cfg.metadata == {}
         assert cfg.topic_metadata is None
+        assert cfg.quality_thresholds == LeRobotQualityThresholds()
 
     def test_options(self, profile_env, fake, tmp_path):
         result = runner.invoke(
@@ -397,6 +407,66 @@ class TestLeRobotInject:
         assert cfg.metadata == {"driver": "alice"}
         assert cfg.topic_metadata == {"/timeseries": {"unit": "m"}}
         assert cfg.log_level == "WARNING"
+
+    def test_quality_threshold_options_reach_config(self, profile_env, fake, tmp_path):
+        result = runner.invoke(
+            app,
+            [
+                "inject",
+                "lerobot",
+                str(tmp_path),
+                "--min-duration-s",
+                "0.5",
+                "--placeholder-task-pattern",
+                "^pick",
+                "--black-camera-max",
+                "0.01",
+                "--blank-camera-std",
+                "0.001",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+
+        (cfg,) = fake.configs
+        assert cfg.quality_thresholds == LeRobotQualityThresholds(
+            min_duration_s=0.5,
+            placeholder_task_pattern="^pick",
+            black_camera_max=0.01,
+            blank_camera_std=0.001,
+        )
+
+    @pytest.mark.parametrize(
+        "option, value, message",
+        [
+            (
+                "--placeholder-task-pattern",
+                "(",
+                "'placeholder_task_pattern' is not a valid regular expression",
+            ),
+            (
+                "--black-camera-max",
+                "nan",
+                "'black_camera_max' must be a finite, non-negative number",
+            ),
+            (
+                "--blank-camera-std",
+                "-1",
+                "'blank_camera_std' must be a finite, non-negative number",
+            ),
+            (
+                "--min-duration-s",
+                "-1",
+                "'min_duration_s' must be a finite, non-negative number",
+            ),
+        ],
+    )
+    def test_invalid_quality_threshold_is_rejected(
+        self, profile_env, fake, tmp_path, option, value, message
+    ):
+        result = runner.invoke(app, ["inject", "lerobot", str(tmp_path), option, value])
+        assert result.exit_code == 2
+        assert message in _plain_error(result.stderr)
+        assert fake.configs == []
 
     def test_without_profile_exits(self, no_profile_env, fake, tmp_path):
         result = runner.invoke(app, ["inject", "lerobot", str(tmp_path)])
@@ -511,3 +581,76 @@ class TestLeRobotExtract:
         result = runner.invoke(app, ["extract", "lerobot", "my_seq"])
         assert result.exit_code == 1
         assert str(error) in result.output
+
+
+class TestLeRobotLegacyInjector:
+    """The `mosaicolabs.lerobot_injector` argparse entry point."""
+
+    @pytest.fixture
+    def legacy(self, monkeypatch):
+        _FakeRunner.configs = []
+        _FakeRunner.outcome = None
+        monkeypatch.setattr(lerobot_legacy, "LeRobotInjector", _FakeRunner)
+        return lerobot_legacy
+
+    def test_options_reach_config(self, legacy, monkeypatch, tmp_path):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "mosaicolabs.lerobot_injector",
+                str(tmp_path),
+                "--min-duration-s",
+                "0.5",
+                "--placeholder-task-pattern",
+                "^pick",
+                "--black-camera-max",
+                "0.01",
+                "--blank-camera-std",
+                "0.001",
+            ],
+        )
+        legacy.lerobot_injector()
+
+        (cfg,) = _FakeRunner.configs
+        assert cfg.quality_thresholds == LeRobotQualityThresholds(
+            min_duration_s=0.5,
+            placeholder_task_pattern="^pick",
+            black_camera_max=0.01,
+            blank_camera_std=0.001,
+        )
+
+    @pytest.mark.parametrize(
+        "option, value, message",
+        [
+            (
+                "--placeholder-task-pattern",
+                "(",
+                "'placeholder_task_pattern' is not a valid regular expression",
+            ),
+            (
+                "--black-camera-max",
+                "nan",
+                "'black_camera_max' must be a finite, non-negative number",
+            ),
+            (
+                "--blank-camera-std",
+                "-1",
+                "'blank_camera_std' must be a finite, non-negative number",
+            ),
+        ],
+    )
+    def test_invalid_threshold_is_rejected(
+        self, legacy, monkeypatch, capsys, tmp_path, option, value, message
+    ):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["mosaicolabs.lerobot_injector", str(tmp_path), option, value],
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            legacy.lerobot_injector()
+
+        assert exc_info.value.code == 2
+        assert message in capsys.readouterr().err
+        assert _FakeRunner.configs == []

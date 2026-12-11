@@ -49,6 +49,48 @@ def inject(
     metadata: MetadataOpt = None,
     topic_metadata: TopicMetadataOpt = None,
     dry_run: DryRunOpt = False,
+    min_duration_s: Annotated[
+        Optional[float],
+        typer.Option(
+            "--min-duration-s",
+            help=(
+                "Flag an episode shorter than this many seconds as 'short_episode'. "
+                "Defaults to 1.0; a value of 0 disables the check."
+            ),
+        ),
+    ] = None,
+    placeholder_task_pattern: Annotated[
+        Optional[str],
+        typer.Option(
+            "--placeholder-task-pattern",
+            help=(
+                "Regular expression that a task must fully match to be a placeholder, "
+                "ignoring case. An empty task is always a placeholder. Defaults to "
+                "'task', 'default', 'test', 'none', 'null' or 'todo', each optionally "
+                "followed by a number, or a bare number."
+            ),
+        ),
+    ] = None,
+    black_camera_max: Annotated[
+        Optional[float],
+        typer.Option(
+            "--black-camera-max",
+            help=(
+                "Flag a camera as 'black_camera' when the maximum of every channel is "
+                "below this value. Channel values are in [0, 1]. Defaults to 0.02."
+            ),
+        ),
+    ] = None,
+    blank_camera_std: Annotated[
+        Optional[float],
+        typer.Option(
+            "--blank-camera-std",
+            help=(
+                "Flag a camera as 'blank_camera' when the standard deviation of every "
+                "channel is below this value. Defaults to 0.005."
+            ),
+        ),
+    ] = None,
     log_level: LogLevelOpt = LogLevel.INFO,
 ) -> None:
     """
@@ -68,7 +110,28 @@ def inject(
     user_metadata = parse_json_option(metadata, "--metadata")
     user_topic_metadata = parse_json_option(topic_metadata, "--topic-metadata")
 
-    from mosaicolabs.bridges.lerobot import LeRobotInjectionConfig, LeRobotInjector
+    from mosaicolabs.bridges.lerobot import (
+        LeRobotInjectionConfig,
+        LeRobotInjector,
+        LeRobotQualityThresholds,
+    )
+
+    quality_options = {
+        "min_duration_s": min_duration_s,
+        "placeholder_task_pattern": placeholder_task_pattern,
+        "black_camera_max": black_camera_max,
+        "blank_camera_std": blank_camera_std,
+    }
+    try:
+        quality_thresholds = LeRobotQualityThresholds(
+            **{
+                name: value
+                for name, value in quality_options.items()
+                if value is not None
+            }
+        )
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
 
     config = LeRobotInjectionConfig(
         file_path=dataset_path,
@@ -76,6 +139,7 @@ def inject(
         column_names=column_names or None,
         metadata=user_metadata,
         topic_metadata=user_topic_metadata or None,
+        quality_thresholds=quality_thresholds,
         dry_run=dry_run,
         log_level=log_level.value,
         **connection_kwargs(profile),

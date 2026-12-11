@@ -750,6 +750,44 @@ def lerobot_injector():
         ),
     )
 
+    # Quality Arguments
+    quality_defaults = LeRobotQualityThresholds()
+    parser.add_argument(
+        "--min-duration-s",
+        type=float,
+        default=quality_defaults.min_duration_s,
+        help=(
+            "Flag an episode shorter than this many seconds as 'short_episode'. "
+            "A value of 0 disables the check."
+        ),
+    )
+    parser.add_argument(
+        "--placeholder-task-pattern",
+        default=quality_defaults.placeholder_task_pattern,
+        help=(
+            "Regular expression that a task must fully match to be a placeholder, "
+            "ignoring case. An empty task is always a placeholder."
+        ),
+    )
+    parser.add_argument(
+        "--black-camera-max",
+        type=float,
+        default=quality_defaults.black_camera_max,
+        help=(
+            "Flag a camera as 'black_camera' when the maximum of every channel is "
+            "below this value. Channel values are in [0, 1]."
+        ),
+    )
+    parser.add_argument(
+        "--blank-camera-std",
+        type=float,
+        default=quality_defaults.blank_camera_std,
+        help=(
+            "Flag a camera as 'blank_camera' when the standard deviation of every "
+            "channel is below this value."
+        ),
+    )
+
     # Metadata Arguments
     parser.add_argument(
         "--metadata",
@@ -808,12 +846,23 @@ def lerobot_injector():
         args.topic_metadata, arg_name="Topic metadata"
     )
 
+    try:
+        quality_thresholds = LeRobotQualityThresholds(
+            min_duration_s=args.min_duration_s,
+            placeholder_task_pattern=args.placeholder_task_pattern,
+            black_camera_max=args.black_camera_max,
+            blank_camera_std=args.blank_camera_std,
+        )
+    except ValueError as e:
+        parser.error(str(e))
+
     config = LeRobotInjectionConfig(
         file_path=args.dataset_path,
         sequence_name=args.name,
         metadata=user_metadata,
         topic_metadata=user_topic_metadata or None,
         column_names=args.column_names,
+        quality_thresholds=quality_thresholds,
         dry_run=args.dry_run,
         host=args.host,
         port=args.port,
