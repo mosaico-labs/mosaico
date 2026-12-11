@@ -125,9 +125,6 @@ jobs:
           - target: aarch64-unknown-linux-musl
             arch: linux-arm64
             runner: ubuntu-24.04-arm
-          - target: x86_64-apple-darwin
-            arch: macos-amd64
-            runner: macos-latest
           - target: aarch64-apple-darwin
             arch: macos-arm64
             runner: macos-latest
