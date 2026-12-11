@@ -35,17 +35,19 @@ impl InstanceHeartbeat {
     /// [`INSTANCE_HEARTBEAT_INTERVAL_SECS`](types::INSTANCE_HEARTBEAT_INTERVAL_SECS).
     ///
     /// The database starts out as reachable, since the caller has just registered the instance.
+    #[must_use]
     pub fn new(db: db::Database, instance_id: i32) -> Self {
         Self {
             db,
             instance_id,
-            interval: Duration::from_secs(types::INSTANCE_HEARTBEAT_INTERVAL_SECS as u64),
+            interval: Duration::from_secs(types::INSTANCE_HEARTBEAT_INTERVAL_SECS),
             db_reachable: watch::Sender::new(true),
         }
     }
 
     /// Overrides the interval between heartbeats, so that tests don't wait on the default one.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn with_interval(mut self, interval: Duration) -> Self {
         self.interval = interval;
         self
@@ -53,6 +55,7 @@ impl InstanceHeartbeat {
 
     /// Returns a receiver tracking whether the last heartbeat reached the database. It is only
     /// notified when the value flips, and closed once [`InstanceHeartbeat::run`] returns.
+    #[must_use]
     pub fn db_reachable(&self) -> watch::Receiver<bool> {
         self.db_reachable.subscribe()
     }
@@ -61,8 +64,8 @@ impl InstanceHeartbeat {
     pub async fn run(self, shutdown: CancellationToken) {
         loop {
             tokio::select! {
-                _ = tokio::time::sleep(self.interval) => {}
-                _ = shutdown.cancelled() => break,
+                () = tokio::time::sleep(self.interval) => {}
+                () = shutdown.cancelled() => break,
             }
 
             let now = chrono::Utc::now().timestamp();
@@ -94,7 +97,7 @@ impl InstanceHeartbeat {
                 }
             }
 
-            let expiry_threshold = now - types::INSTANCE_REGISTRY_EXPIRY_THRESHOLD_SECS as i64;
+            let expiry_threshold = now - types::INSTANCE_REGISTRY_EXPIRY_THRESHOLD_SECS;
 
             if let Err(e) = db::instance_registry_delete_expired(
                 &mut self.db.connection(),
