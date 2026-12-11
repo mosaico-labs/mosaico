@@ -1,6 +1,8 @@
 //! This module provides the cleanup routine in charge of deleting obsolete files
 //! (not associated with any entry in the database) from the object storage.
 
+use std::time::Duration;
+
 use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_instance_registry::InstanceHeartbeat;
@@ -10,8 +12,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 const TO_DELETE_MARKER_FILE_NAME: &str = "TO_DELETE";
-const DEFAULT_TIME_INTERVAL: u32 = 86400;
-const DEFAULT_RETENTION_DURATION: u32 = 86400;
+const DEFAULT_TIME_INTERVAL: Duration = Duration::from_secs(86400);
+const DEFAULT_RETENTION_DURATION: Duration = Duration::from_secs(86400);
 
 /// Statistics resulting from a performed cleaning operation.
 #[derive(Debug, Default)]
@@ -36,8 +38,8 @@ enum ActionPerformed {
 pub struct Cleanup {
     db: db::Database,
     store: store::StoreRef,
-    time_interval: types::Duration,
-    retention_duration: types::Duration,
+    time_interval: Duration,
+    retention_duration: Duration,
     // The instance registry id this routine registered itself under, once `run()` has started.
     // `None` if `try_cleanup()` is invoked directly, without going through `run()` (e.g. tests).
     instance_id: Option<i32>,
@@ -49,18 +51,18 @@ impl Cleanup {
         Self {
             db,
             store,
-            time_interval: types::Duration::seconds(DEFAULT_TIME_INTERVAL),
-            retention_duration: types::Duration::seconds(DEFAULT_RETENTION_DURATION),
+            time_interval: DEFAULT_TIME_INTERVAL,
+            retention_duration: DEFAULT_RETENTION_DURATION,
             instance_id: None,
         }
     }
 
-    pub fn with_time_interval(mut self, time_interval: types::Duration) -> Self {
+    pub fn with_time_interval(mut self, time_interval: Duration) -> Self {
         self.time_interval = time_interval;
         self
     }
 
-    pub fn with_retention_duration(mut self, retention_duration: types::Duration) -> Self {
+    pub fn with_retention_duration(mut self, retention_duration: Duration) -> Self {
         self.retention_duration = retention_duration;
         self
     }
@@ -132,8 +134,7 @@ impl Cleanup {
             }
 
             tokio::select! {
-                // Here we can call .unwrap() safely because duration is non-negative by construction.
-                _ = tokio::time::sleep(self.time_interval.unsigned_abs()) => {
+                _ = tokio::time::sleep(self.time_interval) => {
                 }
                 _ = shutdown_notifier.cancelled() => {
                     info!("Exiting cleanup background routine. Shutdown received.");
@@ -180,10 +181,9 @@ impl Cleanup {
 
         let latest_cleanup_log = db::cleanup_log_latest(&mut tx).await?;
 
-        if latest_cleanup_log.is_some_and(|cleanup| {
-            start_time.as_second()
-                < cleanup.start_datetime().as_second() + self.time_interval.as_secs()
-        }) {
+        if latest_cleanup_log
+            .is_some_and(|cleanup| start_time < cleanup.start_datetime() + self.time_interval)
+        {
             return Ok(stats);
         }
 
@@ -259,7 +259,7 @@ impl Cleanup {
             }
 
             // Marker exists. Check if it's expired.
-            if meta.last_modified + *self.retention_duration <= now {
+            if meta.last_modified + self.retention_duration <= now {
                 self.store.delete_recursive(folder).await?;
                 return Ok(ActionPerformed::Deleted);
             }
@@ -337,7 +337,7 @@ mod tests {
         context: &TestContext,
         num_seqs: u16,
         num_topics: u16,
-        retention_duration: types::Duration,
+        retention_duration: Duration,
     ) -> (
         Vec<(
             types::SequencePathInStore,
@@ -394,7 +394,8 @@ mod tests {
                 std::fs::File::create(&to_delete_marker_file_path).unwrap();
 
                 let now = jiff::Timestamp::now().as_second();
-                let rnd_time = rand::random_range(now - retention_duration.as_secs() * 2..=now);
+                let rnd_time =
+                    rand::random_range(now - retention_duration.as_secs().cast_signed() * 2..=now);
                 set_mtime(&to_delete_marker_file_path, rnd_time);
 
                 seqs_info.push((pis, None, Some(rnd_time)));
@@ -494,7 +495,7 @@ mod tests {
         let num_seqs = rand::random_range(1..=20);
         let num_topics = rand::random_range(1..=50);
 
-        let retention_duration = types::Duration::days(rand::random_range(0..=1));
+        let retention_duration = Duration::from_hours(24 * rand::random_range(0..=1));
 
         let stats = populate_random_store(&context, num_seqs, num_topics, retention_duration).await;
 
@@ -546,8 +547,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.as_secs() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.as_secs()))
+                        || x.2.is_some_and(|t| {
+                            now_unix_ts >= t + retention_duration.as_secs().cast_signed()
+                        }))
             })
             .count();
         let test_deleted_topics = stats
@@ -556,8 +558,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.as_secs() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.as_secs()))
+                        || x.2.is_some_and(|t| {
+                            now_unix_ts >= t + retention_duration.as_secs().cast_signed()
+                        }))
             })
             .count();
 
@@ -580,7 +583,7 @@ mod tests {
             } else if retention_duration.as_secs() > 0
                 && seq
                     .2
-                    .is_none_or(|t| now_unix_ts <= t + retention_duration.as_secs())
+                    .is_none_or(|t| now_unix_ts <= t + retention_duration.as_secs().cast_signed())
             {
                 // Folder near to deletion.
                 assert!(
@@ -611,7 +614,7 @@ mod tests {
             } else if retention_duration.as_secs() > 0
                 && topic
                     .2
-                    .is_none_or(|t| now_unix_ts <= t + retention_duration.as_secs())
+                    .is_none_or(|t| now_unix_ts <= t + retention_duration.as_secs().cast_signed())
             {
                 // Folder near to deletion.
                 assert!(
@@ -636,8 +639,8 @@ mod tests {
         let num_seqs = rand::random_range(1..=20);
         let num_topics = rand::random_range(0..=50);
 
-        let time_interval = types::Duration::seconds(3);
-        let retention_duration = types::Duration::seconds(1);
+        let time_interval = Duration::from_secs(3);
+        let retention_duration = Duration::from_secs(1);
 
         let test_stats =
             populate_random_store(&context, num_seqs, num_topics, retention_duration).await;
@@ -702,8 +705,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.as_secs() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.as_secs()))
+                        || x.2.is_some_and(|t| {
+                            now_unix_ts >= t + retention_duration.as_secs().cast_signed()
+                        }))
             })
             .count();
         let test_deleted_topics_1st_cleanup = test_stats
@@ -712,8 +716,9 @@ mod tests {
             .filter(|x| {
                 x.1.is_none()
                     && (retention_duration.as_secs() == 0
-                        || x.2
-                            .is_some_and(|t| now_unix_ts >= t + retention_duration.as_secs()))
+                        || x.2.is_some_and(|t| {
+                            now_unix_ts >= t + retention_duration.as_secs().cast_signed()
+                        }))
             })
             .count();
 
@@ -735,9 +740,9 @@ mod tests {
                         || x.2.is_some_and(|t| {
                             // Exclude the elements that should have been deleted during the first cleanup
                             // and keep the ones left with a TO_DELETE exceeding the retention period.
-                            now_unix_ts < t + retention_duration.as_secs()
-                                && now_unix_ts + time_interval.as_secs()
-                                    >= t + retention_duration.as_secs()
+                            now_unix_ts < t + retention_duration.as_secs().cast_signed()
+                                && now_unix_ts + time_interval.as_secs().cast_signed()
+                                    >= t + retention_duration.as_secs().cast_signed()
                         }))
             })
             .count();
@@ -750,9 +755,9 @@ mod tests {
                         || x.2.is_some_and(|t| {
                             // Exclude the elements that should have been deleted during the first cleanup
                             // and keep the ones left with a TO_DELETE exceeding the retention period.
-                            now_unix_ts < t + retention_duration.as_secs()
-                                && now_unix_ts + time_interval.as_secs()
-                                    >= t + retention_duration.as_secs()
+                            now_unix_ts < t + retention_duration.as_secs().cast_signed()
+                                && now_unix_ts + time_interval.as_secs().cast_signed()
+                                    >= t + retention_duration.as_secs().cast_signed()
                         }))
             })
             .count();
@@ -829,9 +834,9 @@ mod tests {
     ) {
         let context = test_context(pool);
 
-        let retention_duration = types::Duration::seconds(3600);
+        let retention_duration = Duration::from_secs(3600);
         let (pis, _marker_path) =
-            write_marked_sequence(&context, retention_duration.as_secs() + 60).await;
+            write_marked_sequence(&context, retention_duration.as_secs().cast_signed() + 60).await;
 
         // The folder is in use again: a sequence record points at it.
         let locator: types::SequenceLocator = "seq_test".parse().unwrap();
@@ -843,7 +848,7 @@ mod tests {
 
         let mut cleanup = Cleanup::new((*context.db).clone(), (*context.store).clone())
             .with_retention_duration(retention_duration)
-            .with_time_interval(types::Duration::seconds(0));
+            .with_time_interval(Duration::ZERO);
 
         let stats = cleanup
             .try_cleanup(&CancellationToken::new())
@@ -876,9 +881,9 @@ mod tests {
     async fn test_record_removal_restarts_retention(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
-        let retention_duration = types::Duration::seconds(3600);
+        let retention_duration = Duration::from_secs(3600);
         let (pis, marker_disk_path) =
-            write_marked_sequence(&context, retention_duration.as_secs() + 60).await;
+            write_marked_sequence(&context, retention_duration.as_secs().cast_signed() + 60).await;
 
         // The folder is in use again: a sequence record points at it.
         let locator: types::SequenceLocator = "seq_test".parse().unwrap();
@@ -890,7 +895,7 @@ mod tests {
 
         let mut cleanup = Cleanup::new((*context.db).clone(), (*context.store).clone())
             .with_retention_duration(retention_duration)
-            .with_time_interval(types::Duration::seconds(0));
+            .with_time_interval(Duration::ZERO);
 
         // The stale marker is dropped and the folder is left alone.
         let stats = cleanup
@@ -936,14 +941,14 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(
-            marker_meta.last_modified + *retention_duration > jiff::Timestamp::now(),
+            marker_meta.last_modified + retention_duration > jiff::Timestamp::now(),
             "the new marker must grant a full retention period, not carry the expired one"
         );
 
         // Once the fresh marker expires, the folder is deleted as usual.
         set_mtime(
             &marker_disk_path,
-            jiff::Timestamp::now().as_second() - retention_duration.as_secs() - 60,
+            jiff::Timestamp::now().as_second() - retention_duration.as_secs().cast_signed() - 60,
         );
 
         let stats = cleanup
@@ -965,13 +970,13 @@ mod tests {
     async fn test_expired_marker_without_record_is_deleted(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
-        let retention_duration = types::Duration::seconds(3600);
+        let retention_duration = Duration::from_secs(3600);
         let (pis, _marker_path) =
-            write_marked_sequence(&context, retention_duration.as_secs() + 60).await;
+            write_marked_sequence(&context, retention_duration.as_secs().cast_signed() + 60).await;
 
         let mut cleanup = Cleanup::new((*context.db).clone(), (*context.store).clone())
             .with_retention_duration(retention_duration)
-            .with_time_interval(types::Duration::seconds(0));
+            .with_time_interval(Duration::ZERO);
 
         let stats = cleanup
             .try_cleanup(&CancellationToken::new())

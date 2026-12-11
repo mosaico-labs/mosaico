@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 // use arrow::util::pretty::print_batches;
 use arrow::{array::RecordBatch, compute::BatchCoalescer};
 use mosaicod_core::types;
@@ -35,8 +37,8 @@ async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
         .await;
 
     let cleanup_handle = cleanup::Builder::new(pool.clone())
-        .with_time_interval(types::Duration::seconds(2))
-        .with_retention_period(types::Duration::seconds(0))
+        .with_time_interval(Duration::from_secs(2))
+        .with_retention_period(Duration::ZERO)
         .build_with_store(&server.store)
         .await;
 
@@ -167,7 +169,7 @@ async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
     );
 
     // Wait for the cleanup to run.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
 
     assert!(
         !server
@@ -893,7 +895,7 @@ async fn test_store_optimization_5(pool: sqlx::Pool<db::DatabaseType>) {
 /// The optimization should produce 2 output files per topic.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
-    let optimization_time_interval = types::Duration::seconds(10);
+    let optimization_time_interval = Duration::from_secs(10);
     let max_file_size = 50_000_000; // 50 MB
 
     let store = store::testing::Store::new_random_on_tmp().unwrap();
@@ -915,7 +917,7 @@ async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
         .await;
 
     //Wait for the optimizers to run the first time.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1014,7 +1016,7 @@ async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(server.store.list("", None).await.unwrap().len(), 19);
 
     // Wait for the optimizer to run.
-    tokio::time::sleep(std::time::Duration::from_secs(17)).await;
+    tokio::time::sleep(Duration::from_secs(17)).await;
 
     // The optimizer writes the merged output alongside the original data. It does not yet
     // clean up the pre-optimization files.
