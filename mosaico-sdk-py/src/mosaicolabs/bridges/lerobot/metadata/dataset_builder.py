@@ -28,7 +28,7 @@ class LeRobotDatasetBuilder:
     them (totals and `splits`). The new index of each episode is kept by the name of its
     sequence (`episode_index_by_sequence`). The metadata of the episodes are written to a
     single episodes file. The data file of each episode is chosen when it is written (see
-    `LeRobotWriter`). The video features, not supported yet, are dropped.
+    `LeRobotWriter`).
 
     Example:
         ```python
@@ -42,7 +42,7 @@ class LeRobotDatasetBuilder:
 
     def __init__(self):
         self._info: Optional[LeRobotInfo] = None
-        """The `info` of the first episode, without the video features."""
+        """The `info` of the first episode"""
 
         self._episode_by_sequence: Dict[str, LeRobotEpisode] = {}
         """The accepted episodes, renumbered, keyed by the name of their sequence, in the order
@@ -63,7 +63,6 @@ class LeRobotDatasetBuilder:
 
         return replace(
             self._info,
-            video_path=None,
             total_episodes=len(self._episode_by_sequence),
             total_frames=sum(
                 episode.length for episode in self._episode_by_sequence.values()
@@ -108,9 +107,6 @@ class LeRobotDatasetBuilder:
         one (it can hold only part of the episode). They are computed from the data of the
         new dataset instead (see `compute_episode_stats`).
 
-        The video features are dropped from `info` before comparing it with the one of the
-        first episode (see `LeRobotInfo.check_compatible`).
-
         Args:
             sequence_name (str): The name of the sequence holding the episode.
             info (LeRobotInfo): The `info` of the source dataset of the episode.
@@ -126,16 +122,6 @@ class LeRobotDatasetBuilder:
 
         if length <= 0:
             raise ValueError(f"Sequence '{sequence_name}' has length <=0: {length}.")
-
-        video_features = [f.key for f in info.features if f.is_video()]
-
-        if video_features:
-            logger.warning(
-                f"Skipping video features {video_features}: video files are not "
-                "supported yet."
-            )
-
-        info = replace(info, features=[f for f in info.features if not f.is_video()])
 
         if self._info is None:
             self._info = info
