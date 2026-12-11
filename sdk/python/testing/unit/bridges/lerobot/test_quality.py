@@ -283,6 +283,7 @@ def test_zero_fps_skips_short_episode_without_raising():
         {"blank_camera_std": -0.1},
         {"min_duration_s": -1.0},
         {"placeholder_task_pattern": "("},
+        {"placeholder_task_pattern": "a{999999999999999999999}"},
     ],
 )
 def test_invalid_thresholds_are_rejected(thresholds):
