@@ -1,15 +1,13 @@
 use std::net::IpAddr;
 use std::num::NonZero;
-use std::thread;
 
 use clap::Args;
 use mosaicod_config::default;
-use mosaicod_core::{self as core, error::PublicResult as Result, types};
+use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_grpc as grpc;
 use mosaicod_os::local_hostname;
-use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
-use tracing::{debug, info, warn};
+use tracing::warn;
 
 use crate::{Context, Execute, common, print};
 
@@ -44,30 +42,15 @@ impl Execute for Server {
 /// If `json_log` is enabled logs will be formatted in JSON format and startup info
 /// are hidden.
 fn server(args: Server, json_format: bool) -> Result<()> {
-    info!("startup multi-threaded runtime");
-    let rt = common::init_runtime()?;
-
-    info!("startup store");
-    let store = common::init_store()?;
-    common::check_store_connectivity(&rt, &store)?;
+    let common::Services {
+        rt,
+        store,
+        db,
+        db_config,
+    } = common::init_services()?;
     let store_display_name = print::store_display_name(&store);
 
     let params = default::params();
-
-    let db_config = db::Config {
-        db_url: params.db_url.value.parse().map_err(|_| {
-            core::Error::invalid_configuration(
-                params.db_url.env.clone(),
-                "unable to parse".to_owned(),
-            )
-        })?,
-        user: params.db_user.value.clone(),
-        password: params.db_password.value.clone(),
-        max_connections: params.max_db_connections.value.get(),
-    };
-
-    info!("startup database connection");
-    let db = common::init_db(&rt, &db_config)?;
 
     let host = args.host.unwrap_or(params.host.value);
     let port = args.port.unwrap_or(params.port.value).get();
@@ -86,18 +69,8 @@ fn server(args: Server, json_format: bool) -> Result<()> {
         server.options.gzip(true);
     }
 
-    // (cabba) NOTE: maybe we need to return a more specific error ?
-    let mut signals = Signals::new([SIGINT, SIGTERM]).map_err(|_| {
-        core::Error::internal(Some("unable to create termination signal".to_owned()))
-    })?;
-
     let shutdown = server.shutdown.clone();
-    thread::spawn(move || {
-        for sig in signals.forever() {
-            debug!("received signal {:?}", sig);
-            shutdown.shutdown();
-        }
-    });
+    common::forward_termination_signals(move || shutdown.shutdown())?;
 
     // Registered before usage reporting starts, since every report carries the instance ID.
     let instance_id = rt
