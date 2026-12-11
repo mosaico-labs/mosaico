@@ -126,7 +126,7 @@ fn auth(auth: ApiKey) -> Result<()> {
                 let parsed_datetime: types::Timestamp = expires_at
                     .parse::<jiff::Timestamp>()
                     .map_err(|e| core::Error::unsupported_time(e.to_string()))?
-                    .into();
+                    .try_into()?;
 
                 if parsed_datetime < types::Timestamp::now() {
                     Err(core::Error::unsupported_time(

@@ -1,6 +1,8 @@
 use std::ops::Deref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::Error;
+
 /// Sentinel value to represent the positive unbounded timestamp.
 const TIMESTAMP_UB_POS_SENTINEL: i64 = i64::MAX;
 /// Sentinel value to represent the negative unbounded timestamp.
@@ -85,14 +87,17 @@ impl From<Timestamp> for i64 {
     }
 }
 
-impl From<jiff::Timestamp> for Timestamp {
-    fn from(datetime: jiff::Timestamp) -> Self {
-        Self(i64::try_from(datetime.as_nanosecond()).unwrap_or_else(|_| {
-            panic!(
-                "unable to retrieve unix timestamp from date time {}",
-                datetime
-            )
-        }))
+impl TryFrom<jiff::Timestamp> for Timestamp {
+    type Error = Error;
+
+    fn try_from(datetime: jiff::Timestamp) -> Result<Self, Error> {
+        i64::try_from(datetime.as_nanosecond())
+            .map(Self)
+            .map_err(|_| {
+                Error::unsupported_time(format!(
+                    "{datetime} is outside the supported range, from 1677-09-21 to 2262-04-11"
+                ))
+            })
     }
 }
 
