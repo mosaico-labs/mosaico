@@ -7,7 +7,7 @@ class SessionStatus(Enum):
     (see also [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter]).
 
     This enumeration tracks the state of a session from its initial creation through
-    data writing until it reaches a terminal state (Finalized or Error).
+    data writing until it reaches a terminal state (Finalized, Discarded or Error).
     """
 
     Null = "null"
@@ -37,6 +37,17 @@ class SessionStatus(Enum):
     action was acknowledged by the server. Once finalized, 
     the session is typically **locked** and cannot be deleted unless explicitly 
     unlocked by an administrator.
+    """
+
+    Discarded = "discarded"
+    """
+    The session was closed without topics, so the server deleted it instead of finalizing it.
+
+    This terminal state is reached when the `with` block of the
+    [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] or
+    [`SequenceUpdater`][mosaicolabs.handlers.SequenceUpdater] ends without creating any
+    topic: no data was uploaded, and the session no longer exists on the server. A
+    sequence created by a `SequenceWriter` is left empty.
     """
 
     Error = "error"

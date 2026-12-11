@@ -73,9 +73,10 @@ async fn test_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
         panic!("Received a not-empty response!");
     }
 
-    actions::session_finalize(&mut client, &session_uuid)
+    let discarded = actions::session_finalize(&mut client, &session_uuid)
         .await
         .unwrap();
+    assert!(!discarded);
 
     let ctx = server.context();
     let mut cx = ctx.db.connection();
@@ -84,18 +85,23 @@ async fn test_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
     assert!(db_session.completion_timestamp().unwrap().as_i64() > 0);
 
-    // Finalize on an empty session should fail.
-    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
+    // Finalizing an empty session discards it: the session is deleted.
+    let (session_locator, session_uuid) = actions::session_create(&mut client, sequence_name)
         .await
         .unwrap();
     assert!(session_uuid.is_valid());
-    assert_eq!(
-        actions::session_finalize(&mut client, &session_uuid)
-            .await
-            .unwrap_err()
-            .code(),
-        tonic::Code::FailedPrecondition,
-    );
+    let discarded = actions::session_finalize(&mut client, &session_uuid)
+        .await
+        .unwrap();
+    assert!(discarded);
+    assert!(matches!(
+        db::session_find_by_locator(&mut cx, &session_locator).await,
+        Err(db::Error::NotFound)
+    ));
+
+    // The discarded session is gone: finalizing it again finds nothing.
+    let res = actions::session_finalize(&mut client, &session_uuid).await;
+    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
 
     server.shutdown().await;
 }

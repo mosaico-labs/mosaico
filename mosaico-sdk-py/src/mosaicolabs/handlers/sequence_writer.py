@@ -147,6 +147,12 @@ class SequenceWriter(_BaseSessionWriter):
         # 2. Initialize a new session for the sequence
         super()._init_session(self._name)
 
+    def _discarded_message(self) -> str:
+        """Internal: the warning logged when the server discards the session."""
+        return (
+            f"{super()._discarded_message()} The sequence '{self._name}' is left empty."
+        )
+
     def _on_context_exit(
         self,
         exc_type: Optional[Type[BaseException]],
@@ -182,7 +188,7 @@ class SequenceWriter(_BaseSessionWriter):
 
     def _sequence_delete(self):
         """Internal: Sends Delete command (Delete policy)."""
-        if self._status != SequenceStatus.Finalized:
+        if self._status not in (SequenceStatus.Finalized, SequenceStatus.Discarded):
             try:
                 _do_action(
                     client=self._connection.flight_client,

@@ -38,13 +38,17 @@ pub async fn finalize(
         .parse()
         .map_err(|_| core::Error::bad_uuid(session_uuid))?;
 
-    let metadata = facade::session::finalize(ctx, &uuid).await?;
-
-    trace!("session `{}` finalized", uuid);
-
-    dispatcher.emit(types::HookEvent::SessionUploaded(metadata));
-
-    Ok(ActionResponse::session_finalize())
+    match facade::session::finalize(ctx, &uuid).await? {
+        facade::session::FinalizeOutcome::Finalized(metadata) => {
+            trace!("session `{}` finalized", uuid);
+            dispatcher.emit(types::HookEvent::SessionUploaded(metadata));
+            Ok(ActionResponse::session_finalize(false))
+        }
+        facade::session::FinalizeOutcome::Discarded => {
+            warn!("session `{}` had no topics: discarded", uuid);
+            Ok(ActionResponse::session_finalize(true))
+        }
+    }
 }
 
 pub async fn abort(

@@ -55,11 +55,20 @@ pub async fn try_create(
     Ok((session_locator, session.uuid()))
 }
 
+/// Outcome of [`finalize`].
+pub enum FinalizeOutcome {
+    /// The session has been finalized: holds its metadata.
+    Finalized(types::SessionMetadata),
+    /// The session had no topics, so it has been deleted instead of being finalized.
+    Discarded,
+}
+
 /// Finalizes the session, making it and all its associated data immutable.
 ///
-/// Once a session is finalized, no more topics can be added to it. Returns the session's
-/// metadata.
-pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<types::SessionMetadata> {
+/// Once a session is finalized, no more topics can be added to it. A session with no topics
+/// holds nothing to keep, so it is deleted instead and [`FinalizeOutcome::Discarded`] is
+/// returned.
+pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<FinalizeOutcome> {
     let mut tx = context.db.transaction().await?;
 
     // Getting this record with an exclusive lock prevents other concurrent session finalize on the
@@ -82,9 +91,11 @@ pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<types::Se
 
     let topics = db::session_find_all_topics(&mut tx, session_record.session_id).await?;
 
-    // If the session does not contain any topic, return an error and leave the session unlocked.
+    // A session without topics holds no data: delete it instead of finalizing it.
     if topics.is_empty() {
-        Err(core::Error::empty_session(session_locator.to_string()))?
+        db::session_abort_by_uuid(&mut tx, uuid, types::allow_data_loss()).await?;
+        tx.commit().await?;
+        return Ok(FinalizeOutcome::Discarded);
     }
 
     // If not all topics are finalized, return the locator of the first one still open.
@@ -115,12 +126,12 @@ pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<types::Se
 
     tx.commit().await?;
 
-    Ok(types::SessionMetadata {
+    Ok(FinalizeOutcome::Finalized(types::SessionMetadata {
         locator: session_locator,
         topics: topics.iter().map(|t| t.locator()).collect(),
         created_at: session_record.creation_timestamp(),
         completed_at: Some(completed_at),
-    })
+    }))
 }
 
 /// Aborts an open session, deleting it together with all its topics.
@@ -321,5 +332,28 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    /// Finalizing a session with no topics deletes it instead.
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    async fn test_session_finalize_empty_discards(pool: sqlx::Pool<db::DatabaseType>) {
+        let context = test_context(pool);
+        let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
+        sequence::try_create(&context, &seq_locator, None)
+            .await
+            .unwrap();
+        let (session_locator, session_uuid) =
+            try_create(&context, seq_locator.clone()).await.unwrap();
+
+        let outcome = finalize(&context, &session_uuid).await.unwrap();
+        assert!(matches!(outcome, FinalizeOutcome::Discarded));
+
+        let res = db::session_find_by_locator(&mut context.db.connection(), &session_locator).await;
+        assert!(matches!(res, Err(db::Error::NotFound)));
+
+        // The sequence has no sessions left, so it can be deleted.
+        sequence::delete(&context, &seq_locator, types::allow_data_loss())
+            .await
+            .unwrap();
     }
 }

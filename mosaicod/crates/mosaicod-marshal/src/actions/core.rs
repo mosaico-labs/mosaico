@@ -177,7 +177,7 @@ pub enum ActionResponse {
 
     /// Returns the response key associated with the session just created.
     SessionCreate(responses::SessionCreate),
-    SessionFinalize(()),
+    SessionFinalize(responses::SessionFinalize),
     SessionAbort(()),
 
     Query(responses::Query),
@@ -197,13 +197,13 @@ impl ActionResponse {
             | Self::TopicDelete(())
             | Self::TopicNotificationCreate(())
             | Self::TopicNotificationPurge(())
-            | Self::SessionFinalize(())
             | Self::SessionAbort(()) => vec![],
 
             Self::SequenceNotificationList(r) | Self::TopicNotificationList(r) => r.encode_to_vec(),
             Self::TopicCreate(r) => r.encode_to_vec(),
             Self::TopicFilterClusterize(r) | Self::TopicFilterIntersect(r) => r.encode_to_vec(),
             Self::SessionCreate(r) => r.encode_to_vec(),
+            Self::SessionFinalize(r) => r.encode_to_vec(),
             Self::Query(r) => r.encode_to_vec(),
             Self::Info(r) => r.encode_to_vec(),
         }
@@ -281,8 +281,9 @@ impl ActionResponse {
         })
     }
 
-    pub fn session_finalize() -> Self {
-        Self::SessionFinalize(())
+    /// `discarded` is true if the session had no topics and was deleted instead of finalized.
+    pub fn session_finalize(discarded: bool) -> Self {
+        Self::SessionFinalize(responses::SessionFinalize { discarded })
     }
 
     pub fn session_abort() -> Self {
