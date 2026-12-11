@@ -74,6 +74,8 @@ _VIDEO_CODEC_OPTIONS = {
 }
 """The options of the `libsvtav1` encoder, LeRobot's defaults."""
 
+os.environ.setdefault("SVT_LOG", "1")  # Silences the encoder logs
+
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
     """
@@ -239,7 +241,6 @@ class VideoEncoder:
     """
 
     def __init__(self, container, fps: int):
-        os.environ.setdefault("SVT_LOG", "1")
         self.container = container
         self.stream = container.add_stream(
             _VIDEO_CODEC, rate=fps, options=_VIDEO_CODEC_OPTIONS
@@ -394,6 +395,7 @@ class LeRobotWriter:
     def _close_video(self, video_key: str, save: bool) -> None:
         """Closes the current video file of `video_key`: an mp4 file cannot be read until its
         encoder is flushed and its container closed."""
+        # Flushes the codec, then closes
         self._video_encoders.pop(video_key).close()
         _commit_tmp(self._video_path(video_key), save)
 
@@ -591,15 +593,13 @@ class LeRobotWriter:
             data = images.column(_IMAGE_DATA_FIELD).to_pylist()
             formats = images.column(_IMAGE_FORMAT_FIELD).to_pylist()
 
-            for i, (image, fmt) in enumerate(zip(data, formats)):
+            for i, (image, fmt, t_s) in enumerate(zip(data, formats, timestamps_s)):
                 if not image:  # b"": no frame
                     raise ValueError(
                         f"'{video_key}' has no frame at row {i} of the slice."
                     )
 
-                encoder.encode(
-                    CompressedImage(data=image, format=fmt).to_image(), timestamps_s[i]
-                )
+                encoder.encode(CompressedImage(data=image, format=fmt).to_image(), t_s)
 
     # --- Public API --- #
 
