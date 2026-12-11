@@ -326,7 +326,6 @@ def test_bounded_sequences_are_variable_length_lists():
 
 @pytest.mark.parametrize("length", [0, 1, 3])
 def test_bounded_sequences_accept_values_up_to_the_bound(length):
-    # Regression test for #1435
     struct = RosMsgSchemaConverter.convert_rosmsg(
         "float64[<=3] dimensions", "test_msgs/msg/Bounded"
     )

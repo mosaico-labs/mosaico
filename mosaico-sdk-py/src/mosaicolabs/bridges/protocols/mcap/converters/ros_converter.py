@@ -83,6 +83,7 @@ class RosMsgSchemaConverter(McapSchemaConverter):
             # field_def example for complex types:  ("pos"             , (Nodetype.NAME    , "geometry_msg/msg/Point"))
             # field_def example for sequence types: ('cell_temperature', (Nodetype.SEQUENCE, ((T.BASE, ('float32', 0)), 0) )) -> unknown size lists
             # field_def example for sequence types: ('k'               , (Nodetype.ARRAY   , ((T.BASE, ('float64', 0)), 9) )) -> fixed size lists
+            # field_def example for sequence types: ('dimensions'      , (Nodetype.SEQUENCE, ((T.BASE, ('float64', 0)), 3) )) -> bounded (T[<=3]), unknown size lists
             node_type, content = field_desc
 
             if node_type is Nodetype.BASE:
