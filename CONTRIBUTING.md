@@ -91,8 +91,8 @@ Some fields are required, so you can't create the Issue until you fill them in. 
 
 **Task**
 
-- **What needs to be done:** the work to do, and the result you expect once it's done
 - **Why:** why the work is needed, and what happens if it isn't done
+- **What needs to be done:** the work to do, and the result you expect once it's done
 
 **RFC implementation**
 
