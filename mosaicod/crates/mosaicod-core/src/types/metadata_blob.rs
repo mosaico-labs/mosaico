@@ -8,10 +8,12 @@ pub enum MetadataError {
     SerializationError(String),
     #[error("invalid json key: {0}")]
     InvalidJsonKey(String),
+    #[error("invalid json value: {0}")]
+    InvalidJsonValue(String),
 }
 
 impl error::PublicError for MetadataError {
-    /// `DeserializationError`/`InvalidJsonKey` come from parsing client-supplied
+    /// `DeserializationError`/`InvalidJsonKey`/`InvalidJsonValue` come from parsing client-supplied
     /// text (`try_from_str`) and are the client's fault: `bad_request`.
     /// `SerializationError` comes from re-serializing already-validated in-memory data,
     /// if that fails, it's an internal bug, not bad input.
@@ -19,6 +21,9 @@ impl error::PublicError for MetadataError {
         match self {
             MetadataError::InvalidJsonKey(msg) => {
                 error::Error::bad_request(format!("invalid json key: {}", msg))
+            }
+            MetadataError::InvalidJsonValue(msg) => {
+                error::Error::bad_request(format!("invalid json value: {}", msg))
             }
             MetadataError::DeserializationError(msg) => {
                 error::Error::bad_request(format!("invalid metadata json: {}", msg))

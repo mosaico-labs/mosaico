@@ -123,6 +123,13 @@ async fn do_put_topic_data(
                     continue;
                 }
 
+                // The database cannot store a NUL character in the stats of a text field.
+                if let Some(field) = mosaicod_ext::arrow::find_nul_text_field(&batch)? {
+                    Err(core::Error::bad_request(format!(
+                        "field `{field}` has a text value with a NUL character"
+                    )))?;
+                }
+
                 // Trying to acquire a semaphore to limit the total amount of concurrent writes
                 // run by this instance. This is done in order to bound memory consumption and
                 // to limit CPU-bound operations.

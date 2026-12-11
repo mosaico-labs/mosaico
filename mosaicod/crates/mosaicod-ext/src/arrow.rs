@@ -617,6 +617,32 @@ pub fn ontology_model_stats_from_schema(schema: &SchemaRef) -> types::OntologyMo
     cs
 }
 
+/// Returns the flattened name of the first text field of `batch` with a value that contains
+/// a NUL character, which the database cannot store in the stats of the field.
+pub fn find_nul_text_field(batch: &RecordBatch) -> Result<Option<String>, Error> {
+    let stats = ontology_model_stats_from_schema(&batch.schema());
+    for (name, stats) in &stats.cols {
+        if !matches!(
+            stats,
+            types::Stats::Textual(_) | types::Stats::ListTextual(_)
+        ) {
+            continue;
+        }
+
+        let values = list_leaf_values(&array_from_flat_field_name(name, batch)?);
+        let text = cast_array_to_textual(&values)?;
+        if text
+            .as_string::<i32>()
+            .iter()
+            .flatten()
+            .any(|v| v.contains('\0'))
+        {
+            return Ok(Some(name.clone()));
+        }
+    }
+    Ok(None)
+}
+
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use arrow::array::{Int64Array, LargeBinaryBuilder, ListBuilder, RecordBatch, StringBuilder};
@@ -801,6 +827,40 @@ mod tests {
     // Helper function to create a schema
     fn create_schema(fields: Vec<Field>) -> Arc<Schema> {
         Arc::new(Schema::new(fields))
+    }
+
+    #[test]
+    fn find_nul_text_field_in_columns_and_lists() {
+        use arrow::array::{Int64Array, ListBuilder, StringArray, StringBuilder};
+
+        let mut tags = ListBuilder::new(StringBuilder::new());
+        tags.append_value([Some("ok"), Some("x\0")]);
+        let tags = Arc::new(tags.finish()) as ArrayRef;
+        let label = |v: &str| Arc::new(StringArray::from(vec![v])) as ArrayRef;
+        let ts = Arc::new(Int64Array::from(vec![1])) as ArrayRef;
+
+        let batch = RecordBatch::try_from_iter([
+            ("timestamp_ns", ts.clone()),
+            ("label", label("a")),
+            ("tags", tags),
+        ])
+        .unwrap();
+        assert_eq!(
+            find_nul_text_field(&batch).unwrap().as_deref(),
+            Some("tags")
+        );
+
+        let batch =
+            RecordBatch::try_from_iter([("timestamp_ns", ts.clone()), ("label", label("a\0"))])
+                .unwrap();
+        assert_eq!(
+            find_nul_text_field(&batch).unwrap().as_deref(),
+            Some("label")
+        );
+
+        let batch =
+            RecordBatch::try_from_iter([("timestamp_ns", ts), ("label", label("a"))]).unwrap();
+        assert_eq!(find_nul_text_field(&batch).unwrap(), None);
     }
 
     /// Schema with the required 'timestamp' field.

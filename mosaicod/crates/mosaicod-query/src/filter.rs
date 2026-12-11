@@ -71,6 +71,10 @@ pub enum OpError {
     /// Occurs when `Op::Match` is constructed with a malformed pattern.
     #[error("match pattern conversion to POSIX regex error: {0}")]
     MalformedPattern(String),
+
+    /// Occurs when a text value contains a NUL character, which the database cannot store.
+    #[error("a text value with a NUL character")]
+    NulCharacter,
 }
 
 /// A wrapper enum to allow heterogeneous values (Numbers and Strings)
