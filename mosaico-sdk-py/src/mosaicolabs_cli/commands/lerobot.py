@@ -60,7 +60,7 @@ def inject(
 
     - data/: Parquet frame partitions.
 
-    Video features (videos/) are not supported yet and are skipped.
+    - videos/: MP4 files of the video features, pushed frame by frame as images.
     """
     # A dry run never connects, so it can run without a profile
     profile = ctx.obj if dry_run else require_profile(ctx)
