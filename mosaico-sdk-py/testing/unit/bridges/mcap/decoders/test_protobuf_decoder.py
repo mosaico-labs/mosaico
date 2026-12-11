@@ -1,3 +1,5 @@
+import math
+
 import pyarrow as pa
 import pytest
 from google.protobuf import (
@@ -16,6 +18,7 @@ from mosaicolabs.bridges.mcap.decoders.protobuf.protobuf_decoder import (
 )
 from mosaicolabs.bridges.mcap.decoders.protobuf.rules_matcher import (
     _coerce_byte_field,
+    _coerce_floating_point_field,
     _coerce_int64_field,
     _modify_duration_field,
     _modify_timestamp_field,
@@ -166,6 +169,7 @@ def test_set_bytes_members_decode_to_original_bytes():
     "callback",
     [
         _coerce_int64_field,
+        _coerce_floating_point_field,
         _modify_timestamp_field,
         _modify_duration_field,
         _coerce_byte_field,
@@ -258,6 +262,31 @@ def test_rules_applied_to_nested_lists():
             for cov in reading["axis_value_covariance"]
         ]
     )  # check that all elements have been casted to int from string
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_non_finite_floating_point_fields_decode_to_floats(value):
+    """Regression test: protobuf's JSON mapping renders NaN and ±inf as the strings "NaN",
+    "Infinity" and "-Infinity", which Arrow rejects in a float column and which aborted the
+    ingestion of the whole file. The decoder must turn them back into floats in a `float`
+    field, in a `double` field of a nested message, in a repeated field and in the elements
+    of a repeated message."""
+    msg = MAGN_PROTOBUF_CLS(
+        temperature_celsius=value,
+        magnetic_field={"x": value},
+        magnetic_field_covariance=[value, 1.5],
+        readings=[{"axis": "x", "value": value}],
+    )
+
+    result = _decode(msg, MAGN_PROTOBUF_MSGTYPE)
+
+    decoded = [
+        result["temperature_celsius"],
+        result["magnetic_field"]["x"],
+        *result["magnetic_field_covariance"],
+        result["readings"][0]["value"],
+    ]
+    assert decoded == pytest.approx([value, value, value, 1.5, value], nan_ok=True)
 
 
 SCENE_MSGTYPE = "mosaicolabs.testing.mcap.Scene"
