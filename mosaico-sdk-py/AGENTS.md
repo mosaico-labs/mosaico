@@ -80,7 +80,7 @@ def connect(cls, host: str, port: int) -> "MosaicoClient":
 
 - Don't remove or reorder the side-effect imports in `src/mosaicolabs/__init__.py` (`models.futures`, marked `!!DO NOT REMOVE!!`, and `bridges.ros.data_ontology`, marked `# isort: skip`). They register ontology types.
 - Two `Serializable` classes with the same name or `__ontology_tag__` raise `ValueError` at import. Give test ontologies unique names.
-- Bridges keep their metadata under a single reserved key (`_mcap_`, `_ros_`, `_lerobot_`, ...).
+- Bridges keep their metadata under reserved keys (`_mcap_`, `_ros_`, `_lerobot_`, `_quality_`, ...).
 - A new or renamed console script in `[project.scripts]` must be added to the smoke tests in `.github/workflows/py-ci.yml`.
 
 ## Public API and docs
