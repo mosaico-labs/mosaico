@@ -34,6 +34,12 @@ def is_field_int64(field: FieldDescriptor) -> bool:
     )
 
 
+def is_field_floating_point(field: FieldDescriptor) -> bool:
+    """Whether `field` is a protobuf `float` or `double` field."""
+
+    return field.type in (FieldDescriptor.TYPE_FLOAT, FieldDescriptor.TYPE_DOUBLE)
+
+
 def is_field_any(field: FieldDescriptor) -> bool:
     """Whether `field` is a `google.protobuf.Any` message field."""
 
@@ -129,6 +135,20 @@ def _coerce_int64_field(data: FieldContainer, key: FieldKey) -> None:
     data[key] = int(data[key])
 
 
+def _coerce_floating_point_field(data: FieldContainer, key: FieldKey) -> None:
+    """protobuf's JSON mapping renders the non-finite `float` and `double` values as the
+    strings "NaN", "Infinity" and "-Infinity", which PyArrow rejects in a float column; this
+    turns them back into Python floats, leaving finite values unchanged. A `None` value (an
+    unset field already filled in by `_fill_absent_field`) is left untouched."""
+
+    _require_present(data, key)
+
+    if data[key] is None:
+        return
+
+    data[key] = float(data[key])
+
+
 def _modify_timestamp_field(data: FieldContainer, key: FieldKey):
     """
     `MessageToDict` encodes `google.protobuf.Timestamp` as a string with RFC 3339 format
@@ -210,6 +230,7 @@ class ProtobufRulesMatcher:
     # Transforming rules first, `_fill_absent_field` filling rules last (see its docstring)
     PROTOBUF_RULES: List[Rule[FieldDescriptor]] = [
         Rule(is_field_int64, _coerce_int64_field),
+        Rule(is_field_floating_point, _coerce_floating_point_field),
         Rule(is_field_timestamp, _modify_timestamp_field),
         Rule(is_field_duration, _modify_duration_field),
         Rule(is_field_bytes, _coerce_byte_field),

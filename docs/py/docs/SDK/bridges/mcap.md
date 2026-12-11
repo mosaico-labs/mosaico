@@ -56,6 +56,7 @@ The JSON mapping does not always produce what the Arrow schema of the topic expe
 | Protobuf field | JSON mapping output | Fix applied |
 | --- | --- | --- |
 | `int64` family (`int64`, `uint64`, `sint64`, `fixed64`, `sfixed64`) | May be a string | Coerced to a Python `int` |
+| `float`, `double` | `"NaN"`, `"Infinity"` or `"-Infinity"` for non-finite values | Converted back to a Python `float` |
 | `google.protobuf.Timestamp` | RFC 3339 string | Converted to a `{"seconds", "nanos"}` struct |
 | `google.protobuf.Duration` | Decimal seconds string with an `s` suffix (e.g. `"0.200s"`) | Converted to a `{"seconds", "nanos"}` struct |
 | `bytes` | Base64 string | Decoded back to raw `bytes` |
