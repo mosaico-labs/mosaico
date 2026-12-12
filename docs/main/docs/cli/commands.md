@@ -455,7 +455,7 @@ mosaico extract ulog [OPTIONS] SEQUENCE_NAME
 | `-t`, `--topics <PATTERN>` | all topics | Topic filter, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
 | `--start-timestamp-ns <TIMESTAMP>` | | Inclusive lower bound in nanoseconds since the vehicle booted. |
 | `--end-timestamp-ns <TIMESTAMP>` | | Exclusive upper bound in nanoseconds since the vehicle booted. |
-| `--overwrite` | | Delete the existing sequence output directory before writing the new file, so a failed export also loses the previous file. |
+| `--overwrite` | | Replace the ULog file if it already exists. It is replaced only once the new file is complete: a failed export leaves it untouched. |
 | `--dry-run` | | Connect to the server and report which topics would be extracted or rejected, without changing the output path. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
