@@ -36,6 +36,8 @@ What those docs don't say:
 
 **Read the "Proposing a change" section of `CONTRIBUTING.md` before opening an RFC, an Issue or a Discussion.** It defines when to open each one, the Issue title and the body for each Issue type.
 
+Never add yourself as a co-author: no `Co-Authored-By` trailer in commits and no "Generated with" line in PRs. Keep commit messages short: a subject line without commas, and a body only when the change needs one.
+
 The PR title is checked by `.github/workflows/pr-title.yml`, and the release notes are generated from the titles by git-cliff with `.github/cliff.toml`. Always open a PR with `.github/pull_request_template.md`: read its opening comment, then fill in its sections as "Write a clear PR description" in `CONTRIBUTING.md` asks.
 
 ## Review rules that apply everywhere
