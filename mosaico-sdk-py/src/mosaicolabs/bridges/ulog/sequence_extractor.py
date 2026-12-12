@@ -49,16 +49,28 @@ class ULogSequenceExtractor(SequenceExtractor):
     """
     Orchestrates the extraction of a Mosaico sequence into a `.ulg` file.
 
-    `run`, the dry run and the output path handling come from `SequenceExtractor`. The
-    sequence is handled in Arrow batches, as the ingestion writes it: what `run` hands to
-    `_process_message` is a batch of rows of a topic, not a single message.
+    `run` and the dry run come from `SequenceExtractor`. The sequence is handled in Arrow
+    batches, as the ingestion writes it: what `run` hands to `_process_message` is a
+    batch of rows of a topic, not a single message.
 
     The file is written to `<saving_path>/<sequence_name>/<sequence_name>.ulg` while the
     sequence is streamed, under a temporary name until it is complete: a failed or
-    interrupted extraction leaves no partial file.
+    interrupted extraction leaves no partial file and, with `overwrite`, leaves the
+    previous file in place.
     """
 
     _ms_loader: MosaicoToULogLoader
+
+    def _prepare_output_path(self) -> Path:
+        """
+        Checks the output directory as `SequenceExtractor` does, but with `overwrite`
+        keeps an existing one: `ULogFileWriter` replaces the file in it only once the
+        new one is complete.
+        """
+        path = self.cfg.saving_path / self.cfg.sequence_name
+        if self.cfg.overwrite and path.is_dir():
+            return path
+        return super()._prepare_output_path()
 
     def _open_mosaicoloader(self, mclient: MosaicoClient) -> MosaicoToULogLoader:
         # Kept for `_open_writer`, which only receives the output path
@@ -77,7 +89,7 @@ class ULogSequenceExtractor(SequenceExtractor):
         its topics, which a `.ulg` file holds before the first row.
 
         Args:
-            path (Path): The output directory, already validated and cleared by
+            path (Path): The output directory, already validated by
                 `_prepare_output_path()`.
         """
         loader = self._ms_loader
