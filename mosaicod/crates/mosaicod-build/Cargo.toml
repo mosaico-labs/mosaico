@@ -14,3 +14,5 @@ name = "mosaicod_build"
 [build-dependencies]
 jiff = { workspace = true }
 
+[lints]
+workspace = true

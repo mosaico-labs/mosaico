@@ -21,3 +21,5 @@ subtle = { workspace = true }
 bytes = { workspace = true }
 ulid = { workspace = true }
 
+[lints]
+workspace = true
