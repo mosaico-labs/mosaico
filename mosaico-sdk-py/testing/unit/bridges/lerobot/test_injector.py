@@ -134,12 +134,14 @@ def test_every_ingested_episode_carries_its_quality_flags(
     assert LeRobotInjector(config).run() is InjectionStatus.COMPLETED
 
     quality = {
-        sequence_name: metadata["_quality_"]
+        sequence_name: metadata["_lerobot_"]["quality"]
         for sequence_name, metadata in recording_client.items()
     }
     assert quality["seq_episode_000000"]["flags"] == []
     assert quality["seq_episode_000001"]["flags"] == []
     assert quality["seq_episode_000002"]["flags"] == ["short_episode"]
+    for metadata in recording_client.values():
+        assert "_quality_" not in metadata
     for block in quality.values():
         assert block["version"] == 1
         assert block["thresholds"]["min_duration_s"] == 0.3
@@ -160,7 +162,10 @@ def test_state_action_mismatch_is_flagged_when_action_is_filtered_out(
 
     assert LeRobotInjector(config).run() is InjectionStatus.COMPLETED
 
-    flags = [metadata["_quality_"]["flags"] for metadata in recording_client.values()]
+    flags = [
+        metadata["_lerobot_"]["quality"]["flags"]
+        for metadata in recording_client.values()
+    ]
     assert flags == [["state_action_mismatch"]] * len(EPISODE_LENGTHS)
 
 
@@ -178,7 +183,7 @@ def test_quality_checks_ignore_the_filtered_out_columns(
     assert LeRobotInjector(config).run() is InjectionStatus.COMPLETED
 
     for metadata in recording_client.values():
-        quality = metadata["_quality_"]
+        quality = metadata["_lerobot_"]["quality"]
         assert quality["flags"] == []
         assert not any(STATE_COLUMN_NAME in check for check in quality["checks"])
 
@@ -211,8 +216,8 @@ def test_run_leaves_the_config_metadata_unchanged(recording_client, lerobot_data
 
     assert metadata == {"operator": "John"}
     assert recording_client["seq_episode_000002"]["operator"] == "John"
-    assert recording_client["seq_episode_000001"]["_quality_"]["flags"] == []
-    assert recording_client["seq_episode_000002"]["_quality_"]["flags"] == [
+    assert recording_client["seq_episode_000001"]["_lerobot_"]["quality"]["flags"] == []
+    assert recording_client["seq_episode_000002"]["_lerobot_"]["quality"]["flags"] == [
         "short_episode"
     ]
 

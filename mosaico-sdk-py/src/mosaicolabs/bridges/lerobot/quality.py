@@ -5,8 +5,8 @@ An episode that passes the ingestion checks, and is therefore well formed, can s
 for training: too short, a placeholder task, a black or blank camera, a frozen signal, or an
 `action` that does not match `observation.state`. The checks in this module read only metadata
 (the features of `meta/info.json` and the `stats/` columns of `meta/episodes`), so they never open
-a data or video file. They flag such episodes without skipping them: the result is stored on each
-sequence under the reserved `_quality_` key (see `LeRobotQualityMetadata`).
+a data or video file. They flag such episodes without skipping them: the result is stored in the
+`quality` field of the reserved `_lerobot_` metadata (see `LeRobotSchemaMetadata`).
 
 The checks that need a single feature are skipped, and left out of `checks`, when its stats are
 missing, empty or non-finite: older datasets and some video features have no stats.
@@ -15,13 +15,15 @@ missing, empty or non-finite: older datasets and some video features have no sta
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Dict, List, Optional, Pattern
+from typing import Any, Dict, List, Optional, Pattern
 
 import numpy as np
 
-from ..base_schema_metadata import BaseSchemaMetadata
 from .metadata import LeRobotEpisode, LeRobotFeature
 from .metadata.stats import _NO_STATS_DTYPES
+
+_QUALITY_VERSION = 1
+"""The version of the quality checks, stored with their thresholds, checks and flags."""
 
 _OBSERVATION_STATE_KEY = "observation.state"
 _ACTION_KEY = "action"
@@ -55,9 +57,9 @@ class LeRobotQualityThresholds:
     The thresholds of the LeRobot quality flags.
 
     The instances are validated when created (see `__post_init__`), so an invalid threshold is
-    reported before any episode is read. The values are stored on each sequence with the flags
-    (see `LeRobotQualityMetadata`), so a flag can be read without knowing the defaults of the
-    release that set it.
+    reported before any episode is read. The values are stored with the flags in the `quality`
+    field of the `_lerobot_` metadata (see `LeRobotSchemaMetadata`), so a flag can be read
+    without knowing the defaults of the release that set it.
     """
 
     min_duration_s: float = _DEFAULT_MIN_DURATION_S
@@ -129,30 +131,6 @@ class QualityReport:
             checks=[*self.checks, *other.checks],
             flags=[*self.flags, *other.flags],
         )
-
-
-class LeRobotQualityMetadata(BaseSchemaMetadata):
-    """
-    The reserved `_quality_` metadata block of the sequences created by the LeRobot bridge.
-
-    It holds the version of the checks, the thresholds they ran with, the checks that ran and the
-    flags they found. It is built from a `QualityReport` and the thresholds of the injection:
-
-    Example:
-        ```python
-        from dataclasses import asdict
-
-        LeRobotQualityMetadata(
-            version=1,
-            thresholds=asdict(LeRobotQualityThresholds()),
-            checks=report.checks,
-            flags=report.flags,
-        ).to_dict()
-        ```
-    """
-
-    KEY: ClassVar[str] = "_quality_"
-    """The reserved metadata key."""
 
 
 def check_dataset(features: Dict[str, LeRobotFeature]) -> QualityReport:
