@@ -267,6 +267,8 @@ mosaico inject ros --name SEQUENCE_NAME [OPTIONS] BAG_PATH
 
 The bag's file name is added to the sequence metadata under the `rosbag_injection` key, for traceability.
 
+The injection fails if a message is larger than the server's message-size limit.
+
 #### Examples
 
 ```bash
@@ -286,7 +288,7 @@ Injects an MCAP file into a new sequence.
 mosaico inject mcap --name SEQUENCE_NAME [OPTIONS] MCAP_PATH
 ```
 
-Takes the same options as [`inject ros`](#ros), except `--ros-distro`, and filters by MCAP channel name with `-c`, `--channels <PATTERN>` instead of `--topics`. The file name is added to the sequence metadata under the `mcap_injection` key.
+Takes the same options as [`inject ros`](#ros), except `--ros-distro`, and filters by MCAP channel name with `-c`, `--channels <PATTERN>` instead of `--topics`. The file name is added to the sequence metadata under the `mcap_injection` key. As with `inject ros`, the injection fails if a message is larger than the server's message-size limit.
 
 #### Examples
 
