@@ -15,6 +15,7 @@ description: API Reference for LeRobot Bridge
         - "!^update_if_exists$"
         - "!^serialization_formats$"
 ::: mosaicolabs.bridges.lerobot.LeRobotInjector
+::: mosaicolabs.bridges.lerobot.LeRobotQualityThresholds
 ::: mosaicolabs.bridges.lerobot.LeRobotSchemaMetadata
 ::: mosaicolabs.bridges.lerobot.LeRobotExtractorConfig
 ::: mosaicolabs.bridges.lerobot.LeRobotSequencesExtractor

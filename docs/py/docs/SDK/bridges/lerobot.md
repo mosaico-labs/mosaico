@@ -71,8 +71,9 @@ The accepted episodes are renumbered from `0`, in the order of the sequences. It
 
 1. **Handshake**: connects to the Mosaico server and opens the dataset, resolving which columns are ingested.
 2. **Episode Checks**: checks every episode before the first upload (see [Episode Checks](#episode-checks)). An episode that fails a check is skipped, and its sequence is never created.
-3. **Upload**: for each remaining episode, creates its sequence with its metadata, then pushes the `/timeseries` batches followed by the batches of each camera, one camera at a time. Each topic is created on its first batch.
-4. **Summary**: once every episode is processed, logs the list of the episodes that failed.
+3. **Quality Flags**: flags the episodes that are well formed but useless for training, from their metadata, without skipping them (see [Quality Flags](#quality-flags)). The flags are stored on each sequence, and a per-flag count is printed before the upload.
+4. **Upload**: for each remaining episode, creates its sequence with its metadata, then pushes the `/timeseries` batches followed by the batches of each camera, one camera at a time. Each topic is created on its first batch.
+5. **Summary**: once every episode is processed, logs the list of the episodes that failed.
 
 An episode that fails to upload does not stop the ingestion. Its sequence applies the `on_error` policy, which by default (`SessionLevelErrorPolicy.Delete`) deletes the partial sequence, and the next episode is processed.
 
@@ -96,6 +97,64 @@ Before any upload, the `timestamp` column of every episode is checked, with a to
 
 An episode whose data or video file is missing, or whose number of rows in its data file differs from its `length` in `meta/episodes`, is reported as unreadable. A video feature whose number of frames in the episode differs from its number of rows is reported too. Each skipped episode is logged as a warning with the problems found, and is counted among the failed episodes.
 
+An episode that passes these checks can still be flagged as useless for training by the [quality checks](#quality-flags), which do not skip it.
+
+#### Quality Flags
+
+After the episode checks, every remaining episode is assessed from its metadata only: no data or video file is read. The assessment flags the episodes that are well formed but useless for training, and it never skips them. A flagged episode is uploaded like the others, with its flags stored in the `quality` field of its sequence [`_lerobot_` metadata](#metadata-reserved-keys-custom-fields), one warning logged per flagged episode, and a per-flag count printed before the upload, also in dry-run mode.
+
+| Flag | Source | Condition |
+| :--- | :--- | :--- |
+| `short_episode` | `length` of `meta/episodes`, `fps` of `meta/info.json` | `fps` is positive and `length / fps` is below `min_duration_s`. |
+| `placeholder_task` | `tasks` of `meta/episodes` | A task is empty after `strip()`, or matches `placeholder_task_pattern`, ignoring case. |
+| `black_camera:<feature>` | `stats/<feature>/max` | An image or video feature that is not a depth map, with the `max` of every channel below `black_camera_max`. |
+| `blank_camera:<feature>` | `stats/<feature>/std` | An image or video feature that is not a depth map, with the `std` of every channel below `blank_camera_std`. It is not flagged when `black_camera` is. |
+| `constant_signal:<feature>` | `stats/<feature>/min` and `stats/<feature>/max` | A feature whose `min` and `max` are equal on every element. A vector with only some constant elements is not flagged. Strings, language features and the `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` columns are skipped. |
+| `state_action_mismatch` | `features` of `meta/info.json` | `action` and `observation.state` both exist and their `shape` differs, or both have `names` and those differ. The check runs once for the dataset, and its flag goes on every episode. |
+
+A check whose stats are missing, `null`, empty or non-finite is skipped and left out of `checks`: older datasets and some video features have no stats. The checks that ran are listed in `checks`, and the ones that failed in `flags`, both with the feature-qualified identifiers of the table (e.g. `black_camera:observation.images.front`). An empty `flags` therefore does not hide a feature that was never checked.
+
+The thresholds are held by `LeRobotQualityThresholds`, set on the config:
+
+| Field | Default | Description |
+| :--- | :--- | :--- |
+| `min_duration_s` | `1.0` | The shortest episode, in seconds, that is not `short_episode`. A value of `0` means `short_episode` is never flagged. |
+| `placeholder_task_pattern` | matching `task`, `default`, `test`, `none`, `null` or `todo`, with an optional separator and number | The regular expression a task matches when it is a placeholder, ignoring case (e.g. `task_3`, `TODO`, `Task 12`, `3`). An empty task is always a placeholder. |
+| `black_camera_max` | `0.02` | The value the `max` of every camera channel must be below for the camera to be `black_camera`, over `[0, 1]`. |
+| `blank_camera_std` | `0.005` | The value the `std` of every camera channel must be below for the camera to be `blank_camera`. |
+
+```python
+from pathlib import Path
+
+from mosaicolabs.bridges.lerobot import LeRobotInjectionConfig, LeRobotQualityThresholds
+
+config = LeRobotInjectionConfig(
+    file_path=Path("datasets/pusht"),
+    quality_thresholds=LeRobotQualityThresholds(
+        min_duration_s=0.5,
+        black_camera_max=0.01,
+    ),
+)
+```
+
+The thresholds are stored with the flags, so a flag can be read without knowing the defaults of the release that set it. The `quality` field of the `_lerobot_` block of a sequence has this shape (the other [`_lerobot_` fields](#metadata-reserved-keys-custom-fields) are not repeated here):
+
+```json
+"_lerobot_": {
+  "quality": {
+    "version": 1,
+    "thresholds": {
+      "min_duration_s": 0.5,
+      "placeholder_task_pattern": "^(task|default|test|none|null|todo)?[_\\-\\s]?\\d*$",
+      "black_camera_max": 0.01,
+      "blank_camera_std": 0.005
+    },
+    "checks": ["short_episode", "placeholder_task", "constant_signal:observation.state", "state_action_mismatch"],
+    "flags": ["short_episode"]
+  }
+}
+```
+
 #### Configuring the Ingestion
 
 `LeRobotInjectionConfig` shares its connection and error-handling fields with the other bridges (`host`, `port`, `mosaico_api_key`, `tls_cert_path`, `enable_tls`, `topics_on_error`, `log_level`). The fields specific to, or with a different meaning in, the LeRobot Bridge are:
@@ -105,10 +164,11 @@ An episode whose data or video file is missing, or whose number of rows in its d
 | `file_path` | required | Root folder of the LeRobot v3.0 dataset. |
 | `sequence_name` | `""` | Prefix of the sequence names. If empty, the name of the dataset folder is used. |
 | `column_names` | `None` (all columns) | Glob patterns on the image, video and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
-| `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block. |
+| `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block (including its `quality` field). |
 | `topic_metadata` | `None` | Mapping of exact Mosaico topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata for that topic. |
 | `on_error` | `SessionLevelErrorPolicy.Delete` | What happens to the sequence of an episode that fails to upload: `Delete` it or `Report` the error and keep it. |
-| `dry_run` | `False` | Report the columns, topics and sequences that would be ingested and the episodes that would be skipped, without connecting to the server. |
+| `quality_thresholds` | `LeRobotQualityThresholds()` | Thresholds of the [quality flags](#quality-flags): an episode that crosses one is flagged, but still ingested. |
+| `dry_run` | `False` | Report the columns, topics and sequences that would be ingested, the quality flags and the episodes that would be skipped, without connecting to the server. |
 
 `topics_on_error` takes Mosaico topic names as keys, like `topic_metadata`. With `TopicLevelErrorPolicy.Raise` (the default) a write error fails the episode; with `Ignore` or `Finalize` the episode completes, but its sequence may miss some batches.
 
@@ -234,6 +294,8 @@ Every sequence created by the bridge carries a reserved `_lerobot_` block, encap
 
 The dataset-wide statistics of `meta/stats.json` are not stored: only the per-episode ones, in `episode.stats`.
 
+The `quality` field of the `_lerobot_` block holds the [quality flags](#quality-flags) of the episode: the `version` of the checks, the `thresholds` they ran with, the `checks` that ran and the `flags` they found.
+
 The Mosaico server rejects metadata keys containing `.` and non-finite numbers, so the block is stored in a server-compatible form:
 
 * the feature names in `episode.stats` are nested on `.`: the mean of `observation.state` is stored at `_lerobot_.episode.stats.observation.state.mean`;
@@ -266,7 +328,7 @@ mosaico inject lerobot ./datasets/pusht \
   --metadata ./metadata.json \
   --topic-metadata '{"/timeseries": {"operator": "John Doe"}}'
 
-# Dry Run: report columns, topics, sequences and skipped episodes,
+# Dry Run: report columns, topics, sequences, quality flags and skipped episodes,
 # without connecting to the server (no connection profile needed)
 mosaico inject lerobot ./datasets/pusht --name pusht --dry-run
 ```

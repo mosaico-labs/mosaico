@@ -14,6 +14,8 @@ It handles the orchestration of:
     each as large as possible within `MosaicoClient.max_batch_size_bytes`.
 4.  **Failures:** an episode that fails to be uploaded applies the `on_error` policy to its
     sequence (by default `Delete`), without stopping the ingestion of the next episodes.
+5.  **Quality:** flags the episodes that are well-formed but useless for training without
+    skipping them, and stores the flags on their sequence metadata.
 
 Typical usage as a script:
     $ mosaicolabs.lerobot_injector ./datasets/pusht --name pusht
@@ -27,9 +29,10 @@ Typical usage as a library:
 import argparse
 import os
 import sys
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Dict, List, Optional, Set
 
 from rich.live import Live
 
@@ -52,6 +55,13 @@ from ..helpers import _parse_json_arg
 from ..topic_status import to_color
 from .lerobot_batch import LeRobotBatch
 from .loader import LeRobotEpisodeLoader, LeRobotLoader
+from .quality import (
+    _QUALITY_VERSION,
+    LeRobotQualityThresholds,
+    QualityReport,
+    check_dataset,
+    check_episode,
+)
 from .schema_metadata import LeRobotSchemaMetadata
 from .ui_lerobot import LeRobotProgressManager
 from .validation import validate_episode
@@ -82,7 +92,8 @@ class LeRobotInjectionConfig(InjectionConfigBase):
             Patterns starting with "!" are treated as exclusions (e.g., ["\\!observation.images.\\*"]).
             Patterns are evaluated in ORDER (gitignore-like semantics). If None, all columns are loaded.
         metadata (dict): User-defined metadata to attach to every sequence (e.g., operator, location),
-            alongside the `_lerobot_` metadata computed by the bridge (see `LeRobotSchemaMetadata`).
+            alongside the reserved `_lerobot_` metadata computed by the bridge, which wins on
+            conflict (see `LeRobotSchemaMetadata`).
         topic_metadata (Optional[Dict[str, dict]]): Mapping of exact Mosaico topic name (e.g.
             `/timeseries`, `/observation/images/front`) to metadata to attach to that topic.
             Default: None
@@ -112,6 +123,9 @@ class LeRobotInjectionConfig(InjectionConfigBase):
         enable_tls (bool): Enable the TLS communication protocol. Defaults to False.
         dry_run (bool): If `True`, resolves and reports which columns, topics and sequences would
             be ingested without connecting to the Mosaico server or writing any data. Default: False.
+        quality_thresholds (LeRobotQualityThresholds): The thresholds of the quality checks that
+            flag the episodes that are well-formed but useless for training. Flagged episodes are
+            still ingested. Default: [`LeRobotQualityThresholds`][mosaicolabs.bridges.lerobot.LeRobotQualityThresholds]
 
     Example:
         ```python
@@ -155,6 +169,15 @@ class LeRobotInjectionConfig(InjectionConfigBase):
     """
     The `SequenceWriter` `on_error` behavior when an episode fails to be uploaded (Report vs
     Delete). Defaults to `Delete`: an episode that is not fully uploaded is not kept.
+    """
+
+    quality_thresholds: LeRobotQualityThresholds = field(
+        default_factory=LeRobotQualityThresholds
+    )
+    """
+    The thresholds of the quality checks: an episode shorter than `min_duration_s`, with a
+    placeholder task, a black or blank camera, a frozen signal, or an `action` that does not match
+    `observation.state` is flagged, but still ingested (see `check_episode`).
     """
 
 
@@ -208,6 +231,9 @@ class LeRobotInjector:
 
         self._failed_episodes: List[int] = []
         """The indexes of the episodes that failed in the last `run()`."""
+
+        self._quality: Dict[int, QualityReport] = {}
+        """The quality report of each assessed episode of the last `run()` (see `_assess_quality`)."""
 
     @property
     def failed_episodes(self) -> List[int]:
@@ -265,6 +291,68 @@ class LeRobotInjector:
 
         return invalid_episodes
 
+    def _assess_quality(
+        self, lerobot_loader: LeRobotLoader, skipped_episodes: Set[int]
+    ) -> Dict[int, QualityReport]:
+        """
+        Runs the quality checks on the episodes that `_validate_episodes` did not skip, before
+        any upload, and logs the flags found. Flagged episodes are not skipped: they are
+        uploaded like the others.
+
+        The dataset-wide checks run once (see `check_dataset`) and their report is merged into
+        the one of every episode (see `check_episode`).
+
+        Args:
+            lerobot_loader (LeRobotLoader): The loader of the dataset.
+            skipped_episodes (Set[int]): The indexes of the episodes that are not uploaded.
+
+        Returns:
+            Dict[int, QualityReport]: The report of each assessed episode, keyed by episode
+                index.
+        """
+        dataset_report = check_dataset(lerobot_loader.source_features)
+        features = lerobot_loader.features
+        quality: Dict[int, QualityReport] = {}
+
+        for episode_loader in lerobot_loader:
+            if episode_loader.episode_index in skipped_episodes:
+                continue
+
+            report = check_episode(
+                episode_loader.episode_metadata,
+                episode_loader.stats,
+                features,
+                lerobot_loader.fps,
+                self._cfg.quality_thresholds,
+            ).merge(dataset_report)
+
+            if report.flags:
+                logger.warning(
+                    f"Episode {episode_loader.episode_index} quality flags: "
+                    f"{', '.join(report.flags)}"
+                )
+
+            quality[episode_loader.episode_index] = report
+
+        return quality
+
+    def _report_quality_flags(self):
+        """
+        Prints the number of episodes flagged by each quality check, or that none was flagged.
+        It runs before the progress UI is set up, so that its line is not hidden by the bars.
+        """
+        counts = Counter(
+            flag for report in self._quality.values() for flag in report.flags
+        )
+        if not counts:
+            self._console.print("Quality flags: none")
+            return
+
+        summary = ", ".join(
+            f"{flag}: {count} episode(s)" for flag, count in sorted(counts.items())
+        )
+        self._console.print(f"Quality flags: {summary}")
+
     def _dry_run_report(self):
         """
         Resolves the dataset columns against the current configuration and prints a report of
@@ -272,8 +360,8 @@ class LeRobotInjector:
 
         Reports, per column: acceptance status (or rejection reason), the Mosaico topic it would
         be pushed to, and its message count over every episode. Also reports the sequences the
-        episodes would be ingested as, and the episodes that would be skipped (see
-        `_validate_episodes`).
+        episodes would be ingested as, the quality flags they would carry, and the episodes that
+        would be skipped (see `_validate_episodes`).
         """
         from rich.table import Table
 
@@ -317,6 +405,9 @@ class LeRobotInjector:
         self._console.print(table)
 
         invalid_episodes = self._validate_episodes(lerobot_loader)
+
+        self._quality = self._assess_quality(lerobot_loader, invalid_episodes)
+        self._report_quality_flags()
 
         if sequence_names:
             self._console.print(
@@ -371,6 +462,7 @@ class LeRobotInjector:
         sequence_name = episode_loader.msco_seq_name(self._cfg.sequence_name or None)
 
         # --- Schema metadata Resolution ---
+        quality_report = self._quality[episode_loader.episode_index]
         lerobot_meta = LeRobotSchemaMetadata(
             episode={
                 "length": episode_loader.length,
@@ -379,13 +471,17 @@ class LeRobotInjector:
             },
             info=episode_loader._reader._meta.info.to_dict(),
             source_file=self._cfg.file_path.name,
+            quality={
+                "version": _QUALITY_VERSION,
+                "thresholds": asdict(self._cfg.quality_thresholds),
+                "checks": quality_report.checks,
+                "flags": quality_report.flags,
+            },
         )
 
-        # Start from the user-supplied per-topic metadata, then layer the bridge-computed
-        # `_lerobot_` block on top: `_lerobot_` is reserved and always wins on conflict, every
-        # other key is fully user-owned.
-        sequence_metadata = self._cfg.metadata
-        sequence_metadata.update(lerobot_meta.to_dict())
+        # The reserved `_lerobot_` block wins over the user metadata on conflict; every other key
+        # is fully user-owned.
+        sequence_metadata = {**self._cfg.metadata, **lerobot_meta.to_dict()}
 
         seq_writer = mclient.sequence_create(
             sequence_name=sequence_name,
@@ -507,7 +603,9 @@ class LeRobotInjector:
         Connects to the Mosaico server, opens the dataset and uploads every episode as its own
         sequence (see `_upload_episode`), with a single progress UI for the whole dataset. Every
         episode is checked first (see `_validate_episodes`): one with a problem is skipped and
-        counted as failed, without creating its sequence. A failed episode does not stop the ingestion: each one is logged with its error, then a
+        counted as failed, without creating its sequence. The remaining episodes are then
+        assessed for quality (see `_assess_quality`): a flagged episode is still uploaded, with
+        its flags stored on its sequence and a warning logged. A failed episode does not stop the ingestion: each one is logged with its error, then a
         summary is logged once every episode is processed (see `_report_failed_episodes`).
 
         If `dry_run` is set, delegates to `_dry_run_report()` and returns without connecting to
@@ -527,6 +625,7 @@ class LeRobotInjector:
                 entry point).
         """
         self._failed_episodes = []
+        self._quality = {}
 
         if self._cfg.dry_run:
             self._dry_run_report()
@@ -551,6 +650,9 @@ class LeRobotInjector:
 
                 # Every episode is checked before the first upload
                 invalid_episodes = self._validate_episodes(lerobot_loader)
+
+                self._quality = self._assess_quality(lerobot_loader, invalid_episodes)
+                self._report_quality_flags()
 
                 # Setup Progress UI: a single UI for every episode of the dataset
                 ui = LeRobotProgressManager(lerobot_loader, n_episodes)
@@ -645,6 +747,44 @@ def lerobot_injector():
         ),
     )
 
+    # Quality Arguments
+    quality_defaults = LeRobotQualityThresholds()
+    parser.add_argument(
+        "--min-duration-s",
+        type=float,
+        default=quality_defaults.min_duration_s,
+        help=(
+            "Flag an episode shorter than this many seconds as 'short_episode'. "
+            "A value of 0 disables the check."
+        ),
+    )
+    parser.add_argument(
+        "--placeholder-task-pattern",
+        default=quality_defaults.placeholder_task_pattern,
+        help=(
+            "Regular expression that a task must fully match to be a placeholder, "
+            "ignoring case. An empty task is always a placeholder."
+        ),
+    )
+    parser.add_argument(
+        "--black-camera-max",
+        type=float,
+        default=quality_defaults.black_camera_max,
+        help=(
+            "Flag a camera as 'black_camera' when the maximum of every channel is "
+            "below this value. Channel values are in [0, 1]."
+        ),
+    )
+    parser.add_argument(
+        "--blank-camera-std",
+        type=float,
+        default=quality_defaults.blank_camera_std,
+        help=(
+            "Flag a camera as 'blank_camera' when the standard deviation of every "
+            "channel is below this value."
+        ),
+    )
+
     # Metadata Arguments
     parser.add_argument(
         "--metadata",
@@ -703,12 +843,23 @@ def lerobot_injector():
         args.topic_metadata, arg_name="Topic metadata"
     )
 
+    try:
+        quality_thresholds = LeRobotQualityThresholds(
+            min_duration_s=args.min_duration_s,
+            placeholder_task_pattern=args.placeholder_task_pattern,
+            black_camera_max=args.black_camera_max,
+            blank_camera_std=args.blank_camera_std,
+        )
+    except ValueError as e:
+        parser.error(str(e))
+
     config = LeRobotInjectionConfig(
         file_path=args.dataset_path,
         sequence_name=args.name,
         metadata=user_metadata,
         topic_metadata=user_topic_metadata or None,
         column_names=args.column_names,
+        quality_thresholds=quality_thresholds,
         dry_run=args.dry_run,
         host=args.host,
         port=args.port,

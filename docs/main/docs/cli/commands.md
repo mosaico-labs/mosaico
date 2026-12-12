@@ -308,7 +308,11 @@ mosaico inject lerobot [OPTIONS] DATASET_PATH
 | `-c`, `--column-names <PATTERN>` | all columns | Filter on the image, video and timeseries features of `meta/info.json`, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
 | `--metadata <JSON\|FILE>` | | Metadata attached to every sequence, as a JSON object or the path to a JSON file. |
 | `--topic-metadata <JSON\|FILE>` | | Mapping of exact topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata, as a JSON object or the path to a JSON file. |
-| `--dry-run` | | Print which columns, topics and sequences would be ingested and which episodes would be skipped, without connecting to the server. |
+| `--dry-run` | | Print which columns, topics and sequences would be ingested, the quality flags and which episodes would be skipped, without connecting to the server. |
+| `--min-duration-s <SECONDS>` | `1.0` | Flag an episode shorter than this as `short_episode`. A value of `0` disables the check. |
+| `--placeholder-task-pattern <REGEX>` | a bare number, or `task`, `default`, `test`, `none`, `null` or `todo` with an optional number | Regular expression that a task must fully match to be a placeholder, ignoring case. An empty task is always a placeholder. |
+| `--black-camera-max <VALUE>` | `0.02` | Flag a camera as `black_camera` when the maximum of every channel is below this value. Channel values are in `[0, 1]`. |
+| `--blank-camera-std <VALUE>` | `0.005` | Flag a camera as `blank_camera` when the standard deviation of every channel is below this value. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
 Each image or video feature becomes its own `CompressedImage` topic (e.g. `observation.images.front` becomes `/observation/images/front`), and every other feature goes into a single `/timeseries` topic. A few columns are handled differently:
@@ -321,6 +325,8 @@ Each image or video feature becomes its own `CompressedImage` topic (e.g. `obser
 Every episode is checked before the first upload (timestamps present, increasing, `1 / fps` apart and starting at `0`, row count matching `meta/episodes`). An episode that fails a check is skipped with a warning, and its sequence is not created. An episode that fails to upload has its partial sequence deleted, and the injection continues with the next episode.
 
 Each sequence carries the episode length, tasks and statistics, and the dataset `meta/info.json`, under the reserved `_lerobot_` metadata key. See the [LeRobot Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/lerobot/) page for the full mapping.
+
+Before the first upload, every episode is also assessed for quality: an episode that is too short, has a placeholder task, a black or blank camera, a frozen signal, or an `action` that does not match `observation.state` is flagged, but still ingested. Its flags are stored under the `quality` field of the reserved `_lerobot_` metadata key, and a per-flag count is printed (e.g. `Quality flags: short_episode: 3 episode(s)`), also in dry-run mode. The `--min-duration-s`, `--placeholder-task-pattern`, `--black-camera-max` and `--blank-camera-std` options tune the thresholds; the [Quality Flags](https://docs.mosaico.dev/python-sdk/SDK/bridges/lerobot/#quality-flags) section lists every flag and the default of each threshold.
 
 The command exits with `0` once every episode is ingested, `1` if any episode was skipped or failed (after processing every other episode, and listing the failed ones at the end of the log) or on a fatal error (e.g. the server is unreachable or the dataset cannot be opened), and `130` when interrupted.
 
