@@ -358,10 +358,12 @@ async fn test_concurrent_sequence_create_and_delete(pool: sqlx::Pool<db::Databas
     let r_del = h_del.await.unwrap();
     let r_session = h_session.await.unwrap();
 
-    r_del.unwrap();
-
-    if let Err(e) = r_session {
-        assert_eq!(e.code(), tonic::Code::NotFound);
+    // Either the delete runs first and the session create finds no sequence, or the session is
+    // created first and blocks the delete. Never both, and never neither.
+    match (r_del, r_session) {
+        (Ok(()), Err(e)) => assert_eq!(e.code(), tonic::Code::NotFound),
+        (Err(e), Ok(_)) => assert_eq!(e.code(), tonic::Code::FailedPrecondition),
+        (r_del, r_session) => panic!("unexpected outcome: {r_del:?}, {r_session:?}"),
     }
 
     server.shutdown().await;

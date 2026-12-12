@@ -674,25 +674,53 @@ class MosaicoClient:
             ),
         )
 
-    def sequence_delete(self, sequence_name: str):
+    def sequence_delete(self, sequence_name: str, only_if_empty: bool = False):
         """
-        Permanently deletes a sequence and all its associated data from the server.
+        Permanently deletes a sequence, with all its sessions and topics, from the server.
 
-        This operation is destructive and triggers a cascading deletion of all underlying
-        resources, including all topics and data chunks belonging to the sequence.
-        Once executed, all storage occupied by the sequence is freed.
+        The server deletes only a sequence with no sessions. By default, the method first
+        empties the sequence: it aborts every open session (an upload in progress or
+        abandoned), which deletes the topics being uploaded, and deletes every topic of the
+        finalized sessions, which removes each session together with its last topic. Then it
+        deletes the sequence, together with its notifications. These steps are not atomic:
+        if one fails, or a new session is started meanwhile, the sequence is left partially
+        emptied and the call can be repeated.
+
+        With `only_if_empty=True`, the method only asks the server to delete the sequence,
+        which fails if the sequence still has sessions, open or finalized.
+
+        This operation is destructive: deleted data cannot be recovered.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method requires the
-            `delete` permission.
+            `delete` permission. Unless `only_if_empty=True`, it also requires the `read`
+            permission, to list the sessions of the sequence.
 
         Args:
             sequence_name (str): The unique name of the sequence to remove.
+            only_if_empty (bool): If True, fail if the sequence still has sessions. If
+                False, abort the open sessions and delete the topics of the sequence before
+                deleting it. Defaults to False.
 
         Raises:
-            Exception: If any error occurs during sequence deletion.
+            Exception: If the sequence does not exist, still has sessions (with
+                `only_if_empty=True`), or any other error occurs during deletion.
 
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                # Deletes the sessions and topics first, then the sequence
+                client.sequence_delete("mission_alpha")
+
+                # Fails if the sequence still has sessions
+                client.sequence_delete("mission_beta", only_if_empty=True)
+            ```
         """
+        if not only_if_empty:
+            self._sequence_empty(sequence_name)
+
         try:
             _do_action(
                 client=self._connection.flight_client,
@@ -708,6 +736,40 @@ class MosaicoClient:
                 f"Server error (do_action) while asking for Sequence deletion, '{e}'"
             )
             raise
+
+    def _sequence_empty(self, sequence_name: str):
+        """
+        Internal: aborts the open sessions of the sequence and deletes the topics of its
+        finalized sessions. Does nothing if the sequence does not exist.
+        """
+        # Read the sessions from the server, not from a possibly stale cached handler.
+        self._remove_from_sequence_handlers_cache(sequence_name=sequence_name)
+        sequence = SequenceHandler._connect(
+            sequence_name=sequence_name,
+            connection=self._connection,
+        )
+        if sequence is None:
+            return
+
+        for session in sequence.sessions:
+            if session.completed_timestamp is None:
+                try:
+                    _do_action(
+                        client=self._connection.flight_client,
+                        action=FlightAction.SESSION_ABORT,
+                        request=requests_pb2.SessionAbort(
+                            session_locator=session.locator
+                        ),
+                        expected_type=None,
+                    )
+                except Exception as e:
+                    logger.error(
+                        f"Server error (do_action) while aborting session '{session.locator}', '{e}'"
+                    )
+                    raise
+            else:
+                for topic_name in session.topics:
+                    self.topic_delete(sequence_name, topic_name)
 
     def topic_delete(self, sequence_name: str, topic_name: str):
         """
