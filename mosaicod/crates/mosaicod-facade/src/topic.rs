@@ -546,6 +546,7 @@ pub async fn writer(
 
     Ok(HandleWriter {
         topic_id: topic_record.topic_id,
+        topic_uuid: topic_record.uuid(),
         topic_locator: locator,
         ontology_tag,
         writer,
@@ -685,6 +686,9 @@ pub async fn streaming_read_prepare(
 pub struct HandleWriter {
     topic_id: i32,
 
+    /// UUID looked up again when recording a chunk to detect a deleted topic.
+    topic_uuid: types::Uuid,
+
     topic_locator: types::TopicLocator,
 
     ontology_tag: String,
@@ -698,20 +702,17 @@ pub struct HandleWriter {
     /// when [`HandleWriter::finalize`] is called.
     timestamp_range: Option<types::TimestampRange>,
 
-    /// Context used to finalize topic data at the end of write process.
+    /// Context used to record each chunk and to finalize the topic at the end of the write process.
     context: Context,
 }
 
 impl HandleWriter {
-    pub fn ontology_tag(&self) -> &str {
-        &self.ontology_tag
-    }
-
     /// Writes a [`RecordBatch`](arrow::array::RecordBatch) to the topic and returns the
     /// serialized chunk.
     ///
     /// The timestamp bounds of the chunk are added to the topic timestamp range, which is
-    /// stored when the topic is finalized.
+    /// stored when the topic is finalized. The returned chunk must then be passed to
+    /// [`HandleWriter::record_chunk`], otherwise it is missing from the database.
     pub async fn write(&mut self, batch: arrow::array::RecordBatch) -> Result<rw::SerializedChunk> {
         let chunk = self.writer.write(batch).await?;
 
@@ -725,6 +726,33 @@ impl HandleWriter {
         self.timestamp_range = Some(types::TimestampRange::between(start, end));
 
         Ok(chunk)
+    }
+
+    /// Records a chunk returned by this writer's [`HandleWriter::write`] method in the database.
+    ///
+    /// Each chunk is recorded in its own transaction, so a chunk is either recorded with all its
+    /// column statistics or not at all.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the transaction cannot be opened, if the topic no longer exists, if the
+    /// database rejects the chunk or its statistics, or if the transaction cannot be committed.
+    pub async fn record_chunk(&mut self, chunk: rw::SerializedChunk) -> Result<()> {
+        let mut tx = self.context.db.transaction().await?;
+
+        crate::update_chunk_stats(
+            &mut tx,
+            &self.topic_uuid,
+            &chunk.path,
+            chunk.metadata,
+            &self.ontology_tag,
+            chunk.ontology_stats,
+        )
+        .await?;
+
+        tx.commit().await?;
+
+        Ok(())
     }
 
     /// Finalize the write procedure of the topic. The topic is locked and additional data are
@@ -1105,9 +1133,7 @@ mod tests {
     }
 
     /// Creates sequence, session and topic, and returns a writer for the topic.
-    async fn create_topic_writer(
-        context: &Context,
-    ) -> (types::TopicLocator, types::Uuid, HandleWriter) {
+    async fn create_topic_writer(context: &Context) -> (types::TopicLocator, HandleWriter) {
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
         sequence::try_create(context, &seq_locator, None)
             .await
@@ -1137,34 +1163,16 @@ mod tests {
         .await
         .unwrap();
 
-        (topic_locator, topic_uuid, writer)
+        (topic_locator, writer)
     }
 
     /// Writes a chunk to the store and records it in the database, as `do_put` does.
     /// Returns the path of the chunk file in the store.
-    async fn write_chunk(
-        context: &Context,
-        writer: &mut HandleWriter,
-        topic_uuid: &types::Uuid,
-        timestamps: &[i64],
-    ) -> path::PathBuf {
+    async fn write_chunk(writer: &mut HandleWriter, timestamps: &[i64]) -> path::PathBuf {
         let chunk = writer.write(test_batch(timestamps)).await.unwrap();
-        let ontology_tag = writer.ontology_tag().to_owned();
-
-        let mut tx = context.db.transaction().await.unwrap();
-        crate::update_chunk_stats(
-            &mut tx,
-            topic_uuid,
-            &chunk.path,
-            chunk.metadata,
-            &ontology_tag,
-            chunk.ontology_stats,
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-
-        chunk.path
+        let path = chunk.path.clone();
+        writer.record_chunk(chunk).await.unwrap();
+        path
     }
 
     /// Finalizes the topic, checks that it is completed and returns its stored timestamp range.
@@ -1186,10 +1194,10 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_stores_range_of_written_data(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
-        let (locator, uuid, mut writer) = create_topic_writer(&context).await;
+        let (locator, mut writer) = create_topic_writer(&context).await;
         // Samples are not sorted within a chunk: the range is min..max, not first..last row.
-        write_chunk(&context, &mut writer, &uuid, &[20, 10, 30]).await;
-        write_chunk(&context, &mut writer, &uuid, &[50, 40]).await;
+        write_chunk(&mut writer, &[20, 10, 30]).await;
+        write_chunk(&mut writer, &[50, 40]).await;
 
         let range = finalize_and_get_range(&context, &locator, writer).await;
         assert_eq!(
@@ -1202,7 +1210,7 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_without_chunks_stores_no_range(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
-        let (locator, _, writer) = create_topic_writer(&context).await;
+        let (locator, writer) = create_topic_writer(&context).await;
 
         // Only empty batches sent: no chunk is written nor recorded.
         let range = finalize_and_get_range(&context, &locator, writer).await;
@@ -1217,9 +1225,9 @@ mod tests {
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
         let (context, store) = test_context_with_store(pool);
-        let (locator, uuid, mut writer) = create_topic_writer(&context).await;
-        write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
-        let newest = write_chunk(&context, &mut writer, &uuid, &[40, 50]).await;
+        let (locator, mut writer) = create_topic_writer(&context).await;
+        write_chunk(&mut writer, &[10, 20, 30]).await;
+        let newest = write_chunk(&mut writer, &[40, 50]).await;
 
         // The newest chunk is recorded in the database but its file is not visible in the store.
         std::fs::remove_file(store.root.join(&newest)).unwrap();
@@ -1237,8 +1245,8 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_fails_after_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
-        let (locator, uuid, mut writer) = create_topic_writer(&context).await;
-        write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
+        let (locator, mut writer) = create_topic_writer(&context).await;
+        write_chunk(&mut writer, &[10, 20, 30]).await;
 
         let session_id = db::topic_find_by_locator(&mut context.db.connection(), &locator)
             .await
@@ -1277,9 +1285,9 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_does_not_read_store(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, store) = test_context_with_store(pool);
-        let (locator, uuid, mut writer) = create_topic_writer(&context).await;
-        let missing = write_chunk(&context, &mut writer, &uuid, &[10, 20, 30]).await;
-        let unreadable = write_chunk(&context, &mut writer, &uuid, &[40, 50]).await;
+        let (locator, mut writer) = create_topic_writer(&context).await;
+        let missing = write_chunk(&mut writer, &[10, 20, 30]).await;
+        let unreadable = write_chunk(&mut writer, &[40, 50]).await;
 
         std::fs::remove_file(store.root.join(&missing)).unwrap();
         std::fs::write(store.root.join(&unreadable), b"not a parquet file").unwrap();
