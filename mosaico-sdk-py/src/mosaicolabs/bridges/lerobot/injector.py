@@ -56,7 +56,7 @@ from ..topic_status import to_color
 from .lerobot_batch import LeRobotBatch
 from .loader import LeRobotEpisodeLoader, LeRobotLoader
 from .quality import (
-    LeRobotQualityMetadata,
+    _QUALITY_VERSION,
     LeRobotQualityThresholds,
     QualityReport,
     check_dataset,
@@ -92,7 +92,8 @@ class LeRobotInjectionConfig(InjectionConfigBase):
             Patterns starting with "!" are treated as exclusions (e.g., ["\\!observation.images.\\*"]).
             Patterns are evaluated in ORDER (gitignore-like semantics). If None, all columns are loaded.
         metadata (dict): User-defined metadata to attach to every sequence (e.g., operator, location),
-            alongside the `_lerobot_` metadata computed by the bridge (see `LeRobotSchemaMetadata`).
+            alongside the reserved `_lerobot_` metadata computed by the bridge, which wins on
+            conflict (see `LeRobotSchemaMetadata`).
         topic_metadata (Optional[Dict[str, dict]]): Mapping of exact Mosaico topic name (e.g.
             `/timeseries`, `/observation/images/front`) to metadata to attach to that topic.
             Default: None
@@ -461,6 +462,7 @@ class LeRobotInjector:
         sequence_name = episode_loader.msco_seq_name(self._cfg.sequence_name or None)
 
         # --- Schema metadata Resolution ---
+        quality_report = self._quality[episode_loader.episode_index]
         lerobot_meta = LeRobotSchemaMetadata(
             episode={
                 "length": episode_loader.length,
@@ -469,22 +471,17 @@ class LeRobotInjector:
             },
             info=episode_loader._reader._meta.info.to_dict(),
             source_file=self._cfg.file_path.name,
+            quality={
+                "version": _QUALITY_VERSION,
+                "thresholds": asdict(self._cfg.quality_thresholds),
+                "checks": quality_report.checks,
+                "flags": quality_report.flags,
+            },
         )
 
-        # Start from the user-supplied per-topic metadata, then layer the bridge-computed
-        # `_lerobot_` block, then the `_quality_` one: both are reserved and always win on
-        # conflict, every other key is fully user-owned.
-        quality_report = self._quality[episode_loader.episode_index]
-        sequence_metadata = {
-            **self._cfg.metadata,
-            **lerobot_meta.to_dict(),
-            **LeRobotQualityMetadata(
-                version=1,
-                thresholds=asdict(self._cfg.quality_thresholds),
-                checks=quality_report.checks,
-                flags=quality_report.flags,
-            ).to_dict(),
-        }
+        # The reserved `_lerobot_` block wins over the user metadata on conflict; every other key
+        # is fully user-owned.
+        sequence_metadata = {**self._cfg.metadata, **lerobot_meta.to_dict()}
 
         seq_writer = mclient.sequence_create(
             sequence_name=sequence_name,

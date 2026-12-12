@@ -101,7 +101,7 @@ An episode that passes these checks can still be flagged as useless for training
 
 #### Quality Flags
 
-After the episode checks, every remaining episode is assessed from its metadata only: no data or video file is read. The assessment flags the episodes that are well formed but useless for training, and it never skips them. A flagged episode is uploaded like the others, with its flags stored on its sequence (see [`_quality_`](#metadata-reserved-keys-custom-fields)), one warning logged per flagged episode, and a per-flag count printed before the upload, also in dry-run mode.
+After the episode checks, every remaining episode is assessed from its metadata only: no data or video file is read. The assessment flags the episodes that are well formed but useless for training, and it never skips them. A flagged episode is uploaded like the others, with its flags stored in the `quality` field of its sequence [`_lerobot_` metadata](#metadata-reserved-keys-custom-fields), one warning logged per flagged episode, and a per-flag count printed before the upload, also in dry-run mode.
 
 | Flag | Source | Condition |
 | :--- | :--- | :--- |
@@ -137,19 +137,21 @@ config = LeRobotInjectionConfig(
 )
 ```
 
-The thresholds are stored with the flags, so a flag can be read without knowing the defaults of the release that set it. The `_quality_` block of a sequence has this shape:
+The thresholds are stored with the flags, so a flag can be read without knowing the defaults of the release that set it. The `quality` field of the `_lerobot_` block of a sequence has this shape (the other [`_lerobot_` fields](#metadata-reserved-keys-custom-fields) are not repeated here):
 
 ```json
-"_quality_": {
-  "version": 1,
-  "thresholds": {
-    "min_duration_s": 0.5,
-    "placeholder_task_pattern": "^(task|default|test|none|null|todo)?[_\\-\\s]?\\d*$",
-    "black_camera_max": 0.01,
-    "blank_camera_std": 0.005
-  },
-  "checks": ["short_episode", "placeholder_task", "constant_signal:observation.state", "state_action_mismatch"],
-  "flags": ["short_episode"]
+"_lerobot_": {
+  "quality": {
+    "version": 1,
+    "thresholds": {
+      "min_duration_s": 0.5,
+      "placeholder_task_pattern": "^(task|default|test|none|null|todo)?[_\\-\\s]?\\d*$",
+      "black_camera_max": 0.01,
+      "blank_camera_std": 0.005
+    },
+    "checks": ["short_episode", "placeholder_task", "constant_signal:observation.state", "state_action_mismatch"],
+    "flags": ["short_episode"]
+  }
 }
 ```
 
@@ -162,7 +164,7 @@ The thresholds are stored with the flags, so a flag can be read without knowing 
 | `file_path` | required | Root folder of the LeRobot v3.0 dataset. |
 | `sequence_name` | `""` | Prefix of the sequence names. If empty, the name of the dataset folder is used. |
 | `column_names` | `None` (all columns) | Glob patterns on the image, video and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
-| `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` and `_quality_` blocks. |
+| `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block (including its `quality` field). |
 | `topic_metadata` | `None` | Mapping of exact Mosaico topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata for that topic. |
 | `on_error` | `SessionLevelErrorPolicy.Delete` | What happens to the sequence of an episode that fails to upload: `Delete` it or `Report` the error and keep it. |
 | `quality_thresholds` | `LeRobotQualityThresholds()` | Thresholds of the [quality flags](#quality-flags): an episode that crosses one is flagged, but still ingested. |
@@ -292,7 +294,7 @@ Every sequence created by the bridge carries a reserved `_lerobot_` block, encap
 
 The dataset-wide statistics of `meta/stats.json` are not stored: only the per-episode ones, in `episode.stats`.
 
-Next to `_lerobot_`, every sequence carries a reserved `_quality_` block with the [quality flags](#quality-flags) of its episode: the `version` of the checks, the `thresholds` they ran with, the `checks` that ran and the `flags` they found.
+The `quality` field of the `_lerobot_` block holds the [quality flags](#quality-flags) of the episode: the `version` of the checks, the `thresholds` they ran with, the `checks` that ran and the `flags` they found.
 
 The Mosaico server rejects metadata keys containing `.` and non-finite numbers, so the block is stored in a server-compatible form:
 
@@ -300,7 +302,7 @@ The Mosaico server rejects metadata keys containing `.` and non-finite numbers, 
 * `NaN` and infinite values are stored as `null`;
 * `info.features` is stored as a JSON string, so it cannot be queried field by field.
 
-`_lerobot_` and `_quality_` are fully reserved: the user `metadata` is applied first, then the `_lerobot_` block, then the `_quality_` one on top, so a `_lerobot_` or `_quality_` key in `metadata` is overwritten. Every other key is user-owned. `topic_metadata` goes only to its topics.
+`_lerobot_` is fully reserved: the user `metadata` is applied first, then the `_lerobot_` block on top, so a `_lerobot_` key in `metadata` is overwritten. Every other key is user-owned. `topic_metadata` goes only to its topics.
 
 On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and the [export loader](#reading-back-the-sequences-mosaicotolerobotloader) builds the new `meta/` folder from them:
 

@@ -4,12 +4,12 @@ import pytest
 
 from mosaicolabs.bridges.lerobot.metadata import LeRobotEpisode, LeRobotFeature
 from mosaicolabs.bridges.lerobot.quality import (
-    LeRobotQualityMetadata,
     LeRobotQualityThresholds,
     QualityReport,
     check_dataset,
     check_episode,
 )
+from mosaicolabs.bridges.lerobot.schema_metadata import LeRobotSchemaMetadata
 
 ACTION = "action"
 STATE = "observation.state"
@@ -291,21 +291,16 @@ def test_invalid_thresholds_are_rejected(thresholds):
         LeRobotQualityThresholds(**thresholds)
 
 
-def test_quality_metadata_is_stored_under_the_reserved_key():
+def test_quality_is_nested_under_the_reserved_lerobot_key():
     report = QualityReport(checks=["short_episode"], flags=["short_episode"])
-
-    metadata = LeRobotQualityMetadata(
-        version=1,
-        thresholds={"min_duration_s": 0.3},
-        checks=report.checks,
-        flags=report.flags,
-    ).to_dict()
-
-    assert metadata == {
-        "_quality_": {
-            "version": 1,
-            "thresholds": {"min_duration_s": 0.3},
-            "checks": ["short_episode"],
-            "flags": ["short_episode"],
-        }
+    quality = {
+        "version": 1,
+        "thresholds": {"min_duration_s": 0.3},
+        "checks": report.checks,
+        "flags": report.flags,
     }
+
+    metadata = LeRobotSchemaMetadata(quality=quality).to_dict()
+
+    assert metadata == {"_lerobot_": {"quality": quality}}
+    assert LeRobotSchemaMetadata.restore(metadata)["quality"] == quality
