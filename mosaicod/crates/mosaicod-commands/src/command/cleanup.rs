@@ -1,8 +1,9 @@
 use std::thread;
+use std::time::Duration;
 
 use clap::Args;
 use mosaicod_config::default;
-use mosaicod_core::{self as core, error::PublicResult as Result, types};
+use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_db as db;
 use mosaicod_task as task;
 use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
@@ -75,14 +76,14 @@ fn cleanup(args: Cleanup) -> Result<()> {
         }
     });
 
-    let time_interval = types::Duration::seconds(
+    let time_interval = Duration::from_secs(u64::from(
         args.time_interval
             .unwrap_or(params.cleanup_time_interval.value),
-    );
-    let retention_duration = types::Duration::seconds(
+    ));
+    let retention_duration = Duration::from_secs(u64::from(
         args.retention_duration
             .unwrap_or(params.cleanup_retention_duration.value),
-    );
+    ));
 
     rt.block_on(async {
         let cleanup = task::Cleanup::new(db, store)

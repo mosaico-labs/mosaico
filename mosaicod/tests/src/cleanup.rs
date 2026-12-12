@@ -1,11 +1,12 @@
-use mosaicod_core::types;
+use std::time::Duration;
+
 use mosaicod_db as db;
 use mosaicod_grpc_common as grpc_common;
 use mosaicod_store as store;
 use mosaicod_task as task;
 pub struct Builder {
-    time_interval: types::Duration,
-    retention_period: types::Duration,
+    time_interval: Duration,
+    retention_period: Duration,
     db: db::testing::Database,
 }
 
@@ -14,18 +15,18 @@ impl Builder {
         let db = db::testing::Database::new(pool.clone());
 
         Self {
-            time_interval: types::Duration::seconds(0),
-            retention_period: types::Duration::seconds(0),
+            time_interval: Duration::ZERO,
+            retention_period: Duration::ZERO,
             db,
         }
     }
 
-    pub fn with_time_interval(mut self, time_interval: types::Duration) -> Self {
+    pub fn with_time_interval(mut self, time_interval: Duration) -> Self {
         self.time_interval = time_interval;
         self
     }
 
-    pub fn with_retention_period(mut self, retention_period: types::Duration) -> Self {
+    pub fn with_retention_period(mut self, retention_period: Duration) -> Self {
         self.retention_period = retention_period;
         self
     }

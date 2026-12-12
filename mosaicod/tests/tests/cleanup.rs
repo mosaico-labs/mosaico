@@ -1,4 +1,5 @@
-use mosaicod_core::types;
+use std::time::Duration;
+
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_store as store;
@@ -11,8 +12,8 @@ use tests::{self, actions, cleanup, common};
 /// Tests the cleanup in a scenario with 1 sequence. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_1(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -42,11 +43,11 @@ async fn test_cleanup_1(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and add the TO_DELETE marker file in the sequence folder.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
     // Wait for the cleanup to run again and remove the folder from the store.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
     assert!(server.store.list("", None).await.unwrap().is_empty());
 
     server.shutdown().await;
@@ -56,8 +57,8 @@ async fn test_cleanup_1(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the cleanup in a scenario with 1 sequence and 1 topic. Only the topic is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_2(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -105,11 +106,11 @@ async fn test_cleanup_2(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and add the TO_DELETE marker file in the topic folder.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 4);
 
     // Wait for the cleanup to run again and remove the folder from the store (the sequence folder must be left untouched).
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 1);
 
     server.shutdown().await;
@@ -119,8 +120,8 @@ async fn test_cleanup_2(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the cleanup in a scenario with 1 sequence and 1 topic. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -169,11 +170,11 @@ async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and add the TO_DELETE marker file in the topic folder.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 5);
 
     // Wait for the cleanup to run again and remove the sequence and topic folders from the store.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
     assert!(server.store.list("", None).await.unwrap().is_empty());
 
     server.shutdown().await;
@@ -184,8 +185,8 @@ async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
 /// One sequence and one topic are deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -261,11 +262,11 @@ async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and add the TO_DELETE marker file for 1 sequence and the 2 topics.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 9);
 
     // Wait for the cleanup to run again and remove the sequence and topic folders from the store.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 1);
 
     server.shutdown().await;
@@ -275,8 +276,8 @@ async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the cleanup in a scenario with 1 sequence and retention duration = 0. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_5(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(2);
-    let cleanup_retention_duration = types::Duration::seconds(0);
+    let cleanup_time_interval = Duration::from_secs(2);
+    let cleanup_retention_duration = Duration::ZERO;
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -306,7 +307,7 @@ async fn test_cleanup_5(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and delete the sequence folder.
-    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
 
     let res = server.store.list("", None).await.unwrap();
     dbg!(res);
@@ -320,8 +321,8 @@ async fn test_cleanup_5(pool: sqlx::Pool<db::DatabaseType>) {
 /// the old folder must be cleaned up while the new one stays intact.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
@@ -351,7 +352,7 @@ async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for cleanup to mark (but not yet delete) the old sequence folder.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
     // Re-create a sequence with the same name. It lives in a different folder on the store
@@ -364,7 +365,7 @@ async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
     assert_eq!(server.store.list("", None).await.unwrap().len(), 3);
 
     // Wait for cleanup to physically remove the old folder.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
 
     // Only the new sequence's metadata remains.
     assert_eq!(server.store.list("", None).await.unwrap().len(), 1);
@@ -382,8 +383,8 @@ async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
 /// after a restart: the new server must complete the deletion once retention has elapsed.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     // Same store across both server lifecycles.
     let store = store::testing::Store::new_random_on_tmp().unwrap();
@@ -415,7 +416,7 @@ async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait long enough for the marker to be created but NOT for the physical delete.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
     cleanup_handle.shutdown().await;
@@ -428,7 +429,7 @@ async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
         .await;
 
     // The marker is already past retention; the very next cleanup cycle must wipe the folder.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
 
     assert!(server.store.list("", None).await.unwrap().is_empty());
 
@@ -443,8 +444,8 @@ async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the cleanup in a scenario with 2 active servers and 1 sequence. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_cleanup_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
-    let cleanup_time_interval = types::Duration::seconds(1);
-    let cleanup_retention_duration = types::Duration::seconds(3);
+    let cleanup_time_interval = Duration::from_secs(1);
+    let cleanup_retention_duration = Duration::from_secs(3);
 
     let store = store::testing::Store::new_random_on_tmp().unwrap();
 
@@ -482,11 +483,11 @@ async fn test_cleanup_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
         .unwrap();
 
     // Wait for the cleanup to run and add the TO_DELETE marker file in the sequence folder.
-    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
     assert_eq!(server.store.list("", None).await.unwrap().len(), 2);
 
     // Wait for the cleanup to run again and remove the sequence folder from the store.
-    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
     assert!(server.store.list("", None).await.unwrap().is_empty());
 
     // Only one server at a time can perform a cleanup. We expect to see logs in the history spaced one second apart.
@@ -499,7 +500,7 @@ async fn test_cleanup_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
             .iter()
             .zip(history.iter().skip(1))
             .all(|(lhs, rhs)| {
-                lhs.start_datetime() >= rhs.start_datetime() + jiff::SignedDuration::from_secs(1) // cleanup time interval.
+                lhs.start_datetime() >= rhs.start_datetime() + cleanup_time_interval
             })
     );
 

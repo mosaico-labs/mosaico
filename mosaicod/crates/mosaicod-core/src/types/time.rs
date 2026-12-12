@@ -1,4 +1,3 @@
-use std::ops::Deref;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Error;
@@ -184,36 +183,6 @@ impl From<Timestamp> for DateTime {
             jiff::Timestamp::from_nanosecond(i128::from(value.0))
                 .expect("an i64 of nanoseconds is always a valid timestamp"),
         )
-    }
-}
-
-/// Utility type to accept only non-negative durations (u32).
-#[derive(Debug, Clone, Copy)]
-pub struct Duration(jiff::SignedDuration);
-
-impl Duration {
-    pub const fn seconds(secs: u32) -> Self {
-        Self(jiff::SignedDuration::from_secs(secs as i64))
-    }
-
-    pub const fn minutes(mins: u32) -> Self {
-        Self(jiff::SignedDuration::from_mins(mins as i64))
-    }
-
-    pub const fn hours(hours: u32) -> Self {
-        Self(jiff::SignedDuration::from_hours(hours as i64))
-    }
-
-    pub const fn days(days: u32) -> Self {
-        Self(jiff::SignedDuration::from_hours(days as i64 * 24))
-    }
-}
-
-impl Deref for Duration {
-    type Target = jiff::SignedDuration;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
     }
 }
 
