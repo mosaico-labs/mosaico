@@ -25,15 +25,6 @@ class MosaicoAuthMiddleware(fl.ClientMiddleware):
         """
         return {"mosaico-api-key-token": self._api_key.encode()}
 
-    def received_headers(self, headers: Dict[str, List[str] | List[bytes]]):
-        """
-        Called after receiving headers from the server
-
-        Args:
-            headers (Dict[str, List[str] | List[bytes]]): Headers received from the server
-        """
-        pass
-
 
 class MosaicoAuthMiddlewareFactory(fl.ClientMiddlewareFactory):
     """Factory to create istances of MosaicoAuthMiddleware."""
