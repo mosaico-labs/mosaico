@@ -1,6 +1,7 @@
 //! [`DefaultConfig`], the [`ConfigSource`] of mosaicod's own parameters.
 
 use mosaicod_core::error;
+use url::Url;
 
 use super::*;
 use crate::builder::{ConfigSource, Env};
@@ -69,6 +70,20 @@ fn build_params(
             .default_parallelism
             .or_else(|| std::thread::available_parallelism().ok()),
     )?;
+
+    let mut db_url: Param<String> = if skip_db_config {
+        Param::optional(
+            "MOSAICOD_DB_URL",
+            env,
+            cfg.database.url.clone(),
+            String::new(),
+        )?
+    } else {
+        Param::required("MOSAICOD_DB_URL", env, cfg.database.url.clone())?
+    };
+    // The URL is printed at startup and logged, so it must not keep a secret. Credentials in it
+    // are never used: the connection takes them from `MOSAICOD_DB_USER` and `MOSAICOD_DB_PASSWORD`.
+    db_url.value = without_credentials(&db_url.value);
 
     let usage_reporting_enabled = Param::optional(
         "MOSAICOD_USAGE_REPORTING_ENABLED",
@@ -190,16 +205,7 @@ fn build_params(
         )?,
 
         // database
-        db_url: if skip_db_config {
-            Param::optional(
-                "MOSAICOD_DB_URL",
-                env,
-                cfg.database.url.clone(),
-                String::new(),
-            )?
-        } else {
-            Param::required("MOSAICOD_DB_URL", env, cfg.database.url.clone())?
-        },
+        db_url,
         // Some databases do not require to specify a user for the connection.
         db_user: Param::optional(
             "MOSAICOD_DB_USER",
@@ -300,6 +306,37 @@ fn build_params(
     params.validate()?;
 
     Ok(params)
+}
+
+/// `raw` without the user and password it holds, either before the host
+/// (`postgresql://user:secret@host/db`) or as `user` and `password` query parameters.
+/// Returns `raw` unchanged if it has no credentials or isn't a valid URL.
+fn without_credentials(raw: &str) -> String {
+    let is_credential = |key: &str| key == "user" || key == "password";
+
+    let Ok(mut url) = Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    let in_query = url.query_pairs().any(|(key, _)| is_credential(&key));
+    if url.username().is_empty() && url.password().is_none() && !in_query {
+        return raw.to_owned();
+    }
+
+    // Both only fail for URLs without a host, which can't hold a user or password.
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    if in_query {
+        let kept: Vec<_> = url
+            .query_pairs()
+            .filter(|(key, _)| !is_credential(key))
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        url.set_query(None);
+        if !kept.is_empty() {
+            url.query_pairs_mut().extend_pairs(kept);
+        }
+    }
+    url.into()
 }
 
 #[cfg(test)]
@@ -490,5 +527,56 @@ mod tests {
         let p = params_from(ConfigFile::default());
 
         assert!(p.usage_reporting_enabled.value);
+    }
+
+    // --- db_url credentials ---
+
+    #[test]
+    fn without_credentials_removes_user_and_password() {
+        for url in [
+            "postgresql://user:secret@host:5432/db",
+            "postgresql://user@host:5432/db",
+            "postgresql://:secret@host:5432/db",
+            "postgresql://host:5432/db?user=user&password=secret",
+        ] {
+            assert_eq!(
+                without_credentials(url),
+                "postgresql://host:5432/db",
+                "{url}"
+            );
+        }
+
+        assert_eq!(
+            without_credentials("postgresql://user:secret@host:5432/db?sslmode=require&password=x"),
+            "postgresql://host:5432/db?sslmode=require",
+        );
+    }
+
+    #[test]
+    fn without_credentials_keeps_other_urls_unchanged() {
+        for url in [
+            "",
+            "not a url",
+            "postgresql://host:5432/db",
+            "postgresql://host:5432/db?sslmode=require&application_name=mosaicod",
+        ] {
+            assert_eq!(without_credentials(url), url);
+        }
+    }
+
+    #[test]
+    fn db_url_credentials_never_reach_params() {
+        let config_file = ConfigFile {
+            database: DatabaseConfig {
+                url: Some("postgresql://user:hunter2@host:5432/db".to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let p = build_params(&Env::ignored(), &config_file, false).unwrap();
+
+        assert_eq!(p.db_url.value, "postgresql://host:5432/db");
+        assert!(!format!("{p:?}").contains("hunter2"));
     }
 }
