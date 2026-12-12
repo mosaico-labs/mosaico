@@ -20,6 +20,7 @@ from mosaicolabs.query.expressions import (
     _QueryTopicExpression,
 )
 from mosaicolabs.query.generation.mixins import (
+    _DynamicFieldFactoryMixin,
     _QueryableBool,
     _QueryableComparable,
     _QueryableDynamicValue,
@@ -396,6 +397,40 @@ class TestQueryableDynamic:
                 self._allowed_unary_operators + self._allowed_varargs_operators,
                 None,
             )
+
+
+def _make_dict_field(expr_type: Type[_QueryExpression]):
+    cls = type(
+        f"{_DynamicFieldFactoryMixin.__name__}Field",
+        (_DynamicFieldFactoryMixin, _QueryableField),
+        {},
+    )
+    return cls("user_metadata.enums", expr_type)
+
+
+@pytest.mark.parametrize("expr_type", _QUERY_EXPRESSION_TYPES)
+def test_dict_field_key_access_builds_nested_expression(
+    expr_type: Type[_QueryExpression],
+):
+    expr = _make_dict_field(expr_type)["NAME"].eq(3)
+
+    assert type(expr) is expr_type
+    assert expr.key == "user_metadata.enums.NAME"
+    assert expr.op == query_pb2.OPERATOR_EQ
+    assert expr.value == 3
+
+
+def test_dict_field_fails_on_non_string_key():
+    with pytest.raises(TypeError, match="Dictionary key must be a string"):
+        _make_dict_field(_QueryTopicExpression)[1]
+
+
+def test_dict_field_fails_on_dot_access():
+    with pytest.raises(
+        AttributeError,
+        match=r"Field 'user_metadata\.enums' is a queryable dictionary",
+    ):
+        _make_dict_field(_QueryTopicExpression).NAME
 
 
 # Cuistom test for _QueryableUnsupported

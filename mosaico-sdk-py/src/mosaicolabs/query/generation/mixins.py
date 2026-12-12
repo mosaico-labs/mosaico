@@ -1141,11 +1141,11 @@ class _DynamicFieldFactoryMixin:
             )
 
         # NOTE: This mixin is always combined with _QueryableField,
-        # so self.full_path and self._expr_cls are available.
+        # so self._full_path and self._expr_cls are available.
 
         # The new path is the key nested under the base path
         # e.g., "user_metadata.mission"
-        new_path = f"{self.full_path}.{key}"
+        new_path = f"{self._full_path}.{key}"
 
         # Create a dynamic class that has all queryable behaviors.
         # A value in a Dict[str, Any] could be anything, so we
@@ -1169,9 +1169,9 @@ class _DynamicFieldFactoryMixin:
             return object.__getattribute__(self, name)
 
         raise AttributeError(
-            f"Field '{self.full_path}' is a queryable dictionary. "
+            f"Field '{self._full_path}' is a queryable dictionary. "
             f"Use square brackets `[]` to access keys, e.g., "
-            f'`{self.full_path}["your_key"].eq("value")`. '
+            f'`{self._full_path}["your_key"].eq("value")`. '
             f"Do not use dot-notation (.{name})."
         )
 
