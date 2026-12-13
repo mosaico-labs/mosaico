@@ -395,11 +395,20 @@ fn pylist(items: &mut Objs, lo: usize, hi: usize) -> Obj {
     }
 }
 
-fn checked(offsets: &[usize], len: usize) -> PyResult<()> {
-    if offsets.windows(2).any(|w| w[0] > w[1]) || offsets.last().is_some_and(|&e| e > len) {
+fn spans<O: OffsetSizeTrait>(
+    offsets: &[O],
+    start: usize,
+    len: usize,
+    children: usize,
+) -> PyResult<Vec<usize>> {
+    let spans: Vec<usize> = offsets[start..=start + len]
+        .iter()
+        .map(|o| o.as_usize())
+        .collect();
+    if spans.windows(2).any(|w| w[0] > w[1]) || spans.last().is_some_and(|&e| e > children) {
         return Err(invalid("invalid offsets in a list or map array"));
     }
-    Ok(())
+    Ok(spans)
 }
 
 fn list<O: OffsetSizeTrait>(
@@ -410,11 +419,7 @@ fn list<O: OffsetSizeTrait>(
     len: usize,
 ) -> PyResult<Objs> {
     let array = array.as_list::<O>();
-    let offsets: Vec<usize> = array.value_offsets()[start..=start + len]
-        .iter()
-        .map(|o| o.as_usize())
-        .collect();
-    checked(&offsets, array.values().len())?;
+    let offsets = spans(array.value_offsets(), start, len, array.values().len())?;
     let first = offsets[0];
     let count = offsets[len] - first;
     let mut items = convert(py, array.values().as_ref(), item, first, count, false)?;
@@ -529,11 +534,7 @@ fn map(
     len: usize,
     fix: bool,
 ) -> PyResult<Objs> {
-    let offsets: Vec<usize> = array.value_offsets()[start..=start + len]
-        .iter()
-        .map(|&o| usize::try_from(o).unwrap_or(usize::MAX))
-        .collect();
-    checked(&offsets, array.entries().len())?;
+    let offsets = spans(array.value_offsets(), start, len, array.entries().len())?;
     let first = offsets[0];
     let count = offsets[len] - first;
     let keys = convert(py, array.keys().as_ref(), key, first, count, false)?;
