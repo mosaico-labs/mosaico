@@ -28,6 +28,7 @@ from mosaicolabs.handlers.internal.columns import (
     _is_binary,
     _null,
     _View,
+    pylist,
     unknown,
 )
 from mosaicolabs.handlers.internal.rows import (
@@ -388,7 +389,7 @@ class _Items:
         )
         self.offsets: List[int] = offsets.tolist()
         self._valid: Optional[List[Optional[bool]]] = (
-            None if array.null_count == 0 else array.is_valid().to_pylist()
+            None if array.null_count == 0 else pylist(array.is_valid(), False)
         )
         nested = not isinstance(values, pa.StructArray)
         self.values: Any = (
@@ -461,6 +462,9 @@ def _raw_data(struct: pa.StructType) -> Getter:
 
     def get(self: GenericView) -> Dict[str, Any]:
         c, i = self._c, self._i
+        fresh = c._fresh(i, struct)
+        if fresh is not None:
+            return fresh
         return fix(c._row(i, struct) if c._whole() else single_row(c, i, struct))
 
     return get
@@ -474,15 +478,21 @@ def _modeled(
 
     def build(view: Any) -> Serializable:
         c, i = view._c, view._i
-        if c._whole():
-            row = c._row(i, struct)
-            if i in fix_rows(c, struct):
-                row = fix(row)
-        else:
-            row = fix(single_row(c, i, struct))
+        row = c._fresh(i, struct)
+        if row is None:
+            row = _fixed(c, i, struct, fix)
         return checked(validate, row, c, i, ontology)
 
     return build
+
+
+def _fixed(
+    c: Columns, i: int, struct: pa.StructType, fix: Callable[[Any], Any]
+) -> Dict[str, Any]:
+    if not c._whole():
+        return fix(single_row(c, i, struct))
+    row = c._row(i, struct)
+    return fix(row) if i in fix_rows(c, struct) else row
 
 
 def _unmodeled(
@@ -493,7 +503,9 @@ def _unmodeled(
 
     def build(view: Any) -> Serializable:
         c, i = view._c, view._i
-        row = c._row(i, struct) if c._whole() else single_row(c, i, struct)
-        return validate({"raw_data": fix(row)})
+        row = c._fresh(i, struct)
+        if row is None:
+            row = fix(c._row(i, struct) if c._whole() else single_row(c, i, struct))
+        return validate({"raw_data": row})
 
     return build
