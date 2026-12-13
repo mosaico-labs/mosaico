@@ -2,10 +2,12 @@
 Column Access for Views.
 
 Internal helpers of the read-only views: `Columns` gives a view the columns of
-its batch, converted lazily once per batch; `Usage` tracks how many rows of a
+its batch, converted lazily once per batch, and the rows that `get_data()` asks
+for, converted one at a time by the Rust core; `Usage` tracks how many rows of a
 batch ask for `get_data()`, to pick between converting the whole batch and
-converting single rows; `_View` is the base class of every view. The helpers
-also raise the `SchemaError` of a null required field or an unknown enum value.
+converting single rows when the Rust core cannot convert the schema and pyarrow
+converts it instead; `_View` is the base class of every view. The helpers also
+raise the `SchemaError` of a null required field or an unknown enum value.
 """
 
 from __future__ import annotations
@@ -29,10 +31,15 @@ from typing import (
 
 import pyarrow as pa
 
+from mosaicolabs import _core
 from mosaicolabs.errors import SchemaError
 from mosaicolabs.models.sensors import ImageFormat
 
 _SPARSE = 4
+_NATIVE_FROM = 8
+_PYARROW = int(pa.__version__.split(".")[0])
+_FAST_PYLIST = _PYARROW >= 26
+_SAFE_EXPORT = _PYARROW >= 25
 
 
 LISTS = (
@@ -71,10 +78,11 @@ class Columns:
         self._timestamps = timestamps
         self._usage = usage
         self._valid: Optional[List[Optional[bool]]] = (
-            None if array.null_count == 0 else array.is_valid().to_pylist()
+            None if array.null_count == 0 else pylist(array.is_valid(), False)
         )
         self._raw: Dict[str, pa.Array] = {}
         self._dicts: Optional[List[Dict[str, Any]]] = None
+        self._native: Any = None
         self._binary: List[str] = []
         self._last: Optional[Tuple[str, int, Any]] = None
         self._fix: Any = None
@@ -121,12 +129,36 @@ class Columns:
             }
         return values
 
+    def _fresh(self, row: int, model: pa.StructType) -> Optional[Dict[str, Any]]:
+        native = self._native
+        if native is None:
+            native = self._native = self._native_rows(model)
+        if native is False:
+            return None
+        values: Dict[str, Any] = native.row(row)
+        for name in self._binary:
+            values[name] = self._scalar(name, row)
+        return values
+
+    def _native_rows(self, model: pa.StructType) -> Any:
+        batch = self._batch(model)
+        if batch is None:
+            batch = pa.StructArray.from_buffers(pa.struct([]), len(self._array), [None])
+        native = _core.rows(batch) if _exportable(batch) else None
+        return False if native is None else native
+
     def _rows(self, model: pa.StructType) -> List[Dict[str, Any]]:
+        batch = self._batch(model)
+        if batch is None:
+            return [{} for _ in range(len(self._array))]
+        return _arrow_list(batch, any(has_map(child.type) for child in batch.columns))
+
+    def _batch(self, model: pa.StructType) -> Optional[pa.RecordBatch]:
         present = self._array.type
         rows = len(self._array)
         fields = [f for f in model if present.get_field_index(f.name) >= 0]
         if not fields:
-            return [{} for _ in range(rows)]
+            return None
         self._binary = [
             f.name for f in fields if _is_binary(present.field(f.name).type)
         ]
@@ -137,8 +169,7 @@ class Columns:
             else _project(self._array.field(f.name), f.type)
             for f in fields
         ]
-        batch = pa.RecordBatch.from_arrays(children, names=[f.name for f in fields])
-        return pylist(batch, any(has_map(child.type) for child in children))
+        return pa.RecordBatch.from_arrays(children, names=[f.name for f in fields])
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):
@@ -194,6 +225,41 @@ class _Partial(list):
 
 
 def pylist(values: Union[pa.Array, pa.RecordBatch], maps: bool) -> List[Any]:
+    native = maps or (not _FAST_PYLIST and len(values) >= _NATIVE_FROM)
+    if native and _exportable(values):
+        try:
+            converted = _core.to_pylist(values)
+        except KeyError:
+            return _Partial(_one(values, i) for i in range(len(values)))
+        if converted is not None:
+            return converted
+    return _arrow_list(values, maps)
+
+
+def _exportable(values: Union[pa.Array, pa.RecordBatch]) -> bool:
+    if _SAFE_EXPORT:
+        return True
+    if isinstance(values, pa.RecordBatch):
+        return all(_no_null_variadic(column) for column in values.columns)
+    return _no_null_variadic(values)
+
+
+def _no_null_variadic(array: pa.Array) -> bool:
+    t = array.type
+    if pa.types.is_string_view(t) or pa.types.is_binary_view(t):
+        return all(b is not None for b in array.buffers()[2:])
+    if isinstance(t, pa.StructType):
+        return all(_no_null_variadic(array.field(i)) for i in range(t.num_fields))
+    if isinstance(t, pa.MapType):
+        return _no_null_variadic(array.keys) and _no_null_variadic(array.items)
+    if isinstance(t, LISTS):
+        return _no_null_variadic(array.values)
+    return not (
+        isinstance(t, (pa.DictionaryType, pa.BaseExtensionType)) or t.num_fields
+    )
+
+
+def _arrow_list(values: Union[pa.Array, pa.RecordBatch], maps: bool) -> List[Any]:
     if not maps:
         return values.to_pylist()
     try:

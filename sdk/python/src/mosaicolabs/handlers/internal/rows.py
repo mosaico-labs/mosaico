@@ -22,9 +22,9 @@ from pydantic import BaseModel, ValidationError
 from mosaicolabs.errors import SchemaError
 from mosaicolabs.handlers.internal.columns import (
     LISTS,
+    _arrow_list,
     _project,
     has_map,
-    pylist,
     words,
 )
 from mosaicolabs.models.core.serializable import Serializable
@@ -71,7 +71,7 @@ def enum_of(annotation: Any) -> Optional[Type[enum.Enum]]:
 
 
 def single_row(c: Columns, row: int, fields: pa.StructType) -> Dict[str, Any]:
-    value = pylist(_project(c._array.slice(row, 1), fields), has_map(fields))[0]
+    value = _arrow_list(_project(c._array.slice(row, 1), fields), has_map(fields))[0]
     assert isinstance(value, dict)
     return value
 
@@ -257,6 +257,14 @@ def validated(model: Type[S], build: Callable[[Any], S]) -> Callable[[Any], S]:
 
     def fast(view: Any) -> S:
         c, i = view._c, view._i
+        fresh = c._fresh(i, fields)
+        if fresh is not None:
+            try:
+                return validate(fresh)
+            except ValidationError:
+                if i not in fix_rows(c, fields):
+                    return build(view)
+                return checked(validate, fresh, c, i, model)
         if not c._whole():
             if i in fix_rows(c, fields):
                 return checked(validate, fix(single_row(c, i, fields)), c, i, model)

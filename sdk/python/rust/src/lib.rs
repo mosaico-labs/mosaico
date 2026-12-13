@@ -23,6 +23,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<read::WindowStream>()?;
     m.add_class::<arrow::ffi::SchemaHolder>()?;
     m.add_class::<arrow::ffi::RawBatch>()?;
+    m.add_class::<arrow::pylist::Rows>()?;
     m.add_class::<query::ResponseTopic>()?;
     m.add_class::<write::SequenceWriter>()?;
     m.add_class::<write::TopicWriter>()?;
@@ -32,6 +33,8 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(write::check_sequence_name, m)?)?;
     m.add_function(wrap_pyfunction!(write::check_user_metadata, m)?)?;
     m.add_function(wrap_pyfunction!(values::encode_rows, m)?)?;
+    m.add_function(wrap_pyfunction!(arrow::pylist::to_pylist, m)?)?;
+    m.add_function(wrap_pyfunction!(arrow::pylist::rows, m)?)?;
     m.add_function(wrap_pyfunction!(image::encode_png, m)?)?;
     m.add_function(wrap_pyfunction!(image::encode_png_column, m)?)?;
     m.add_function(wrap_pyfunction!(image::encode_png_batch, m)?)?;

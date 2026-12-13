@@ -296,7 +296,10 @@ fn push_bytes(out: &mut Vec<u8>, bytes: Option<&[u8]>) {
     }
 }
 
-fn flatten_offsets(data: &ArrayData, start: usize, len: usize) -> ArrayData {
+pub(crate) fn flatten_offsets(data: &ArrayData, start: usize, len: usize) -> ArrayData {
+    if len == 0 {
+        return ArrayData::new_empty(data.data_type());
+    }
     let first = data.offset() + start;
     let (children, buffers) = match data.data_type() {
         DataType::Struct(_) => (flatten_children(data, first, len), Vec::new()),
