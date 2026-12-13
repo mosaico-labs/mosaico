@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Generator, Sequence
-from typing import TYPE_CHECKING, Dict, List, Optional
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from mosaicolabs.errors import InvalidArgumentError
 from mosaicolabs.handlers.internal.arrow import detached
@@ -224,30 +227,32 @@ class DataFrameExtractor:
                 window_sec,
                 (global_end - global_start) / 1e9,
             )
-        carry: Dict[str, pd.DataFrame] = {name: pd.DataFrame() for name in streamers}
+        carry: Dict[str, List[_Piece]] = {name: [] for name in streamers}
         window_start = global_start
         while True:
             window_end = window_start + window_ns
             last_window = full_load or window_end >= global_end
             parts: List[pd.DataFrame] = []
             for name, streamer in streamers.items():
-                frame = carry[name]
-                carry[name] = pd.DataFrame()
-                while last_window or frame.empty or bool(frame[ts].max() < window_end):
+                pieces = carry[name]
+                carry[name] = []
+                top = max((piece.high for piece in pieces), default=None)
+                while last_window or top is None or top < window_end:
                     batch = next(streamer, None)
                     if batch is None:
                         break
-                    frame = pd.concat(
-                        [frame, self._flatten_and_filter(batch, name, tags[name])],
-                        ignore_index=True,
-                    )
-                if not frame.empty:
-                    if last_window:
-                        parts.append(frame)
-                    else:
-                        mask = (frame[ts] >= window_start) & (frame[ts] < window_end)
-                        parts.append(frame.loc[mask])
-                        carry[name] = frame.loc[~mask]
+                    if batch.num_rows == 0:
+                        continue
+                    piece = _piece(batch, ts)
+                    pieces.append(piece)
+                    top = piece.high if top is None else max(top, piece.high)
+                if not pieces:
+                    continue
+                if last_window:
+                    inside = [piece.batch for piece in pieces]
+                else:
+                    inside, carry[name] = _split(pieces, ts, window_start, window_end)
+                parts.append(self._frame(inside, streamer.schema, name, tags[name]))
             if parts:
                 yield pd.concat(parts, axis=0, ignore_index=True).sort_values(
                     ts, kind="stable"
@@ -256,10 +261,14 @@ class DataFrameExtractor:
                 break
             window_start = window_end
 
-    def _flatten_and_filter(
-        self, batch: pa.RecordBatch, topic_name: str, ontology_tag: Optional[str]
+    def _frame(
+        self,
+        batches: List[pa.RecordBatch],
+        schema: pa.Schema,
+        topic_name: str,
+        ontology_tag: Optional[str],
     ) -> pd.DataFrame:
-        table = pa.Table.from_batches([batch])
+        table = pa.Table.from_batches(batches, schema=schema)
         while any(pa.types.is_struct(f.type) for f in table.schema):
             table = table.flatten()
         df = detached(table).to_pandas()
@@ -275,6 +284,67 @@ class DataFrameExtractor:
             for c in df.columns
         ]
         return df
+
+
+@dataclass(frozen=True)
+class _Piece:
+    batch: pa.RecordBatch
+    low: int
+    high: int
+    ordered: Optional[bool] = None
+
+
+def _piece(batch: pa.RecordBatch, ts: str, ordered: Optional[bool] = None) -> _Piece:
+    low, high = pc.min_max(batch.column(ts)).values()
+    return _Piece(batch, low.as_py(), high.as_py(), ordered)
+
+
+def _split(
+    pieces: List[_Piece], ts: str, start: int, end: int
+) -> Tuple[List[pa.RecordBatch], List[_Piece]]:
+    inside: List[pa.RecordBatch] = []
+    outside: List[_Piece] = []
+    for piece in pieces:
+        batch = piece.batch
+        if piece.low >= start and piece.high < end:
+            inside.append(batch)
+            continue
+        if piece.high < start or piece.low >= end:
+            outside.append(piece)
+            continue
+        stamps = _sorted_stamps(piece, ts)
+        if stamps is None:
+            column = batch.column(ts)
+            mask = pc.fill_null(
+                pc.and_(pc.greater_equal(column, start), pc.less(column, end)), False
+            )
+            inside.append(batch.filter(mask))
+            rest = batch.filter(pc.invert(mask))
+            if rest.num_rows:
+                outside.append(_piece(rest, ts, False))
+            continue
+        first = int(stamps.searchsorted(start, "left"))
+        last = int(stamps.searchsorted(end, "left"))
+        inside.append(batch.slice(first, last - first))
+        if first:
+            outside.append(
+                _Piece(batch.slice(0, first), piece.low, int(stamps[first - 1]), True)
+            )
+        if last < batch.num_rows:
+            outside.append(
+                _Piece(batch.slice(last), int(stamps[last]), piece.high, True)
+            )
+    return inside, outside
+
+
+def _sorted_stamps(piece: _Piece, ts: str) -> Optional[np.ndarray]:
+    column = piece.batch.column(ts)
+    if piece.ordered is False or column.null_count or column.type != pa.int64():
+        return None
+    stamps = column.to_numpy(zero_copy_only=True)
+    if piece.ordered is None and not bool((stamps[1:] >= stamps[:-1]).all()):
+        return None
+    return stamps
 
 
 def _window_ns(window_sec: float) -> int:
