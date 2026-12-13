@@ -36,10 +36,22 @@ from mosaicolabs.errors import SchemaError
 from mosaicolabs.models.sensors import ImageFormat
 
 _SPARSE = 4
-_NATIVE_FROM = 8
 _PYARROW = int(pa.__version__.split(".")[0])
+
 _FAST_PYLIST = _PYARROW >= 26
+"""From pyarrow 26, pyarrow's own conversion to Python is fast, and faster than
+the Rust core for short columns and strings, so `pylist` converts only map
+columns with the Rust core."""
+
+_NATIVE_FROM = 8
+"""Shortest column that `pylist` converts with the Rust core on pyarrow older
+than 26. Below it pyarrow is as fast, and handing the column over is not worth
+it."""
+
 _SAFE_EXPORT = _PYARROW >= 25
+"""pyarrow 24 and older can crash exporting a string or binary view array
+without a data buffer, which some casts produce, so `_exportable` checks
+columns first."""
 
 
 LISTS = (
@@ -82,7 +94,8 @@ class Columns:
         )
         self._raw: Dict[str, pa.Array] = {}
         self._dicts: Optional[List[Dict[str, Any]]] = None
-        self._native: Any = None
+        self._native: Optional[_core.Rows] = None
+        self._native_ready = False
         self._binary: List[str] = []
         self._last: Optional[Tuple[str, int, Any]] = None
         self._fix: Any = None
@@ -130,22 +143,22 @@ class Columns:
         return values
 
     def _fresh(self, row: int, model: pa.StructType) -> Optional[Dict[str, Any]]:
+        if not self._native_ready:
+            self._native = self._native_rows(model)
+            self._native_ready = True
         native = self._native
         if native is None:
-            native = self._native = self._native_rows(model)
-        if native is False:
             return None
         values: Dict[str, Any] = native.row(row)
         for name in self._binary:
             values[name] = self._scalar(name, row)
         return values
 
-    def _native_rows(self, model: pa.StructType) -> Any:
-        batch = self._batch(model)
+    def _native_rows(self, model: pa.StructType) -> Optional[_core.Rows]:
+        batch: Union[pa.RecordBatch, pa.StructArray, None] = self._batch(model)
         if batch is None:
             batch = pa.StructArray.from_buffers(pa.struct([]), len(self._array), [None])
-        native = _core.rows(batch) if _exportable(batch) else None
-        return False if native is None else native
+        return _core.rows(batch) if _exportable(batch) else None
 
     def _rows(self, model: pa.StructType) -> List[Dict[str, Any]]:
         batch = self._batch(model)
