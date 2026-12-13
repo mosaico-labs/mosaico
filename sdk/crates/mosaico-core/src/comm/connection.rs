@@ -664,6 +664,13 @@ impl Connection {
         &self.write_options
     }
 
+    pub(crate) fn compresses_buffers(&self) -> bool {
+        matches!(
+            self.readers.compression,
+            Compression::Lz4 | Compression::Zstd
+        )
+    }
+
     pub(crate) fn address(&self) -> String {
         self.readers.endpoint.uri().to_string()
     }

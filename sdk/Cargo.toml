@@ -19,6 +19,7 @@ arrow-data = "58"
 arrow-flight = { version = "58", default-features = false }
 arrow-ipc = { version = "58", features = ["lz4", "zstd"] }
 arrow-select = "58"
+flatbuffers = { version = "25", default-features = false }
 bytes = "1.9"
 half = "2"
 png = "0.18"

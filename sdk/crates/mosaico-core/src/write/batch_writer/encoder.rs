@@ -6,11 +6,13 @@ use arrow_flight::FlightData;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::{DataType, SchemaRef};
 
+use super::ipc;
 use crate::error::{Error, ErrorKind, Result};
 
 pub(super) struct Encoder {
     pub(super) schema: SchemaRef,
     pub(super) options: IpcWriteOptions,
+    pub(super) compressed: bool,
     pub(super) limit: usize,
 }
 
@@ -34,19 +36,37 @@ impl Encoder {
         let mut out = Vec::new();
         let mut dropped = Dropped::default();
         while let Some(batch) = pending.pop_front() {
-            let mut tracker = DictionaryTracker::new(false);
-            let (dictionaries, data) = generator
-                .encode(&batch, &mut tracker, &self.options, &mut compression)
-                .map_err(|e| Error::new(ErrorKind::Stream, "cannot encode batch").with_source(e))?;
-            let size = std::iter::once(&data)
-                .chain(&dictionaries)
-                .map(|d| d.ipc_message.len() + d.arrow_data.len())
-                .max()
-                .unwrap_or(0);
-            if size <= self.limit {
-                out.extend(dictionaries.into_iter().map(FlightData::from));
-                out.push(FlightData::from(data));
-            } else if batch.num_rows() <= 1 {
+            let plain = match self.compressed {
+                true => None,
+                false => ipc::encode(&batch),
+            };
+            let size = match plain {
+                Some(encoded) if encoded.size() <= self.limit => {
+                    out.push(encoded.into_flight());
+                    continue;
+                }
+                Some(encoded) => encoded.size(),
+                None => {
+                    let mut tracker = DictionaryTracker::new(false);
+                    let (dictionaries, data) = generator
+                        .encode(&batch, &mut tracker, &self.options, &mut compression)
+                        .map_err(|e| {
+                            Error::new(ErrorKind::Stream, "cannot encode batch").with_source(e)
+                        })?;
+                    let size = std::iter::once(&data)
+                        .chain(&dictionaries)
+                        .map(|d| d.ipc_message.len() + d.arrow_data.len())
+                        .max()
+                        .unwrap_or(0);
+                    if size <= self.limit {
+                        out.extend(dictionaries.into_iter().map(FlightData::from));
+                        out.push(FlightData::from(data));
+                        continue;
+                    }
+                    size
+                }
+            };
+            if batch.num_rows() <= 1 {
                 dropped.count += 1;
                 dropped.largest = dropped.largest.max(size);
             } else {
@@ -168,15 +188,18 @@ mod tests {
         let rows: Vec<Vec<u8>> = [10, 5000, 20, 3000].map(|size| vec![1; size]).to_vec();
         let column: ArrayRef = Arc::new(arrow_array::BinaryArray::from_iter_values(&rows));
         let batch = RecordBatch::try_new(schema.clone(), vec![column]).unwrap();
-        let encoder = Encoder {
-            schema,
-            options: IpcWriteOptions::default(),
-            limit: 1024,
-        };
-        let (flights, dropped) = encoder.encode_all(vec![batch]).unwrap();
-        assert_eq!(dropped.count, 2);
-        assert!((5000..6000).contains(&dropped.largest), "{dropped:?}");
-        assert_eq!(flights.len(), 2);
+        for compressed in [false, true] {
+            let encoder = Encoder {
+                schema: schema.clone(),
+                options: IpcWriteOptions::default(),
+                compressed,
+                limit: 1024,
+            };
+            let (flights, dropped) = encoder.encode_all(vec![batch.clone()]).unwrap();
+            assert_eq!(dropped.count, 2);
+            assert!((5000..6000).contains(&dropped.largest), "{dropped:?}");
+            assert_eq!(flights.len(), 2);
+        }
     }
 
     #[test]
@@ -197,6 +220,7 @@ mod tests {
         let encoder = Encoder {
             schema: batch.schema(),
             options: IpcWriteOptions::default(),
+            compressed: false,
             limit,
         };
         let pieces = split(batch, crate::comm::budget::target(limit));

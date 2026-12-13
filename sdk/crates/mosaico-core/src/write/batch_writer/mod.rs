@@ -1,4 +1,5 @@
 mod encoder;
+mod ipc;
 mod pending;
 mod schema;
 
@@ -31,6 +32,7 @@ pub(crate) use self::schema::{Conversion, plain_schema};
 use self::schema::{relabel, shape, shape_of, unmasked_nulls};
 
 const IN_FLIGHT: usize = 2;
+const _: () = assert!(QUEUE_MESSAGES >= IN_FLIGHT + 2);
 const PIECE_COST: usize = 256;
 const COLUMN_COST: usize = 128;
 
@@ -133,6 +135,7 @@ impl BatchWriter {
             encoder: Arc::new(Encoder {
                 schema: schema.clone(),
                 options,
+                compressed: connection.compresses_buffers(),
                 limit,
             }),
             frames,
@@ -848,6 +851,7 @@ mod tests {
             encoder: Arc::new(Encoder {
                 schema: rows(0..1).schema(),
                 options: connection.write_options().clone(),
+                compressed: false,
                 limit: 1 << 20,
             }),
             frames,
