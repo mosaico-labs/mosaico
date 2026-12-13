@@ -992,6 +992,7 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "bytes",
+ "flatbuffers",
  "futures",
  "h2",
  "half",
