@@ -44,9 +44,10 @@ than the Rust core for short columns and strings, so `pylist` converts only map
 columns with the Rust core."""
 
 _NATIVE_FROM = 8
-"""Shortest column that `pylist` converts with the Rust core on pyarrow older
-than 26. Below it pyarrow is as fast, and handing the column over is not worth
-it."""
+"""Fewest values that `pylist` converts with the Rust core on pyarrow older than
+25.0.1. The count includes the items of lists and the fields of structs, so a
+single row that holds a long list goes to the Rust core too. Below it pyarrow is
+as fast, and handing the column over is not worth it."""
 
 _SAFE_EXPORT = _PYARROW >= (25, 0, 0)
 """pyarrow 24 and older can crash exporting a string or binary view array
@@ -239,7 +240,10 @@ class _Partial(list):
 
 
 def pylist(values: Union[pa.Array, pa.RecordBatch], maps: bool) -> List[Any]:
-    native = maps or (not _FAST_PYLIST and len(values) >= _NATIVE_FROM)
+    native = maps or (
+        not _FAST_PYLIST
+        and (len(values) >= _NATIVE_FROM or _values(values) >= _NATIVE_FROM)
+    )
     if native and _exportable(values):
         try:
             converted = _core.to_pylist(values)
@@ -248,6 +252,17 @@ def pylist(values: Union[pa.Array, pa.RecordBatch], maps: bool) -> List[Any]:
         if converted is not None:
             return converted
     return _arrow_list(values, maps)
+
+
+def _values(values: Union[pa.Array, pa.RecordBatch]) -> int:
+    if isinstance(values, pa.RecordBatch):
+        return sum(_values(column) for column in values.columns)
+    t = values.type
+    if isinstance(t, pa.StructType):
+        return len(values) + sum(_values(values.field(i)) for i in range(t.num_fields))
+    if isinstance(t, LISTS):
+        return len(values) + _values(values.flatten())
+    return len(values)
 
 
 def _exportable(values: Union[pa.Array, pa.RecordBatch]) -> bool:
