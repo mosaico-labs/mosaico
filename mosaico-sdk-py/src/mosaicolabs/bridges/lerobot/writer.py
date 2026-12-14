@@ -11,7 +11,7 @@ sequences, with the types LeRobot writes them with (see
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import av
 import numpy as np
@@ -271,8 +271,11 @@ class _VideoEncoder:
         info = feature.info or {}
         codec = _video_codec(feature)
         self.container = container
-        self.stream = container.add_stream(
-            codec, rate=fps, options=_video_codec_options(codec, info)
+        self.stream = cast(
+            av.VideoStream,
+            container.add_stream(
+                codec, rate=fps, options=_video_codec_options(codec, info)
+            ),
         )
         self.stream.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
         self.frames = 0
@@ -617,7 +620,8 @@ class LeRobotWriter:
             batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
 
         Raises:
-            ValueError: If a camera has no frame at a row of the slice.
+            ValueError: If a camera has not as many rows as the slice, or no frame, or one
+                that cannot be decoded, at a row of the slice.
         """
         timestamps_s = _from_timestamp_ns(timestamps_ns).to_pylist()
 
@@ -625,6 +629,10 @@ class LeRobotWriter:
             images = batches[_dotted_name_to_topic_name(video_key)]
             data = images.column(_IMAGE_DATA_FIELD).to_pylist()
             formats = images.column(_IMAGE_FORMAT_FIELD).to_pylist()
+            if len(data) != len(timestamps_s):
+                raise ValueError(
+                    f"'{video_key}' has {len(data)} rows in a slice of {len(timestamps_s)}."
+                )
 
             for i, (image, fmt, t_s) in enumerate(zip(data, formats, timestamps_s)):
                 if not image:  # b"": no frame
@@ -632,7 +640,13 @@ class LeRobotWriter:
                         f"'{video_key}' has no frame at row {i} of the slice."
                     )
 
-                encoder.encode(CompressedImage(data=image, format=fmt).to_image(), t_s)
+                decoded = CompressedImage(data=image, format=fmt).to_image()
+                if decoded is None:
+                    raise ValueError(
+                        f"'{video_key}' has a frame that cannot be decoded at row {i} of the slice."
+                    )
+
+                encoder.encode(decoded, t_s)
 
     # --- Public API --- #
 
