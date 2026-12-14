@@ -118,6 +118,9 @@ class SequenceWriter(_BaseSessionWriter):
             self._name, self._metadata, self._on_error.value
         )
 
+    def _discarded(self) -> str:
+        return f", and the sequence '{self._name}' is left empty"
+
     def _cleanup(self) -> str:
         return f": delete it with sequence_delete('{self._name}')"
 

@@ -82,7 +82,8 @@ pub(crate) struct CreatedTopic {
 /// [`crate::SequenceWriter::abort`] is called, when [`crate::SequenceWriter::complete`] gets
 /// an error, and when [`crate::SequenceWriter::finish`] fails, for example because the upload
 /// of a topic failed or the session was interrupted. A session that finishes without error is
-/// finalized whatever its policy.
+/// finalized whatever its policy, or discarded if it has no topic (see
+/// [`SessionStatus::Discarded`]).
 ///
 /// Dropping a [`crate::SequenceWriter`] without ending it applies no policy: the uploads of its
 /// topics are cancelled and nothing is finalized, deleted or reported, so the session stays
@@ -117,6 +118,18 @@ pub enum SessionLevelErrorPolicy {
     /// key ([`crate::ConnectOptions::api_key`]), deleting needs a key with the delete
     /// permission: otherwise the session stays open on the server.
     Delete,
+}
+
+/// How [`crate::SequenceWriter::finish`] ended a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SessionStatus {
+    /// The session was finalized: its data is readable.
+    Finalized,
+    /// The session had no topics, so it was deleted instead of being finalized. No data was
+    /// uploaded, and a sequence created by [`crate::MosaicoClient::sequence_create`] is left
+    /// empty.
+    Discarded,
 }
 
 pub(crate) struct Session {
@@ -290,7 +303,7 @@ impl Session {
                     )
                     .await;
                 let closed = if !topics.is_empty() {
-                    self.finalize(topics).await
+                    self.finalize(topics).await.map(|_| ())
                 } else {
                     self.send_abort().await
                 };
@@ -322,7 +335,7 @@ impl Session {
         }
     }
 
-    pub(super) async fn finalize(&self, topics: &[Arc<TopicState>]) -> Result<()> {
+    pub(super) async fn finalize(&self, topics: &[Arc<TopicState>]) -> Result<SessionStatus> {
         let mut failed: Vec<(&str, Error, bool)> = topics
             .iter()
             .filter_map(|topic| {
@@ -335,11 +348,11 @@ impl Session {
         let mut waits = 0;
         loop {
             let refusal = match self.send_finalize().await {
-                Ok(()) => return Ok(()),
+                Ok(status) => return Ok(status),
                 Err(error) => error,
             };
             let index = match refused_topic(&refusal, &self.locator, &failed, &unconfirmed) {
-                Refusal::Finalized => return Ok(()),
+                Refusal::Finalized => return Ok(SessionStatus::Finalized),
                 Refusal::Unconfirmed(index) => {
                     let locator = unconfirmed.swap_remove(index);
                     self.delete_refused(&refusal, &locator, "its creation was not confirmed")
@@ -360,7 +373,7 @@ impl Session {
                 .await?;
             kept -= 1;
             if kept == 0 {
-                return self.send_abort().await;
+                return self.send_abort().await.map(|()| SessionStatus::Discarded);
             }
         }
     }
@@ -402,13 +415,19 @@ impl Session {
             .await
     }
 
-    async fn send_finalize(&self) -> Result<()> {
+    async fn send_finalize(&self) -> Result<SessionStatus> {
         let request = proto::requests::SessionUuid {
             session_uuid: self.uuid.clone(),
         };
-        self.connection
-            .action_empty(ActionKind::SessionFinalize, &request)
-            .await
+        let reply: proto::responses::SessionFinalize = self
+            .connection
+            .action_or_default(ActionKind::SessionFinalize, &request)
+            .await?;
+        Ok(if reply.discarded {
+            SessionStatus::Discarded
+        } else {
+            SessionStatus::Finalized
+        })
     }
 }
 
@@ -555,9 +574,13 @@ mod tests {
     #[tokio::test]
     async fn finalize_deletes_failed_topic() {
         let empty = "DoPut not called for topic `run/a`. At least one with an empty batch is required to finalize the topic.";
-        for (names, last) in [
-            (vec!["/a", "/b"], "session_finalize"),
-            (vec!["/a"], "session_abort"),
+        for (names, last, status) in [
+            (
+                vec!["/a", "/b"],
+                "session_finalize",
+                SessionStatus::Finalized,
+            ),
+            (vec!["/a"], "session_abort", SessionStatus::Discarded),
         ] {
             let (connection, mock) =
                 crate::mock::serve(finalize_replies(vec![tonic::Status::failed_precondition(
@@ -569,7 +592,7 @@ mod tests {
                 .map(|name| TopicState::offline(name, (*name == "/a").then_some(false)))
                 .collect();
             let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
-            session.finalize(&topics).await.unwrap();
+            assert_eq!(session.finalize(&topics).await.unwrap(), status);
             let expected = [
                 "session_finalize",
                 "topic_delete",
@@ -581,6 +604,22 @@ mod tests {
                 <proto::requests::ResourceLocator as prost::Message>::decode(&*mock.calls()[1].1)
                     .unwrap();
             assert_eq!(deleted.locator, "run/a");
+        }
+    }
+
+    #[tokio::test]
+    async fn finalize_reports_discard() {
+        let discarded =
+            prost::Message::encode_to_vec(&proto::responses::SessionFinalize { discarded: true });
+        for (bodies, status) in [
+            (vec![discarded], SessionStatus::Discarded),
+            (vec![Vec::new()], SessionStatus::Finalized),
+            (Vec::new(), SessionStatus::Finalized),
+        ] {
+            let (connection, _mock) =
+                crate::mock::serve(move |_, _| crate::mock::Reply::Bodies(bodies.clone())).await;
+            let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
+            assert_eq!(session.finalize(&[]).await.unwrap(), status);
         }
     }
 

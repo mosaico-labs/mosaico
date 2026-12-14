@@ -780,9 +780,23 @@ impl Connection {
             .into_iter()
             .next()
             .ok_or_else(|| Error::new(ErrorKind::Protocol, format!("empty '{action}' response")))?;
-        R::decode(body).map_err(|e| {
-            Error::new(ErrorKind::Protocol, format!("invalid '{action}' response")).with_source(e)
-        })
+        decode_reply(action, body)
+    }
+
+    pub(crate) async fn action_or_default<R: Message + Default>(
+        &self,
+        action: ActionKind,
+        request: &impl Message,
+    ) -> Result<R> {
+        match self
+            .do_action(action, request.encode_to_vec())
+            .await?
+            .into_iter()
+            .next()
+        {
+            Some(body) => decode_reply(action, body),
+            None => Ok(R::default()),
+        }
     }
 
     pub(crate) async fn action_empty(
@@ -978,6 +992,12 @@ impl Connection {
             .map(|lane| lane.used.streams.load(Ordering::Acquire))
             .collect()
     }
+}
+
+fn decode_reply<R: Message + Default>(action: ActionKind, body: Bytes) -> Result<R> {
+    R::decode(body).map_err(|e| {
+        Error::new(ErrorKind::Protocol, format!("invalid '{action}' response")).with_source(e)
+    })
 }
 
 async fn each_body<T>(

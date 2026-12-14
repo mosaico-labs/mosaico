@@ -39,9 +39,8 @@ pub enum ErrorKind {
     PermissionDenied,
     /// The server refused the call because of the state of a resource.
     ///
-    /// For example a write session that ends without any topic, a session or a topic that is
-    /// already finalized, or a topic that is already receiving data. The message of the server
-    /// says which case it is.
+    /// For example a session or a topic that is already finalized, or a topic that is already
+    /// receiving data. The message of the server says which case it is.
     FailedPrecondition,
     /// The server cancelled the call, for example because the data stream of an upload failed
     /// on its side.

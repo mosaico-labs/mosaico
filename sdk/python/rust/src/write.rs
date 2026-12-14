@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SchemaLock, PoisonError};
 
 use mosaico_core::{
-    Encode, Error, FlushPolicy, Format, Interrupter, TopicLevelErrorPolicy, TopicWriterStatus,
-    UserMetadata,
+    Encode, Error, FlushPolicy, Format, Interrupter, SessionStatus, TopicLevelErrorPolicy,
+    TopicWriterStatus, UserMetadata,
 };
 use pyo3::exceptions::{PyBaseException, PyException};
 use pyo3::prelude::*;
@@ -23,6 +23,7 @@ pub(crate) struct SequenceWriter {
     interrupter: Interrupter,
     left_open: AtomicBool,
     left_open_uncertain: AtomicBool,
+    discarded: AtomicBool,
     inner: ProcessBound<Mutex<Option<mosaico_core::SequenceWriter>>>,
 }
 
@@ -33,6 +34,7 @@ impl SequenceWriter {
             interrupter: writer.interrupter(),
             left_open: AtomicBool::new(false),
             left_open_uncertain: AtomicBool::new(false),
+            discarded: AtomicBool::new(false),
             inner: ProcessBound::new(Mutex::new(Some(writer))),
         }
     }
@@ -166,6 +168,11 @@ impl SequenceWriter {
         self.left_open_uncertain.load(Ordering::Relaxed)
     }
 
+    #[getter]
+    fn discarded(&self) -> bool {
+        self.discarded.load(Ordering::Relaxed)
+    }
+
     #[pyo3(signature = (name, ontology_tag, format, schema, metadata, on_error))]
     #[allow(clippy::too_many_arguments)]
     fn topic_create(
@@ -249,6 +256,20 @@ impl SequenceWriter {
             },
             &self.interrupter,
         )?;
+        let record = |result: Option<mosaico_core::Result<SessionStatus>>| {
+            result.map(|result| {
+                result.map(|status| {
+                    if status == SessionStatus::Discarded {
+                        self.discarded.store(true, Ordering::Relaxed);
+                    }
+                })
+            })
+        };
+        let closing = match closing {
+            Closing::Done(result) => Closing::Done(record(result)),
+            Closing::Interrupted(result, signal) => Closing::Interrupted(record(result), signal),
+            Closing::Abandoned(signal) => Closing::Abandoned(signal),
+        };
         Ok(self
             .closed(py, closing)?
             .map(|signal| signal.into_value(py)))

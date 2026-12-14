@@ -108,9 +108,8 @@ class StateError(MosaicoError):
     """
     Raised when the server refuses a call because of the state of a resource.
 
-    For example a write session that ends without any topic, a session or a topic
-    that is already finalized, or a topic that is already receiving data. The
-    message of the server says which case it is.
+    For example a session or a topic that is already finalized, or a topic that
+    is already receiving data. The message of the server says which case it is.
 
     It subclasses no builtin exception other than `Exception`.
     """
