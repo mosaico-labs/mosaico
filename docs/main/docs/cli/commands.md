@@ -1,7 +1,7 @@
 ---
 title: Commands
 sidebar_position: 1
-description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS, MCAP, LeRobot, and PX4 ULog injection and extraction, and the SDK examples, with the handler format used to pipe results between them."
+description: "Reference for every mosaico CLI command: sequence, topic, and extension listings, stats, streaming, ROS, MCAP, LeRobot, and PX4 ULog injection and extraction, the Watchdog's automatic ingestion of a folder, and the SDK examples, with the handler format used to pipe results between them."
 ---
 
 The `mosaico` command line tool gives you terminal access to the platform catalog: listing and inspecting sequences and topics, and streaming raw message data, without writing any Python.
@@ -476,6 +476,42 @@ mosaico extract ulog \
 
 :::note
 In a shell like zsh, `!` triggers history expansion, so quote exclusion patterns (`"!/cam/debug*"`).
+:::
+
+## `mosaico watchdog`
+
+### `monitor`
+
+Watches a folder, subfolders included, and injects every new `.mcap`, `.bag` and `.db3` file as a new sequence, choosing the ROS or the MCAP bridge for each file. The server is reached through the active connection profile. See [Automatic Ingestion with the Watchdog](../learn/watchdog.mdx) for an overview and typical use cases.
+
+```bash
+mosaico watchdog monitor [OPTIONS] FOLDER
+```
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `--mode <MODE>` | `single-pass` | `single-pass` scans the folder once and exits, `daemon` keeps scanning it until stopped with Ctrl-C. |
+| `--polling-interval <SECONDS>` | `5.0` | Seconds between the start of two scans. Daemon mode only. |
+| `--glob-pattern <PATTERN>` | all supported files | Only inject the files matching this glob pattern, at any depth (e.g. `run_*/*.mcap`). |
+| `--min-file-age <SECONDS>` | `30.0` | Skip the files modified less than this many seconds ago, since they may still be written. They are picked up at a later scan. |
+| `--on-error <POLICY>` | `quarantine` | What to do when the injection of a file fails: `quarantine` skips the file, `retry` tries it again up to `--retry-number` times and then quarantines it, `raise` stops the watchdog. |
+| `--retry-number <N>` | `2` | How many times a failed file is tried again, with `--on-error retry`. |
+| `--max-queue-size <N>` | `100` | Maximum number of files waiting to be injected. Daemon mode only. |
+| `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
+
+Each sequence is named after the path of its file inside the folder, e.g. `run_01/drive.mcap` becomes `run_01-drive__mcap`. The files injected are listed in `.already_loaded.txt` and the quarantined ones in `.quarantine_file.txt`, both inside the folder, so the folder must be writable. A file listed in either is never injected again: remove its line from `.quarantine_file.txt` to try it again.
+
+The command exits with `0` once the pass ends, `1` on a fatal error (e.g. a state file cannot be read, or an injection fails with `--on-error raise`), and `130` when interrupted. A quarantined file does not change the exit code.
+
+#### Examples
+
+```bash
+mosaico watchdog monitor /data/recordings
+mosaico --profile robot watchdog monitor --mode daemon --glob-pattern "*.mcap" /robot/logs
+```
+
+:::note
+The `mosaicolabs.watchdog` script still works: it takes the same options, but reaches the server through its `--host`, `--port`, `--api-key`, `--tls-cert` and `--enable-tls` options instead of a profile.
 :::
 
 ## `mosaico examples`
