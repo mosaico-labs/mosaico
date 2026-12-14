@@ -279,27 +279,30 @@ class _VideoEncoder:
         )
         self.stream.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
         self.frames = 0
-        """The number of frames muxed into the container."""
+        """The number of frames that came out of the encoder."""
+        self.frames_pts = 0
+        """The number of frames going into the encoder."""
         self.size_in_bytes = 0
         """The size of the frames muxed into the container: the file on disk lags behind it."""
         self.fps = fps
         self.offset_s = 0.0
         """Where the current episode starts in the video, in seconds."""
 
-    def encode(self, image: PILImage.Image, t_s: float):
-        """Encodes `image` at `t_s` seconds from the start of the current episode."""
+    def encode(self, image: PILImage.Image):
+        """Encodes `image` as the next frame of the video."""
         frame = av.VideoFrame.from_image(image.convert("RGB"))
-        frame.pts = round((self.offset_s + t_s) * self.fps)
+        frame.pts = self.frames_pts
+        self.frames_pts += 1
 
         if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
             self.stream.width, self.stream.height = image.width, image.height
 
         self._mux(self.stream.encode(frame))
 
-    def end_episode(self, length: int) -> Tuple[float, float]:
+    def end_episode(self) -> Tuple[float, float]:
         """Returns where the episode lies in the video, in seconds; the next one starts at its end."""
         from_timestamp = self.offset_s
-        self.offset_s += length / self.fps
+        self.offset_s = self.frames_pts / self.fps
         return from_timestamp, self.offset_s
 
     def close(self):
@@ -623,18 +626,16 @@ class LeRobotWriter:
             ValueError: If a camera has not as many rows as the slice, or no frame, or one
                 that cannot be decoded, at a row of the slice.
         """
-        timestamps_s = _from_timestamp_ns(timestamps_ns).to_pylist()
-
         for video_key, encoder in video_encoders.items():
             images = batches[_dotted_name_to_topic_name(video_key)]
             data = images.column(_IMAGE_DATA_FIELD).to_pylist()
             formats = images.column(_IMAGE_FORMAT_FIELD).to_pylist()
-            if len(data) != len(timestamps_s):
+            if len(data) != len(timestamps_ns):
                 raise ValueError(
-                    f"'{video_key}' has {len(data)} rows in a slice of {len(timestamps_s)}."
+                    f"'{video_key}' has {len(data)} rows in a slice of {len(timestamps_ns)}."
                 )
 
-            for i, (image, fmt, t_s) in enumerate(zip(data, formats, timestamps_s)):
+            for i, (image, fmt) in enumerate(zip(data, formats)):
                 if not image:  # b"": no frame
                     raise ValueError(
                         f"'{video_key}' has no frame at row {i} of the slice."
@@ -646,7 +647,7 @@ class LeRobotWriter:
                         f"'{video_key}' has a frame that cannot be decoded at row {i} of the slice."
                     )
 
-                encoder.encode(decoded, t_s)
+                encoder.encode(decoded)
 
     # --- Public API --- #
 
@@ -733,7 +734,7 @@ class LeRobotWriter:
         videos_metadata: Dict[str, LeRobotEpisodeVideo] = {}
         for video_key, encoder in video_encoders.items():
             video_chunk_index, video_file_index = self._video_index[video_key]
-            from_timestamp, to_timestamp = encoder.end_episode(episode.length)
+            from_timestamp, to_timestamp = encoder.end_episode()
             videos_metadata[video_key] = LeRobotEpisodeVideo(
                 chunk_index=video_chunk_index,
                 file_index=video_file_index,
