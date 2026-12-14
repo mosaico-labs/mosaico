@@ -36,11 +36,11 @@ from mosaicolabs.errors import SchemaError
 from mosaicolabs.models.sensors import ImageFormat
 
 _SPARSE = 4
-_PYARROW = int(pa.__version__.split(".")[0])
+_PYARROW = tuple(int(part) for part in re.findall(r"\d+", pa.__version__)[:3])
 
-_FAST_PYLIST = _PYARROW >= 26
-"""From pyarrow 26, pyarrow's own conversion to Python is fast, and faster than
-the Rust core for short columns and strings, so `pylist` converts only map
+_FAST_PYLIST = _PYARROW >= (25, 0, 1)
+"""From pyarrow 25.0.1, pyarrow's own conversion to Python is fast, and faster
+than the Rust core for short columns and strings, so `pylist` converts only map
 columns with the Rust core."""
 
 _NATIVE_FROM = 8
@@ -48,10 +48,11 @@ _NATIVE_FROM = 8
 than 26. Below it pyarrow is as fast, and handing the column over is not worth
 it."""
 
-_SAFE_EXPORT = _PYARROW >= 25
+_SAFE_EXPORT = _PYARROW >= (25, 0, 0)
 """pyarrow 24 and older can crash exporting a string or binary view array
-without a data buffer, which some casts produce, so `_exportable` checks
-columns first."""
+without a data buffer, which some casts produce. The views check columns first
+with `_exportable` and convert such columns with pyarrow; the topic writer gives
+such columns an empty data buffer before the Rust core takes them."""
 
 
 LISTS = (

@@ -498,6 +498,47 @@ def test_push_by_fields() -> None:
     assert indirect.rows == [{"x": 3.0}]
 
 
+class PushViews(Serializable):
+    name: str
+    blob: bytes
+    tags: List[str]
+
+
+class BatchCore:
+    generic = False
+
+    def __init__(self) -> None:
+        self.batches: List[pa.RecordBatch] = []
+
+    def push_batch(self, batch: pa.RecordBatch) -> None:
+        schema, array = batch.__arrow_c_array__()
+        self.batches.append(pa.RecordBatch._import_from_c_capsule(schema, array))
+
+
+def test_push_cast_views(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(topic_writer, "_SAFE_EXPORT", False)
+    name = pa.array(["a", None, "bc"]).cast(pa.string_view())
+    blob = pa.array([b"x", b"", None]).cast(pa.binary_view())
+    tags = pa.array([["t"], [], None]).cast(pa.list_(pa.string_view()))
+    stamps = pa.array([1, 2, 3], pa.int64())
+    data = pa.RecordBatch.from_arrays([name, blob, tags], ["name", "blob", "tags"])
+    stamped = pa.RecordBatch.from_arrays(
+        [stamps, *data.columns], ["timestamp_ns", *data.schema.names]
+    )
+    core = BatchCore()
+    writer = TopicWriter(core, PushViews, wire_schema(PushViews))  # pyright: ignore[reportArgumentType]
+    writer.push_batch(stamps, data)
+    writer.push_stream(pa.RecordBatchReader.from_batches(stamped.schema, [stamped]))
+    writer.push_stream(pa.Table.from_batches([stamped]))
+    writer.push_stream(stamped)
+    rows = [
+        {"timestamp_ns": 1, "name": "a", "blob": b"x", "tags": ["t"]},
+        {"timestamp_ns": 2, "name": None, "blob": b"", "tags": []},
+        {"timestamp_ns": 3, "name": "bc", "blob": None, "tags": None},
+    ]
+    assert [batch.to_pylist() for batch in core.batches] == [rows] * 4
+
+
 class SessionsCore:
     sessions = [("seq:01", 5, None, ["/a"], False), ("seq:02", 7, 9, ["/b"], True)]
     skipped_topics: List[str] = []
