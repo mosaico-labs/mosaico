@@ -238,8 +238,8 @@ impl Error {
     /// when the cleanup chosen by the [`SessionLevelErrorPolicy`] failed too, or when the
     /// request that created the sequence or opened the session was cut; in the second case
     /// [`Self::left_open_uncertain`] is `true` as well. Remove what stays with
-    /// [`MosaicoClient::session_delete`](crate::MosaicoClient::session_delete) or
-    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete).
+    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete), which aborts
+    /// the open sessions of the sequence before deleting it.
     ///
     /// [`SessionLevelErrorPolicy`]: crate::SessionLevelErrorPolicy
     pub fn left_open(&self) -> bool {

@@ -182,7 +182,7 @@ async fn sequence() -> (MosaicoClient, SequenceHandler, String) {
 }
 
 async fn cleanup(client: &MosaicoClient, name: &str) {
-    client.sequence_delete(name).await.unwrap();
+    client.sequence_delete(name, false).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

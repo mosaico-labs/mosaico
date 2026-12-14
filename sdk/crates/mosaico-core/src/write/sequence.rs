@@ -29,8 +29,8 @@ const INTERRUPTED: &str = "interrupted";
 /// Dropping the writer without one of them applies no policy: the uploads of its topics are
 /// cancelled, the data not uploaded yet is lost, the pushes on its [`TopicWriter`]s fail with
 /// [`crate::ErrorKind::Closed`], and the session stays open on the server, neither finalized
-/// nor deleted. [`crate::MosaicoClient::session_delete`], given [`Self::session_locator`],
-/// removes it. A `?` that returns early drops the writer, so prefer [`Self::complete`] to end
+/// nor aborted. [`crate::MosaicoClient::sequence_delete`] aborts it, together with the rest of
+/// the sequence. A `?` that returns early drops the writer, so prefer [`Self::complete`] to end
 /// a session whatever the outcome.
 ///
 /// One task drives the session: [`Self::topic_create`] takes `&mut self`, and the methods that
@@ -128,8 +128,7 @@ impl SequenceWriter {
     }
 
     /// Returns the locator of the session on the server, as
-    /// `sequence_name:session_identifier`, the form that
-    /// [`crate::MosaicoClient::session_delete`] takes.
+    /// `sequence_name:session_identifier`, the form that [`crate::SessionInfo::locator`] has.
     pub fn session_locator(&self) -> &str {
         self.session.locator()
     }
@@ -482,7 +481,7 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Closed, "{error}");
         assert_eq!(
             mock.actions(),
-            ["topic_create", "session_delete", "sequence_delete"]
+            ["topic_create", "session_abort", "sequence_delete"]
         );
     }
 

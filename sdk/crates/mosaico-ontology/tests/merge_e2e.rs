@@ -116,5 +116,5 @@ async fn merge_typed_views() {
         }
     }
     assert_eq!((imus, frames), (IMU_ROWS, FRAMES));
-    client.sequence_delete(&name).await.unwrap();
+    client.sequence_delete(&name, false).await.unwrap();
 }

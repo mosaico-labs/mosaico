@@ -28,8 +28,6 @@ use crate::time::{Timestamp, TimestampRange};
 #[non_exhaustive]
 pub struct SessionInfo {
     /// The locator of the session on the server, in the form `sequence_name:session_id`.
-    ///
-    /// It is the locator that [`crate::MosaicoClient::session_delete`] takes.
     pub locator: String,
     /// When the session was created on the server.
     pub created_timestamp: Timestamp,

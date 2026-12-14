@@ -57,7 +57,6 @@ class SequenceNotFoundError(NotFoundError):
 
     Raised by [`MosaicoClient.sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler],
     [`sequence_delete()`][mosaicolabs.comm.MosaicoClient.sequence_delete],
-    [`session_delete()`][mosaicolabs.comm.MosaicoClient.session_delete],
     [`SequenceHandler.reload()`][mosaicolabs.handlers.SequenceHandler.reload], and
     a write session whose sequence or session is gone. The notification calls
     of a sequence raise it when the server reports that the sequence does not
