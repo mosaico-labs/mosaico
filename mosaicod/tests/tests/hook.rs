@@ -184,6 +184,74 @@ async fn test_session_finalize_sends_session_uploaded(
     Ok(())
 }
 
+/// A session finalized with no topics is discarded and sends no `session_uploaded` event.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_discarded_session_sends_no_event(
+    pool: sqlx::Pool<db::DatabaseType>,
+) -> sqlx::Result<()> {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let receiver = MockServer::start_async().await;
+    register_hook(&server, &receiver.base_url()).await;
+
+    actions::sequence_create(&mut client, SEQUENCE, "")
+        .await
+        .unwrap();
+    let (empty, empty_uuid) = actions::session_create(&mut client, SEQUENCE)
+        .await
+        .unwrap();
+    let (uploaded, uploaded_uuid) = actions::session_create(&mut client, SEQUENCE)
+        .await
+        .unwrap();
+
+    let session_event = |session: &types::SessionLocator| {
+        json!({ "type": "session_uploaded", "data": { "session": session.to_string() } })
+            .to_string()
+    };
+    let topic_event = receiver
+        .mock_async(|when, then| {
+            when.json_body_includes(json!({ "type": "topic_uploaded" }).to_string());
+            then.status(200);
+        })
+        .await;
+    let empty_event = receiver
+        .mock_async(|when, then| {
+            when.json_body_includes(session_event(&empty));
+            then.status(200);
+        })
+        .await;
+    let uploaded_event = receiver
+        .mock_async(|when, then| {
+            when.json_body_includes(session_event(&uploaded));
+            then.status(200);
+        })
+        .await;
+
+    assert!(
+        actions::session_finalize(&mut client, &empty_uuid)
+            .await
+            .unwrap()
+    );
+
+    // A session finalized afterwards shows the worker has handled the earlier events.
+    create_and_upload(&mut client, &uploaded_uuid, "").await;
+    assert!(
+        !actions::session_finalize(&mut client, &uploaded_uuid)
+            .await
+            .unwrap()
+    );
+
+    wait_for(&topic_event, 1).await;
+    wait_for(&uploaded_event, 1).await;
+    empty_event.assert_calls_async(0).await;
+
+    server.shutdown().await;
+    Ok(())
+}
+
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_worker_sends_each_event_to_every_hook(
     pool: sqlx::Pool<db::DatabaseType>,
