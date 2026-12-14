@@ -174,7 +174,7 @@ We keep them separate so that our backlog holds only work to do:
 
 ## Implementing a change
 
-Once you know what to change, it's time to build it! Here you'll find everything you need to go from your first commit to a merged Pull Request: how to get assigned to an Issue, create a branch, write the change, set up your environment and run the checks, open the Pull Request, sign the CLA and get the Pull Request reviewed.
+Once you know what to change, it's time to build it! Here you'll find everything you need to go from your first commit to a merged Pull Request: how to get assigned to an Issue, create a branch, write the change, set up your environment and run the checks, open the Pull Request, get it reviewed and sign the CLA.
 
 ### Getting assigned to an Issue
 
@@ -381,11 +381,11 @@ Examples:
 
 #### Contributor License Agreement (CLA)
 
-After you open your first Pull Request to Mosaico, you must sign our Contributor License Agreement (CLA). Send an email to [foss@mosaico.dev](mailto:foss@mosaico.dev) to start and complete the signing process. If you don't sign it, we cannot merge your Pull Request and it will be closed.
+After your first Pull Request to Mosaico has been reviewed, you must sign our Contributor License Agreement (CLA). Send an email to [opensource@mosaico.dev](mailto:opensource@mosaico.dev) to start and complete the signing process. If you don't sign it, we cannot merge your Pull Request and it will be closed.
 
 By submitting a Pull Request, you also declare that it does not include code (or comments) copied from proprietary sources or from open-source projects with incompatible licenses.
 
-Once you have signed, a maintainer adds your GitHub username to [CONTRIBUTORS.md](CONTRIBUTORS.md). Your Pull Request is then merged once it passes review.
+Once you have signed, a maintainer adds your GitHub username to [CONTRIBUTORS.md](CONTRIBUTORS.md). Since `main` has most likely moved on in the meantime, you will probably need to [rebase your Pull Request](#keep-your-branch-up-to-date) before it can be merged. Rebasing also runs the CLA check again.
 
 #### Keep your branch up to date
 
