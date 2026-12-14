@@ -43,8 +43,7 @@ for generated_file in "${SCRATCH_DIR}"/mosaico/v1/*_pb2.py "${SCRATCH_DIR}"/mosa
   [ -e "${generated_file}" ] || continue
   # Rewrite the absolute `mosaico.v1` package imports protoc emits for cross-file
   # references into relative imports of the flat test package.
-  sed -i 's/^from mosaico\.v1 import/from . import/' "${generated_file}"
-  cp "${generated_file}" "${OUT_DIR}/"
+  sed 's/^from mosaico\.v1 import/from . import/' "${generated_file}" >"${OUT_DIR}/$(basename "${generated_file}")"
 done
 
 for proto_file in "${proto_files[@]}"; do
