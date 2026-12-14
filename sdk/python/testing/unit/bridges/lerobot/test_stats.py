@@ -5,7 +5,7 @@ out by hand on small inputs, or are those over every frame at once.
 
 import io
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pyarrow as pa
@@ -14,7 +14,11 @@ import pyarrow.parquet as pq
 import pytest
 from PIL import Image as PILImage
 
-from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta, LeRobotFeature
+from mosaicolabs.bridges.lerobot.metadata import (
+    LeRobotDatasetMeta,
+    LeRobotFeature,
+    stats as stats_module,
+)
 from mosaicolabs.bridges.lerobot.metadata.stats import (
     _STATS_QUANTILES,
     LeRobotStats,
@@ -49,17 +53,42 @@ def _png(color: Tuple[int, int, int], size: Tuple[int, int] = (4, 4)) -> bytes:
     return buffer.getvalue()
 
 
-def _depth_map(value: int) -> bytes:
-    """A 4 x 4 depth map of a single 16-bit value, as LeRobot writes them: a TIFF file."""
+def _noise_png(seed: int) -> bytes:
+    """A 6 x 5 PNG image of random RGB pixels."""
+    pixels = np.random.default_rng(seed).integers(0, 256, (5, 6, 3), dtype=np.uint8)
     buffer = io.BytesIO()
-    PILImage.fromarray(np.full((4, 4), value, np.uint16)).save(buffer, format="TIFF")
+    PILImage.fromarray(pixels).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
-def _images(*images: bytes) -> pa.ChunkedArray:
-    """An image column, as LeRobot writes it: structs of the content and path of the file."""
-    rows = [{"bytes": image, "path": None} for image in images]
+def _depth_map(value: Any, dtype: Any = np.uint16) -> bytes:
+    """A 4 x 4 depth map of a single value, as LeRobot writes them: a TIFF file, in
+    `uint16` or `float32`."""
+    buffer = io.BytesIO()
+    PILImage.fromarray(np.full((4, 4), value, dtype)).save(buffer, format="TIFF")
+    return buffer.getvalue()
+
+
+def _images(*images: Optional[bytes]) -> pa.ChunkedArray:
+    """An image column, as LeRobot writes it: structs of the content and path of the file,
+    null for a frame without an image."""
+    rows = [
+        None if image is None else {"bytes": image, "path": None} for image in images
+    ]
     return pa.chunked_array([pa.array(rows, _IMAGE_TYPE)])
+
+
+class _ImageReader:
+    """Reads images a batch at a time, as `compute_episode_stats` reads them from a data
+    file, and counts how many times they are read."""
+
+    def __init__(self, *batches: pa.ChunkedArray):
+        self.batches = batches
+        self.calls = 0
+
+    def __call__(self) -> List[pa.ChunkedArray]:
+        self.calls += 1
+        return list(self.batches)
 
 
 def _image_feature(info: Optional[Dict[str, Any]] = None) -> LeRobotFeature:
@@ -177,26 +206,51 @@ def test_to_matrix_has_a_column_per_element_of_the_last_axis(shape, column, matr
 
 
 def test_compute_stats_per_column():
-    """The std divides by n, a quantile is the first value where the count reaches q * n."""
-    values = np.array([[1, 10], [2, 20], [3, 30], [4, 40], [5, 50]])
+    """The std divides by n. The quantiles are estimated as LeRobot does, from a histogram of
+    5000 bins of width w = (max - min) / 5000, here 7 / 5000 and 70 / 5000:
+
+    - q01 and q10: the count reaches 0.05 and 0.5 in the first bin, its left edge (the min);
+    - q50: the count reaches 2.5 in the bin of the 1s (bin 714), 1.5 of its 2 values needed;
+    - q90 and q99: the count reaches 4.5 and 4.95 in the last bin, that of 7, with 0.5 and
+      0.95 of its value needed.
+    """
+    values = np.array([[0, 0], [1, 10], [1, 10], [2, 20], [7, 70]])
+    w = np.array([7, 70]) / 5000
 
     stats = _compute_stats(values, (-1,))
 
     expected = {
-        "min": [1, 10],
-        "max": [5, 50],
-        "mean": [3, 30],
-        "std": [np.sqrt(2), 10 * np.sqrt(2)],
-        "q01": [1, 10],
-        "q10": [1, 10],
-        "q50": [3, 30],
-        "q90": [5, 50],
-        "q99": [5, 50],
+        "min": [0, 0],
+        "max": [7, 70],
+        "mean": [2.2, 22],
+        "std": [np.std([0, 1, 1, 2, 7]), np.std([0, 10, 10, 20, 70])],
+        "q01": [0, 0],
+        "q10": [0, 0],
+        "q50": 714.75 * w,
+        "q90": [7, 70] - 0.5 * w,
+        "q99": [7, 70] - 0.05 * w,
     }
     assert set(stats) == set(expected)
     for name, value in expected.items():
         assert stats[name].dtype == np.float64
-        np.testing.assert_allclose(stats[name], value)
+        np.testing.assert_allclose(stats[name], value, rtol=1e-9, atol=1e-9)
+
+
+def test_compute_stats_of_a_single_row():
+    """As LeRobot: with fewer than 2 values, every quantile is the value."""
+    stats = _compute_stats(np.array([[3.5, -1.0]]), (-1,))
+
+    for name in _STATS_QUANTILES:
+        assert stats[name].tolist() == [3.5, -1.0]
+
+
+def test_compute_stats_of_a_column_with_nan():
+    """The quantiles of a column holding NaN are NaN, those of the other columns are kept."""
+    stats = _compute_stats(np.array([[1.0, np.nan], [2.0, 3.0], [3.0, 4.0]]), (-1,))
+
+    for name in _STATS_QUANTILES:
+        assert not np.isnan(stats[name][0])
+        assert np.isnan(stats[name][1])
 
 
 # --- LeRobotStats: creation ---
@@ -278,13 +332,39 @@ def test_from_column_of_a_timeseries():
     assert list(stats.quantiles) == list(_STATS_QUANTILES)
 
 
-def test_from_column_of_images():
+# --- LeRobotStats.from_images ---
+
+
+def _assert_stats_of_all_the_pixels(
+    stats: LeRobotStats, pixels: np.ndarray, scale: float
+):
+    """Checks that `stats` are those LeRobot computes over all the `pixels` at once, as
+    `_compute_stats` does, divided by `scale`: the same min, max and quantiles, and the same
+    mean and std up to rounding."""
+    all_at_once = _compute_stats(pixels, (-1, 1, 1))
+    expected = LeRobotStats.from_dict(
+        {
+            **{name: value / scale for name, value in all_at_once.items()},
+            "count": stats.count,
+        }
+    )
+    np.testing.assert_array_equal(stats.min, expected.min)
+    np.testing.assert_array_equal(stats.max, expected.max)
+    np.testing.assert_allclose(stats.mean, expected.mean, rtol=1e-12)
+    np.testing.assert_allclose(stats.std, expected.std, rtol=1e-9)
+    assert list(stats.quantiles) == list(_STATS_QUANTILES)
+    for name, value in expected.quantiles.items():
+        np.testing.assert_array_equal(stats.quantiles[name], value)
+
+
+def test_from_images():
     """A value per channel, of shape (channels, 1, 1), in [0, 1]. `count` is the number of
     frames of the episode, not of the sampled images."""
-    column = _images(_png((0, 51, 255)), _png((255, 51, 0)))
+    read = _ImageReader(_images(_png((0, 51, 255)), _png((255, 51, 0))))
 
-    stats = LeRobotStats.from_column(_image_feature(), column, count=7)
+    stats = LeRobotStats.from_images(_image_feature(), read, count=7)
 
+    assert stats is not None
     assert stats.min.shape == (3, 1, 1)
     np.testing.assert_allclose(stats.min.ravel(), [0, 0.2, 0])
     np.testing.assert_allclose(stats.max.ravel(), [1, 0.2, 1])
@@ -292,14 +372,71 @@ def test_from_column_of_images():
     assert stats.count == 7
 
 
+def test_from_images_in_batches_as_all_the_pixels_at_once():
+    """The images are read once, a batch at a time, and every pixel value is counted: the
+    stats are those of all the pixels at once."""
+    images = [_noise_png(seed) for seed in range(5)]
+    read = _ImageReader(
+        _images(*images[:2]), _images(*images[2:3]), _images(*images[3:])
+    )
+
+    stats = LeRobotStats.from_images(_image_feature(), read, count=5)
+
+    assert stats is not None
+    assert read.calls == 1
+    pixels = _decode_image(_images(*images), is_depth_map=False)
+    _assert_stats_of_all_the_pixels(stats, pixels, scale=255.0)
+
+
 @pytest.mark.parametrize("info", [{"is_depth_map": True}, {"video.is_depth_map": True}])
-def test_from_column_of_depth_maps(info):
+def test_from_images_of_depth_maps(info):
     """Not divided by 255, whether the flag is that of an image or of a video."""
-    column = _images(_depth_map(1000), _depth_map(3000))
+    read = _ImageReader(_images(_depth_map(1000), _depth_map(3000)))
 
-    stats = LeRobotStats.from_column(_image_feature(info), column, count=2)
+    stats = LeRobotStats.from_images(_image_feature(info), read, count=2)
 
+    assert stats is not None
     assert stats.mean.tolist() == [[[2000.0]]]
+
+
+def test_from_images_of_float_depth_maps_in_two_passes():
+    """Float pixels cannot be counted per value: the images are read twice, the second time
+    for the histogram of the quantiles, and the stats are those of all the pixels at once."""
+    images = [_depth_map(value, np.float32) for value in (0.25, 1.5, 1.5, 4.75)]
+    read = _ImageReader(_images(*images[:3]), _images(*images[3:]))
+
+    stats = LeRobotStats.from_images(
+        _image_feature({"is_depth_map": True}), read, count=4
+    )
+
+    assert stats is not None
+    assert read.calls == 2
+    pixels = _decode_image(_images(*images), is_depth_map=True)
+    assert pixels.dtype == np.float32
+    _assert_stats_of_all_the_pixels(stats, pixels, scale=1.0)
+
+
+def test_from_images_leaves_out_the_frames_without_an_image():
+    read = _ImageReader(_images(None, _png((0, 51, 255))), _images(None))
+
+    stats = LeRobotStats.from_images(_image_feature(), read, count=3)
+
+    assert stats is not None
+    np.testing.assert_allclose(stats.mean.ravel(), [0, 0.2, 1])
+
+
+def test_from_images_without_an_image_is_none():
+    read = _ImageReader(_images(None, None), _images(None))
+
+    assert LeRobotStats.from_images(_image_feature(), read, count=3) is None
+
+
+def test_from_images_rejects_images_not_alike():
+    """Depth maps in `uint16` and in `float32` cannot be counted together."""
+    read = _ImageReader(_images(_depth_map(1000)), _images(_depth_map(1.5, np.float32)))
+
+    with pytest.raises(ValueError, match="not all alike"):
+        LeRobotStats.from_images(_image_feature({"is_depth_map": True}), read, count=2)
 
 
 # --- LeRobotStats.aggregate ---
@@ -319,9 +456,9 @@ def test_aggregate_two_episodes():
     np.testing.assert_allclose(aggregated.mean, [7.2])
     np.testing.assert_allclose(aggregated.std, [np.std([1, 2, 3, 10, 20])])
     assert aggregated.count == 5
-    # The lowest q50 of the episodes (that of every frame is 3), the highest q90
-    assert aggregated.quantiles["q50"].tolist() == [2.0]
-    assert aggregated.quantiles["q90"].tolist() == [20.0]
+    # The lowest q50 of the episodes (about 2, that of every frame is 3), the highest q90
+    assert aggregated.quantiles["q50"].tolist() == first.quantiles["q50"].tolist()
+    assert aggregated.quantiles["q90"].tolist() == second.quantiles["q90"].tolist()
 
 
 def test_aggregate_keeps_the_quantiles_of_every_episode():
@@ -365,6 +502,21 @@ def test_compute_episode_stats_of_an_episode_sharing_its_data_file(lerobot_datas
     np.testing.assert_allclose(
         stats[CAMERA_COLUMN_NAMES[0]]["mean"], [[[red]], [[0]], [[0]]]
     )
+
+
+def test_compute_episode_stats_does_not_depend_on_the_image_batches(
+    lerobot_dataset, monkeypatch
+):
+    """Reading the images one at a time gives the same stats as in a single batch."""
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    in_a_single_batch = compute_episode_stats(
+        meta.get_parquet_file(0), 0, meta.features
+    )
+
+    monkeypatch.setattr(stats_module, "_IMAGE_BATCH_SIZE", 1)
+    one_at_a_time = compute_episode_stats(meta.get_parquet_file(0), 0, meta.features)
+
+    assert one_at_a_time == in_a_single_batch
 
 
 def test_compute_episode_stats_leaves_out_the_features_without_stats(lerobot_dataset):

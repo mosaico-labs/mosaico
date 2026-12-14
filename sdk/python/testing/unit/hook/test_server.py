@@ -5,6 +5,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+from typing import Dict
 
 import pytest
 
@@ -61,6 +62,15 @@ def collect(hook: HookServer) -> "queue.Queue[Event]":
     return received
 
 
+def take(received: "queue.Queue[Event]", count: int) -> Dict[str, Event]:
+    """
+    Waits for `count` events and returns them by id: events are handled concurrently,
+    so they can arrive in any order.
+    """
+    events = [received.get(timeout=TIMEOUT) for _ in range(count)]
+    return {e.id: e for e in events}
+
+
 def test_every_receiver_gets_every_event(hook):
     hook, port = hook
     first, second = collect(hook), collect(hook)
@@ -69,11 +79,11 @@ def test_every_receiver_gets_every_event(hook):
     assert post(port, event(SESSION_UPLOADED, "2")) == 200
 
     for received in (first, second):
-        topic = received.get(timeout=TIMEOUT)
-        session = received.get(timeout=TIMEOUT)
-        assert isinstance(topic, TopicUploaded) and topic.id == "1"
+        events = take(received, 2)
+        topic, session = events["1"], events["2"]
+        assert isinstance(topic, TopicUploaded)
         assert topic.topic_name == "/front_camera"
-        assert isinstance(session, SessionUploaded) and session.id == "2"
+        assert isinstance(session, SessionUploaded)
         assert session.topics == ["/front_camera", "/imu"]
 
 
@@ -134,8 +144,7 @@ def test_a_raising_receiver_does_not_stop_the_others(hook):
     assert post(port, event(TOPIC_UPLOADED, "1")) == 200
     assert post(port, event(TOPIC_UPLOADED, "2")) == 200
 
-    assert received.get(timeout=TIMEOUT).id == "1"
-    assert received.get(timeout=TIMEOUT).id == "2"
+    assert set(take(received, 2)) == {"1", "2"}
 
 
 def test_an_unknown_type_runs_nothing(hook):
