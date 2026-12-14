@@ -85,7 +85,7 @@ async fn cancelled_close_finishes_upload() {
             .map(Timestamp::as_ns),
         Err(_) => None,
     };
-    let _ = client.sequence_delete(&sequence).await;
+    let _ = client.sequence_delete(&sequence, false).await;
     assert!(in_window, "the close was not cut while uploading");
     finished.unwrap();
     assert_eq!(last, Some((BATCHES * ROWS_PER_BATCH) as i64 - 1));
@@ -147,7 +147,7 @@ async fn sequence_reload() {
     let read_held = held.to_arrow(..).await.unwrap().1.len();
     handler.close();
     let closed = early.next_batch().await.err().map(|e| e.kind());
-    client.sequence_delete(&sequence).await.unwrap();
+    client.sequence_delete(&sequence, false).await.unwrap();
     let gone = handler.reload().await.err().map(|e| e.kind());
     assert_eq!(stale, ["/a"]);
     assert_eq!(missing, Some(mosaico_core::ErrorKind::NotFound));
@@ -190,7 +190,7 @@ async fn create_three(client: &MosaicoClient, prefix: &str) -> Vec<String> {
 
 async fn cleanup(client: &MosaicoClient, names: &[String]) {
     for name in names {
-        let _ = client.sequence_delete(name).await;
+        let _ = client.sequence_delete(name, false).await;
     }
 }
 

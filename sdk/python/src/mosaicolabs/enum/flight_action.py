@@ -39,8 +39,8 @@ class FlightAction(Enum):
     SEQUENCE_NOTIFICATION_PURGE = "sequence_notification_purge"
     """Request the deletion of the list of notifications for a specific sequence"""
 
-    SESSION_DELETE = "session_delete"
-    """Requests the permanent removal of a session and all associated topics from the server."""
+    SESSION_ABORT = "session_abort"
+    """Requests the abort of an open session: the session and all its topics are permanently removed from the server."""
 
     SEQUENCE_DELETE = "sequence_delete"
     """Requests the permanent removal of a sequence and all associated topics from the server."""

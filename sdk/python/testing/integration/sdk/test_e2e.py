@@ -2562,9 +2562,13 @@ def test_notifications(client: m.MosaicoClient, name: str) -> None:
     with client.sequence_update(name) as update:
         write_imu(update.topic_create("/later", {}, IMU), 5)
     assert client.topic_exists(name, "/later")
-    client.session_delete(update.session_locator)
+    client.topic_delete(name, "/later")
     assert not client.topic_exists(name, "/later")
+    sessions = client.sequence_handler(name).sessions
+    assert update.session_locator not in [session.locator for session in sessions]
     assert client.topic_exists(name, "/imu")
+    with pytest.raises(m.TopicNotFoundError):
+        client.topic_delete(name, "/later")
 
 
 MERGE_TYPES: Dict[str, Type[Serializable]] = {

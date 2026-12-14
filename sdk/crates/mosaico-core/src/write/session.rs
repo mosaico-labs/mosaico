@@ -292,7 +292,7 @@ impl Session {
                 let closed = if !topics.is_empty() {
                     self.finalize(topics).await
                 } else {
-                    self.delete().await
+                    self.send_abort().await
                 };
                 match closed {
                     Ok(()) => reported.map_err(|error| {
@@ -302,7 +302,7 @@ impl Session {
                 }
             }
             SessionLevelErrorPolicy::Delete => {
-                let deleted = self.delete().await.map_err(Error::session_left_open);
+                let deleted = self.send_abort().await.map_err(Error::session_left_open);
                 if !self.owns_sequence {
                     return deleted;
                 }
@@ -360,7 +360,7 @@ impl Session {
                 .await?;
             kept -= 1;
             if kept == 0 {
-                return self.delete().await;
+                return self.send_abort().await;
             }
         }
     }
@@ -391,12 +391,14 @@ impl Session {
         Ok(())
     }
 
-    async fn delete(&self) -> Result<()> {
-        let request = proto::requests::ResourceLocator {
-            locator: self.locator.clone(),
+    async fn send_abort(&self) -> Result<()> {
+        let request = proto::requests::SessionAbort {
+            target: Some(proto::requests::session_abort::Target::SessionUuid(
+                self.uuid.clone(),
+            )),
         };
         self.connection
-            .action_empty(ActionKind::SessionDelete, &request)
+            .action_empty(ActionKind::SessionAbort, &request)
             .await
     }
 
@@ -460,7 +462,7 @@ impl Session {
             connection,
             sequence: "run".to_owned(),
             locator: "run:1".to_owned(),
-            uuid: String::new(),
+            uuid: "uuid-1".to_owned(),
             policy,
             owns_sequence: true,
             unconfirmed: Mutex::default(),
@@ -555,7 +557,7 @@ mod tests {
         let empty = "DoPut not called for topic `run/a`. At least one with an empty batch is required to finalize the topic.";
         for (names, last) in [
             (vec!["/a", "/b"], "session_finalize"),
-            (vec!["/a"], "session_delete"),
+            (vec!["/a"], "session_abort"),
         ] {
             let (connection, mock) =
                 crate::mock::serve(finalize_replies(vec![tonic::Status::failed_precondition(
@@ -705,6 +707,8 @@ mod tests {
 
     #[tokio::test]
     async fn unreported_abort_closed() {
+        use prost::Message as _;
+
         let (connection, mock) = crate::mock::serve(|action, _| match action {
             "sequence_notification_create" => {
                 crate::mock::Reply::Refuse(tonic::Status::internal("no notifications"))
@@ -722,7 +726,15 @@ mod tests {
         );
         assert_eq!(
             mock.actions(),
-            ["sequence_notification_create", "session_delete"]
+            ["sequence_notification_create", "session_abort"]
+        );
+        let (_, body) = mock.calls().pop().unwrap();
+        let abort = proto::requests::SessionAbort::decode(body.as_slice()).unwrap();
+        assert_eq!(
+            abort.target,
+            Some(proto::requests::session_abort::Target::SessionUuid(
+                "uuid-1".to_owned()
+            ))
         );
     }
 
@@ -821,7 +833,7 @@ mod tests {
             (None, tonic::Status::unavailable("boom"), true),
         ] {
             let (connection, _) = crate::mock::serve(move |action, _| match action {
-                "session_delete" => match &session {
+                "session_abort" => match &session {
                     Some(status) => crate::mock::Reply::Refuse(status.clone()),
                     None => crate::mock::Reply::Bodies(Vec::new()),
                 },

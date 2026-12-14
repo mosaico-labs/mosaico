@@ -198,8 +198,8 @@ impl MosaicoClient {
     /// handler, keep working.
     ///
     /// A write session that is still open stops its uploads and is left open on the server,
-    /// because the client can no longer finalize or delete it: remove it later, from a new
-    /// client, with [`Self::session_delete`] and its [`SequenceWriter::session_locator`].
+    /// because the client can no longer finalize or abort it. [`Self::sequence_delete`], from a
+    /// new client, aborts it together with the rest of the sequence.
     ///
     /// Closing again does nothing. The call does not wait for the server.
     pub fn close(&self) {
@@ -365,7 +365,18 @@ impl MosaicoClient {
         SequenceNames::new(self.clone(), page_size, order_by)
     }
 
-    /// Permanently deletes a sequence, with all its topics and data.
+    /// Permanently deletes a sequence, with all its sessions, topics and data.
+    ///
+    /// The server deletes only a sequence that has no sessions. Unless `only_if_empty` is
+    /// `true`, the call first empties the sequence: it aborts every open session, which deletes
+    /// the topics being uploaded, and deletes every topic of the finalized sessions, which
+    /// removes each session together with its last topic. Then it deletes the sequence. These
+    /// steps are not atomic: if one fails, or a session is opened meanwhile, the sequence is left
+    /// partly emptied, and the call can be repeated. Emptying the sequence also needs the `read`
+    /// permission, to list its sessions.
+    ///
+    /// With `only_if_empty` set to `true`, the call only asks the server to delete the sequence,
+    /// which fails if the sequence still has sessions, open or finalized.
     ///
     /// Slashes at the ends of the name are ignored, so `/run/` deletes `run`.
     ///
@@ -373,33 +384,66 @@ impl MosaicoClient {
     ///
     /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends.
     /// - [`ErrorKind::NotFound`] when the sequence does not exist.
-    pub async fn sequence_delete(&self, sequence_name: &str) -> Result<()> {
+    /// - [`ErrorKind::FailedPrecondition`] when the sequence still has sessions: with
+    ///   `only_if_empty` set to `true`, or when a session was opened or finalized while the
+    ///   sequence was being emptied.
+    /// - [`ErrorKind::Protocol`] when the metadata of the sequence cannot be decoded.
+    pub async fn sequence_delete(&self, sequence_name: &str, only_if_empty: bool) -> Result<()> {
         let request = sequence_locator(sequence_name)?;
+        if !only_if_empty {
+            self.sequence_empty(&request.locator).await?;
+        }
         self.connection
             .action_empty(ActionKind::SequenceDelete, &request)
             .await
             .map_err(|e| not_found(e, "sequence", &request))
     }
 
-    /// Permanently deletes a write session, with every topic and data that it wrote.
+    /// Permanently deletes a topic, with all its data.
     ///
-    /// The rest of the sequence stays. `locator` names the session, in the form
-    /// `sequence_name:session_identifier`: take it from [`SequenceWriter::session_locator`], or
-    /// from the [`locator`](crate::SessionInfo::locator) of a session listed by
-    /// [`SequenceHandler::sessions`].
+    /// It works on the topics of open and finalized sessions. Deleting the last topic of a
+    /// finalized session removes the session too. Slashes at the ends of the sequence name are
+    /// ignored, and the topic name is normalized with [`topic_name`](crate::topic_name).
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::NotFound`] when the session does not exist.
-    /// - [`ErrorKind::InvalidArgument`] when the server refuses the locator as malformed.
-    pub async fn session_delete(&self, locator: &str) -> Result<()> {
-        let request = proto::requests::ResourceLocator {
-            locator: locator.to_owned(),
-        };
+    /// - [`ErrorKind::InvalidArgument`] when the sequence name holds a `/` other than at its
+    ///   ends.
+    /// - [`ErrorKind::NotFound`] when the topic or its sequence does not exist.
+    pub async fn topic_delete(&self, sequence_name: &str, topic_name: &str) -> Result<()> {
+        let request = topic_locator(sequence_name, topic_name)?;
         self.connection
-            .action_empty(ActionKind::SessionDelete, &request)
+            .action_empty(ActionKind::TopicDelete, &request)
             .await
-            .map_err(|e| e.or_not_found(|| format!("session '{locator}' not found")))
+            .map_err(|e| not_found(e, "topic", &request))
+    }
+
+    async fn sequence_empty(&self, sequence_name: &str) -> Result<()> {
+        let handler = match self.sequence_handler(sequence_name).await {
+            Ok(handler) => handler,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for session in handler.sessions() {
+            if session.completed_timestamp.is_some() {
+                for topic in &session.topics {
+                    self.topic_delete(sequence_name, topic).await?;
+                }
+                continue;
+            }
+            let request = proto::requests::SessionAbort {
+                target: Some(proto::requests::session_abort::Target::SessionLocator(
+                    session.locator.clone(),
+                )),
+            };
+            self.connection
+                .action_empty(ActionKind::SessionAbort, &request)
+                .await
+                .map_err(|e| {
+                    e.or_not_found(|| format!("session '{}' not found", session.locator))
+                })?;
+        }
+        Ok(())
     }
 
     /// Runs a query and returns the matching sequences, each with its matching topics.
@@ -699,12 +743,12 @@ mod tests {
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
             .unwrap();
-        let error = client.sequence_delete("/run").await.unwrap_err();
+        let error = client.sequence_delete("/run", true).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotFound);
         assert_eq!(error.to_string(), "sequence 'run' not found");
-        let error = client.session_delete("run:1").await.unwrap_err();
+        let error = client.topic_delete("run", "imu").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotFound);
-        assert_eq!(error.to_string(), "session 'run:1' not found");
+        assert_eq!(error.to_string(), "topic 'run/imu' not found");
         let error = client.list_sequence_notifications("run").await.unwrap_err();
         assert_eq!(error.to_string(), "sequence 'run' not found");
         let error = client
@@ -712,5 +756,97 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.to_string(), "topic 'run/imu' not found");
+    }
+
+    fn sequence_with_sessions() -> FlightInfo {
+        let session = |locator: &str, completed_at_ns: Option<i64>, topics: &[&str]| {
+            proto::flight::SessionAppMetadata {
+                locator: locator.to_owned(),
+                created_at_ns: 1,
+                completed_at_ns,
+                topics: topics.iter().map(|topic| (*topic).to_owned()).collect(),
+                locked: completed_at_ns.is_some(),
+            }
+        };
+        let meta = proto::flight::SequenceAppMetadata {
+            created_at_ns: 1,
+            locator: "run".to_owned(),
+            sessions: vec![
+                session("run:1", Some(2), &["run/a", "run/b"]),
+                session("run:2", None, &["run/c"]),
+            ],
+            ..Default::default()
+        };
+        FlightInfo::new().with_app_metadata(meta.encode_to_vec())
+    }
+
+    #[tokio::test]
+    async fn sequence_delete_empties_first() {
+        let (port, mock) = spawn_mock_info(
+            |action, _| match action {
+                "info" => Reply::Bodies(vec![info_body()]),
+                _ => Reply::Bodies(Vec::new()),
+            },
+            |cmd| match proto::flight::GetFlightInfoCmd::decode(cmd)
+                .unwrap()
+                .locator
+                .as_str()
+            {
+                "run" => Ok(sequence_with_sessions()),
+                _ => Err(Status::not_found("not found")),
+            },
+        )
+        .await;
+        let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
+            .await
+            .unwrap();
+        client.sequence_delete("/run/", false).await.unwrap();
+        let calls: Vec<_> = mock
+            .calls()
+            .into_iter()
+            .filter(|(action, _)| action != "info")
+            .collect();
+        let sent: Vec<_> = calls
+            .iter()
+            .map(|(action, body)| match action.as_str() {
+                "session_abort" => {
+                    let target = proto::requests::SessionAbort::decode(body.as_slice())
+                        .unwrap()
+                        .target;
+                    let Some(proto::requests::session_abort::Target::SessionLocator(locator)) =
+                        target
+                    else {
+                        panic!("session aborted without its locator: {target:?}");
+                    };
+                    (action.as_str(), locator)
+                }
+                _ => {
+                    let request =
+                        proto::requests::ResourceLocator::decode(body.as_slice()).unwrap();
+                    (action.as_str(), request.locator)
+                }
+            })
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ("topic_delete", "run/a".to_owned()),
+                ("topic_delete", "run/b".to_owned()),
+                ("session_abort", "run:2".to_owned()),
+                ("sequence_delete", "run".to_owned()),
+            ]
+        );
+        let infos = mock.infos();
+        client.sequence_delete("run", true).await.unwrap();
+        assert_eq!(mock.infos(), infos);
+        assert_eq!(
+            mock.actions().last().map(String::as_str),
+            Some("sequence_delete")
+        );
+        client.sequence_delete("gone", false).await.unwrap();
+        assert_eq!(
+            mock.actions().last().map(String::as_str),
+            Some("sequence_delete")
+        );
     }
 }

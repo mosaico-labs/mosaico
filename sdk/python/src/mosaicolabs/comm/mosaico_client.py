@@ -792,57 +792,90 @@ class MosaicoClient:
             page = self.list_sequences_page(limit=page_size, cursor=page.next_cursor)
             yield from page.names
 
-    def sequence_delete(self, sequence_name: str) -> None:
+    def sequence_delete(self, sequence_name: str, only_if_empty: bool = False) -> None:
         """
-        Permanently deletes a sequence and all its data from the server.
+        Permanently deletes a sequence, with all its sessions, topics and data.
 
-        This operation is destructive: it deletes every topic and every data
-        chunk of the sequence and frees their storage. The name is read as a
-        path, so `"/run/"` deletes `run`.
+        The server deletes only a sequence with no sessions. By default, the
+        method first empties the sequence: it aborts every open session (an
+        upload in progress or abandoned), which deletes the topics being
+        uploaded, and deletes every topic of the finalized sessions, which
+        removes each session together with its last topic. Then it deletes the
+        sequence. These steps are not atomic: if one fails, or a session is
+        opened meanwhile, the sequence is left partly emptied and the call can
+        be repeated. The name is read as a path, so `"/run/"` deletes `run`.
+
+        With `only_if_empty=True`, the method only asks the server to delete
+        the sequence, which fails if the sequence still has sessions, open or
+        finalized.
+
+        This operation is destructive: deleted data cannot be recovered.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
-            requires the `delete` permission.
+            requires the `delete` permission. Unless `only_if_empty=True`, it
+            also requires the `read` permission, to list the sessions of the
+            sequence.
 
         Args:
             sequence_name (str): The name of the sequence to delete.
+            only_if_empty (bool): If True, fail if the sequence still has
+                sessions. If False, abort the open sessions and delete the
+                topics of the sequence before deleting it. Defaults to False.
 
         Raises:
             SequenceNotFoundError: If the sequence does not exist.
+            StateError: If the sequence still has sessions: with
+                `only_if_empty=True`, or when a session was opened or finalized
+                while the sequence was being emptied.
             InvalidArgumentError: If the name is invalid.
-            PermissionDeniedError: If the API key lacks the `delete` permission.
+            PermissionDeniedError: If the API key lacks a needed permission.
             StreamClosedError: If the client is closed.
-        """
-        self._core.sequence_delete(sequence_name)
 
-    def session_delete(self, locator: str) -> None:
-        """
-        Permanently deletes a write session and all its data from the server.
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient
 
-        This operation is destructive: it deletes every topic and every data
-        chunk written by the session and frees their storage.
+            with MosaicoClient.connect("localhost", 6726) as client:
+                client.sequence_delete("mission_alpha")
+                client.sequence_delete("mission_beta", only_if_empty=True)
+            ```
+        """
+        self._core.sequence_delete(sequence_name, only_if_empty)
+
+    def topic_delete(self, sequence_name: str, topic_name: str) -> None:
+        """
+        Permanently deletes a topic and all its data from the server.
+
+        It works on the topics of open and finalized sessions. Deleting the
+        last topic of a finalized session removes the session too. This
+        operation is destructive: the data and the notifications of the topic
+        cannot be recovered.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `delete` permission.
 
         Args:
-            locator (str): The locator of the session to delete, in the form
-                `sequence_name:session_identifier`. It is available from:
-
-                * the [`SequenceUpdater.session_locator`][mosaicolabs.handlers.SequenceUpdater.session_locator]
-                    property, when updating a sequence, or;
-                * the [`SequenceHandler.sessions`][mosaicolabs.handlers.SequenceHandler.sessions]
-                    property and then the related
-                    [`Session.locator`][mosaicolabs.models.platform.Session.locator]
-                    property.
+            sequence_name (str): The name of the sequence the topic belongs to.
+            topic_name (str): The name of the topic to delete, such as
+                `"/front/imu"`.
 
         Raises:
-            SequenceNotFoundError: If the session does not exist.
+            TopicNotFoundError: If the topic or its sequence does not exist.
+            InvalidArgumentError: If a name is invalid.
             PermissionDeniedError: If the API key lacks the `delete` permission.
             StreamClosedError: If the client is closed.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                client.topic_delete("mission_alpha", "/front/imu")
+            ```
         """
-        self._core.session_delete(locator)
+        self._core.topic_delete(sequence_name, topic_name)
 
     def sequence_exists(self, sequence_name: str) -> bool:
         """

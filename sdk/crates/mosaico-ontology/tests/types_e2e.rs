@@ -74,5 +74,5 @@ async fn typed_push_read() {
     check(&client, &name, motion).await;
     check(&client, &name, battery).await;
     check(&client, &name, text).await;
-    client.sequence_delete(&name).await.unwrap();
+    client.sequence_delete(&name, false).await.unwrap();
 }

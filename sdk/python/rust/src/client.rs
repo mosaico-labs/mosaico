@@ -169,14 +169,15 @@ impl Client {
         Ok((page.names, next_cursor))
     }
 
-    fn sequence_delete(&self, py: Python<'_>, name: &str) -> PyResult<()> {
+    #[pyo3(signature = (name, only_if_empty = false))]
+    fn sequence_delete(&self, py: Python<'_>, name: &str, only_if_empty: bool) -> PyResult<()> {
         let client = self.0.get()?;
-        wait(py, client.sequence_delete(name))?.map_err(sequence_error)
+        wait(py, client.sequence_delete(name, only_if_empty))?.map_err(sequence_error)
     }
 
-    fn session_delete(&self, py: Python<'_>, locator: &str) -> PyResult<()> {
+    fn topic_delete(&self, py: Python<'_>, sequence: &str, topic: &str) -> PyResult<()> {
         let client = self.0.get()?;
-        wait(py, client.session_delete(locator))?.map_err(sequence_error)
+        run(py, client.topic_delete(sequence, topic))
     }
 
     fn sequence_exists(&self, py: Python<'_>, name: &str) -> PyResult<bool> {

@@ -2,6 +2,7 @@ import pytest
 
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.enum import SessionLevelErrorPolicy
+from mosaicolabs.errors import TopicNotFoundError
 from mosaicolabs.models.core import Message
 from mosaicolabs.models.sensors import Pressure, Temperature
 from mosaicolabs.query import QueryOntologyCatalog, QueryTopic
@@ -33,9 +34,7 @@ def test_sequence_update_on_error_report(
     seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
     # Sequence must exist
     assert seqhandler is not None
-    session_locator = ""
     with seqhandler.update() as seq_updater:  # default SessionLevelErrorPolicy.Report
-        session_locator = seq_updater.session_locator
         with pytest.raises(RuntimeError, match="__inner_exception__"):
             seq_updater.topic_create(
                 "test_topic_report",
@@ -49,7 +48,7 @@ def test_sequence_update_on_error_report(
     # The session and its data are still on the server
     assert "/test_topic_report" in seqhandler.topics
 
-    mosaico_client.session_delete(session_locator)
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_report")
 
 
 def test_sequence_update_on_error_delete(
@@ -82,9 +81,7 @@ def test_sequence_update(
     seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
     # Sequence must exist
     assert seqhandler is not None
-    session_locator = ""
     with seqhandler.update() as seq_updater:
-        session_locator = seq_updater.session_locator
         twriter = seq_updater.topic_create(
             "/updated_topic/pressure",
             {"sensor_id": "pressure_1"},
@@ -160,4 +157,41 @@ def test_sequence_update(
     assert len(query_resp[0].topics) == 1
     assert query_resp[0].topics[0].name == "/updated_topic/pressure"
 
-    mosaico_client.session_delete(session_locator)
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/updated_topic/pressure")
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/updated_topic/temperature")
+
+
+def test_topic_delete_rolls_back_update(
+    mosaico_client: MosaicoClient,
+    inject_synthetic_sequence,  # Make sure data are available on the server
+):
+    seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
+    assert seqhandler is not None
+    with seqhandler.update() as seq_updater:
+        for topic in ("/test_topic_abort", "/test_topic_abort_2"):
+            twriter = seq_updater.topic_create(topic, {}, Pressure)
+            assert twriter is not None
+            twriter.push(Message(timestamp_ns=0, data=Pressure(value=100)))
+
+    seqhandler.reload()
+    assert "/test_topic_abort" in seqhandler.topics
+    [session] = [s for s in seqhandler.sessions if "/test_topic_abort" in s.topics]
+
+    # The data of a finalized session is removed by deleting its topics
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_abort")
+    seqhandler.reload()
+    assert "/test_topic_abort" not in seqhandler.topics
+
+    # The session is kept while it has topics left
+    [kept_session] = [s for s in seqhandler.sessions if s.locator == session.locator]
+    assert kept_session.topics == ["/test_topic_abort_2"]
+
+    # The session is removed with its last topic
+    mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_abort_2")
+    seqhandler.reload()
+    assert "/test_topic_abort_2" not in seqhandler.topics
+    assert all(s.locator != session.locator for s in seqhandler.sessions)
+
+    # Deleting a missing topic fails
+    with pytest.raises(TopicNotFoundError):
+        mosaico_client.topic_delete(UPLOADED_SEQUENCE_NAME, "/test_topic_abort")

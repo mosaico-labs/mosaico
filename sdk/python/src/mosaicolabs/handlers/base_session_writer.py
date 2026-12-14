@@ -115,8 +115,8 @@ class _BaseSessionWriter:
         """
         The locator of the session on the server.
 
-        Its format is `sequence_name:session_identifier`, as taken by
-        [`MosaicoClient.session_delete()`][mosaicolabs.comm.MosaicoClient.session_delete].
+        Its format is `sequence_name:session_identifier`, the same as
+        [`Session.locator`][mosaicolabs.models.platform.Session.locator].
 
         Returns:
             str: The locator of the session.

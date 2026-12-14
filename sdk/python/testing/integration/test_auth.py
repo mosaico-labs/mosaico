@@ -102,15 +102,13 @@ def _test_write_pass(
     full_fledged_client.sequence_delete("authorized_sequence_create")
 
     # Update a Sequence: must pass
-    slocator = ""
     with write_enabled_client.sequence_update(
         UPLOADED_SEQUENCE_NAME, SessionLevelErrorPolicy.Delete
     ) as su:
-        slocator = su.session_locator
         su.topic_create("test_topic", {}, IMU)
         pass
 
-    full_fledged_client.session_delete(slocator)
+    full_fledged_client.topic_delete(UPLOADED_SEQUENCE_NAME, "test_topic")
 
 
 def _test_delete_fail(del_disabled_client: MosaicoClient):
