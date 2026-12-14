@@ -129,8 +129,8 @@ class TopicWriter:
 
     Note:
         A single message whose size alone exceeds the server limit cannot be
-        split: it is dropped and reported, rather than failing the whole upload.
-        See [`push()`][mosaicolabs.handlers.TopicWriter.push] for details.
+        split: [`push()`][mosaicolabs.handlers.TopicWriter.push] drops it and
+        raises an `InvalidArgumentError`, a `ValueError`.
 
     Important: Obtaining a Writer
         Do not instantiate this class directly. Use the
@@ -252,7 +252,7 @@ class TopicWriter:
 
         Returns:
             TopicWriterStatus: Whether the writer is active, finalized (with or
-                without an error), or its last call failed or dropped a message.
+                without an error), or its last call failed.
         """
         return TopicWriterStatus(self._core.status)
 
@@ -312,7 +312,8 @@ class TopicWriter:
         """
         The number of messages dropped because each alone exceeded the message
         size limit of the server (see
-        [`push()`][mosaicolabs.handlers.TopicWriter.push]).
+        [`push()`][mosaicolabs.handlers.TopicWriter.push]). The value is kept
+        after the writer is finalized.
 
         Returns:
             int: The number of dropped messages.
@@ -331,18 +332,19 @@ class TopicWriter:
 
         Note: Oversized Single Messages
             A message whose size alone exceeds the message size limit of the
-            server cannot be split, and is dropped. This does **not** raise: the
-            writer stays active and keeps accepting messages. The drop is
-            reported as a topic notification (see
-            [`MosaicoClient.list_topic_notifications()`][mosaicolabs.comm.MosaicoClient.list_topic_notifications]),
-            counted by [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count]
-            and shown by [`status`][mosaicolabs.handlers.TopicWriter.status]
-            (`TopicWriterStatus.RecordTooLarge`).
+            server cannot be split: it is dropped and an `InvalidArgumentError`,
+            a `ValueError`, is raised. Inside a `with` block of this writer, the
+            error is handled by the topic's
+            [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]:
+            use `Ignore` to drop such messages and carry on, while `Finalize`
+            closes the topic. The number of dropped messages is available as
+            [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count].
 
         Note: Timestamp Ordering
             The `timestamp_ns` of the messages of a topic must not decrease: a
             message may share the timestamp of the previous one, but a lower
-            timestamp is rejected. Messages with equal timestamps have no
+            timestamp is rejected. A message dropped for being too large is not
+            taken into account. Messages with equal timestamps have no
             guaranteed relative order once stored.
 
         Args:
@@ -352,8 +354,9 @@ class TopicWriter:
         Raises:
             InvalidArgumentError: If `message` is not a `Message`, its data is
                 not of the ontology class of the topic, its timestamp is not an
-                int64 or is lower than the previous one, or the message cannot be
-                converted (for example a required field is `None`). The status
+                int64 or is lower than the previous one, the message cannot be
+                converted (for example a required field is `None`), or its size
+                alone exceeds the message size limit of the server. The status
                 becomes `RaisedException`.
             StreamClosedError: If the topic is finalized, also after a failed
                 upload.
@@ -436,8 +439,11 @@ class TopicWriter:
         converted into [`Message`][mosaicolabs.models.core.Message] objects. What
         `push()` buffered is sent first, so the order is kept. The batch is copied
         at the call, so its buffers can be reused. A batch larger than the server
-        limit is split; a single row larger than it is dropped and reported, as
-        in `push()`.
+        limit is split. A single row larger than it is dropped without an error:
+        it is counted by
+        [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count]
+        and reported as a topic notification (see
+        [`MosaicoClient.list_topic_notifications()`][mosaicolabs.comm.MosaicoClient.list_topic_notifications]).
 
         Note: Timestamp Ordering
             `timestamp_ns` must not decrease, within the batch or from the

@@ -10,12 +10,13 @@ relative to the server's actual reported limit instead of a hardcoded assumption
 so they stay meaningful regardless of how a given deployment is configured.
 """
 
-import logging
 import os
+
+import pytest
 
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.comm.notifications import NotificationType
-from mosaicolabs.enum.topic_writer_status import TopicWriterStatus
+from mosaicolabs.enum import TopicLevelErrorPolicy, TopicWriterStatus
 from mosaicolabs.models.core import Message
 from mosaicolabs.models.sensors import CompressedImage, ImageFormat
 
@@ -64,92 +65,70 @@ def test_topic_writer_splits_oversized_uploads_into_multiple_batches(
     mosaico_client.sequence_delete(sequence_name)
 
 
-def test_topic_writer_drops_single_record_exceeding_server_limit(
+def _image_message(timestamp_ns: int, size_bytes: int) -> Message:
+    return Message(
+        timestamp_ns=timestamp_ns,
+        data=CompressedImage(data=os.urandom(size_bytes), format=ImageFormat.JPEG),
+    )
+
+
+def test_topic_writer_raises_for_single_record_exceeding_server_limit(
     mosaico_client: MosaicoClient,
-    caplog,
 ):
     """
     A single record whose serialized size alone exceeds the server's message-size
-    limit cannot be split any further. `TopicWriter.push()` does not raise for
-    this: it drops the record, reports it as a topic-level notification, and
-    reflects it locally via `status`/`last_error`/`dropped_record_count`, while
-    the writer stays active for subsequent records.
+    limit cannot be split any further: with the default error policy,
+    `TopicWriter.push()` raises and the upload fails.
     """
-    sequence_name = "test-oversized-single-record-sequence"
-    topic_name = "/oversized_single_record"
+    sequence_name = "test-oversized-record-raise-sequence"
+    oversized = mosaico_client.max_batch_size_bytes + 1024 * 1024
 
-    max_batch_size_bytes = mosaico_client.max_batch_size_bytes
-    oversized_payload = os.urandom(max_batch_size_bytes + 1024 * 1024)
+    with pytest.raises(ValueError, match="dropped for topic"):
+        with mosaico_client.sequence_create(sequence_name, {}) as swriter:
+            twriter = swriter.topic_create("/oversized_record", {}, CompressedImage)
+            assert twriter is not None
 
-    logger = logging.getLogger("mosaicolabs")
-    logger.addHandler(caplog.handler)
-    try:
-        with caplog.at_level(logging.WARNING, logger="mosaicolabs"):
-            with mosaico_client.sequence_create(sequence_name, {}) as swriter:
-                twriter = swriter.topic_create(topic_name, {}, CompressedImage)
-                assert twriter is not None
+            with twriter:
+                twriter.push(_image_message(0, oversized))
 
-                twriter.push(
-                    Message(
-                        timestamp_ns=0,
-                        data=CompressedImage(
-                            data=os.urandom(1024), format=ImageFormat.JPEG
-                        ),
-                    )
-                )
-                assert twriter.status == TopicWriterStatus.Active
+    mosaico_client.sequence_delete(sequence_name)
 
-                # This single record alone exceeds the server's limit: push() must
-                # not raise, but the record must never reach the server.
-                twriter.push(
-                    Message(
-                        timestamp_ns=1,
-                        data=CompressedImage(
-                            data=oversized_payload, format=ImageFormat.JPEG
-                        ),
-                    )
-                )
-                assert twriter.status == TopicWriterStatus.RecordTooLarge
-                assert twriter.last_error is not None
-                assert twriter.dropped_record_count == 1
-                # The writer must remain usable after the drop.
-                assert twriter.is_active
 
-                twriter.push(
-                    Message(
-                        timestamp_ns=2,
-                        data=CompressedImage(
-                            data=os.urandom(1024), format=ImageFormat.JPEG
-                        ),
-                    )
-                )
-                # A successful push resets the status back to Active.
-                assert twriter.status == TopicWriterStatus.Active
-    finally:
-        logger.removeHandler(caplog.handler)
+def test_topic_writer_ignore_policy_drops_oversized_record_and_carries_on(
+    mosaico_client: MosaicoClient,
+):
+    """
+    With `TopicLevelErrorPolicy.Ignore`, only the oversized record is lost: it is
+    reported as a topic notification and counted in `dropped_record_count`.
+    """
+    sequence_name = "test-oversized-record-ignore-sequence"
+    topic_name = "/oversized_record"
+    oversized = mosaico_client.max_batch_size_bytes + 1024 * 1024
 
-    assert any(
-        "record(s) dropped for topic" in record.message for record in caplog.records
-    ), "Expected a warning log about the dropped oversized record"
+    with mosaico_client.sequence_create(sequence_name, {}) as swriter:
+        twriter = swriter.topic_create(
+            topic_name, {}, CompressedImage, on_error=TopicLevelErrorPolicy.Ignore
+        )
+        assert twriter is not None
 
-    # The drop must also be visible server-side as a topic notification, not
-    # just in local logs.
+        for timestamp_ns, size_bytes in enumerate([1024, oversized, 1024]):
+            with twriter:
+                twriter.push(_image_message(timestamp_ns, size_bytes))
+
+    assert twriter.status == TopicWriterStatus.Finalized
+    assert twriter.dropped_record_count == 1
+
     tnotifies = mosaico_client.list_topic_notifications(
         sequence_name=sequence_name, topic_name=topic_name
     )
     assert any(
-        n.type == NotificationType.Error
-        and "record(s) dropped for topic" in n.message
-        and "larger alone" in n.message
+        n.type == NotificationType.Error and "dropped for topic" in n.message
         for n in tnotifies
     )
 
     seqhandler = mosaico_client.sequence_handler(sequence_name)
     assert seqhandler is not None
-    thandler = seqhandler.topic_handler(topic_name)
-    streamer = thandler.get_data_streamer()
-    # Only the 2 small records made it; the oversized one was silently dropped.
-    assert thandler.msg_count == 2
-    assert {msg.timestamp_ns for msg in streamer} == {0, 2}
+    streamer = seqhandler.topic_handler(topic_name).get_data_streamer()
+    assert [msg.timestamp_ns for msg in streamer] == [0, 2]
 
     mosaico_client.sequence_delete(sequence_name)

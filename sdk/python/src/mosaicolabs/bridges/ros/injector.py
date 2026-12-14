@@ -44,6 +44,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _status_of_upload,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -241,6 +242,7 @@ class RosbagInjector:
         self._malformed_message_counts: Dict[str, int] = (
             dict()
         )  # Tracks malformed message counts per topic
+        self._dropped_record_counts: Dict[str, int] = {}
         self._typestore: Typestore = get_typestore(self._cfg.ros_distro or Stores.EMPTY)
         self._loader: Optional[ROSLoader] = None
 
@@ -385,14 +387,19 @@ class RosbagInjector:
         without connecting to the server.
 
         Returns:
-            InjectionStatus: `COMPLETED` if the file was injected, `CANCELLED` if the user
-                interrupted the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
+            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if it was
+                injected but some records were too large to be sent (only possible with
+                the `Ignore` topic error policy, which drops them, or `Finalize`, which
+                also drops the rest of their topic), `CANCELLED` if the user interrupted
+                the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
 
         Raises:
             Exception: Any fatal error encountered during connection, loading, or upload is
                 logged and then re-raised, so callers can detect failure (e.g. `try`/`except`
                 around `run()`, or a non-zero process exit code from the CLI entry point).
         """
+        self._dropped_record_counts = {}
+
         if self._cfg.dry_run:
             self._dry_run_report()
             return InjectionStatus.DRY_RUN
@@ -452,7 +459,7 @@ class RosbagInjector:
                             for ros_msg, exc in ros_loader:
                                 self._process_message(ros_msg, exc, seq_writer, ui)
 
-                logger.info("Sequence upload completed successfully.")
+                logger.info("Sequence upload finished.")
 
                 # Retrieve the sequence info
                 seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
@@ -470,7 +477,7 @@ class RosbagInjector:
             logger.exception(f"Fatal error during ingestion: '{e}'")
             raise
 
-        return InjectionStatus.COMPLETED
+        return _status_of_upload(self._dropped_record_counts, self._get_topic_on_error)
 
     def _print_summary(self, original_size: int, remote_size: int):
         """
@@ -633,6 +640,10 @@ class RosbagInjector:
             with twriter:
                 # Convert ROS dict -> Mosaico Object -> Arrow Batch
                 twriter.push(adapter.translate(ros_msg))
+            if twriter.dropped_record_count:
+                self._dropped_record_counts[ros_msg.topic] = (
+                    twriter.dropped_record_count
+                )
             if twriter.status == TopicWriterStatus.IgnoredLastError:
                 # If writing fails (e.g. network error, validation error), update UI
                 ui.update_status(ros_msg.topic, "Write Error (Ignored)", "yellow")

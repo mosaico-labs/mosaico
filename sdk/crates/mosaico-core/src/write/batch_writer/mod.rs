@@ -523,7 +523,7 @@ impl Encoding {
         }
         if dropped.count > 0 {
             self.reporter
-                .record_dropped(dropped.count, dropped.largest, false)
+                .record_dropped(dropped.count, dropped.largest)
                 .await;
         }
         Ok(true)
