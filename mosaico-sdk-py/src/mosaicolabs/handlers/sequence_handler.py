@@ -80,6 +80,8 @@ class SequenceHandler:
         """Lowest timestamp [ns] in the sequence (among all the topics)"""
         self._timestamp_ns_max: Optional[int] = timestamp_ns_max
         """Highest timestamp [ns] in the sequence (among all the topics)"""
+        self._user_metadata: Optional[Dict[str, Any]] = None
+        """The user metadata of the sequence, lazily fetched on first access"""
 
     @classmethod
     def _connect(
@@ -142,7 +144,6 @@ class SequenceHandler:
         _stzd_sequence_name = sanitize_sequence_name(sequence_name)
         try:
             seq_info = _sequence_info(client, _stzd_sequence_name)
-            user_metadata = _sequence_user_metadata(client, _stzd_sequence_name)
             topics_info = _topics_info(
                 client, [t for s in seq_info.sessions for t in s.topics]
             )
@@ -175,7 +176,6 @@ class SequenceHandler:
         sequence_model = Sequence._from_info(
             name=_stzd_sequence_name,
             info=seq_info,
-            user_metadata=user_metadata,
             total_size_bytes=total_size_bytes,
         )
 
@@ -203,6 +203,7 @@ class SequenceHandler:
         self._sequence = sequence_model
         self._timestamp_ns_min = tstamp_ns_min
         self._timestamp_ns_max = tstamp_ns_max
+        self._user_metadata = None
 
         return True
 
@@ -242,10 +243,46 @@ class SequenceHandler:
         """
         The user-defined metadata dictionary associated with this sequence.
 
+        The metadata is read from the server on first access and then cached.
+
         Returns:
-            Dict[str, Any]: The user-defined metadata dictionary associated with this sequence.
+            Dict[str, Any]: The user-defined metadata dictionary.
+
+        Raises:
+            Exception: If the server cannot return the metadata, e.g. the sequence has been deleted.
+
+        ### Querying with **Query Builders**
+        Querying sequences by their user metadata can be made using the
+        [`QuerySequence.with_user_metadata()`][mosaicolabs.query.builders.QuerySequence.with_user_metadata]
+        query builder.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient, QuerySequence
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                # Filter for a specific data value (using constructor)
+                qresponse = client.query(
+                    QuerySequence()
+                    .with_user_metadata("project", eq="Apollo") # (1)!
+                    .with_user_metadata("vehicle.software_stack.planning", eq="plan-4.1.7")
+                )
+
+                # Inspect the response
+                if qresponse is not None:
+                    # Results are automatically grouped by Sequence for easier data management
+                    for item in qresponse:
+                        print(f"Sequence: {item.sequence.name}")
+                        print(f"Topics: {[topic.name for topic in item.topics]}")
+            ```
+
+            1. Query the (key, value) in the `user_metadata` JSON
         """
-        return self._sequence.user_metadata
+        if self._user_metadata is None:
+            self._user_metadata = _sequence_user_metadata(
+                self._connection.flight_client, self.name
+            )
+        return self._user_metadata
 
     @property
     def created_timestamp(self) -> int:

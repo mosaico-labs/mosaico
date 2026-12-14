@@ -80,6 +80,8 @@ class TopicHandler:
         """Highest timestamp [ns] in the sequence (among all the topics)"""
         self._arrow_schema: Optional[pa.StructType] = None
         """The Arrow schema of the data ontology, lazily fetched via `get_schema`"""
+        self._user_metadata: Optional[Dict[str, Any]] = None
+        """The user metadata of the topic, lazily fetched on first access"""
 
     @classmethod
     def _connect(
@@ -90,8 +92,8 @@ class TopicHandler:
     ) -> Optional["TopicHandler"]:
         """
         Internal factory method to initialize a TopicHandler from the server.
-        This method reads the topic description and user metadata (size, creation dates,
-        etc.) to fully populate the `Topic` data model.
+        This method reads the topic description (size, creation dates, etc.) to populate
+        the `Topic` data model. The user metadata is read on first access.
 
 
         Important: **Do not call this directly**
@@ -115,9 +117,6 @@ class TopicHandler:
         topic_locator = pack_topic_resource_name(_stzd_sequence_name, _stzd_topic_name)
         try:
             topic_info = _topic_info(connection.flight_client, topic_locator)
-            user_metadata = _topic_user_metadata(
-                connection.flight_client, topic_locator
-            )
         except fl.FlightUnauthorizedError as e:
             raise e
         except Exception as e:
@@ -130,7 +129,6 @@ class TopicHandler:
             sequence_name=_stzd_sequence_name,
             name=_stzd_topic_name,
             info=topic_info,
-            user_metadata=user_metadata,
         )
 
         # The ontology schema is not fetched here: `get_schema` requires the server
@@ -168,10 +166,47 @@ class TopicHandler:
         """
         The user-defined metadata dictionary associated with this topic.
 
+        The metadata is read from the server on first access and then cached.
+
         Returns:
             Dict[str, Any]: The user-defined metadata dictionary.
+
+        Raises:
+            Exception: If the server cannot return the metadata, e.g. the topic has been deleted.
+
+        ### Querying with **Query Builders**
+        Querying topics by their user metadata can be made using the
+        [`QueryTopic.with_user_metadata()`][mosaicolabs.query.builders.QueryTopic.with_user_metadata]
+        query builder.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient, QueryTopic
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                # Filter for a specific data value (using constructor)
+                qresponse = client.query(
+                    QueryTopic()
+                    .with_user_metadata("update_rate_hz", gt=100) # (1)!
+                    .with_user_metadata("interface.type", eq="canbus")
+                )
+
+                # Inspect the response
+                if qresponse is not None:
+                    # Results are automatically grouped by Sequence for easier data management
+                    for item in qresponse:
+                        print(f"Sequence: {item.sequence.name}")
+                        print(f"Topics: {[topic.name for topic in item.topics]}")
+            ```
+
+            1. Query the (key, value) in the `user_metadata` JSON
         """
-        return self._topic.user_metadata
+        if self._user_metadata is None:
+            self._user_metadata = _topic_user_metadata(
+                self._connection.flight_client,
+                pack_topic_resource_name(self._topic.sequence_name, self.name),
+            )
+        return self._user_metadata
 
     @property
     def created_timestamp(self) -> int:
