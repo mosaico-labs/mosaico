@@ -205,8 +205,8 @@ A run can also be started again from the tag with `workflow_dispatch`.
    docs and the latest GitHub release.
 2. **Phase 1: build.** Every artifact is built in parallel, and nothing is
    public yet:
-   - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and
-     macOS, as tarballs with their checksums;
+   - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and for
+     arm64 on macOS, as tarballs with their checksums;
    - `python-sdk`: the wheel and the sdist, built once by `py-wheel.yml`. The
      wheel runs the unit, full-stack and CLI smoke tests on Python 3.11 to
      3.14, so the files that get published are the files that were tested;
