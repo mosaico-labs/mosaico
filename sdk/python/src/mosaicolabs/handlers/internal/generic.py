@@ -53,7 +53,7 @@ from mosaicolabs.handlers.views import (
 )
 from mosaicolabs.models.core.helpers import resolve_ontology_class
 from mosaicolabs.models.core.serializable import Serializable
-from mosaicolabs.models.core.unmodeled import Unmodeled
+from mosaicolabs.models.core.unmodeled import _STORED, Unmodeled
 from mosaicolabs.models.data import Header, Quaternion, Time, Vector3d
 
 Getter = Callable[[Any], Any]
@@ -506,6 +506,6 @@ def _unmodeled(
         row = c._fresh(i, struct)
         if row is None:
             row = fix(c._row(i, struct) if c._whole() else single_row(c, i, struct))
-        return validate({"raw_data": row})
+        return validate({"raw_data": row}, context=_STORED)
 
     return build
