@@ -65,3 +65,12 @@ class TopicWriterStatus(Enum):
     This state is reached when the TopicWriter is used in a context and
     its error policy is set to `TopicLevelErrorPolicy.Raise`.
     """
+
+    RecordTooLarge = "record_too_large"
+    """
+    Deprecated: no longer set.
+
+    [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push] now raises a `ValueError` for a
+    record too large to be sent, so the writer never reaches this state. This value will be removed
+    in a future release.
+    """

@@ -16,6 +16,10 @@ from testing.unit.writer_fakes import (
 )
 
 
+def test_deprecated_record_too_large_status_stays_available():
+    assert TopicWriterStatus("record_too_large") is TopicWriterStatus.RecordTooLarge
+
+
 def test_push_raises_for_oversized_record():
     writer = string_topic_writer(MagicMock(), TopicLevelErrorPolicy.Raise)
 
@@ -34,6 +38,7 @@ def test_ignore_policy_keeps_the_other_records():
     for timestamp_ns, text in enumerate([SMALL_TEXT, OVERSIZED_TEXT, SMALL_TEXT]):
         with writer:
             writer.push(string_message(timestamp_ns, text))
+        assert writer.status != TopicWriterStatus.RecordTooLarge
     writer._finalize()
 
     assert sent_timestamps(stream) == [0, 2]
