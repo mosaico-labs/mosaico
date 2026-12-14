@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_create_and_abort(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_abort_finalized(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_abort_not_found(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 

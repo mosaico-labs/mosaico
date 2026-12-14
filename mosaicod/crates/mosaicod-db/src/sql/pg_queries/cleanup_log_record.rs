@@ -124,7 +124,7 @@ mod tests {
     use crate::core::{DatabaseType, testing};
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_cleanup_log_create(pool: Pool<DatabaseType>) -> sqlx::Result<()> {
         let start_ts = jiff::Timestamp::now().as_second();
         let database = testing::Database::new(pool);
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_cleanup_log_create_with_instance(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_cleanup_log_latest(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -237,7 +237,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_cleanup_log_close(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 

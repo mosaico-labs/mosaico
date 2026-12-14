@@ -117,7 +117,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn auth_policy_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn try_from_token_checks_payload(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 

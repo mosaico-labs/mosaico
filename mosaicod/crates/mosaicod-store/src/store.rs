@@ -641,7 +641,7 @@ mod test {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     async fn test_store_check_connectivity_timeout() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -725,7 +725,7 @@ mod test {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     fn test_filesystem_store_remote_without_credentials() {
         let bucket = "my-bucket".to_owned();
         let endpoint: url::Url = "dummy://fake.url".parse().unwrap();
@@ -736,7 +736,7 @@ mod test {
     }
 
     #[test]
-    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     fn test_filesystem_store_remote() {
         let bucket = "my-bucket".to_owned();
 
@@ -773,7 +773,7 @@ mod test {
     /// Checks that custom region names are accepted, since S3-compatible
     /// services (e.g. MinIO, Ceph) allow them.
     #[test]
-    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     fn test_remote_store_custom_region() {
         let bucket = "my-bucket".to_owned();
 

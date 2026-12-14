@@ -261,7 +261,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_sequence_create_and_delete(
         pool: sqlx::Pool<db::DatabaseType>,
     ) -> sqlx::Result<()> {
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_notify_and_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
