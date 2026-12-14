@@ -27,6 +27,8 @@ from mosaicolabs.enum.serialization_format import SerializationFormat
 from .internal.helpers import _fix_empty_dicts
 from .serializable import Serializable
 
+_STORED = object()
+
 
 def _diff_against_struct(
     data: Dict[str, Any], struct: pa.StructType, path: str = ""
@@ -102,12 +104,15 @@ class Unmodeled(
         ontology tag and pyarrow schema.
 
     ### Validation
-    Every `Unmodeled` instance validates
+    An `Unmodeled` instance that you create validates
     [`raw_data`][mosaicolabs.models.core.unmodeled.Unmodeled.raw_data] against
     the class's declared `__msco_pyarrow_struct__` schema at construction time -
     missing required fields, unknown fields, and nested-object type mismatches
-    all raise a `ValueError` immediately, rather than surfacing later as an
-    opaque error during Arrow serialization.
+    all raise a `ValueError` immediately. Values of the wrong type are reported
+    by [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push]. Data read
+    back with
+    [`get_data()`][mosaicolabs.models.core.Message.get_data] already matches the
+    schema, so it is not checked again.
 
     ### Querying with the **`.Q` Proxy**
     Classes generated via `make_unmodeled_ontology_class` are still fully
@@ -137,6 +142,8 @@ class Unmodeled(
                 All mismatches found are reported together in one exception.
         """
         super().model_post_init(context)
+        if context is _STORED:
+            return
         errors = _diff_against_struct(self.raw_data, self.__msco_pyarrow_struct__)
         if errors:
             raise ValueError(

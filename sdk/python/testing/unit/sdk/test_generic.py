@@ -32,6 +32,7 @@ from mosaicolabs.handlers.internal.schema import (
     wire_schema,
 )
 from mosaicolabs.handlers.topic_handler import TopicHandler, _open_topic
+from mosaicolabs.models.core import unmodeled
 from mosaicolabs.models.core.helpers import resolve_ontology_class
 
 POINT = pa.struct([pa.field("x", pa.float64()), pa.field("_hidden", pa.int32())])
@@ -490,6 +491,15 @@ def test_imu_extra_fields() -> None:
         assert handler.ontology_type is variant
     plain = _open_topic(lambda: FakeCore("IMU"), IMU)._reader(wire_schema(IMU)).spec  # pyright: ignore[reportArgumentType]
     assert plain.ontology is IMU
+
+
+def test_unmodeled_read_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec, _, (view, _) = read(TICKS, [{"label": "l"}, {"label": None}])
+    expected = spec.build(view)
+    monkeypatch.setattr(unmodeled, "_diff_against_struct", lambda *_: ["checked"])
+    assert spec.build(view) == expected
+    with pytest.raises(ValidationError, match="checked"):
+        TICKS(raw_data=dict(expected.raw_data))
 
 
 def test_unmodeled_rules() -> None:

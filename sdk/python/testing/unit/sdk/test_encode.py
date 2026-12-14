@@ -624,6 +624,20 @@ def test_encode_errors() -> None:
         assert str(error.value) == message
 
 
+def test_struct_mismatch_in_list_item_named() -> None:
+    point = pa.struct([pa.field("pos", pa.struct([pa.field("x", pa.float64())]))])
+    schema = pa.schema(
+        [
+            pa.field("timestamp_ns", pa.int64(), False),
+            pa.field("points", pa.list_(point)),
+        ]
+    )
+    for points in ([{"pos": 1.0}], [{"pos": {"x": 1.0}}, {"pos": 2.0}]):
+        with pytest.raises(m.InvalidArgumentError) as error:
+            encode(schema, [{"points": points}])
+        assert str(error.value) == "field 'points.pos': expected a dict, got float"
+
+
 def test_byte_swapped() -> None:
     types = {
         ">f8": pa.float64(),
