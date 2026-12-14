@@ -92,6 +92,12 @@ class SessionCreate(_message.Message):
     uuid: str
     def __init__(self, uuid: _Optional[str] = ..., locator: _Optional[str] = ...) -> None: ...
 
+class SessionFinalize(_message.Message):
+    __slots__ = ["discarded"]
+    DISCARDED_FIELD_NUMBER: _ClassVar[int]
+    discarded: bool
+    def __init__(self, discarded: bool = ...) -> None: ...
+
 class TopicFilterClusterize(_message.Message):
     __slots__ = ["id", "ts"]
     ID_FIELD_NUMBER: _ClassVar[int]

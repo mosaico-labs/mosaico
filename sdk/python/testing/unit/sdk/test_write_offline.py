@@ -36,8 +36,8 @@ def session_body() -> bytes:
     return responses_pb2.SessionCreate(locator="seq:1", uuid="u").SerializeToString()
 
 
-DISCARDED = bytes([0x08, 0x01])
-"""The body of `SessionFinalize(discarded=True)`: field 1, a varint of 1."""
+def discarded_body() -> bytes:
+    return responses_pb2.SessionFinalize(discarded=True).SerializeToString()
 
 
 def test_ctrl_c_at_create_reply(
@@ -90,7 +90,7 @@ def test_empty_session_discarded(
 ) -> None:
     server.reply("sequence_create", fixed())
     server.reply("session_create", fixed(session_body()))
-    server.reply("session_finalize", fixed(DISCARDED))
+    server.reply("session_finalize", fixed(discarded_body()))
     with client.sequence_create("seq", {}) as seq:
         pass
     assert seq.status is SessionStatus.Discarded
