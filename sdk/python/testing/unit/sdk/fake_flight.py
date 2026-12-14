@@ -6,17 +6,19 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import pyarrow as pa
 import pyarrow.flight as fl
 
+from mosaicolabs import CompressedImage, ImageFormat, Message
+
 from .proto import flight_pb2, requests_pb2, responses_pb2, time_pb2
 
 Reply = Callable[[bytes], Iterable[bytes]]
 
 
-def info_body() -> bytes:
+def info_body(max_message_size: int = 64 << 20) -> bytes:
     return responses_pb2.ServerInfo(
         version="0.9.0-fake",
         semver=responses_pb2.SemVerItem(major=0, minor=9, patch=0, pre="fake"),
         config=responses_pb2.ServerConfig(
-            grpc_max_decode_message_size=64 << 20,
+            grpc_max_decode_message_size=max_message_size,
             grpc_max_encode_message_size=64 << 20,
             grpc_target_encode_message_size=4 << 20,
         ),
@@ -60,11 +62,17 @@ def decode_intersect(body: bytes) -> Any:
 
 
 class FakeServer(fl.FlightServerBase):
-    def __init__(self, tls: Optional[fl.CertKeyPair] = None) -> None:
+    def __init__(
+        self,
+        tls: Optional[fl.CertKeyPair] = None,
+        max_message_size: int = 64 << 20,
+    ) -> None:
         if tls is None:
             super().__init__("grpc://127.0.0.1:0")
         else:
             super().__init__("grpc+tls://127.0.0.1:0", tls_certificates=[tls])
+        self.max_message_size = max_message_size
+        self.uploads: List[pa.RecordBatch] = []
         self.calls: List[Tuple[str, bytes]] = []
         self.replies: Dict[str, Reply] = {}
         self.writing: Set[str] = set()
@@ -114,11 +122,35 @@ class FakeServer(fl.FlightServerBase):
         )
         return fl.FlightInfo(pa.schema([]), descriptor, [endpoint], 1, 0)
 
+    def do_put(
+        self,
+        context: Any,
+        descriptor: fl.FlightDescriptor,
+        reader: fl.MetadataRecordBatchReader,
+        writer: fl.FlightMetadataWriter,
+    ) -> None:
+        while True:
+            try:
+                chunk = reader.read_chunk()
+            except StopIteration:
+                return
+            if chunk.data is not None:
+                with self.lock:
+                    self.uploads.append(chunk.data)
+
+    def uploaded_timestamps(self) -> List[int]:
+        with self.lock:
+            return [
+                timestamp
+                for batch in self.uploads
+                for timestamp in batch.column("timestamp_ns").to_pylist()
+            ]
+
     def do_action(self, context: Any, action: fl.Action) -> Iterator[bytes]:
         name = action.type
         body = action.body.to_pybytes()
         if name == "info":
-            return iter([info_body()])
+            return iter([info_body(self.max_message_size)])
         with self.lock:
             self.calls.append((name, body))
             reply = self.replies.get(name)
@@ -151,6 +183,31 @@ def hang(seconds: float, then: Iterable[bytes] = ()) -> Reply:
 
 def fixed(*chunks: bytes) -> Reply:
     return lambda body: list(chunks)
+
+
+def writing_server(max_message_size: int = 64 << 20) -> FakeServer:
+    server = FakeServer(max_message_size=max_message_size)
+    server.reply("sequence_create", fixed())
+    server.reply(
+        "session_create",
+        fixed(
+            responses_pb2.SessionCreate(locator="seq:1", uuid="u").SerializeToString()
+        ),
+    )
+    server.reply(
+        "topic_create",
+        fixed(responses_pb2.ResourceUuid(uuid="t").SerializeToString()),
+    )
+    server.reply("topic_notification_create", fixed())
+    server.reply("session_finalize", fixed())
+    return server
+
+
+def image_message(timestamp_ns: int, size: int) -> Message:
+    return Message(
+        timestamp_ns=timestamp_ns,
+        data=CompressedImage(data=b"\0" * size, format=ImageFormat.JPEG),
+    )
 
 
 def failing(error: Exception) -> Reply:

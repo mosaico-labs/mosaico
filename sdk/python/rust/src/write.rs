@@ -333,7 +333,6 @@ impl TopicWriter {
             TopicWriterStatus::FinalizedWithError => Ok("finalized_with_error"),
             TopicWriterStatus::IgnoredLastError => Ok("ignored_last_error"),
             TopicWriterStatus::Raised => Ok("raised_exception"),
-            TopicWriterStatus::RecordTooLarge => Ok("record_too_large"),
             other => Err(MosaicoError::new_err(format!(
                 "unknown topic writer status {other:?}"
             ))),

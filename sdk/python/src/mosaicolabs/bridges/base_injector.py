@@ -21,13 +21,16 @@ Typical usage (through a subclass):
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import Callable, Dict, Optional, Union
 
 from mosaicolabs.enum import (
     SerializationFormat,
     SessionLevelErrorPolicy,
     TopicLevelErrorPolicy,
 )
+from mosaicolabs.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 _DEFAULT_TOPIC_ON_ERROR = TopicLevelErrorPolicy.Raise
 _DEFAULT_SESSION_ON_ERROR = SessionLevelErrorPolicy.Report
@@ -51,10 +54,44 @@ class InjectionStatus(Enum):
 
     PARTIAL = "partial"
     """Only part of the input was injected: some units (e.g. LeRobot episodes) failed and
-    were not written."""
+    were not written, or some records were too large to be sent. Such a record is
+    dropped, and with `TopicLevelErrorPolicy.Finalize` the rest of its topic too."""
 
     DRY_RUN = "dry_run"
     """`dry_run` was set: the file was only analysed and nothing was written to the server."""
+
+
+def _status_of_upload(
+    dropped_record_counts: Dict[str, int],
+    get_topic_on_error: Callable[[str], TopicLevelErrorPolicy],
+) -> InjectionStatus:
+    """
+    Reports the topics that lost records and returns the outcome of a finished upload.
+
+    Args:
+        dropped_record_counts (Dict[str, int]): Number of records too large to be
+            sent, by topic.
+        get_topic_on_error (Callable[[str], TopicLevelErrorPolicy]): Returns the error
+            policy of a topic.
+
+    Returns:
+        InjectionStatus: `PARTIAL` if any record was dropped, `COMPLETED` otherwise.
+    """
+    for topic, count in sorted(dropped_record_counts.items()):
+        message = (
+            f"Topic '{topic}' is incomplete: {count} record(s) were too large and "
+            "were dropped."
+        )
+        if get_topic_on_error(topic) is TopicLevelErrorPolicy.Finalize:
+            message += (
+                " The topic was closed at that point, so its unsent and later "
+                "records are missing too."
+            )
+        logger.error(message)
+
+    if dropped_record_counts:
+        return InjectionStatus.PARTIAL
+    return InjectionStatus.COMPLETED
 
 
 # --- Configuration ---

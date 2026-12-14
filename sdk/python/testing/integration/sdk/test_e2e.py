@@ -2111,13 +2111,12 @@ def test_push_order_and_errors(
             encoding="mono8",
         )
         images = seq.topic_create("/images", {}, Image)
-        images.push(Message(timestamp_ns=T0, data=too_large))
-        assert images.status is TopicWriterStatus.RecordTooLarge
+        with pytest.raises(ValueError, match="dropped for topic '/images'"):
+            images.push(Message(timestamp_ns=T0 + 1, data=too_large))
+        assert images.status is TopicWriterStatus.RaisedException
         assert images.dropped_record_count == 1
         assert images.last_error is not None
-        assert images.last_error.startswith(
-            "1 record(s) dropped for topic '/images': each is larger alone"
-        )
+        assert images.last_error.startswith("record of ")
         small = Image(
             data=b"\1",
             format=ImageFormat.RAW,
@@ -2154,10 +2153,7 @@ def test_push_order_and_errors(
         client.topic_handler(name, "/images", ontology_type=Image).to_arrow().num_rows
         == 1
     )
-    notes = client.list_topic_notifications(name, "/images")
-    assert any(
-        "1 record(s) dropped for topic '/images'" in note.message for note in notes
-    )
+    assert client.list_topic_notifications(name, "/images") == []
 
 
 def test_push_error_names_field(client: m.MosaicoClient, name: str) -> None:

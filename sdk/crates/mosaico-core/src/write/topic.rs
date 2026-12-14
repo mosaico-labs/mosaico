@@ -87,10 +87,6 @@ pub enum TopicWriterStatus {
     /// A call on the writer failed, or [`TopicWriter::handle_error`] applied the
     /// [`TopicLevelErrorPolicy::Raise`] policy. The topic is open.
     Raised,
-    /// A record larger than the server's message size limit, even alone, was dropped without
-    /// an error; [`TopicWriter::dropped_record_count`] counts the dropped records. The topic is
-    /// open.
-    RecordTooLarge,
 }
 
 /// When a [`TopicWriter`] sends the data it holds, set with [`TopicWriter::set_flush_policy`].
@@ -172,13 +168,14 @@ impl FlushPolicy {
 ///
 /// # Records too large
 ///
-/// A record larger than the server's message size limit, even alone, cannot be sent: it is
-/// dropped without an error. The status becomes [`TopicWriterStatus::RecordTooLarge`],
-/// [`Self::dropped_record_count`] counts the record, and the server gets a notification of the
-/// topic. The records of [`Self::push`] and [`Self::push_row`] are checked at the push, and
-/// every record again when it is encoded in the background, so the count may grow after a
-/// call has returned. A record dropped in the background does not replace the status
-/// [`TopicWriterStatus::Raised`] or [`TopicWriterStatus::IgnoredLastError`].
+/// A record larger than the server's message size limit, even alone, cannot be sent, and
+/// [`Self::dropped_record_count`] counts it. [`Self::push`] and [`Self::push_row`] check their
+/// record at the push: a record too large is dropped and the call fails with
+/// [`crate::ErrorKind::InvalidArgument`], so [`Self::handle_error`] can apply the topic's
+/// [`TopicLevelErrorPolicy`] to it. Every record is checked again when it is encoded in the
+/// background, and so is each row of [`Self::push_batch`]: a record found too large there is
+/// dropped without an error, the server gets a notification of the topic, and the status does
+/// not change, so the count may grow after a call has returned.
 ///
 /// # Errors
 ///
@@ -252,7 +249,9 @@ impl TopicWriter {
     }
 
     /// Returns the number of records dropped because each was larger than the server's
-    /// message size limit, see [`TopicWriterStatus::RecordTooLarge`].
+    /// message size limit, by a push or in the background, see [`TopicWriter`].
+    ///
+    /// The count is kept after the topic is finalized.
     pub fn dropped_record_count(&self) -> u64 {
         self.topic.reporter.status.dropped()
     }
@@ -303,14 +302,15 @@ impl TopicWriter {
     /// ([`crate::record_schema`]) must match the topic schema, as for a topic created with
     /// [`crate::SequenceWriter::topic_create_for`]. The value is checked with
     /// [`Encode::check`] and appended to the writer's buffer, which is sent as described on
-    /// [`TopicWriter`]. A value larger than the server's message size limit is dropped without
-    /// an error. The call may wait for room in the topic's queue.
+    /// [`TopicWriter`]. The call may wait for room in the topic's queue.
     ///
     /// # Errors
     ///
     /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
     /// - [`crate::ErrorKind::InvalidArgument`] if `timestamp_ns` is lower than the last
-    ///   timestamp pushed, or if the tag or format of `T` differs from the topic's;
+    ///   timestamp pushed, if the tag or format of `T` differs from the topic's, or if the
+    ///   value alone is larger than the server's message size limit, in which case it is
+    ///   dropped;
     /// - [`crate::ErrorKind::Schema`] if the schema of `T` does not match the topic schema;
     /// - the error of [`Encode::check`], if it refuses the value.
     pub async fn push<T: Encode>(
@@ -330,14 +330,14 @@ impl TopicWriter {
     ///
     /// The row is checked as by [`Self::push_batch`], then buffered and joined with the next
     /// records, as a value of [`Self::push`] is, instead of being queued as a batch of its own.
-    /// A row larger than the server's message size limit is dropped without an error. The call
-    /// may wait for room in the topic's queue.
+    /// The call may wait for room in the topic's queue.
     ///
     /// # Errors
     ///
     /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
-    /// - [`crate::ErrorKind::InvalidArgument`] if the batch does not have exactly one row, or
-    ///   if its timestamp is null or lower than the last timestamp pushed;
+    /// - [`crate::ErrorKind::InvalidArgument`] if the batch does not have exactly one row, if
+    ///   its timestamp is null or lower than the last timestamp pushed, or if the row alone is
+    ///   larger than the server's message size limit, in which case it is dropped;
     /// - [`crate::ErrorKind::Schema`] if the row does not match the topic schema, has no Int64
     ///   `timestamp_ns` column, or holds a null in a column that does not allow it.
     pub async fn push_row(&self, row: RecordBatch) -> Result<()> {
@@ -609,13 +609,13 @@ impl Reporter {
         self.limit
     }
 
-    pub(crate) async fn record_dropped(&self, count: u64, largest: usize, at_push: bool) {
-        let message = format!(
+    pub(crate) async fn record_dropped(&self, count: u64, largest: usize) {
+        self.status.dropped.fetch_add(count, Ordering::Relaxed);
+        self.notify(format!(
             "{count} record(s) dropped for topic '{}': each is larger alone than the message size limit ({} bytes), the largest is {largest} bytes",
             self.name, self.limit
-        );
-        self.status.record_dropped(count, message.clone(), at_push);
-        self.notify(message).await;
+        ))
+        .await;
     }
 
     async fn report(&self, reason: &str) {
@@ -694,24 +694,6 @@ impl Status {
 
     fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
-    }
-
-    fn record_dropped(&self, count: u64, message: String, at_push: bool) {
-        self.dropped.fetch_add(count, Ordering::Relaxed);
-        let mut state = self.lock();
-        let replace = match at_push {
-            true => !terminal(state.status),
-            false => matches!(
-                state.status,
-                TopicWriterStatus::Active | TopicWriterStatus::RecordTooLarge
-            ),
-        };
-        if replace {
-            *state = State {
-                status: TopicWriterStatus::RecordTooLarge,
-                last_error: Some(message),
-            };
-        }
     }
 }
 
@@ -960,9 +942,7 @@ impl TopicState {
         };
         value.check()?;
         let size = value.size();
-        if !self.fits(size).await {
-            return Ok(false);
-        }
+        self.fits(size)?;
         let rows = self.switch_rows(slot, fresh).await?;
         let Some(buffer) = rows.as_any().downcast_mut::<RowBuffer<T>>() else {
             return Err(other_buffer());
@@ -995,9 +975,7 @@ impl TopicState {
         };
         slot.writer.check_nulls(&row)?;
         let size = estimate(&row);
-        if !self.fits(size).await {
-            return Ok(false);
-        }
+        self.fits(size)?;
         let rows = self.switch_rows(slot, fresh).await?;
         let Some(buffer) = rows.as_any().downcast_mut::<BatchRows>() else {
             return Err(other_buffer());
@@ -1028,9 +1006,7 @@ impl TopicState {
                 .ok_or_else(other_buffer)?
                 .check(row)?,
         };
-        if !self.fits(size).await {
-            return Ok(false);
-        }
+        self.fits(size)?;
         let fresh = fresh.map(|buffer| Box::new(buffer) as Box<dyn Rows>);
         let rows = self.switch_rows(slot, fresh).await?;
         let Some(buffer) = rows.as_any().downcast_mut::<ValueRows>() else {
@@ -1051,12 +1027,18 @@ impl TopicState {
         )
     }
 
-    async fn fits(&self, size: usize) -> bool {
+    fn fits(&self, size: usize) -> Result<()> {
         if size <= self.reporter.limit {
-            return true;
+            return Ok(());
         }
-        self.reporter.record_dropped(1, size, true).await;
-        false
+        self.reporter.status.dropped.fetch_add(1, Ordering::Relaxed);
+        Err(Error::new(
+            ErrorKind::InvalidArgument,
+            format!(
+                "record of {size} bytes dropped for topic '{}': it is larger alone than the message size limit ({} bytes)",
+                self.reporter.name, self.reporter.limit
+            ),
+        ))
     }
 
     async fn switch_rows<'a>(
@@ -1557,73 +1539,35 @@ mod tests {
         );
     }
 
-    #[test]
-    fn late_drop_keeps_newer_error() {
-        for (before, at_push, after) in [
-            (
-                TopicWriterStatus::Active,
-                false,
-                TopicWriterStatus::RecordTooLarge,
-            ),
-            (
-                TopicWriterStatus::RecordTooLarge,
-                false,
-                TopicWriterStatus::RecordTooLarge,
-            ),
-            (TopicWriterStatus::Raised, false, TopicWriterStatus::Raised),
-            (
-                TopicWriterStatus::IgnoredLastError,
-                false,
-                TopicWriterStatus::IgnoredLastError,
-            ),
-            (
-                TopicWriterStatus::Raised,
-                true,
-                TopicWriterStatus::RecordTooLarge,
-            ),
-            (
-                TopicWriterStatus::IgnoredLastError,
-                true,
-                TopicWriterStatus::RecordTooLarge,
-            ),
-            (
-                TopicWriterStatus::Finalized,
-                true,
-                TopicWriterStatus::Finalized,
-            ),
-            (
-                TopicWriterStatus::FinalizedWithError,
-                false,
-                TopicWriterStatus::FinalizedWithError,
-            ),
-        ] {
-            let status = Status::new();
-            status.set(before, Some("before".to_owned()));
-            status.record_dropped(2, "dropped".to_owned(), at_push);
-            assert_eq!(status.lock().status, after, "{before:?} at push {at_push}");
-            let last = match after {
-                TopicWriterStatus::RecordTooLarge => "dropped",
-                _ => "before",
-            };
-            assert_eq!(status.lock().last_error.as_deref(), Some(last));
-            assert_eq!(status.dropped(), 2);
-        }
-    }
-
     #[tokio::test]
-    async fn dropped_record_message() {
-        let reporter = Reporter::new(
-            "/t".to_owned(),
-            "run/t".to_owned(),
-            Connection::offline(1 << 20),
-        );
-        reporter.record_dropped(3, 2_000_000, false).await;
+    async fn background_drop_notified() {
+        use prost::Message as _;
+
+        let (connection, mock) =
+            crate::mock::serve(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+        let reporter = Reporter::new("/t".to_owned(), "run/t".to_owned(), connection);
+        reporter
+            .status
+            .set(TopicWriterStatus::Raised, Some("before".to_owned()));
+        reporter.record_dropped(3, 2_000_000).await;
+        reporter.record_dropped(1, 10).await;
+        {
+            let state = reporter.status.lock();
+            assert_eq!(state.status, TopicWriterStatus::Raised);
+            assert_eq!(state.last_error.as_deref(), Some("before"));
+        }
+        assert_eq!(reporter.status.dropped(), 4);
+        let (action, body) = mock.calls().swap_remove(0);
+        assert_eq!(action, "topic_notification_create");
+        let note =
+            crate::comm::proto::requests::NotificationCreate::decode(body.as_slice()).unwrap();
+        assert_eq!(note.locator, "run/t");
         assert_eq!(
-            reporter.status.lock().last_error,
-            Some(format!(
+            note.msg,
+            format!(
                 "3 record(s) dropped for topic '/t': each is larger alone than the message size limit ({} bytes), the largest is 2000000 bytes",
                 reporter.limit
-            ))
+            )
         );
     }
 
@@ -1718,6 +1662,7 @@ mod tests {
     empty_record!(Empty, "Empty", Format::Default, 8, Ok(()));
     empty_record!(Other, "Other", Format::Default, 8, Ok(()));
     empty_record!(HugeOther, "Other", Format::Default, 1 << 21, Ok(()));
+    empty_record!(HugeEmpty, "Empty", Format::Default, 1 << 21, Ok(()));
     empty_record!(RaggedEmpty, "Empty", Format::Ragged, 8, Ok(()));
     empty_record!(
         Invalid,
@@ -1756,6 +1701,25 @@ mod tests {
         assert_eq!(writer.dropped_record_count(), 0);
         writer.push(1, &Empty).await.unwrap();
         writer.push(2, &Empty).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn oversized_value_refused() {
+        let writer = offline_writer(TopicLevelErrorPolicy::Raise);
+        writer.push(1, &Empty).await.unwrap();
+        let error = writer.push(2, &HugeEmpty).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        assert!(
+            error
+                .to_string()
+                .starts_with("record of 2097152 bytes dropped for topic '/t'"),
+            "{error}"
+        );
+        assert_eq!(writer.dropped_record_count(), 1);
+        assert_eq!(writer.status(), TopicWriterStatus::Raised);
+        writer.push(2, &Empty).await.unwrap();
+        assert_eq!(writer.status(), TopicWriterStatus::Active);
+        assert_eq!(writer.dropped_record_count(), 1);
     }
 
     #[tokio::test]

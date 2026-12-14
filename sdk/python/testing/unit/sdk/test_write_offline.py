@@ -7,7 +7,7 @@ import pytest
 import mosaicolabs as m
 from mosaicolabs import SessionLevelErrorPolicy, SessionStatus, Unmodeled
 
-from .fake_flight import FakeServer, fixed
+from .fake_flight import FakeServer, fixed, image_message, writing_server
 from .proto import responses_pb2
 
 
@@ -41,7 +41,7 @@ def test_ctrl_c_at_create_reply(
 ) -> None:
     server.reply("sequence_create", fixed())
     server.reply("session_create", interrupt_then(session_body()))
-    server.reply("session_delete", fixed())
+    server.reply("session_abort", fixed())
     server.reply("sequence_delete", fixed())
     seq = client.sequence_create("seq", {}, on_error=SessionLevelErrorPolicy.Delete)
     ran = False
@@ -50,7 +50,7 @@ def test_ctrl_c_at_create_reply(
             ran = True
     assert not ran
     assert seq.status is SessionStatus.Error
-    assert len(server.bodies("session_delete")) == 1
+    assert len(server.bodies("session_abort")) == 1
     assert len(server.bodies("sequence_delete")) == 1
     assert "left open" not in caplog.text
 
@@ -59,13 +59,13 @@ def test_ctrl_c_at_update_reply(
     client: m.MosaicoClient, server: FakeServer, caplog: pytest.LogCaptureFixture
 ) -> None:
     server.reply("session_create", interrupt_then(session_body()))
-    server.reply("session_delete", fixed())
+    server.reply("session_abort", fixed())
     updater = client.sequence_update("seq", on_error=SessionLevelErrorPolicy.Delete)
     with pytest.raises(KeyboardInterrupt):
         with updater:
             pass
     assert updater.status is SessionStatus.Error
-    assert len(server.bodies("session_delete")) == 1
+    assert len(server.bodies("session_abort")) == 1
     assert server.bodies("sequence_delete") == []
     assert "left open" not in caplog.text
 
@@ -79,3 +79,69 @@ def test_unmodeled_topic_refused(client: m.MosaicoClient, server: FakeServer) ->
             seq.topic_create("/t", None, Unmodeled)
     assert server.bodies("topic_create") == []
     assert seq.status is SessionStatus.Finalized
+
+
+@pytest.fixture
+def small_server() -> Iterator[FakeServer]:
+    fake = writing_server(max_message_size=1 << 20)
+    yield fake
+    fake.shutdown()
+
+
+def test_deprecated_record_too_large_status_stays_available() -> None:
+    assert m.TopicWriterStatus("record_too_large") is m.TopicWriterStatus.RecordTooLarge
+
+
+def test_oversized_push_raises(small_server: FakeServer) -> None:
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with client.sequence_create("seq", {}) as seq:
+            topic = seq.topic_create("/images", {}, m.CompressedImage)
+            topic.push(image_message(0, 10))
+            with pytest.raises(ValueError, match="dropped for topic '/images'"):
+                topic.push(image_message(5, 2 << 20))
+            assert topic.status is m.TopicWriterStatus.RaisedException
+            assert topic.dropped_record_count == 1
+            topic.push(image_message(1, 10))
+            assert topic.status is m.TopicWriterStatus.Active
+        assert topic.dropped_record_count == 1
+    assert small_server.uploaded_timestamps() == [0, 1]
+    assert small_server.bodies("topic_notification_create") == []
+
+
+def test_ignore_policy_keeps_the_other_records(small_server: FakeServer) -> None:
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with client.sequence_create("seq", {}) as seq:
+            topic = seq.topic_create(
+                "/images",
+                {},
+                m.CompressedImage,
+                on_error=m.TopicLevelErrorPolicy.Ignore,
+            )
+            for timestamp_ns, size in enumerate([10, 2 << 20, 10]):
+                with topic:
+                    topic.push(image_message(timestamp_ns, size))
+    assert topic.status is m.TopicWriterStatus.Finalized
+    assert topic.dropped_record_count == 1
+    assert small_server.uploaded_timestamps() == [0, 2]
+    notes = small_server.bodies("topic_notification_create")
+    assert len(notes) == 1
+    assert b"dropped for topic '/images'" in notes[0]
+
+
+def test_finalize_policy_closes_the_topic_and_discards_unsent_records(
+    small_server: FakeServer,
+) -> None:
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with client.sequence_create("seq", {}) as seq:
+            topic = seq.topic_create(
+                "/images",
+                {},
+                m.CompressedImage,
+                on_error=m.TopicLevelErrorPolicy.Finalize,
+            )
+            for timestamp_ns, size in enumerate([10, 2 << 20]):
+                with topic:
+                    topic.push(image_message(timestamp_ns, size))
+            assert topic.status is m.TopicWriterStatus.FinalizedWithError
+    assert topic.dropped_record_count == 1
+    assert small_server.uploaded_timestamps() == []
