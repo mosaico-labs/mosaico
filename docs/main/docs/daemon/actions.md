@@ -17,7 +17,7 @@ Sequences are the fundamental containers for data recordings in Mosaico. These c
 | Action | Description | Permission |
 | --- | ---- | --- |
 | `sequence_create` | Initializes a new, empty sequence. | `write` |
-| `sequence_delete` | Permanently removes a sequence from the platform. | `delete` |
+| `sequence_delete` | Permanently removes a sequence and its notifications from the platform. The sequence must have no sessions: abort its open sessions and delete the topics of its finalized ones first. | `delete` |
 
 ## Topic Management
 

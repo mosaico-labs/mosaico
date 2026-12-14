@@ -132,6 +132,8 @@ mosaicod store-optimizer --time-interval 3600
 
 </CollapsibleSection>
 
+<CollapsibleSection>
+
 ## From 0.7 to 0.8
 
 ### Database schema changes
@@ -178,3 +180,11 @@ An empty or raw `"/"` expression is now rejected with `InvalidArgument`, like an
 ```
 
 Upgrade the Python SDK together with the server. Older SDK versions send an empty expression from `MosaicoClient.list_sequences()`, which a 0.8 server rejects.
+
+</CollapsibleSection>
+
+## From 0.9 to 0.10
+
+### Database schema changes
+
+This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.

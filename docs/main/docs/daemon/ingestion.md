@@ -105,7 +105,7 @@ session_finalize(ss_uuid)
 ```
 
 During finalization, all resources are consolidated and archived. 
-Alternatively, before finalizing, you can call [`session_abort(ss_uuid)`](actions.md#session-management) to discard the upload. Or call [`sequence_delete(sq_uuid)`](actions.md#sequence-management) to discard the entire sequence if you want to start over.
+Alternatively, before finalizing, you can call [`session_abort(ss_uuid)`](actions.md#session-management) to discard the upload. To start over, abort the session and then call [`sequence_delete`](actions.md#sequence-management) to remove the now empty sequence.
 
 :::note
     UUIDs are employed throughout the protocol to prevent contentious uploads. For instance, if two users attempt to create a resource with the same name simultaneously, the system ensures only one successfully receives a UUID. This identifier acts as a *token of authority*, ensuring that subsequent `do_put` or `finalize` operations are performed only by the user who initiated the resource.
@@ -161,9 +161,9 @@ do_put(t2_uuid, data_stream)
 # Abort the session (before finalizing it) to discard all uploaded topics data
 session_abort(ss_uuid)
 
-# You can delete the dangling sequence since there are no data associated
-# or avoid deletion and start a new session to upload new data with a `session_create`
-sequence_delete()
+# The sequence has no sessions left, so it can be deleted,
+# or kept to upload new data with a new `session_create`
+sequence_delete("my_sequence")
 ```
 
 :::warning 
