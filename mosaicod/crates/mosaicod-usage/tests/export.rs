@@ -6,10 +6,7 @@ use mosaicod_config::default;
 use mosaicod_core::types;
 
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
-)]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
 fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     let installation_id = types::Uuid::new();
 
@@ -48,10 +45,7 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
 }
 
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
-)]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
 fn unknown_installation_id_is_sent_as_the_nil_uuid() {
     let body = common::report(
         None,
@@ -70,10 +64,7 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
 }
 
 #[test]
-#[cfg_attr(
-    miri,
-    ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
-)]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc, which is C code")]
 fn only_dropping_the_last_clone_sends_the_shutdown_event() {
     let body = common::report(
         None,

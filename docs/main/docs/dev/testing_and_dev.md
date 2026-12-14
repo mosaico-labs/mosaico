@@ -136,17 +136,14 @@ The `miri` workflow runs the unit tests of *mosaicod* under [Miri](https://githu
 
 Every run writes its report in the description of the issue titled `Miri Execution Report`, whether the tests pass or fail. The first run opens the issue, and a run reopens it if it was closed. The report lists the test targets that failed and shows the end of the log. The full log is kept for 14 days as an artifact of the run.
 
-Two kinds of tests cannot run under Miri, so they are ignored under Miri with the reason:
+Two kinds of tests cannot run under Miri, so they are ignored under Miri with a short reason:
 
-- Miri executes Rust code by interpreting it, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. The HTTP client calls aws-lc, which is written in C.
+- Miri interprets the Rust code, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. The HTTP client calls aws-lc, which is written in C. Miri has an experimental `-Zmiri-native-lib` flag that calls a C library directly, but Miri does not check that code.
 - sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So no `#[sqlx::test]` can run under Miri.
 
 ```rust
 #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-#[cfg_attr(
-    miri,
-    ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-)]
+#[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
 ```
 
 To run the same check locally:

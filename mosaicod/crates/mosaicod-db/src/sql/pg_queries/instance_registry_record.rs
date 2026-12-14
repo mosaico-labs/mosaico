@@ -137,10 +137,7 @@ mod tests {
     use crate::core::{DatabaseType, testing};
 
     #[sqlx::test]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn test_instance_registry_register(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -167,10 +164,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn test_instance_registry_heartbeat(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -209,10 +203,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn test_instance_registry_deregister(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -248,10 +239,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn test_instance_registry_list_ordering(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -305,10 +293,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn test_instance_registry_delete_expired(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();

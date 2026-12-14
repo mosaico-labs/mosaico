@@ -36,10 +36,7 @@ mod tests {
     use crate::testing;
 
     #[sqlx::test(migrator = "testing::MIGRATOR")]
-    #[cfg_attr(
-        miri,
-        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
-    )]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not emulate")]
     async fn later_calls_return_the_first_id(pool: sqlx::Pool<crate::DatabaseType>) {
         let db = testing::Database::new(pool);
 
