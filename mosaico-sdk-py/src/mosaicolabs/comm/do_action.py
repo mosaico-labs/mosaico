@@ -10,13 +10,27 @@ server responses are automatically deserialized into the correct Python objects,
 providing stronger typing and validation than raw dictionaries.
 """
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import ClassVar, Dict, Optional, Type, TypeVar
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Tuple,
+    Type,
+    TypeVar,
+    Union,
+)
 
 import pyarrow.flight as fl
 from google.protobuf.message import Message
 
+from mosaicolabs.platform.info import ResourceItemError, SequenceInfo, TopicInfo
 from mosaicolabs.platform.server_config import ServerInfo
 from mosaicolabs.proto.v1 import responses_pb2
 
@@ -30,6 +44,7 @@ logger = get_logger(__name__)
 
 # Generic TypeVar allowing _do_action to return the specific subclass requested
 T_DoActionResponse = TypeVar("T_DoActionResponse", bound="_DoActionResponse")
+T = TypeVar("T")
 
 
 class _DoActionResponse(ABC):
@@ -279,4 +294,106 @@ class _DoActionNotificationList(_DoActionResponse):
                 Notification._from_proto(notification)
                 for notification in msg.notifications
             ]
+        )
+
+
+def _decode_items(
+    items: Iterable[Any],
+    payload_field: str,
+    decode: Callable[[Any], T],
+) -> List[Tuple[str, Union[T, ResourceItemError]]]:
+    """
+    Decodes the items of a batch action response, in order. An item the server returned
+    an error for, or whose payload cannot be decoded, becomes a `ResourceItemError`, so
+    one bad item doesn't fail the whole batch.
+
+    Args:
+        items (Iterable[Any]): The response items, each with a `locator` and a `result`
+            oneof holding either `payload_field` or `error`.
+        payload_field (str): The name of the payload field of the `result` oneof.
+        decode (Callable[[Any], T]): Decodes the payload.
+
+    Returns:
+        List[Tuple[str, Union[T, ResourceItemError]]]: The locator of each item, with its
+            decoded payload or the reason it has none.
+    """
+    decoded: List[Tuple[str, Union[T, ResourceItemError]]] = []
+    for item in items:
+        result = item.WhichOneof("result")
+        value: Union[T, ResourceItemError]
+        if result == "error":
+            value = ResourceItemError(item.locator, item.error.code, item.error.message)
+        elif result != payload_field:
+            value = ResourceItemError(
+                item.locator,
+                responses_pb2.ItemError.CODE_UNSPECIFIED,
+                "the response item has no result",
+            )
+        else:
+            try:
+                value = decode(getattr(item, payload_field))
+            except Exception as e:
+                value = ResourceItemError(
+                    item.locator,
+                    responses_pb2.ItemError.CODE_UNSPECIFIED,
+                    f"invalid response item: {e}",
+                )
+        decoded.append((item.locator, value))
+    return decoded
+
+
+def _decode_user_metadata(raw: bytes) -> Dict[str, Any]:
+    """Decodes user metadata, JSON as UTF-8 text: empty bytes mean none was set."""
+    return json.loads(raw) if raw else {}
+
+
+@dataclass
+class _DoActionSequenceInfoList(_DoActionResponse):
+    """Response of the 'sequence_info' DoAction: one item per requested locator, in order."""
+
+    actions: ClassVar[list[FlightAction]] = [FlightAction.SEQUENCE_INFO]
+    wire_type: ClassVar[Type[Message]] = responses_pb2.SequenceInfoList
+    items: List[Tuple[str, Union[SequenceInfo, ResourceItemError]]]
+
+    @classmethod
+    def from_proto(
+        cls, msg: responses_pb2.SequenceInfoList
+    ) -> "_DoActionSequenceInfoList":
+        return cls(items=_decode_items(msg.items, "info", SequenceInfo._from_proto))
+
+
+@dataclass
+class _DoActionTopicInfoList(_DoActionResponse):
+    """Response of the 'topic_info' DoAction: one item per requested locator, in order."""
+
+    actions: ClassVar[list[FlightAction]] = [FlightAction.TOPIC_INFO]
+    wire_type: ClassVar[Type[Message]] = responses_pb2.TopicInfoList
+    items: List[Tuple[str, Union[TopicInfo, ResourceItemError]]]
+
+    @classmethod
+    def from_proto(cls, msg: responses_pb2.TopicInfoList) -> "_DoActionTopicInfoList":
+        return cls(items=_decode_items(msg.items, "info", TopicInfo._from_proto))
+
+
+@dataclass
+class _DoActionUserMetadataList(_DoActionResponse):
+    """
+    Response of the 'sequence_metadata' and 'topic_metadata' DoActions: one item per
+    requested locator, in order. The user metadata is the decoded JSON object, empty when
+    none was set.
+    """
+
+    actions: ClassVar[list[FlightAction]] = [
+        FlightAction.SEQUENCE_METADATA,
+        FlightAction.TOPIC_METADATA,
+    ]
+    wire_type: ClassVar[Type[Message]] = responses_pb2.UserMetadataList
+    items: List[Tuple[str, Union[Dict[str, Any], ResourceItemError]]]
+
+    @classmethod
+    def from_proto(
+        cls, msg: responses_pb2.UserMetadataList
+    ) -> "_DoActionUserMetadataList":
+        return cls(
+            items=_decode_items(msg.items, "user_metadata", _decode_user_metadata)
         )

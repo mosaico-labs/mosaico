@@ -13,10 +13,7 @@ from ..comm.connection import ConnectionContext
 from ..logging_config import get_logger
 from ..models.core import Message
 from ..platform._proto_time import to_proto as timestamp_range_to_proto
-from ..platform.app_metadata import (
-    TopicAppMetadata,
-    TopicAppMetadataError,
-)
+from ..platform.info import TopicEndpoint, TopicEndpointError
 from ..proto.v1 import flight_pb2
 from .internal.topic_read_state import _TopicReadState
 from .topic_reader import TopicDataStreamer
@@ -158,30 +155,21 @@ class SequenceDataStreamer:
                 f"Server error (get_flight_info) while asking for Sequence descriptor, {e}"
             )
 
+        # Open a reader for each selected topic that has data in the window
         topic_readers: Dict[str, TopicDataStreamer] = {}
-
-        # Extract the Topics app metadata and their tickets
         for ep in flight_info.endpoints:
             try:
-                topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-                topic_name = topic_app_metadata.name
-            except TopicAppMetadataError as e:
+                endpoint = TopicEndpoint._from_flight_endpoint(ep)
+            except TopicEndpointError as e:
                 logger.error(f"Skipping invalid topic endpoint, err: '{e}'")
                 continue
-            # Skip topics with no data
-            if (
-                topic_app_metadata.timestamp_ns_min is None
-                or topic_app_metadata.timestamp_ns_max is None
-            ):
+            if not endpoint.has_data:
                 continue
-            # If not in the selected topics
-            if topics and topic_name not in topics:
+            if topics and endpoint.topic_name not in topics:
                 continue
-            treader = TopicDataStreamer._connect_from_ticket(
+            treader = TopicDataStreamer._connect_from_endpoint(
                 connection=connection,
-                topic_name=topic_name,
-                ticket=ep.ticket,
-                app_metadata=topic_app_metadata,
+                endpoint=endpoint,
             )
             # Cache the topic reader instance
             topic_readers[treader.name] = treader

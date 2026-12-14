@@ -13,16 +13,16 @@ import pyarrow.flight as fl
 from ..comm.connection import (
     ConnectionContext,
 )
+from ..comm.resource_info import (
+    _sequence_info,
+    _sequence_user_metadata,
+    _topic_infos,
+)
 from ..enum import SessionLevelErrorPolicy
 from ..helpers import sanitize_sequence_name
 from ..logging_config import get_logger
 from ..models.platform import Sequence, Session
-from ..platform.app_metadata import (
-    SequenceAppMetadata,
-    TopicAppMetadata,
-    TopicAppMetadataError,
-)
-from ..proto.v1 import flight_pb2
+from ..platform.info import ResourceItemError
 from .config import SessionWriterConfig
 from .sequence_reader import SequenceDataStreamer
 from .sequence_updater import SequenceUpdater
@@ -139,45 +139,43 @@ class SequenceHandler:
                 - the max sequence timestamp
         """
 
-        # Get FlightInfo
+        _stzd_sequence_name = sanitize_sequence_name(sequence_name)
         try:
-            flight_info, _stzd_sequence_name = SequenceHandler._get_flight_info(
-                client=client, sequence_name=sequence_name
+            seq_info = _sequence_info(client, _stzd_sequence_name)
+            user_metadata = _sequence_user_metadata(client, _stzd_sequence_name)
+            topic_infos = _topic_infos(
+                client, [t for s in seq_info.sessions for t in s.topics]
             )
         except fl.FlightUnauthorizedError as e:
             raise e
         except Exception as e:
             logger.error(
-                f"Server error (get_flight_info) while asking for Sequence descriptor, '{e}'"
+                f"Server error while asking for the description of sequence '{_stzd_sequence_name}', '{e}'"
             )
             return None
 
-        # Retrieve the Sequence metadata
-        seq_app_metadata = SequenceAppMetadata._from_flight_info(flight_info)
-
-        # Extract the Topics app metadata
+        # Collect the data statistics of every topic of the sequence
         tstamps_ns_min = []
         tstamps_ns_max = []
         total_size_bytes = 0
-        for ep in flight_info.endpoints:
-            try:
-                topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-            except TopicAppMetadataError as e:
-                logger.error(f"Skipping invalid topic endpoint, err: '{e}'")
+        for locator, topic_info in topic_infos:
+            if isinstance(topic_info, ResourceItemError):
+                logger.warning(
+                    f"Topic '{locator}' left out of the statistics of sequence '{_stzd_sequence_name}': {topic_info.message}"
+                )
                 continue
-            # Collect the 'min'/'max' timestamps, as we are at a sequence-level
             if (
-                topic_app_metadata.timestamp_ns_min is not None
-                and topic_app_metadata.timestamp_ns_max is not None
+                topic_info.timestamp_ns_min is not None
+                and topic_info.timestamp_ns_max is not None
             ):
-                tstamps_ns_min.append(topic_app_metadata.timestamp_ns_min)
-                tstamps_ns_max.append(topic_app_metadata.timestamp_ns_max)
+                tstamps_ns_min.append(topic_info.timestamp_ns_min)
+                tstamps_ns_max.append(topic_info.timestamp_ns_max)
+            total_size_bytes += topic_info.size_bytes
 
-            total_size_bytes += topic_app_metadata.total_size_bytes
-
-        sequence_model = Sequence._from_app_metadata(
+        sequence_model = Sequence._from_info(
             name=_stzd_sequence_name,
-            app_metadata=seq_app_metadata,
+            info=seq_info,
+            user_metadata=user_metadata,
             total_size_bytes=total_size_bytes,
         )
 
@@ -576,20 +574,6 @@ class SequenceHandler:
         if self._data_streamer_instance is not None:
             self._data_streamer_instance.close()
             self._data_streamer_instance = None
-
-    @staticmethod
-    def _get_flight_info(
-        client: fl.FlightClient, sequence_name: str
-    ) -> Tuple[fl.FlightInfo, str]:
-        """Performs the get_flight_info call. Raises if flight function does"""
-        _stzd_sequence_name = sanitize_sequence_name(sequence_name)
-
-        descriptor = fl.FlightDescriptor.for_command(
-            flight_pb2.GetFlightInfoCmd(locator=_stzd_sequence_name).SerializeToString()
-        )
-        # Get FlightInfo
-        flight_info = client.get_flight_info(descriptor)
-        return flight_info, _stzd_sequence_name
 
     def _validate_timestamps_info(self):
         if self._timestamp_ns_min is None or self._timestamp_ns_max is None:

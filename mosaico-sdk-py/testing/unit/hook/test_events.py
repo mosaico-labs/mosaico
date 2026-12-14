@@ -14,7 +14,6 @@ TOPIC_UPLOADED = {
         "sequence": "drive_042",
         "session": "drive_042:session",
         "ontology_tag": "image",
-        "user_metadata": {"driver": "Ada"},
         "created_at": 1_000,
     },
 }
@@ -47,7 +46,6 @@ def test_topic_uploaded():
         topic_name="/front_camera",
         session_locator="drive_042:session",
         ontology_tag="image",
-        user_metadata={"driver": "Ada"},
         created_timestamp=1_000,
     )
 
@@ -56,12 +54,6 @@ def test_nested_topic_name():
     payload = with_data(TOPIC_UPLOADED, topic="drive_042/sensors/front_camera")
 
     assert parse(payload).topic_name == "/sensors/front_camera"
-
-
-def test_topic_uploaded_without_user_metadata():
-    payload = with_data(TOPIC_UPLOADED, user_metadata=None)
-
-    assert parse(payload).user_metadata is None
 
 
 def test_session_uploaded():

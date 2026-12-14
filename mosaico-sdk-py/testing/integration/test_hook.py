@@ -115,8 +115,9 @@ def test_upload_sends_events(events, mosaico_client):
         for e in topic_events:
             assert e.session_locator == session.session_locator
             assert e.ontology_tag == String.ontology_tag()
-            assert e.user_metadata == {"source": e.topic_name}
-            # The event's names go straight to the client.
-            assert mosaico_client.topic_handler(e.sequence_name, e.topic_name)
+            # The event's names go straight to the client, which reads the user metadata.
+            topic = mosaico_client.topic_handler(e.sequence_name, e.topic_name)
+            assert topic is not None
+            assert topic.user_metadata == {"source": e.topic_name}
     finally:
         mosaico_client.sequence_delete(SEQUENCE)

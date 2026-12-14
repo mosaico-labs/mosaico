@@ -9,9 +9,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 from mosaicolabs.helpers.helpers import unpack_topic_full_path
-from mosaicolabs.platform.app_metadata import (
-    SessionAppMetadata,
-)
+from mosaicolabs.platform.info import SessionInfo
 
 
 @dataclass(frozen=True)
@@ -53,18 +51,18 @@ class Session:
     """The list of topics recorded during this writing session"""
 
     @classmethod
-    def _from_app_metadata(cls, app_metadata: SessionAppMetadata):
+    def _from_info(cls, info: SessionInfo):
         """
-        Factory method to create a Session from a SessionAppMetadata.
+        Factory method to create a Session from its description returned by the server.
 
         Args:
-            app_metadata (SessionAppMetadata): The app metadata for the session.
+            info (SessionInfo): The description of the session.
 
         Returns:
             Self: An initialized instance of this class.
         """
         topics = []
-        for t_resrc_path in app_metadata.topics:
+        for t_resrc_path in info.topics:
             seq_topic_tuple = unpack_topic_full_path(t_resrc_path)
             if not seq_topic_tuple:
                 raise ValueError(f"Invalid topic name in response '{t_resrc_path}'")
@@ -72,9 +70,9 @@ class Session:
             topics.append(tname)
 
         return cls(
-            locator=app_metadata.locator,
-            completed_timestamp=app_metadata.completed_timestamp,
-            created_timestamp=app_metadata.created_timestamp,
+            locator=info.locator,
+            completed_timestamp=info.completed_timestamp,
+            created_timestamp=info.created_timestamp,
             topics=topics,
-            locked=app_metadata.locked,
+            locked=info.completed_timestamp is not None,
         )
