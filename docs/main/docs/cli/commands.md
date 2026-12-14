@@ -338,7 +338,7 @@ mosaico extract lerobot [OPTIONS] SEQUENCE_NAME...
 
 A sequence that does not exist, was not ingested with `inject lerobot`, or cannot be merged with the previous ones is skipped with a warning, and the dataset is written with the remaining episodes. The command exits with code `1` if any sequence is skipped or the extraction fails.
 
-Video features are exported as `.mp4` files under `videos/`. Their frames are encoded again with LeRobot's default settings, so they can differ slightly from those of the source video.
+Video features are exported as `.mp4` files under `videos/`. Their frames are encoded again with the codec and encoder settings of the source `meta/info.json`, or LeRobot's defaults where it has none, so they can differ slightly from those of the source video. The exported videos have no audio.
 
 #### Examples
 
