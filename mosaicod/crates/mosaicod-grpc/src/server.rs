@@ -303,7 +303,10 @@ mod tests {
     /// background tasks instead of hanging forever waiting on a shutdown signal that never
     /// comes.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_start_and_wait_joins_all_tasks_on_first_failure(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {

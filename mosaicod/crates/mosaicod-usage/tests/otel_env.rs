@@ -9,7 +9,10 @@ mod common;
 use mosaicod_core::types;
 
 #[test]
-#[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+#[cfg_attr(
+    miri,
+    ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+)]
 fn otel_variables_never_reach_the_usage_endpoint() {
     // SAFETY: this is the only test of this binary, so no other thread reads the
     // environment while it changes.

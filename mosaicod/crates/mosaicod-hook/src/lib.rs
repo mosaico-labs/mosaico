@@ -312,7 +312,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn delivers_body_and_headers() {
         let receiver = MockServer::start_async().await;
         let hook = receiver
@@ -334,7 +337,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn retries_server_errors_and_too_many_requests() {
         let receiver = MockServer::start_async().await;
         let server_error = hook_replying(&receiver, |then| then.status(500).up_to_n_times(1)).await;
@@ -351,7 +357,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn gives_up_after_the_last_attempt() {
         let receiver = MockServer::start_async().await;
         let unavailable = hook_replying(&receiver, |then| then.status(503)).await;
@@ -368,7 +377,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn does_not_retry_other_statuses() {
         for code in [400, 401, 404] {
             let receiver = MockServer::start_async().await;
@@ -384,7 +396,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn does_not_follow_redirects() {
         let receiver = MockServer::start_async().await;
         let redirecting = hook_replying(&receiver, |then| {
@@ -401,7 +416,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn retries_timeouts() {
         let receiver = MockServer::start_async().await;
         let hanging = hook_replying(&receiver, |then| {
@@ -421,7 +439,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[cfg_attr(miri, ignore = "aws-lc is written in C, which Miri cannot run")]
+    #[cfg_attr(
+        miri,
+        ignore = "the HTTP client calls aws-lc, which is C code that Miri cannot execute"
+    )]
     async fn retries_refused_connections() {
         // Nothing listens on this port once the listener is dropped.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

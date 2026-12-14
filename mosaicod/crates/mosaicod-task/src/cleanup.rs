@@ -488,7 +488,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_try_cleanup(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -631,7 +634,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_run(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -826,7 +832,10 @@ mod tests {
     /// A folder marked before its record loaded survives once the record is
     /// there again, even with an expired marker. The marker is dropped.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_marked_folder_with_record_again_is_not_deleted(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
@@ -876,7 +885,10 @@ mod tests {
     /// Once a marked folder's record is removed, it gets a full retention
     /// period again instead of being deleted on the expired marker.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_record_removal_restarts_retention(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -966,7 +978,10 @@ mod tests {
 
     /// A marked folder with no record is still deleted when its marker expires.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_expired_marker_without_record_is_deleted(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 

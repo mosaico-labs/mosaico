@@ -299,7 +299,10 @@ mod tests {
     };
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_create_without_metadata(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -320,7 +323,10 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn test_create_with_metadata(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -396,7 +402,10 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn page_walk_by_created_at(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -415,7 +424,10 @@ mod tests {
     }
 
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn page_walk_by_name(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -435,7 +447,10 @@ mod tests {
 
     /// Sequences sharing a creation timestamp are ordered by id, and each is listed once.
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn created_at_ties_are_split_by_id(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -453,7 +468,10 @@ mod tests {
 
     /// A cursor stays valid after the sequence it was built from is deleted.
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn cursor_of_deleted_sequence(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();
@@ -488,7 +506,10 @@ mod tests {
 
     /// A live listing: sequences created after the cursor show up, those before it don't.
     #[sqlx::test]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn sequences_created_between_pages(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();

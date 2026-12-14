@@ -86,7 +86,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn create_list_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -113,7 +116,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn create_rejects_bad_urls(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -131,7 +137,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn create_rejects_duplicates(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
@@ -150,7 +159,10 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+    #[cfg_attr(
+        miri,
+        ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+    )]
     async fn delete_is_all_or_nothing(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 

@@ -132,15 +132,21 @@ If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/au
 
 ### Undefined Behaviour
 
-The `miri` workflow runs the unit tests of *mosaicod* under [Miri](https://github.com/rust-lang/miri) every Thursday at 01:00 UTC, to find undefined behaviour in `unsafe` code, including the code of the dependencies. It can also be started manually.
+The `miri` workflow runs the unit tests of *mosaicod* under [Miri](https://github.com/rust-lang/miri) every Thursday at 01:00 UTC. While the tests are running, Miri finds undefined behaviour in our `unsafe` code and in the Rust code of our dependencies. The workflow can also be started manually.
 
-Each run writes its report in the description of the open issue titled `Miri report of mosaicod`, and opens it if there is none. The report lists the test binaries that failed and shows the end of the log. The full log is kept for 14 days as an artifact of the run.
+Every run writes its report in the description of the issue titled `Miri Execution Report`, whether the tests pass or fail. The first run opens the issue, and a run reopens it if it was closed. The report lists the test targets that failed and shows the end of the log. The full log is kept for 14 days as an artifact of the run.
 
-Miri cannot run C code, and sqlx cannot connect to Postgres under Miri. A test that needs them is ignored under Miri, with the reason:
+Two kinds of tests cannot run under Miri, so they are ignored under Miri with the reason:
+
+- Miri executes Rust code by interpreting it, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. The HTTP client calls aws-lc, which is written in C.
+- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So no `#[sqlx::test]` can run under Miri.
 
 ```rust
 #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-#[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+#[cfg_attr(
+    miri,
+    ignore = "sqlx reads the user name with `getpwuid_r`, which Miri does not emulate"
+)]
 ```
 
 To run the same check locally:
