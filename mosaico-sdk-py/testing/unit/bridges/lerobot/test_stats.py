@@ -537,6 +537,29 @@ def test_compute_episode_stats_of_a_video_needs_its_samples(lerobot_dataset):
         )
 
 
+def test_compute_episode_stats_rejects_samples_not_of_the_sampled_frames(
+    lerobot_dataset, tmp_path
+):
+    """A samples file missing a sampled frame of the episode."""
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    episode = meta.episodes_map[0]
+    samples_path = tmp_path / "samples.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "episode_index": pa.array([0] * 2, pa.int64()),
+                "frame_index": pa.array(episode.sampled_frames[:2], pa.int64()),
+            }
+        ),
+        samples_path,
+    )
+
+    with pytest.raises(RuntimeError, match="2 rows in the video samples file"):
+        compute_episode_stats(
+            meta.get_parquet_file(0), episode, meta.features, samples_path
+        )
+
+
 def test_compute_episode_stats_leaves_out_a_camera_without_images(
     lerobot_dataset_factory,
 ):

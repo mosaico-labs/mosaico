@@ -838,7 +838,8 @@ def compute_episode_stats(
 
     Raises:
         ValueError: If a feature is a video and `video_samples_path` is None.
-        RuntimeError: If the data file does not hold `length` rows of the episode.
+        RuntimeError: If the data file does not hold `length` rows of the episode, or
+            `video_samples_path` does not hold a row per sampled frame of the episode.
         FileNotFoundError: If the data file or `video_samples_path` is missing.
         pa.ArrowInvalid: If the data file is not a readable parquet file (e.g. still being
             written).
@@ -866,11 +867,16 @@ def compute_episode_stats(
         episode.sampled_frames
     )
 
-    samples_file = (
-        ds.dataset(video_samples_path, format="parquet")
-        if video_samples_path is not None
-        else None
-    )
+    samples_file = None
+    if video_samples_path is not None:
+        samples_file = ds.dataset(video_samples_path, format="parquet")
+        num_samples = samples_file.count_rows(filter=is_considered_episode)
+        if num_samples != len(episode.sampled_frames):
+            raise RuntimeError(
+                f"Episode {episode.episode_index} has {num_samples} rows in the video "
+                f"samples file '{video_samples_path}', not its "
+                f"{len(episode.sampled_frames)} sampled frames: its stats cannot be computed."
+            )
 
     stats: Dict[str, Dict[str, Any]] = {}
     for feature in features:
