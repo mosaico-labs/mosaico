@@ -1,0 +1,143 @@
+name: miri
+
+# Runs the tests of mosaicod under Miri, which finds undefined behaviour in
+# `unsafe` code, ours and that of our dependencies, while the tests run.
+# Miri is much slower than a normal test run, so it runs weekly, and writes its
+# report in a single issue, which every run updates.
+on:
+  schedule:
+    # Every Thursday at 01:00 UTC
+    - cron: "0 1 * * 4"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  miri:
+    name: "Miri"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Lets the last step open and update the report issue
+      issues: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      # Miri is only available on nightly
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: nightly
+          components: miri, rust-src
+
+      # - `-Zmiri-disable-isolation` lets the tests read files and the clock
+      # - `--exclude tests` leaves out the integration tests, which need a
+      #   running mosaicod
+      # - `--no-fail-fast` runs the other test binaries after one fails, but
+      #   Miri still stops a test binary at its first error
+      # The step never fails the job, so that the report is always written
+      - name: Run the tests under Miri
+        id: miri
+        continue-on-error: true
+        working-directory: mosaicod
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+          SQLX_OFFLINE: "true"
+          MIRIFLAGS: "-Zmiri-disable-isolation"
+        run: cargo miri test --workspace --exclude tests --no-fail-fast 2>&1 | tee miri.log
+
+      - name: Upload the log
+        id: log
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: miri-log
+          path: mosaicod/miri.log
+          # Kept until the next weekly run has replaced the report
+          retention-days: 14
+
+      - name: Write the report
+        uses: actions/github-script@v9.0.0
+        env:
+          MIRI_OUTCOME: ${{ steps.miri.outcome }}
+          LOG_URL: ${{ steps.log.outputs.artifact-url }}
+        with:
+          script: |
+            const fs = require('fs')
+
+            const TITLE = 'Miri report of mosaicod'
+            // An issue description holds at most 65,536 characters
+            const LOG_LIMIT = 60000
+
+            const log = fs.readFileSync('mosaicod/miri.log', 'utf8').trimEnd()
+
+            // The issue leaves out the crates that cargo downloads and
+            // compiles, so that it shows as much of the test output as it can
+            const testLog = log
+              .split('\n')
+              .filter(line => !/^\s*(Downloading|Downloaded|Compiling)\s/.test(line))
+              .join('\n')
+
+            // The end of the log, from the first full line that fits
+            let logEnd = testLog
+            if (testLog.length > LOG_LIMIT) {
+              const end = testLog.slice(-LOG_LIMIT)
+              logEnd = '[...]\n' + end.slice(end.indexOf('\n') + 1)
+            }
+
+            // Cargo prints this line for every test binary that fails
+            const failed = [...log.matchAll(/^error: test failed, to rerun pass `(.+)`$/gm)]
+              .map(match => match[1])
+
+            let result
+            if (process.env.MIRI_OUTCOME === 'success') {
+              result = 'All the tests passed.'
+            } else if (failed.length > 0) {
+              result = 'These test binaries failed:\n\n' +
+                failed.map(target => `- \`${target}\``).join('\n')
+            } else {
+              result = 'The tests did not run, see the end of the log.'
+            }
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`
+            const date = new Date().toISOString().slice(0, 16).replace('T', ' ')
+            const body = [
+              `[Run](${runUrl}) of ${date} UTC on ${context.sha.slice(0, 8)}, ` +
+                `with the [full log](${process.env.LOG_URL}), kept for 14 days.`,
+              result,
+              'End of the log:',
+              '```text\n' + logEnd + '\n```',
+            ].join('\n\n')
+
+            // The report issue is the open issue with this title opened by
+            // this workflow. If someone closes it, the next run opens a new one
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              creator: 'github-actions[bot]',
+            })
+            const issue = issues.find(issue => issue.title === TITLE)
+
+            if (issue) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                body,
+              })
+              core.info(`Updated the report in #${issue.number}`)
+            } else {
+              const { data } = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: TITLE,
+                body,
+                labels: ['mosaicod', 'ci'],
+              })
+              core.info(`Opened the report in #${data.number}`)
+            }

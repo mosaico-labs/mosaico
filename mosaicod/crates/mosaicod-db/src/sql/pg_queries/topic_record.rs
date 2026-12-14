@@ -633,6 +633,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
     async fn test_topic_from_query_filter_match_regex(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -680,6 +681,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
     async fn test_topic_from_query_filter_with_glob_pattern(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -761,6 +763,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
     async fn test_topic_from_query_filter_with_recursive_glob_pattern(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -829,6 +832,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
     async fn test_filter_rejects_arrays(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();

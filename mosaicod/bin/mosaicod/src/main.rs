@@ -1,4 +1,6 @@
 // Setup default global allocator
+// Miri cannot run mimalloc, which is written in C
+#[cfg(not(miri))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

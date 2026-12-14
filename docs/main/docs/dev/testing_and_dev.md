@@ -130,6 +130,27 @@ cargo audit
 
 If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/audit.toml`, with a comment that says what the fix is waiting for.
 
+### Undefined Behaviour
+
+The `miri` workflow runs the unit tests of *mosaicod* under [Miri](https://github.com/rust-lang/miri) every Thursday at 01:00 UTC, to find undefined behaviour in `unsafe` code, including the code of the dependencies. It can also be started manually.
+
+Each run writes its report in the description of the open issue titled `Miri report of mosaicod`, and opens it if there is none. The report lists the test binaries that failed and shows the end of the log. The full log is kept for 14 days as an artifact of the run.
+
+Miri cannot run C code, and sqlx cannot connect to Postgres under Miri. A test that needs them is ignored under Miri, with the reason:
+
+```rust
+#[sqlx::test(migrator = "db::testing::MIGRATOR")]
+#[cfg_attr(miri, ignore = "sqlx calls `getpwuid_r`, which Miri does not support")]
+```
+
+To run the same check locally:
+
+```bash
+rustup +nightly component add miri rust-src
+cd mosaicod
+MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --no-fail-fast
+```
+
 ## Developing the Python SDK
 
 Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
