@@ -1,6 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
-from typing import List, Optional, Sequence, cast
+from typing import Callable, List, Optional, Sequence, cast
 
 import av
 import numpy as np
@@ -16,6 +16,7 @@ from mosaicolabs.bridges.lerobot.metadata import (
     LeRobotFeature,
     LeRobotInfo,
 )
+from mosaicolabs.bridges.lerobot.metadata.stats import _sample_indices
 from mosaicolabs.bridges.lerobot.mosaico_loader import LeRobotEpisodeStreamer
 from mosaicolabs.bridges.lerobot.writer import (
     _TMP_SUFFIX,
@@ -573,18 +574,27 @@ def _video_info(
     )
 
 
+def _black_frame(frame_index: int) -> CompressedImage:
+    """A black 64x64 frame, whatever `frame_index`."""
+    return CompressedImage.from_image(Image.new("RGB", (64, 64)), ImageFormat.PNG)
+
+
+def _indexed_frame(frame_index: int) -> CompressedImage:
+    """A 64x64 frame whose red is `frame_index`: each frame of an episode is its own."""
+    image = Image.new("RGB", (64, 64), (frame_index % 256, 0, 0))
+    return CompressedImage.from_image(image, ImageFormat.PNG)
+
+
 def _video_streamers(
-    lengths: List[int], frame: Optional[CompressedImage] = None
+    lengths: List[int],
+    video_frame: Callable[[int], CompressedImage] = _black_frame,
 ) -> List[LeRobotEpisodeStreamer]:
-    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with `frame`
-    (a black 64x64 one by default) per row."""
-    frame = frame or CompressedImage.from_image(
-        Image.new("RGB", (64, 64)), ImageFormat.PNG
-    )
+    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with a 64x64
+    frame per row, `video_frame(frame_index)`."""
     streamers, start = [], 0
     for episode_index, length in enumerate(lengths):
         timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
-        frames = _camera_batch([frame] * length).append_column(
+        frames = _camera_batch([video_frame(i) for i in range(length)]).append_column(
             "timestamp_ns", timeseries.column("timestamp_ns")
         )
         streamers.append(
@@ -699,7 +709,7 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
     info = replace(_video_info(), features=[*FEATURES, feature])
 
     with LeRobotWriter(info, tmp_path, TASKS) as writer:
-        writer.write_episode(_video_streamers([30], frame)[0], None)
+        writer.write_episode(_video_streamers([30], lambda _: frame)[0], None)
 
     with av.open(str(_video_file(tmp_path, 0, 0))) as container:
         stream = container.streams.video[0]
@@ -707,3 +717,35 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
         frames = [f.to_ndarray(format="gray12le") for f in container.decode(stream)]
     assert len(frames) == 30
     np.testing.assert_array_equal(frames[0], depth)
+
+
+def test_write_episode_writes_the_source_images_of_the_sampled_frames(tmp_path):
+    """With a `video_samples_path`, each sampled frame of each episode is written there once,
+    with the source image as ingested: the frames `compute_episode_stats` samples."""
+    lengths = [150, 30]
+    samples_path = tmp_path / "samples.parquet"
+    with LeRobotWriter(
+        _video_info(), tmp_path, TASKS, video_samples_path=samples_path
+    ) as writer:
+        for streamer in _video_streamers(lengths, _indexed_frame):
+            writer.write_episode(streamer, None)
+
+    samples = pq.read_table(samples_path)
+    for episode_index, length in enumerate(lengths):
+        episode = samples.filter(
+            pa.compute.equal(samples["episode_index"], episode_index)
+        )
+        frame_index = episode["frame_index"].to_pylist()
+        assert frame_index == _sample_indices(length).to_pylist()
+        assert pa.compute.struct_field(episode[VIDEO_KEY], "bytes").to_pylist() == [
+            _indexed_frame(i).data for i in frame_index
+        ]
+    assert samples.num_rows == sum(len(_sample_indices(n)) for n in lengths)
+
+
+def test_write_episode_without_a_video_samples_path_writes_no_samples(tmp_path):
+    with LeRobotWriter(_video_info(), tmp_path, TASKS) as writer:
+        for streamer in _video_streamers([30]):
+            writer.write_episode(streamer, None)
+
+    assert sorted(tmp_path.rglob("*.parquet")) == [_data_file(tmp_path, 0, 0)]

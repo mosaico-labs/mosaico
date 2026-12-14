@@ -27,7 +27,13 @@ from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
-from .metadata.feature import _VIDEO_PIX_FMT, _video_codec_options
+from .metadata.feature import (
+    _EPISODE_INDEX_COLUMN,
+    _FRAME_INDEX_COLUMN,
+    _VIDEO_PIX_FMT,
+    _video_codec_options,
+)
+from .metadata.stats import _IMAGE_BYTES_FIELD, _sample_indices
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -308,6 +314,10 @@ class LeRobotWriter:
     The video files follow the same rule with `video_files_size_in_mb`, each camera on its own
     (see `_get_or_create_encoders`).
 
+    With a `video_samples_path`, the source images of the frames sampled for the stats of the
+    videos (see `_sample_indices`) are also written there, for `compute_episode_stats`. The
+    file is closed with the writer, never deleted: its caller deletes it.
+
     A data or video file is written to a temporary file next to it (see `_tmp_path`), renamed
     once it is complete: when the next episode goes to another file, or when the writer is
     closed with no error. When the `with` block exits on an error, the temporary files are
@@ -320,7 +330,13 @@ class LeRobotWriter:
     ```
     """
 
-    def __init__(self, info: LeRobotInfo, root: Path, tasks: List[str]):
+    def __init__(
+        self,
+        info: LeRobotInfo,
+        root: Path,
+        tasks: List[str],
+        video_samples_path: Optional[Path] = None,
+    ):
         """
         Args:
             info (LeRobotInfo): The `info` of the exported dataset: its features, in the order
@@ -331,6 +347,8 @@ class LeRobotWriter:
             root (Path): The root folder of the exported dataset.
             tasks (List[str]): The tasks of the exported dataset, in task index order: the
                 `task_index` of a frame is the position of its task in this list.
+            video_samples_path (Optional[Path]): Where to write the source images of the
+                sampled frames of the videos (see `_write_video_samples`), or None not to.
 
         Raises:
             ValueError: If a feature has an unsupported `dtype` or `shape` (see
@@ -379,6 +397,10 @@ class LeRobotWriter:
         """The encoder of the current video file of each camera, by feature key, once open."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
+        self._video_samples_path = video_samples_path
+        """Where the source images of the sampled video frames are written, or None."""
+        self._samples_writer: Optional[pq.ParquetWriter] = None
+        """The writer of `_video_samples_path`, once open."""
 
     def _data_path(self) -> Path:
         """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
@@ -637,6 +659,49 @@ class LeRobotWriter:
                     )
                 encoder.encode(frame)
 
+    def _write_video_samples(
+        self,
+        rows: pa.RecordBatch,
+        batches: Dict[str, pa.RecordBatch],
+        sampled: pa.Array,
+    ) -> None:
+        """
+        Writes the source images of the sampled frames of one slice to `_video_samples_path`:
+        a row per sampled frame, with its `episode_index`, its `frame_index` and, per camera,
+        its image as `{bytes}`, as `compute_episode_stats` reads images.
+
+        Args:
+            rows (pa.RecordBatch): The rows of the slice in the data file (see
+                `_to_lerobot_rb`).
+            batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
+            sampled (pa.Array): The `frame_index` of the sampled frames of the episode (see
+                `_sample_indices`).
+        """
+        frame_index = rows.column(_FRAME_INDEX_COLUMN)
+        images = [
+            pa.StructArray.from_arrays(
+                [
+                    batches[_dotted_name_to_topic_name(video_key)]
+                    .column(_IMAGE_DATA_FIELD)
+                    .cast(pa.binary())
+                ],
+                names=[_IMAGE_BYTES_FIELD],
+            )
+            for video_key in self._video_index
+        ]
+        samples = pa.RecordBatch.from_arrays(
+            [rows.column(_EPISODE_INDEX_COLUMN), frame_index, *images],
+            names=[_EPISODE_INDEX_COLUMN, _FRAME_INDEX_COLUMN, *self._video_index],
+        ).filter(pc.is_in(frame_index, value_set=sampled))
+        if samples.num_rows == 0:
+            return
+
+        if self._samples_writer is None:
+            self._samples_writer = pq.ParquetWriter(
+                self._video_samples_path, samples.schema
+            )
+        self._samples_writer.write_batch(samples)
+
     # --- Public API --- #
 
     @property
@@ -651,8 +716,9 @@ class LeRobotWriter:
     ) -> LeRobotEpisode:
         """
         Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
-        `_get_or_create_writer`), and its frames to the video file of each camera (see
-        `_get_or_create_encoders`).
+        `_get_or_create_writer`), its frames to the video file of each camera (see
+        `_get_or_create_encoders`) and, with a `video_samples_path`, the source images of its
+        sampled frames there (see `_write_video_samples`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
@@ -683,6 +749,8 @@ class LeRobotWriter:
 
         file_writer = self._get_or_create_writer(episode.length)
         video_encoders = self._get_or_create_encoders(episode.length)
+        # The frames whose images go into the stats of the videos
+        sampled = _sample_indices(episode.length)
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []
@@ -699,6 +767,8 @@ class LeRobotWriter:
                 buffer, buffer_bytes = [], 0
 
             self._to_lerobot_mp4(video_encoders, ts, b)
+            if self._video_samples_path is not None and self._video_index:
+                self._write_video_samples(lerobot_rb, b, sampled)
 
             advance = len(ts)
             topics = [topic for topic in b]
@@ -740,8 +810,9 @@ class LeRobotWriter:
 
     def close(self, save_files: bool = True) -> None:
         """
-        Closes the current data parquet file (see `_close_file`) and the current video file of
-        each camera (see `_close_video`). Calling `close` again does nothing.
+        Closes the current data parquet file (see `_close_file`), the current video file of
+        each camera (see `_close_video`) and the video samples file, kept in any case. Calling
+        `close` again does nothing.
 
         Args:
             save_files (bool): Whether to keep the current files, or to delete them.
@@ -751,6 +822,10 @@ class LeRobotWriter:
         finally:
             for video_key in list(self._video_encoders):
                 self._close_video(video_key, save=save_files)
+
+        if self._samples_writer is not None:
+            self._samples_writer.close()
+            self._samples_writer = None
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""
