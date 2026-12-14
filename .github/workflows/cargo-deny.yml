@@ -4,16 +4,16 @@ name: mosaicod
 # - What: every crate in `Cargo.lock`, including dependencies of dependencies.
 # - Fails on: `*` version requirements, licenses not in the allowed list, and crates
 #   from a source other than crates.io. Crates in several versions are only reported.
-#   When the Release workflow (release.yml) runs it, it also checks the security
-#   advisories from the RustSec database and fails if any crate has a known
-#   vulnerability. Unmaintained crates don't fail it.
 # - When: on PRs that change a `Cargo.toml`, `Cargo.lock`, `deny.toml` or this file.
 #   Every dependency change, transitive updates included, shows up in one of these
 #   files, and dependencies change only through PRs, so no other run is needed.
-#   The Release workflow also runs it on the commit to release.
-#   PRs don't check advisories. Otherwise, a new advisory would fail every PR that
-#   changes `Cargo.lock`, even a PR that doesn't touch the affected crate.
-#   cargo-audit.yml also checks advisories every week.
+#   The Release workflow (release.yml) also runs it on the commit to release.
+# - Security advisories: only the release run checks them, against the RustSec
+#   database, and fails if any crate has a known vulnerability. Unmaintained crates
+#   don't fail it. PRs skip advisories because one can be published at any time for a
+#   crate already in `Cargo.lock`, and it would then fail every PR that changes the
+#   file, even one that doesn't touch that crate. cargo-audit.yml also checks
+#   advisories every week.
 on:
   pull_request:
     branches: ["main"]
