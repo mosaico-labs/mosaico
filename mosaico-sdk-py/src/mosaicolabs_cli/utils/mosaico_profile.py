@@ -33,6 +33,7 @@ class MosaicoProfile:
         cert_path: str = "",
         name: str = "",
         is_default: bool = False,
+        call_timeout: Optional[float] = None,
     ):
         self.host, self.port = self._normalize_host_port(host, port)
         self.api_key = api_key.strip() if api_key else ""
@@ -40,13 +41,19 @@ class MosaicoProfile:
         self.cert_path = cert_path.strip() if cert_path else ""
         self.name = name
         self.is_default = is_default
+        # Not stored in the profile file: it comes from `--call-timeout`
+        self.call_timeout = call_timeout
 
     # ------------------------------------------------------------------
     # Factory
     # ------------------------------------------------------------------
 
     @classmethod
-    def resolve(cls, profile_name: Optional[str] = None) -> "MosaicoProfile":
+    def resolve(
+        cls,
+        profile_name: Optional[str] = None,
+        call_timeout: Optional[float] = None,
+    ) -> "MosaicoProfile":
         """
         Resolve a MosaicoProfile applying the full precedence chain.
         """
@@ -93,6 +100,7 @@ class MosaicoProfile:
             cert_path=env_cert_path or (profile.cert_path if profile else ""),
             name=profile.name if profile else "",
             is_default=profile.default if profile else False,
+            call_timeout=call_timeout,
         )
 
     @classmethod
@@ -182,6 +190,8 @@ class MosaicoProfile:
             env[MosaicoEnv.TLS] = "true"
         if self.cert_path:
             env[MosaicoEnv.CERT_PATH] = self.cert_path
+        if self.call_timeout is not None:
+            env[MosaicoEnv.CALL_TIMEOUT] = str(self.call_timeout)
         return env
 
     def __repr__(self) -> str:

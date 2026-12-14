@@ -134,6 +134,11 @@ def run_example(ctx: typer.Context, name: str, log_level: LogLevel) -> None:
             "[yellow]The examples don't support a custom CA certificate yet; "
             "the profile's certificate path is ignored.[/yellow]"
         )
+    if profile.call_timeout is not None:
+        error_console.print(
+            "[yellow]The examples don't support a time limit yet; "
+            "--call-timeout is ignored.[/yellow]"
+        )
 
     # The import runs inside the try: importing an example can fail too (a missing
     # optional dependency, an error at module level) or be interrupted, since the SDK

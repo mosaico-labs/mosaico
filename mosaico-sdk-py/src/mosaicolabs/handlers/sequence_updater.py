@@ -123,6 +123,8 @@ class SequenceUpdater(_BaseSessionWriter):
 
         Raises:
             RuntimeError: If called outside of a `with` block.
+            pyarrow.flight.FlightTimedOutError: If the server does not answer within the
+                client's `call_timeout`.
 
         Example:
             ```python

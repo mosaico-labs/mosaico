@@ -170,6 +170,7 @@ def connection_kwargs(profile: Optional[MosaicoProfile]) -> Dict[str, Any]:
         "mosaico_api_key": profile.api_key or None,
         "tls_cert_path": profile.tls_cert_path,
         "enable_tls": profile.enable_tls,
+        "call_timeout": profile.call_timeout,
     }
 
 

@@ -24,7 +24,7 @@ Built-in resources always take priority: an executable named `mosaico-sequence` 
 
 ## Shared credentials
 
-The connection profile resolved by the core CLI (from `--profile`, `MOSAICO_PROFILE`, or the configured default, see [Connection Profiles](profiles.md)) is forwarded to the extension as environment variables: `MOSAICO_DAEMON_URL`, `MOSAICO_API_KEY`, `MOSAICO_TLS`, `MOSAICO_CERT_PATH`. An extension written against those variables, for instance using the SDK's own `MosaicoClient`, automatically speaks to whichever profile the user selected, without parsing `--profile` itself or knowing anything about the config file's format. Credentials always live in one place, the core CLI's profile configuration, no matter how many extensions you have installed.
+The connection profile resolved by the core CLI (from `--profile`, `MOSAICO_PROFILE`, or the configured default, see [Connection Profiles](profiles.md)) is forwarded to the extension as environment variables: `MOSAICO_DAEMON_URL`, `MOSAICO_API_KEY`, `MOSAICO_TLS`, `MOSAICO_CERT_PATH`, and `MOSAICO_CALL_TIMEOUT` if a [time limit](commands.md#time-limit) is set. An extension written against those variables, for instance using the SDK's own `MosaicoClient`, automatically speaks to whichever profile the user selected, without parsing `--profile` itself or knowing anything about the config file's format. Credentials always live in one place, the core CLI's profile configuration, no matter how many extensions you have installed.
 
 ## Writing your own extension
 

@@ -17,16 +17,16 @@ def test_connect_enables_gzip_options(host, port, with_gzip):
     """
     if not with_gzip:
         pytest.skip("Tests run without '--gzip'")
-    # We patch the FlightClient class where it is imported/used in your client module
+    # We patch the factory of the Flight client used by the connection module
     with (
-        patch("pyarrow.flight.FlightClient") as mock_flight_class,
+        patch("mosaicolabs.comm.connection._FlightClient._create") as mock_create,
         patch("mosaicolabs.comm.connection._wait_for_available"),
     ):
         # Act
         MosaicoClient.connect(host, port, compression=GRPCCompressionAlgorithm.Gzip)
 
-        # Assert: Check the call arguments to the constructor
-        _, kwargs = mock_flight_class.call_args
+        # Assert: Check the call arguments to the factory
+        _, kwargs = mock_create.call_args
         generic_options = kwargs.get("generic_options", [])
 
         # Convert list of tuples to a dict for easier assertion
@@ -45,9 +45,9 @@ def test_connect_enables_gzip_with_level_options(host, port, with_gzip):
     """
     if not with_gzip:
         pytest.skip("Tests run without '--gzip'")
-    # We patch the FlightClient class where it is imported/used in your client module
+    # We patch the factory of the Flight client used by the connection module
     with (
-        patch("pyarrow.flight.FlightClient") as mock_flight_class,
+        patch("mosaicolabs.comm.connection._FlightClient._create") as mock_create,
         patch("mosaicolabs.comm.connection._wait_for_available"),
     ):
         # Act
@@ -59,8 +59,8 @@ def test_connect_enables_gzip_with_level_options(host, port, with_gzip):
             ),
         )
 
-        # Assert: Check the call arguments to the constructor
-        _, kwargs = mock_flight_class.call_args
+        # Assert: Check the call arguments to the factory
+        _, kwargs = mock_create.call_args
         generic_options = kwargs.get("generic_options", [])
 
         # Convert list of tuples to a dict for easier assertion
@@ -79,12 +79,12 @@ def test_connect_disables_gzip_by_default(host, port, with_gzip):
         pytest.skip("Tests run without '--gzip'")
 
     with (
-        patch("pyarrow.flight.FlightClient") as mock_flight_class,
+        patch("mosaicolabs.comm.connection._FlightClient._create") as mock_create,
         patch("mosaicolabs.comm.connection._wait_for_available"),
     ):
         MosaicoClient.connect(host, port)
 
-        args, kwargs = mock_flight_class.call_args
+        args, kwargs = mock_create.call_args
         generic_options = kwargs.get("generic_options", [])
         options_dict = dict(generic_options)
 

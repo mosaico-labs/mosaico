@@ -144,7 +144,7 @@ class SequenceHandler:
             flight_info, _stzd_sequence_name = SequenceHandler._get_flight_info(
                 client=client, sequence_name=sequence_name
             )
-        except fl.FlightUnauthorizedError as e:
+        except (fl.FlightUnauthorizedError, fl.FlightTimedOutError) as e:
             raise e
         except Exception as e:
             logger.error(

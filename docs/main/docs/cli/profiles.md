@@ -184,6 +184,7 @@ Sometimes you want to override a single connection detail for one shell session,
 | `MOSAICO_API_KEY` | Overrides the API key. |
 | `MOSAICO_TLS` | Overrides whether TLS is enabled. Accepted truthy values are `1`, `true`, or `yes` (case-insensitive); anything else, including unset, is treated as disabled. |
 | `MOSAICO_CERT_PATH` | Overrides the path to a custom TLS CA certificate. |
+| `MOSAICO_CALL_TIMEOUT` | Maximum seconds to wait for each request, as an alternative to `--call-timeout` (see [Commands](commands.md#time-limit)). Not stored in a profile. |
 | `MOSAICO_CONFIG_PATH` | Overrides the configuration file path (default `~/.mosaico/config.toml`). |
 
 Resolution order is:

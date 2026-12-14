@@ -42,6 +42,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _tolerate_summary_timeout,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -106,6 +107,8 @@ class MCAPInjectionConfig(InjectionConfigBase):
         enable_tls (bool): Enable the TLS communication protocol. Defaults to False.
         dry_run (bool): If `True`, resolves and reports which topics would be ingested without
             connecting to the Mosaico server or writing any data. Default: False.
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to the
+            server. Data uploads are not limited. Default: None (no limit).
         channels (Optional[List[str]]): List of channel patterns used to filter available channels.
             Supports shell-style glob patterns (e.g., ["/cam/\\*", "\\*camera_info"]).
             Patterns starting with "!" are treated as exclusions (e.g., ["\\!/cam/debug\\*"]).
@@ -300,6 +303,7 @@ class MCAPInjector:
                 api_key=self._cfg.mosaico_api_key,
                 enable_tls=self._cfg.enable_tls,
                 tls_cert_path=self._cfg.tls_cert_path,
+                call_timeout=self._cfg.call_timeout,
             ) as mclient:
                 # Context: MCAP Loader (File Access)
                 logger.info(f"Opening mcap: '{self._cfg.file_path}'")
@@ -353,19 +357,20 @@ class MCAPInjector:
 
                 logger.info("Sequence upload completed successfully.")
 
-                # Retrieve the sequence info
-                seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
-                if seq_handler is None:
-                    raise RuntimeError(
-                        f"Oops, Something bad happened: Sequence '{self._cfg.sequence_name}' "
-                        "not found on remote server. This should not happen..."
-                    )
+                with _tolerate_summary_timeout(self._cfg.sequence_name):
+                    # Retrieve the sequence info
+                    seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
+                    if seq_handler is None:
+                        raise RuntimeError(
+                            f"Oops, Something bad happened: Sequence '{self._cfg.sequence_name}' "
+                            "not found on remote server. This should not happen..."
+                        )
 
-                # --- Final Statistics Report ---
-                self._print_summary(
-                    original_size=self._cfg.file_path.stat().st_size,
-                    remote_size=seq_handler.total_size_bytes,
-                )
+                    # --- Final Statistics Report ---
+                    self._print_summary(
+                        original_size=self._cfg.file_path.stat().st_size,
+                        remote_size=seq_handler.total_size_bytes,
+                    )
 
         except KeyboardInterrupt:
             logger.warning("Operation cancelled by user. Shutting down...")
@@ -647,6 +652,13 @@ def mcap_injector():
     )
 
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         help="Set the logging verbosity level",
@@ -681,6 +693,7 @@ def mcap_injector():
         port=args.port,
         channels=args.channels,
         log_level=args.log,
+        call_timeout=args.call_timeout,
         tls_cert_path=args.tls_cert,
         mosaico_api_key=args.api_key or os.environ.get("MOSAICO_API_KEY"),
     )

@@ -361,6 +361,7 @@ class TestInjectFile:
             tls_cert_path="/certs/ca.pem",
             enable_tls=True,
             log_level="DEBUG",
+            call_timeout=30,
         )
         wd._inject_file(scan_and_pop(wd))
 
@@ -375,6 +376,7 @@ class TestInjectFile:
             enable_tls=True,
             log_level="DEBUG",
             injector_cls=FakeInjectorClass,
+            call_timeout=30,
         )
 
     @pytest.mark.parametrize(

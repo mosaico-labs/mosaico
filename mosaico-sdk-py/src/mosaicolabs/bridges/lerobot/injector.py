@@ -112,6 +112,8 @@ class LeRobotInjectionConfig(InjectionConfigBase):
         enable_tls (bool): Enable the TLS communication protocol. Defaults to False.
         dry_run (bool): If `True`, resolves and reports which columns, topics and sequences would
             be ingested without connecting to the Mosaico server or writing any data. Default: False.
+        call_timeout (Optional[float]): Maximum time in seconds to wait for each request to the
+            server. Data uploads are not limited. Default: None (no limit).
 
     Example:
         ```python
@@ -542,6 +544,7 @@ class LeRobotInjector:
                 api_key=self._cfg.mosaico_api_key,
                 enable_tls=self._cfg.enable_tls,
                 tls_cert_path=self._cfg.tls_cert_path,
+                call_timeout=self._cfg.call_timeout,
             ) as mclient:
                 # Context: LeRobot Loader (Dataset Access)
                 logger.info(f"Opening LeRobot dataset: '{self._cfg.file_path}'")
@@ -678,6 +681,13 @@ def lerobot_injector():
     )
 
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         help="Set the logging verbosity level",
@@ -713,6 +723,7 @@ def lerobot_injector():
         host=args.host,
         port=args.port,
         log_level=args.log,
+        call_timeout=args.call_timeout,
         tls_cert_path=args.tls_cert,
         mosaico_api_key=args.api_key or os.environ.get("MOSAICO_API_KEY"),
     )

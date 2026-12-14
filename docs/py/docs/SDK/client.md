@@ -100,6 +100,42 @@ with MosaicoClient.from_env(host="mosaico.internal", port=6726) as client:
     print(client.info().version)
 ```
 
+## Call Timeout
+
+By default the client waits for the server without a time limit. Set `call_timeout` (in seconds) to bound each request, such as a deletion, a query, a handler lookup, or the creation and finalization of a sequence:
+
+```python
+import pyarrow.flight as fl
+from mosaicolabs import MosaicoClient
+
+with MosaicoClient.connect("localhost", 6726, call_timeout=600) as client:
+    try:
+        client.sequence_delete("my_sequence")
+    except fl.FlightTimedOutError:
+        print("No answer from the server")
+```
+
+The same setting is available wherever the SDK connects for you:
+
+* [`MosaicoClient.from_env`][mosaicolabs.comm.MosaicoClient.from_env]: `call_timeout=600`
+* the configuration of the [bridge](bridges/ros.md) injectors and extractors, and [`WatchdogConfig`](watchdog.md): `call_timeout=600`
+* the `mosaicolabs.*` injector, extractor and watchdog scripts: `--call-timeout 600`
+* the `mosaico` CLI: `mosaico --call-timeout 600 <command>`, or the `MOSAICO_CALL_TIMEOUT` environment variable
+
+It is separate from `timeout`, which only limits how long [`connect()`][mosaicolabs.comm.MosaicoClient.connect] waits for the server to become available.
+
+!!! warning "A timeout does not tell you what happened on the server"
+    When `call_timeout` expires, the server may still complete the operation, or undo it. For example, a slow sequence deletion can succeed after your call has failed, while a slow topic deletion is rolled back, so retrying it with the same limit times out again. Check the state on the server before you retry.
+
+    This matters most when a sequence is finalized at the end of a `with client.sequence_create(...)` block: a timeout there counts as a failure, so the session error policy runs, and with `SessionLevelErrorPolicy.Delete` the uploaded data may be removed. Choose a limit well above the duration of your slowest operation.
+
+Good to know:
+
+* Data uploads and downloads are **not** limited, so a stalled transfer can still block.
+* The limit covers a whole request, including the time to receive its results.
+* The limit applies to each request, not to a whole operation. A writer that fails still sends an error report for each topic and reports or cleans up the sequence, so if the server has stopped answering, leaving its `with` block takes `call_timeout` once per topic and a few times more. Keep this in mind if your job has its own time limit.
+* A timeout while a writer is finalized, at the end of its `with` block, raises a plain `Exception` that contains the timeout message, instead of `FlightTimedOutError`. Opening a data streamer raises a `ConnectionError`.
+
 ## Compression
 
 The `MosaicoClient` supports **gRPC-level compression** to reduce bandwidth usage when transmitting data over the network. Compression is applied transparently to all record batches sent through the Data Layer.

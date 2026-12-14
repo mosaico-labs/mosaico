@@ -52,6 +52,8 @@ Constructing `RosbagInjector(config)` resolves `ros_distro`/`custom_msgs` into a
 
 The behavior of the injector is entirely driven by the **[`ROSInjectionConfig`][mosaicolabs.bridges.ros.ROSInjectionConfig]**. This configuration object ensures that the ingestion logic is decoupled from the user interface, allowing for consistent behavior whether triggered via the CLI or a complex script.
 
+By default the injector waits for the server without a time limit; set **`call_timeout`** (in seconds) to bound each request (see [Call Timeout](../client.md#call-timeout)).
+
 #### Per-Topic Metadata (`topic_metadata`)
 
 Besides the sequence-level `metadata` dict, `topic_metadata: Optional[Dict[str, dict]]` lets you attach metadata to individual topics by exact topic name (the same exact-name convention as `adapter_overrides` and `topics_on_error`, rather than the glob patterns used by `topics`). Entries for topics excluded by `topics` filtering are simply unused. See [Metadata: Reserved Keys & Custom Fields](#metadata-reserved-keys-custom-fields) below for how it merges with metadata the bridge computes automatically.
@@ -416,7 +418,7 @@ mosaico inject ros ./estimation_results.mcap \
 ```
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.ros_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.ros_injector -h` for details.
+    The SDK also installs the `mosaicolabs.ros_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`, `--call-timeout`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.ros_injector -h` for details.
 
 ### The Extractor (`ROSSequenceExtractor`)
 
@@ -436,6 +438,7 @@ The behavior of the extractor is entirely driven by **[`ROSExtractorConfig`][mos
 * **`ros_distro`** / **`storage_plugin`**: select the target ROS distribution and, for ROS 2, the storage backend (`StoragePlugin.MCAP` or `StoragePlugin.SQLITE3`) for the *output* bag. Together with `ros_distro`, this also determines the output bag format: `Stores.ROS1_NOETIC` writes a ROS 1 `.bag`, anything else writes a ROS 2 bag via the selected `storage_plugin`.
 * **`start_timestamp_ns`** / **`end_timestamp_ns`**: an optional time window to extract, with an inclusive start and an exclusive end (`start <= t < end`). Out-of-range bounds are *clipped* to the sequence's own bounds (with a warning) rather than raising: an `end_timestamp_ns` beyond the end of the sequence extracts everything up to, and including, its last message.
 * **`overwrite`**: if the resolved output path (`saving_path / sequence_name`) already exists, `overwrite=False` (default) raises `FileExistsError`; `overwrite=True` deletes and recreates it.
+* **`call_timeout`**: maximum time in seconds to wait for each request to the server (see [Call Timeout](../client.md#call-timeout)). Data downloads are not limited.
 * **`custom_msgs`**: register custom `.msg` definitions before extraction — needed when encoding an ontology type back to a ROS message whose `msgdef` isn't recoverable from the topic's own metadata (e.g. the sequence wasn't ingested from a ROS bag in the first place). See [The Type Registry](#the-type-registry-rostyperegistry) below for the full explanation.
 
 #### Dry Run (`dry_run`)
@@ -502,7 +505,7 @@ mosaico extract ros on_track_experiment \
 ```
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.ros_sequence_extractor` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--mosaico_api_key`, `--tls_cert_path`, `--enable_tls`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.ros_sequence_extractor -h` for details.
+    The SDK also installs the `mosaicolabs.ros_sequence_extractor` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--mosaico_api_key`, `--tls_cert_path`, `--enable_tls`, `--call-timeout`) instead of a profile, and `--topics` takes several patterns after a single flag. Run `mosaicolabs.ros_sequence_extractor -h` for details.
 
 ### The Type Registry (`ROSTypeRegistry`)
 

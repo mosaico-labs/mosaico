@@ -36,6 +36,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _tolerate_summary_timeout,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -199,6 +200,7 @@ class ULogInjector:
                 api_key=self._cfg.mosaico_api_key,
                 enable_tls=self._cfg.enable_tls,
                 tls_cert_path=self._cfg.tls_cert_path,
+                call_timeout=self._cfg.call_timeout,
             ) as mclient:
                 logger.info(f"Opening ulog: '{self._cfg.file_path}'")
 
@@ -234,19 +236,20 @@ class ULogInjector:
 
                 logger.info("Sequence upload completed successfully.")
 
-                # Retrieve the sequence info
-                seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
-                if seq_handler is None:
-                    raise RuntimeError(
-                        f"Oops, Something bad happened: Sequence '{self._cfg.sequence_name}' "
-                        "not found on remote server. This should not happen..."
-                    )
+                with _tolerate_summary_timeout(self._cfg.sequence_name):
+                    # Retrieve the sequence info
+                    seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
+                    if seq_handler is None:
+                        raise RuntimeError(
+                            f"Oops, Something bad happened: Sequence '{self._cfg.sequence_name}' "
+                            "not found on remote server. This should not happen..."
+                        )
 
-                # --- Final Statistics Report ---
-                self._print_summary(
-                    original_size=self._cfg.file_path.stat().st_size,
-                    remote_size=seq_handler.total_size_bytes,
-                )
+                    # --- Final Statistics Report ---
+                    self._print_summary(
+                        original_size=self._cfg.file_path.stat().st_size,
+                        remote_size=seq_handler.total_size_bytes,
+                    )
 
         except KeyboardInterrupt:
             logger.warning("Operation cancelled by user. Shutting down...")
@@ -404,6 +407,13 @@ def ulog_injector():
         "--tls-cert", default=None, help="Path of the .cert file for secure connection"
     )
     parser.add_argument(
+        "--call-timeout",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help="Maximum seconds to wait for each request to the server (Default: no limit)",
+    )
+    parser.add_argument(
         "--log",
         "-l",
         default="INFO",
@@ -424,6 +434,7 @@ def ulog_injector():
         port=args.port,
         topics=args.topics,
         log_level=args.log,
+        call_timeout=args.call_timeout,
         tls_cert_path=args.tls_cert,
         mosaico_api_key=args.api_key or os.environ.get("MOSAICO_API_KEY"),
     )
