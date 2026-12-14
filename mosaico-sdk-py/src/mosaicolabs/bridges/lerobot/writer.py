@@ -317,8 +317,10 @@ class _VideoEncoder:
 
     def close(self):
         """Muxes the frames still buffered in the codec, then closes the container."""
-        self._mux(self.stream.encode())
-        self.container.close()
+        try:
+            self._mux(self.stream.encode())
+        finally:
+            self.container.close()
 
     def _mux(self, packets):
         self.container.mux(packets)
@@ -443,8 +445,9 @@ class LeRobotWriter:
     def _close_video(self, video_key: str, save: bool) -> None:
         """Closes the current video file of `video_key`: an mp4 file cannot be read until its
         encoder is flushed and its container closed."""
-        # Flushes the codec, then closes
-        self._video_encoders.pop(video_key).close()
+        # Flushes the codec, then closes; kept on failure so a second `close` can retry
+        self._video_encoders[video_key].close()
+        del self._video_encoders[video_key]
         _commit_tmp(self._video_path(video_key), save)
 
     def _get_or_create_encoders(self, length: int) -> Dict[str, _VideoEncoder]:
@@ -768,9 +771,11 @@ class LeRobotWriter:
         Args:
             save_files (bool): Whether to keep the current files, or to delete them.
         """
-        self._close_file(save=save_files)
-        for video_key in list(self._video_encoders):
-            self._close_video(video_key, save=save_files)
+        try:
+            self._close_file(save=save_files)
+        finally:
+            for video_key in list(self._video_encoders):
+                self._close_video(video_key, save=save_files)
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""

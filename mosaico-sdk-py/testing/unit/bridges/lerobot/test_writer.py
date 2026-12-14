@@ -640,6 +640,21 @@ def test_write_episode_failing_keeps_the_complete_video_files(tmp_path, mb_is_on
     assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
 
 
+def test_close_closes_the_videos_when_the_data_file_fails(tmp_path, monkeypatch):
+    """`close` still closes the video files when closing the data file raises."""
+    writer = LeRobotWriter(_video_info(), tmp_path, TASKS)
+    writer.write_episode(_video_streamers([30])[0], None)
+
+    def fail(save):
+        raise RuntimeError("Injected failure")
+
+    monkeypatch.setattr(writer, "_close_file", fail)
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        writer.close()
+
+    assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
+
+
 def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
     """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
     its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
