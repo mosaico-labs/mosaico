@@ -24,6 +24,7 @@ from mosaicolabs.bridges.lerobot.writer import (
     _to_image_column,
     _to_task_index_column,
     _to_timeseries_column,
+    _video_codec_options,
 )
 from mosaicolabs.bridges.protocols.lerobot import LeRobotSchemaConverter
 from mosaicolabs.models.sensors.image import ImageFormat
@@ -346,6 +347,45 @@ def mb_is_one_byte(monkeypatch):
     """A MB counts as one byte: with a limit of 1 MB, every episode after the first one makes
     the data file reach the limit and starts a new one."""
     monkeypatch.setattr("mosaicolabs.bridges.lerobot.writer._BYTES_PER_MB", 1)
+
+
+@pytest.mark.parametrize(
+    "codec, info, expected",
+    [
+        # LeRobot's defaults when `info` has none
+        (
+            "libsvtav1",
+            {},
+            {"g": "2", "crf": "30", "preset": "12", "svtav1-params": "fast-decode=0"},
+        ),
+        ("h264", {}, {"g": "2", "crf": "30"}),
+        # The source settings, and `extra_options` only where no setting is given
+        (
+            "hevc",
+            {
+                "video.g": 10,
+                "video.crf": 23,
+                "video.preset": "slow",
+                "video.fast_decode": 1,
+                "video.extra_options": {"crf": "40", "x265-params": "log-level=none"},
+            },
+            {
+                "g": "10",
+                "crf": "23",
+                "preset": "slow",
+                "tune": "fastdecode",
+                "x265-params": "log-level=none",
+            },
+        ),
+        (
+            "libsvtav1",
+            {"video.g": None},
+            {"crf": "30", "preset": "12", "svtav1-params": "fast-decode=0"},
+        ),
+    ],
+)
+def test_video_codec_options_follow_the_feature_info(codec, info, expected):
+    assert _video_codec_options(codec, info) == expected
 
 
 @pytest.mark.parametrize(

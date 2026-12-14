@@ -11,20 +11,21 @@ sequences, with the types LeRobot writes them with (see
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from PIL import Image as PILImage
 
 from mosaicolabs import CompressedImage
 
 from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
-from .metadata import LeRobotEpisode, LeRobotInfo
+from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
@@ -61,20 +62,40 @@ _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
 
 _VIDEO_CODEC = "libsvtav1"
-"""The codec of the videos, LeRobot's default."""
+"""The codec of the videos when the feature `info` has none, LeRobot's default."""
+
+_VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
+"""The encoders of the codecs stored in `video.codec`, which names the stream codec
+(LeRobot's `VIDEO_CODECS_ALIASES`)."""
 
 _VIDEO_PIX_FMT = "yuv420p"
-"""The pixel format of the videos, LeRobot's default."""
+"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
 
-_VIDEO_CODEC_OPTIONS = {
-    "g": "2",
-    "crf": "30",
-    "preset": "12",
-    "svtav1-params": "fast-decode=0",
-}
-"""The options of the `libsvtav1` encoder, LeRobot's defaults."""
 
-os.environ.setdefault("SVT_LOG", "1")  # Silences the encoder logs
+def _video_codec(feature: LeRobotFeature) -> str:
+    """Returns the encoder of the video `feature`, from the `video.codec` of its `info`."""
+    codec = (feature.info or {}).get("video.codec", _VIDEO_CODEC)
+    return _VIDEO_CODEC_ALIASES.get(codec, codec)
+
+
+def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
+    """
+    Returns the options of the `codec` encoder from the `video.*` keys of the feature `info`,
+    with LeRobot's defaults for the missing ones (`get_codec_options` in `lerobot/configs/video.py`).
+    """
+    fast_decode = info.get("video.fast_decode", 0)
+    options = {
+        "g": info.get("video.g", 2),
+        "crf": info.get("video.crf", 30),
+        "preset": info.get("video.preset", 12 if codec == "libsvtav1" else None),
+    }
+    if codec == "libsvtav1":
+        options["svtav1-params"] = f"fast-decode={max(0, min(2, fast_decode))}"
+    elif fast_decode:
+        options["tune"] = "fastdecode"
+    for key, value in (info.get("video.extra_options") or {}).items():
+        options.setdefault(key, value)
+    return {key: str(value) for key, value in options.items() if value is not None}
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -227,25 +248,33 @@ def _tmp_path(data_path: Path) -> Path:
 
 
 def _commit_tmp(path: Path, save: bool) -> None:
-    """Renames the temporary file of `path` to `path` (atomic: never seen half-written), or deletes it."""
+    """
+    Renames the temporary file of `path` to `path`, or deletes it. The rename is atomic,
+    so `path` is never seen half-written.
+    """
     if save:
         _tmp_path(path).replace(path)
     else:
         _tmp_path(path).unlink(missing_ok=True)
 
 
-class VideoEncoder:
+class _VideoEncoder:
     """
-    Encodes decoded images (`CompressedImage.to_image()`) into a video stream at a certain FPS rate.
-    The frame size is taken from the first image.
+    Encodes decoded images (`CompressedImage.to_image()`) into a video stream at a certain FPS rate,
+    with the codec, pixel format and encoder options of the `info` of `feature`. The frame size is taken from the
+    first image.
     """
 
-    def __init__(self, container, fps: int):
+    def __init__(
+        self, container: av.container.OutputContainer, fps: int, feature: LeRobotFeature
+    ):
+        info = feature.info or {}
+        codec = _video_codec(feature)
         self.container = container
         self.stream = container.add_stream(
-            _VIDEO_CODEC, rate=fps, options=_VIDEO_CODEC_OPTIONS
+            codec, rate=fps, options=_video_codec_options(codec, info)
         )
-        self.stream.pix_fmt = _VIDEO_PIX_FMT
+        self.stream.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
         self.frames = 0
         """The number of frames muxed into the container."""
         self.size_in_bytes = 0
@@ -254,7 +283,7 @@ class VideoEncoder:
         self.offset_s = 0.0
         """Where the current episode starts in the video, in seconds."""
 
-    def encode(self, image, t_s: float):
+    def encode(self, image: PILImage.Image, t_s: float):
         """Encodes `image` at `t_s` seconds from the start of the current episode."""
         frame = av.VideoFrame.from_image(image.convert("RGB"))
         frame.pts = round((self.offset_s + t_s) * self.fps)
@@ -356,9 +385,12 @@ class LeRobotWriter:
             f.key: (0, 0) for f in info.features if f.is_video()
         }
         """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
+        if any(_video_codec(f) == "libsvtav1" for f in info.features if f.is_video()):
+            os.environ.setdefault("SVT_LOG", "1")
+        """Silences the encoder logs"""
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
-        self._video_encoders: Dict[str, VideoEncoder] = {}
+        self._video_encoders: Dict[str, _VideoEncoder] = {}
         """The encoder of the current video file of each camera, by feature key, once open."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
@@ -399,21 +431,21 @@ class LeRobotWriter:
         self._video_encoders.pop(video_key).close()
         _commit_tmp(self._video_path(video_key), save)
 
-    def _get_or_create_encoders(self, length: int) -> Dict[str, VideoEncoder]:
+    def _get_or_create_encoders(self, length: int) -> Dict[str, _VideoEncoder]:
         """
         Returns the encoder of the video file of the next episode for each camera, as
         `_get_or_create_writer` chooses the data file: the current video file, unless its
         size, plus the average size of its frames times `length`, would reach
         `video_files_size_in_mb`. Each camera starts its next file on its own.
 
-        The size is the one of the frames muxed so far (see `VideoEncoder.size_in_bytes`):
+        The size is the one of the frames muxed so far (see `_VideoEncoder.size_in_bytes`):
         the frames still buffered in the codec are not counted, so the limit is approximate.
 
         Args:
             length (int): The number of frames of the next episode.
 
         Returns:
-            Dict[str, VideoEncoder]: The encoder of each camera, by feature key, writing to the
+            Dict[str, _VideoEncoder]: The encoder of each camera, by feature key, writing to the
                 temporary file of its video file (see `_tmp_path`).
         """
         for video_key in self._video_index:
@@ -432,8 +464,9 @@ class LeRobotWriter:
                 video_path = self._video_path(video_key)
                 video_path.parent.mkdir(parents=True, exist_ok=True)
                 container = av.open(str(_tmp_path(video_path)), "w", format="mp4")
-                self._video_encoders[video_key] = VideoEncoder(
-                    container, fps=self._info.fps
+                feature = next(f for f in self._info.features if f.key == video_key)
+                self._video_encoders[video_key] = _VideoEncoder(
+                    container, fps=self._info.fps, feature=feature
                 )
 
         return self._video_encoders
@@ -571,7 +604,7 @@ class LeRobotWriter:
 
     def _to_lerobot_mp4(
         self,
-        video_encoders: Dict[str, VideoEncoder],
+        video_encoders: Dict[str, _VideoEncoder],
         timestamps_ns: pa.Array,
         batches: Dict[str, pa.RecordBatch],
     ) -> None:
@@ -579,7 +612,7 @@ class LeRobotWriter:
         Encodes the frames of one slice into the video of each camera.
 
         Args:
-            video_encoders (Dict[str, VideoEncoder]): The encoder of each camera, by feature key.
+            video_encoders (Dict[str, _VideoEncoder]): The encoder of each camera, by feature key.
             timestamps_ns (pa.Array): The `timestamp_ns` of the rows of the slice.
             batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
 
