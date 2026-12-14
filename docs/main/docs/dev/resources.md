@@ -1,78 +1,59 @@
 ---
 title: Resources
 position: 3
-description: "Documentation and guides related to Mosaico development. Covers Apache Arrow and PyArrow, the Rust ecosystem, query engines, and the Arrow community."
+description: "Useful links about Mosaico: getting started, the SDKs, deployment, the Mosaico repositories, contributing, the community, and the Apache Arrow libraries Mosaico builds on."
 ---
 
-This page collects useful documentation and guides related to Mosaico development, grouped by topic.
+This page collects useful links about Mosaico and the projects around it, grouped by topic.
 
-## Apache Arrow & PyArrow
+## Getting started
 
-### Official documentation
+- [Mosaico website](https://mosaico.dev)
+- [Documentation](https://docs.mosaico.dev)
+- [Getting Started](../getting_started.md): install a local instance with the script served at [get.mosaico.dev](https://get.mosaico.dev)
+- [Agent-ready documentation](https://docs.mosaico.dev/llms-full.txt): the main documentation in one file, for AI tools
 
-- [Apache Arrow - Home](https://arrow.apache.org/)
-- [PyArrow - Python Bindings](https://arrow.apache.org/docs/python/index.html)
-- [Apache Arrow Cookbook](https://arrow.apache.org/cookbook/)
-- [Arrow Format Specifications](https://arrow.apache.org/docs/format/Columnar.html)
+## SDKs
 
-### Core PyArrow guides
+- [Python SDK](../clients/python.md), its [API reference](https://docs.mosaico.dev/python-sdk/) and the [`mosaicolabs` package on PyPI](https://pypi.org/project/mosaicolabs/)
+- [Rust SDK](../clients/rust.md) and [C++ SDK](../clients/cpp.md), both in design
+- [CLI](../cli/commands.md)
 
-- [PyArrow Getting Started](https://arrow.apache.org/docs/python/getstarted.html)
-- [Data Types & In-Memory Model](https://arrow.apache.org/docs/python/data.html)
-- [PyArrow API Reference](https://arrow.apache.org/docs/python/api.html)
-- [Compute Functions & Aggregations](https://arrow.apache.org/docs/python/compute.html)
-- [Arrow Flight RPC](https://arrow.apache.org/docs/format/Flight.html)
-- [Streaming & Serialization](https://arrow.apache.org/docs/python/ipc.html)
+## Deployment
 
-### Integration guides
+- [Installing the daemon](../daemon/install.md)
+- [Daemon configuration](../daemon/config.md)
+- [`mosaicod` container image](https://github.com/mosaico-labs/mosaico/pkgs/container/mosaicod)
 
-- [PyArrow with R](https://arrow.apache.org/docs/r/)
-- [PyArrow with Java](https://arrow.apache.org/docs/python/integration/python_java.html)
-- [PyArrow with C++/Cython](https://arrow.apache.org/docs/python/integration/extending.html)
-- [CUDA Integration](https://arrow.apache.org/docs/python/integration/cuda.html)
-- [Substrait Integration](https://arrow.apache.org/docs/python/integration/substrait.html)
+## Repositories
 
-### File formats & I/O
+- [mosaico](https://github.com/mosaico-labs/mosaico): the `mosaicod` daemon, the Python SDK and this documentation
+- [get.mosaico.dev](https://github.com/mosaico-labs/get.mosaico.dev): the installation script
+- [mosaico-alchemy](https://github.com/mosaico-labs/mosaico-alchemy): ingestion pipelines for public robotics datasets, described in [Alchemies](../alchemies/overview.md)
+- [mosaico-sdk](https://github.com/mosaico-labs/mosaico-sdk): the design draft of the SDK for Python and Rust
+- [refx](https://github.com/mosaico-labs/refx): a header-only C++ library for coordinate transformations in mobile robotics and navigation, with its [documentation](https://mosaico-labs.github.io/refx-doc)
 
-- [Parquet Format](https://arrow.apache.org/docs/python/parquet/index.html)
-- [CSV Reading/Writing](https://arrow.apache.org/docs/python/csv.html)
-- [Feather Format](https://arrow.apache.org/docs/python/feather.html)
-- [ORC Format](https://arrow.apache.org/docs/python/orc.html)
-- [JSON Reading](https://arrow.apache.org/docs/python/json.html)
-- [Filesystem Interface (S3, GCS, Azure, HDFS)](https://arrow.apache.org/docs/python/filesystems.html)
+## Contributing
 
-### Data handling
-
-- [Pandas Integration](https://arrow.apache.org/docs/python/pandas.html)
-- [NumPy Integration](https://arrow.apache.org/docs/python/numpy.html)
-- [Tabular Datasets](https://arrow.apache.org/docs/python/dataset.html)
-- [Timestamps Handling](https://arrow.apache.org/docs/python/timestamps.html)
-- [Dataframe Interchange Protocol](https://arrow.apache.org/docs/python/interchange_protocol.html)
-
-### Advanced topics
-
-- [Memory & IO Interfaces](https://arrow.apache.org/docs/python/memory.html)
-- [Extending PyArrow Types](https://arrow.apache.org/docs/python/extending_types.html)
-- [Environment Variables](https://arrow.apache.org/docs/python/env_vars.html)
-- [Apache Arrow Python Cookbook](https://arrow.apache.org/cookbook/py/)
-
-## Rust ecosystem
-
-- [Arrow Rust Implementation (arrow-rs)](https://github.com/apache/arrow-rs): official Rust implementation of Apache Arrow
-- [Apache Arrow C/C++ Libraries](https://arrow.apache.org/docs/cpp/index.html): core C++ implementation
-- [Arrow Database Connectivity (ADBC)](https://arrow.apache.org/adbc/): database access patterns for Arrow
-
-## Query & analytics
-
-- [Acero - Streaming Execution Engine](https://arrow.apache.org/docs/cpp/acero.html)
-- [Acero Python API](https://arrow.apache.org/docs/python/api/acero.html)
-- [Arrow Flight Protocol](https://arrow.apache.org/docs/format/Flight.html)
-- [Using Acero with Substrait](https://arrow.apache.org/docs/cpp/acero/substrait.html)
+- [Contribution guidelines](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md)
+- [Testing & Development](./testing_and_dev.md)
+- [Release Cycle](./release_cycle.md)
+- [RFCs](https://github.com/mosaico-labs/rfcs): designs of changes to Mosaico, discussed before they become issues
 
 ## Community
 
-- [Apache Arrow GitHub Repository](https://github.com/apache/arrow)
-- [Arrow Rust GitHub Repository](https://github.com/apache/arrow-rs)
-- [Apache Arrow GitHub Issues](https://github.com/apache/arrow/issues)
-- [Contributing to Arrow](https://arrow.apache.org/docs/developers/overview.html)
-- [Arrow Mailing List](https://arrow.apache.org/community/)
+- [Discord](https://discord.gg/mwQtFnsckE)
+- [GitHub Discussions](https://github.com/mosaico-labs/mosaico/discussions)
+- [GitHub Issues](https://github.com/mosaico-labs/mosaico/issues)
+
+## Apache Arrow
+
+Mosaico stores topic data in Parquet files and streams it to clients over Arrow Flight: `mosaicod` uses the Rust implementation of Apache Arrow, and the Python SDK uses PyArrow.
+
+- [Apache Arrow](https://arrow.apache.org/)
+- [Apache Arrow Cookbook](https://arrow.apache.org/cookbook/)
+- [PyArrow - Python Bindings](https://arrow.apache.org/docs/python/index.html)
+- [Arrow Rust Implementation (arrow-rs)](https://github.com/apache/arrow-rs)
+- [Apache Arrow C/C++ Libraries](https://arrow.apache.org/docs/cpp/index.html)
+- [Arrow Flight RPC](https://arrow.apache.org/docs/format/Flight.html)
+- [Parquet Format](https://arrow.apache.org/docs/python/parquet/index.html)
