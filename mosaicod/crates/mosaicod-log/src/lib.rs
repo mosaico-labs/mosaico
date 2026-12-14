@@ -11,3 +11,6 @@ mod logger;
 pub use level::*;
 #[cfg(feature = "subscriber")]
 pub use logger::*;
+
+#[cfg(all(test, feature = "subscriber"))]
+mod tests;
