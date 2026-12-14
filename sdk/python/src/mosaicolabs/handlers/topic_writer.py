@@ -8,7 +8,7 @@ background, in batches below its message size limit.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from types import TracebackType
 from typing import Any, Dict, Optional, Type, Union
 
@@ -17,6 +17,11 @@ import pyarrow as pa
 from mosaicolabs import _core
 from mosaicolabs.enum import TopicWriterStatus
 from mosaicolabs.errors import InvalidArgumentError
+from mosaicolabs.handlers.internal.columns import (
+    _SAFE_EXPORT,
+    LISTS,
+    _no_null_variadic,
+)
 from mosaicolabs.handlers.internal.schema import encodes_by_fields
 from mosaicolabs.handlers.topic_reader import TopicBatchStreamer
 from mosaicolabs.logging_config import get_logger
@@ -51,6 +56,59 @@ def _timestamps(value: Any) -> pa.Array:
     if array.type != pa.int64():
         raise InvalidArgumentError(f"'timestamp_ns' must be int64, got '{array.type}'")
     return array
+
+
+_EMPTY = pa.py_buffer(b"")
+
+
+def _filled(array: pa.Array) -> pa.Array:
+    if _no_null_variadic(array):
+        return array
+    t = array.type
+    if isinstance(t, pa.StructType):
+        fields = [_filled(array.field(i)) for i in range(t.num_fields)]
+        mask = array.is_null() if array.null_count else None
+        return pa.StructArray.from_arrays(fields, fields=list(t), mask=mask)
+    if isinstance(t, (pa.MapType, *LISTS)):
+        return pa.Array.from_buffers(
+            t,
+            len(array),
+            array.buffers()[: t.num_buffers],
+            array.null_count,
+            array.offset,
+            [_filled(array.values)],
+        )
+    if not (pa.types.is_string_view(t) or pa.types.is_binary_view(t)):
+        return array
+    buffers = array.buffers()
+    data = [_EMPTY if buffer is None else buffer for buffer in buffers[2:]]
+    return pa.Array.from_buffers(
+        t, len(array), [*buffers[:2], *data], array.null_count, array.offset
+    )
+
+
+def _exportable_batch(batch: pa.RecordBatch) -> pa.RecordBatch:
+    if _SAFE_EXPORT or all(_no_null_variadic(column) for column in batch.columns):
+        return batch
+    return pa.RecordBatch.from_arrays(
+        [_filled(column) for column in batch.columns], schema=batch.schema
+    )
+
+
+def _exportable_stream(stream: Any) -> Any:
+    if _SAFE_EXPORT:
+        return stream
+    if isinstance(stream, pa.Table):
+        batches: Iterable[pa.RecordBatch] = stream.to_batches()
+    elif isinstance(stream, pa.RecordBatch):
+        batches = [stream]
+    elif isinstance(stream, pa.RecordBatchReader):
+        batches = stream
+    else:
+        return stream
+    return pa.RecordBatchReader.from_batches(
+        stream.schema, map(_exportable_batch, batches)
+    )
 
 
 class TopicWriter:
@@ -432,7 +490,7 @@ class TopicWriter:
             batch = self._wire_batch(timestamp_ns, data)
         except InvalidArgumentError as e:
             raise self._core.reject(str(e)) from e
-        self._core.push_batch(batch)
+        self._core.push_batch(_exportable_batch(batch))
 
     def _wire_batch(self, timestamp_ns: object, data: object) -> pa.RecordBatch:
         if not isinstance(data, pa.RecordBatch):
@@ -494,14 +552,14 @@ class TopicWriter:
                 f"stream must be an Arrow stream (with __arrow_c_stream__), not {kind.__module__}.{kind.__qualname__}"
             )
         for batch in self._read_stream(stream):
-            self._core.push_batch(batch)
+            self._core.push_batch(_exportable_batch(batch))
 
     def _read_stream(self, stream: Any) -> Iterator[pa.RecordBatch]:
         try:
             if isinstance(stream, TopicBatchStreamer):
                 yield from stream
             else:
-                yield from pa.RecordBatchReader.from_stream(stream)
+                yield from pa.RecordBatchReader.from_stream(_exportable_stream(stream))
         except Exception as e:
             self._core.reject(str(e) or type(e).__name__)
             raise
