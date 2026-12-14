@@ -6,7 +6,7 @@ name: mosaicod
 #   from a source other than crates.io. Crates in several versions are only reported.
 #   When the Release workflow (release.yml) runs it, it also checks the security
 #   advisories from the RustSec database and fails if any crate has a known
-#   vulnerability, or if a crate we depend on directly is unmaintained.
+#   vulnerability. Unmaintained crates don't fail it.
 # - When: on PRs that change a `Cargo.toml`, `Cargo.lock`, `deny.toml` or this file.
 #   Every dependency change, transitive updates included, shows up in one of these
 #   files, and dependencies change only through PRs, so no other run is needed.
