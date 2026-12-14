@@ -265,6 +265,22 @@ def test_column_paths(monkeypatch: pytest.MonkeyPatch, fast: bool) -> None:
             assert same(pylist(array, has_map(t)), strict(array)), (t, n)
 
 
+def test_long_list_in_one_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(columns, "_FAST_PYLIST", False)
+    converted: List[int] = []
+    to_pylist = _core.to_pylist
+
+    def spy(values: Any) -> Any:
+        converted.append(len(values))
+        return to_pylist(values)
+
+    monkeypatch.setattr(_core, "to_pylist", spy)
+    rows = pa.array([[0.5] * 64, [1.0] * 3], pa.list_(pa.float32()))
+    for row in (rows.slice(0, 1), rows.slice(1, 1)):
+        assert pylist(row, False) == row.to_pylist()
+    assert converted == [1]
+
+
 def test_cast_string_views() -> None:
     array = pa.array(["a", None] * 8, pa.string()).cast(pa.string_view())
     assert pylist(array, False) == array.to_pylist()
