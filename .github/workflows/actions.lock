@@ -3,6 +3,9 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/cargo-audit.yml':
+        - 'actions-rust-lang/audit@v1.2.7'
+        - 'actions/checkout@v7.0.1'
     '.github/workflows/cargo-deny.yml':
         - 'actions/checkout@v7.0.1'
         - 'embarkstudios/cargo-deny-action@v2.1.5'
@@ -13,9 +16,6 @@ workflows:
     '.github/workflows/contributors.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'
-    '.github/workflows/dependencies.yml':
-        - 'actions-rust-lang/audit@v1.2.7'
-        - 'actions/checkout@v7.0.1'
     '.github/workflows/docs-main.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.2.0'
