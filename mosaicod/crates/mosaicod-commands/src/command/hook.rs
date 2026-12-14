@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
+use anstream::println;
 use clap::Subcommand;
-use colored::Colorize;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
 use mosaicod_query as query;
+use owo_colors::OwoColorize;
 
 use crate::{Context, Execute, common};
 
