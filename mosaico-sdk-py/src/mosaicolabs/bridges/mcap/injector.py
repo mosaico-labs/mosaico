@@ -42,6 +42,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _status_of_upload,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -203,6 +204,7 @@ class MCAPInjector:
         self._malformed_message_counts: Dict[str, int] = (
             dict()
         )  # Tracks malformed message counts per topic
+        self._dropped_record_counts: Dict[str, int] = {}
         self._loader: Optional[MCAPLoader] = None
 
     def _open_or_get_loader(self) -> MCAPLoader:
@@ -278,14 +280,19 @@ class MCAPInjector:
         without connecting to the server.
 
         Returns:
-            InjectionStatus: `COMPLETED` if the file was injected, `CANCELLED` if the user
-                interrupted the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
+            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if it was
+                injected but some records were too large to be sent (only possible with
+                the `Ignore` topic error policy, which drops them, or `Finalize`, which
+                also drops the rest of their topic), `CANCELLED` if the user interrupted
+                the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
 
         Raises:
             Exception: Any fatal error encountered during connection, loading, or upload is
                 logged and then re-raised, so callers can detect failure (e.g. `try`/`except`
                 around `run()`, or a non-zero process exit code from the CLI entry point).
         """
+        self._dropped_record_counts = {}
+
         if self._cfg.dry_run:
             self._dry_run_report()
             return InjectionStatus.DRY_RUN
@@ -351,7 +358,7 @@ class MCAPInjector:
                         f"sequence '{self._cfg.sequence_name}'. Upload might have failed!"
                     )
 
-                logger.info("Sequence upload completed successfully.")
+                logger.info("Sequence upload finished.")
 
                 # Retrieve the sequence info
                 seq_handler = mclient.sequence_handler(self._cfg.sequence_name)
@@ -374,7 +381,7 @@ class MCAPInjector:
             logger.exception(f"Fatal error during ingestion: '{e}'")
             raise
 
-        return InjectionStatus.COMPLETED
+        return _status_of_upload(self._dropped_record_counts, self._get_topic_on_error)
 
     def _print_summary(self, original_size: int, remote_size: int):
         """
@@ -549,6 +556,10 @@ class MCAPInjector:
             with twriter:
                 # Convert MCAPMessage -> Mosaico Object -> Arrow Batch
                 twriter.push(adapter.translate(mcap_msg))
+            if twriter.dropped_record_count:
+                self._dropped_record_counts[mcap_msg.channel_name] = (
+                    twriter.dropped_record_count
+                )
             if twriter.status == TopicWriterStatus.IgnoredLastError:
                 # If writing fails (e.g. network error, validation error), update UI
                 ui.update_status(

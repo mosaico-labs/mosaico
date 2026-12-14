@@ -39,8 +39,8 @@ class TopicWriter:
 
     Note:
         A single record whose size alone exceeds that limit cannot be split any
-        further: it is dropped rather than failing the whole upload. See
-        [`push()`][mosaicolabs.handlers.TopicWriter.push] for details.
+        further: [`push()`][mosaicolabs.handlers.TopicWriter.push] drops it and
+        raises a `ValueError`.
 
     Important: Obtaining a Writer
         End-users should not instantiate this class directly. Use the
@@ -289,13 +289,14 @@ class TopicWriter:
 
         Note: Oversized Single Records
             If a single record's serialized size alone exceeds the transport's
-            message-size limit, it cannot be split any further and is dropped.
-            This does **not** raise: the writer stays active and keeps accepting
-            further records. The drop is reported as a topic-level notification
-            (see [`MosaicoClient.list_topic_notifications()`][mosaicolabs.comm.MosaicoClient.list_topic_notifications])
-            and reflected locally via [`status`][mosaicolabs.handlers.TopicWriter.status]
-            (`TopicWriterStatus.RecordTooLarge`) and
-            [`last_error`][mosaicolabs.handlers.TopicWriter.last_error].
+            message-size limit, it cannot be split any further: it is dropped and
+            a `ValueError` is raised. Inside a `with` block of this writer, the error
+            is handled by the topic's
+            [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]: use
+            `Ignore` to drop such records and carry on, while `Finalize` closes the
+            topic and discards the records not sent yet. The number of dropped records
+            is available as
+            [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count].
 
         Note: Timestamp Ordering
             The `timestamp_ns` of the records written to a topic must be non-decreasing:
@@ -309,7 +310,7 @@ class TopicWriter:
 
         Raises:
             ValueError: If `message.timestamp_ns` is lower than the last timestamp
-                accepted on this topic.
+                accepted on this topic, or if the record is too large to be sent.
             Exception: If a buffer flush fails during the operation.
 
         Example:
@@ -357,28 +358,16 @@ class TopicWriter:
             2. See also: [`SequenceWriter.topic_create()`][mosaicolabs.handlers.SequenceWriter.topic_create]
         """
         try:
-            pushed = self._wrstate.push_record(message)
+            self._wrstate.push_record(message)
         except Exception as e:
             logger.error(f"Error during TopicWriter.push: '{e}'")
             self._status = TopicWriterStatus.RaisedException
             self._last_err = str(e)
             raise e
 
-        if pushed:
-            # If everything ok, reset any previous status
-            self._status = TopicWriterStatus.Active
-            self._last_err = None
-        else:
-            # The record couldn't be split any further and was dropped: this is
-            # non-fatal (the writer keeps accepting further records), but must
-            # not go unnoticed - report it to the server and reflect it locally.
-            err = (
-                f"Record dropped for topic '{self._name}': its size alone exceeds "
-                "the transport's message-size limit and it cannot be split further."
-            )
-            self._status = TopicWriterStatus.RecordTooLarge
-            self._last_err = err
-            self._error_report(err)
+        # If everything ok, reset any previous status
+        self._status = TopicWriterStatus.Active
+        self._last_err = None
 
     def push_batch(self, timestamp_ns: pa.Array, data: pa.RecordBatch) -> None:
         """
@@ -498,9 +487,10 @@ class TopicWriter:
     @property
     def dropped_record_count(self) -> int:
         """
-        The number of records rejected so far because a single record's size alone
-        exceeded the transport's message-size limit (see
-        [`push()`][mosaicolabs.handlers.TopicWriter.push]).
+        The number of records dropped so far by
+        [`push()`][mosaicolabs.handlers.TopicWriter.push] because a single record's
+        size alone exceeded the transport's message-size limit. The value is kept
+        after the writer is finalized.
 
         Returns:
             int: The number of dropped records.

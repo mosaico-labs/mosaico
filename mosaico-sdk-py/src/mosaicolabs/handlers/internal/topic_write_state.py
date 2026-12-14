@@ -54,7 +54,7 @@ class _TopicWriteState:
     1.  **Buffering**: Accumulates `Message` objects in `_current_data_batch`,
         flushing whenever adding the next record would exceed `max_batch_size_bytes`.
         A single record that alone exceeds `max_batch_size_bytes` cannot be split
-        any further, so it is dropped instead - see `_push_by_bytes_size()`.
+        any further, so it is rejected - see `_push_by_bytes_size()`.
     2.  **Sync Dispatch**.
     """
 
@@ -145,13 +145,16 @@ class _TopicWriteState:
         """
         return pa_ipc.get_record_batch_size(batch)
 
-    def _push_by_bytes_size(self, msg: Message) -> bool:
+    def _push_by_bytes_size(self, msg: Message) -> None:
         """
         Buffer logic for Byte-Mode topics (e.g., Images).
 
         1. Serializes the *single* new record to check its size.
         2. If adding it exceeds `max_batch_size_bytes`, flushes current buffer.
         3. Adds record to new buffer.
+
+        Raises:
+            ValueError: If the record alone exceeds `max_batch_size_bytes`.
         """
         assert self.writer is not None
 
@@ -159,16 +162,14 @@ class _TopicWriteState:
         single_record_batch = self._get_record_batch([msg])
         single_record_size = self._get_serialized_size(single_record_batch)
 
-        # The record cannot be split any further: it is dropped, and the caller
-        # (TopicWriter.push()) is responsible for surfacing this to the user
-        # (status/last_error) and reporting it to the server as a notification.
+        # The record cannot be split any further
         if single_record_size > self.max_batch_size_bytes:
-            logger.error(
-                f"Single record size ({single_record_size} bytes) exceeds gRPC limit "
-                f"({self.max_batch_size_bytes} bytes) for topic '{self.topic_name}'. "
-                "Record will be skipped."
+            self._oversized_records += 1
+            raise ValueError(
+                f"Record size ({single_record_size} bytes) exceeds the maximum batch "
+                f"size ({self.max_batch_size_bytes} bytes) for topic "
+                f"'{self.topic_name}'. The record was dropped."
             )
-            return False
 
         # Check Buffer Threshold
         projected_size = self._current_batch_size_bytes + single_record_size
@@ -185,9 +186,7 @@ class _TopicWriteState:
             self._current_data_batch.append(msg)
             self._current_batch_size_bytes += single_record_size
 
-        return True
-
-    def push_record(self, msg: Message) -> bool:
+    def push_record(self, msg: Message) -> None:
         """
         Adds a record to the buffer.
 
@@ -197,30 +196,21 @@ class _TopicWriteState:
         Args:
             msg (Message): The message to push in the buffer for later sending.
 
-        Returns:
-            bool: True if the record was buffered for transmission. False if it
-                was rejected because, on its own, it exceeds `max_batch_size_bytes`
-                and therefore cannot be split any further. A rejected record does
-                not take part in the ordering check of the following records.
-
         Raises:
-            ValueError: If the writer is None, or if `msg.timestamp_ns` is lower than
-                the last timestamp accepted on this topic.
+            ValueError: If the writer is None, if `msg.timestamp_ns` is lower than
+                the last timestamp accepted on this topic, or if the record alone
+                exceeds `max_batch_size_bytes`. A rejected record does not take part
+                in the ordering check of the following records.
         """
         if self.writer is None:
             raise ValueError("write() called on uninitialized state.")
 
         self._check_follows_last_timestamp(msg.timestamp_ns)
 
-        pushed = self._push_by_bytes_size(msg)
+        self._push_by_bytes_size(msg)
 
-        if pushed:
-            self._pushed_records += 1
-            self._last_timestamp_ns = msg.timestamp_ns
-        else:
-            self._oversized_records += 1
-
-        return pushed
+        self._pushed_records += 1
+        self._last_timestamp_ns = msg.timestamp_ns
 
     def push_batch(self, timestamp_ns: pa.Array, data: pa.RecordBatch):
         """

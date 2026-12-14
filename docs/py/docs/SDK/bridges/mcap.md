@@ -75,6 +75,8 @@ The injector orchestrates the interaction between the **[`MCAPLoader`][mosaicola
 3. **Adaptive Streaming**: Iterates through the MCAP messages. For each message, it identifies the correct adapter, translates the decoded dictionary into a Mosaico object, and pushes it into an optimized write buffer. Each topic is created on its first message, together with its `_mcap_` metadata.
 4. **Transaction Finalization**: Once the file is exhausted, it flushes all remaining buffers and signals the server to commit the sequence.
 
+A record larger than the server's message-size limit cannot be sent, and is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only that record is dropped. With `Finalize` the topic is closed, so its unsent and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of oversized records and returns `InjectionStatus.PARTIAL`.
+
 #### Configuring the Ingestion
 
 The behavior of the injector is entirely driven by the **[`MCAPInjectionConfig`][mosaicolabs.bridges.mcap.MCAPInjectionConfig]**. This configuration object ensures that the ingestion logic is decoupled from the user interface, allowing for consistent behavior whether triggered via the CLI or a complex script.
