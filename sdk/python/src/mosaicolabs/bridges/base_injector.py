@@ -26,6 +26,7 @@ from typing import Callable, Dict, Optional, Union
 from mosaicolabs.enum import (
     SerializationFormat,
     SessionLevelErrorPolicy,
+    SessionStatus,
     TopicLevelErrorPolicy,
 )
 from mosaicolabs.logging_config import get_logger
@@ -59,6 +60,24 @@ class InjectionStatus(Enum):
 
     DRY_RUN = "dry_run"
     """`dry_run` was set: the file was only analysed and nothing was written to the server."""
+
+
+def _check_upload_status(status: SessionStatus, sequence_name: str) -> None:
+    """
+    Raises if the session of an upload was discarded because no topic was uploaded.
+
+    Args:
+        status (SessionStatus): The status of the session writer, after its `with` block.
+        sequence_name (str): The name of the uploaded sequence, used in the error message.
+
+    Raises:
+        RuntimeError: If the session was discarded because no topic was uploaded.
+    """
+    if status is SessionStatus.Discarded:
+        raise RuntimeError(
+            f"No topic was uploaded to sequence '{sequence_name}': "
+            "empty session discarded."
+        )
 
 
 def _status_of_upload(

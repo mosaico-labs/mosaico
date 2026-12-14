@@ -36,6 +36,10 @@ def session_body() -> bytes:
     return responses_pb2.SessionCreate(locator="seq:1", uuid="u").SerializeToString()
 
 
+DISCARDED = bytes([0x08, 0x01])
+"""The body of `SessionFinalize(discarded=True)`: field 1, a varint of 1."""
+
+
 def test_ctrl_c_at_create_reply(
     client: m.MosaicoClient, server: FakeServer, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -79,6 +83,31 @@ def test_unmodeled_topic_refused(client: m.MosaicoClient, server: FakeServer) ->
             seq.topic_create("/t", None, Unmodeled)
     assert server.bodies("topic_create") == []
     assert seq.status is SessionStatus.Finalized
+
+
+def test_empty_session_discarded(
+    client: m.MosaicoClient, server: FakeServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    server.reply("sequence_create", fixed())
+    server.reply("session_create", fixed(session_body()))
+    server.reply("session_finalize", fixed(DISCARDED))
+    with client.sequence_create("seq", {}) as seq:
+        pass
+    assert seq.status is SessionStatus.Discarded
+    assert "the sequence 'seq' is left empty" in caplog.text
+    with client.sequence_update("seq") as updater:
+        pass
+    assert updater.status is SessionStatus.Discarded
+    assert caplog.text.count("discarded instead of being finalized") == 2
+    assert caplog.text.count("left empty") == 1
+
+
+def test_empty_reply_finalized(client: m.MosaicoClient, server: FakeServer) -> None:
+    server.reply("session_create", fixed(session_body()))
+    server.reply("session_finalize", fixed(b""))
+    with client.sequence_update("seq") as updater:
+        pass
+    assert updater.status is SessionStatus.Finalized
 
 
 @pytest.fixture

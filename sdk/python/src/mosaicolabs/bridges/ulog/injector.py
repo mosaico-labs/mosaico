@@ -35,6 +35,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _check_upload_status,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -224,6 +225,8 @@ class ULogInjector:
                         with Live(ui.progress, console=self._console):
                             for ulog_msg in loader:
                                 self._upload_topic(ulog_msg, loader, seq_writer, ui)
+
+                _check_upload_status(seq_writer.status, self._cfg.sequence_name)
 
                 logger.info("Sequence upload completed successfully.")
 

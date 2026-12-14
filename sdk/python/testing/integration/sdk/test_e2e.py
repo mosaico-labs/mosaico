@@ -482,19 +482,32 @@ def test_empty_topic(client: m.MosaicoClient, name: str) -> None:
     )
 
 
-def test_empty_report_session(
+def test_empty_session_discarded(
     client: m.MosaicoClient, name: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    seq = client.sequence_create(name, {})
-    with pytest.raises(m.MosaicoError, match="is empty") as raised:
-        with seq:
-            pass
-    assert "stays open" not in str(raised.value)
-    assert seq.status is SessionStatus.Error
+    with client.sequence_create(name, {}) as seq:
+        pass
+    assert seq.status is SessionStatus.Discarded
+    assert f"the sequence '{name}' is left empty" in caplog.text
     assert "left open" not in caplog.text
     assert client.sequence_handler(name).sessions == []
-    messages = [n.message for n in client.list_sequence_notifications(name)]
-    assert any("is empty" in message for message in messages)
+    assert client.list_sequence_notifications(name) == []
+    client.sequence_delete(name, only_if_empty=True)
+
+
+def test_empty_update_discarded(
+    client: m.MosaicoClient, name: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with client.sequence_create(name, {}) as seq:
+        write_imu(seq.topic_create("/a", {}, IMU), 10)
+    with client.sequence_update(name) as upd:
+        pass
+    assert upd.status is SessionStatus.Discarded
+    assert "discarded instead of being finalized" in caplog.text
+    assert "left empty" not in caplog.text
+    handler = client.sequence_handler(name)
+    assert handler.topics == ["/a"]
+    assert len(handler.sessions) == 1
 
 
 def test_dead_upload(
@@ -3068,9 +3081,9 @@ def test_joined_close(
 
 
 def test_merge_no_topics(client: m.MosaicoClient, name: str) -> None:
-    with pytest.raises(m.StateError, match="empty"):
-        with client.sequence_create(name, {}):
-            pass
+    with client.sequence_create(name, {}) as created:
+        pass
+    assert created.status is SessionStatus.Discarded
     seq = client.sequence_handler(name)
     assert seq.topics == []
     stream = seq.get_data_streamer()

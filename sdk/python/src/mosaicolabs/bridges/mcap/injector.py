@@ -41,6 +41,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _check_upload_status,
     _status_of_upload,
 )
 from ..helpers import _parse_json_arg
@@ -350,6 +351,8 @@ class MCAPInjector:
                         with Live(ui.progress, console=self._console):
                             for mcap_msg, exc in mcap_loader:
                                 self._process_message(mcap_msg, exc, seq_writer, ui)
+
+                _check_upload_status(seq_writer.status, self._cfg.sequence_name)
 
                 logger.info("Sequence upload finished.")
 

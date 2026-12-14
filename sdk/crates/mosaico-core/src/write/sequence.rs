@@ -10,7 +10,9 @@ use crate::ontology::{Encode, Format};
 use crate::write::batch_writer::BatchWriter;
 use crate::write::rows::record_schema;
 use crate::write::schema_rules::check_schema;
-use crate::write::session::{Interrupter, Session, SessionLevelErrorPolicy, interrupted_error};
+use crate::write::session::{
+    Interrupter, Session, SessionLevelErrorPolicy, SessionStatus, interrupted_error,
+};
 use crate::write::topic::{Close, Reporter, TopicLevelErrorPolicy, TopicState, TopicWriter};
 
 const INTERRUPTED: &str = "interrupted";
@@ -268,18 +270,23 @@ impl SequenceWriter {
     /// the session is then closed with its [`SessionLevelErrorPolicy`], and the error is
     /// returned.
     ///
+    /// Returns [`SessionStatus::Finalized`], or [`SessionStatus::Discarded`] if the session
+    /// has no topic: it is then deleted instead of being finalized, and a sequence created by
+    /// [`crate::MosaicoClient::sequence_create`] is left empty. A session whose topics were
+    /// all deleted because their upload failed is discarded too.
+    ///
     /// # Errors
     ///
     /// - The error of a topic that could not be closed or whose upload failed, of the kind of
     ///   its cause.
     /// - [`crate::ErrorKind::FailedPrecondition`] if the server refuses to finalize the
-    ///   session, for example because it has no topic.
+    ///   session.
     /// - [`crate::ErrorKind::Closed`] if the session was interrupted, see [`Interrupter`].
     ///
     /// If the error policy could not close the session either, the message says so and
     /// [`crate::Error::left_open`] returns `true`: the session, or the sequence, may still be
     /// on the server.
-    pub async fn finish(self) -> Result<()> {
+    pub async fn finish(self) -> Result<SessionStatus> {
         if self.session.interrupter().interrupted() {
             return self.close_interrupted(Vec::new()).await;
         }
@@ -296,7 +303,7 @@ impl SequenceWriter {
         let error = match failed {
             Some(error) => error,
             None => match self.session.finalize(&self.topics).await {
-                Ok(()) => return Ok(()),
+                Ok(status) => return Ok(status),
                 Err(error) => error,
             },
         };
@@ -310,7 +317,9 @@ impl SequenceWriter {
     /// is `Ok`, [`Self::abort`] with the error's message as reason if it is an error.
     ///
     /// This applies the session's error policy to a failure of your code, as the `with` block
-    /// of a session does in the Python package. On success it returns the value of `result`.
+    /// of a session does in the Python package. On success it returns the value of `result`; a
+    /// session without topics is then discarded, as [`Self::finish`] describes, which is not an
+    /// error.
     ///
     /// # Errors
     ///
@@ -341,7 +350,7 @@ impl SequenceWriter {
     /// ```
     pub async fn complete<T>(self, result: Result<T>) -> Result<T> {
         let error = match result {
-            Ok(value) => return self.finish().await.map(|()| value),
+            Ok(value) => return self.finish().await.map(|_| value),
             Err(error) => error,
         };
         match self.abort(&error.to_string()).await {
@@ -382,7 +391,7 @@ impl SequenceWriter {
         self.topics.iter().find_map(|topic| topic.upload_failure())
     }
 
-    async fn close_interrupted(self, finished: Vec<Result<()>>) -> Result<()> {
+    async fn close_interrupted(self, finished: Vec<Result<()>>) -> Result<SessionStatus> {
         if !self.session.deletes_on_error() {
             let cut = self
                 .topics

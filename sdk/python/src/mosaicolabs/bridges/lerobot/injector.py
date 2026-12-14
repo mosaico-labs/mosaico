@@ -46,6 +46,7 @@ from ..base_injector import (
     _DEFAULT_TOPIC_ON_ERROR,
     InjectionConfigBase,
     InjectionStatus,
+    _check_upload_status,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -408,6 +409,8 @@ class LeRobotInjector:
 
                     self._upload_batch(msg, seq_writer)
                     ui.advance_all_topics(msg.column_names, msg.n_rows)
+
+            _check_upload_status(seq_writer.status, sequence_name)
 
         except Exception as e:
             # A failed episode does not stop the ingestion: its sequence, if

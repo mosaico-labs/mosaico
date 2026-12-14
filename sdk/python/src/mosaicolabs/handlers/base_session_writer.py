@@ -171,7 +171,9 @@ class _BaseSessionWriter:
         Finishes the session at the end of its `with` block.
 
         Without an exception, it sends what the topics still hold, finalizes
-        every topic and the session, and the status becomes `Finalized`. With an
+        every topic and the session, and the status becomes `Finalized`. A
+        session without topics is discarded instead: it is deleted rather than
+        finalized, the status becomes `Discarded` and a warning is logged. With an
         exception, it applies the error policy, the status becomes `Error`, and
         the exception propagates: `Delete` deletes the session, and the sequence
         if this session created it; `Report` reports the error to the server and
@@ -187,8 +189,8 @@ class _BaseSessionWriter:
         Raises:
             RuntimeError: If the session is not inside its `with` block.
             MosaicoError: If the session cannot be finalized, for example
-                because the upload of a topic failed or the session has no topic.
-                The error policy is then applied and the status is `Error`.
+                because the upload of a topic failed. The error policy is then
+                applied and the status is `Error`.
         """
         core = self._entered()
         try:
@@ -255,9 +257,20 @@ class _BaseSessionWriter:
         except BaseException:
             self._status = SessionStatus.Error
             raise
-        self._status = SessionStatus.Finalized
+        if core.discarded:
+            self._status = SessionStatus.Discarded
+            logger.warning(
+                "the write session '%s' has no topics: it was discarded instead of being finalized%s",
+                self._locator,
+                self._discarded(),
+            )
+        else:
+            self._status = SessionStatus.Finalized
         if signal is not None:
             raise signal
+
+    def _discarded(self) -> str:
+        return ""
 
     def _cleanup(self) -> str:
         return ""

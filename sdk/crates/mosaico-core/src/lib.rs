@@ -144,7 +144,7 @@ pub use write::batch_writer::estimate;
 pub use write::rows::RowEncoder;
 pub use write::rows::record_schema;
 pub use write::sequence::SequenceWriter;
-pub use write::session::{Interrupter, SessionLevelErrorPolicy};
+pub use write::session::{Interrupter, SessionLevelErrorPolicy, SessionStatus};
 pub use write::topic::{FlushPolicy, TopicLevelErrorPolicy, TopicWriter, TopicWriterStatus};
 #[doc(hidden)]
 pub use write::values::{Row, RowValue};

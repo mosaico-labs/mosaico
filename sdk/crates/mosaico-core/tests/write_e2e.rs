@@ -5,7 +5,7 @@ use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use mosaico_core::{
     ConnectOptions, Error, Format, MosaicoClient, SequenceOrder, SessionLevelErrorPolicy,
-    Timestamp, TopicLevelErrorPolicy, TopicWriterStatus,
+    SessionStatus, Timestamp, TopicLevelErrorPolicy, TopicWriterStatus,
 };
 
 const ROW_BYTES: usize = 4 << 20;
@@ -77,7 +77,7 @@ async fn cancelled_close_finishes_upload() {
     let in_window = cut.is_err() && topic.status() == TopicWriterStatus::Finalized;
     let finished = writer.finish().await;
     let last = match &finished {
-        Ok(()) => client
+        Ok(_) => client
             .topic_handler(&sequence, "/blob")
             .await
             .ok()
@@ -159,6 +159,32 @@ async fn sequence_reload() {
     assert_eq!(closed, Some(mosaico_core::ErrorKind::Closed));
     assert_eq!(gone, Some(mosaico_core::ErrorKind::NotFound));
     assert_eq!(handler.topics().count(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs mosaicod on MOSAICO_PORT"]
+async fn empty_session_discarded() {
+    let client = client().await;
+    let sequence = unique("rust_e2e_discarded");
+    let writer = client
+        .sequence_create(&sequence, None, SessionLevelErrorPolicy::Report)
+        .await
+        .unwrap();
+    let created = writer.finish().await;
+    let update = client
+        .sequence_update(&sequence, SessionLevelErrorPolicy::Report)
+        .await
+        .unwrap();
+    let updated = update.finish().await;
+    let left = client
+        .sequence_handler(&sequence)
+        .await
+        .map(|handler| (handler.sessions().len(), handler.topics().count()));
+    let deleted = client.sequence_delete(&sequence, true).await;
+    assert_eq!(created.unwrap(), SessionStatus::Discarded);
+    assert_eq!(updated.unwrap(), SessionStatus::Discarded);
+    assert_eq!(left.unwrap(), (0, 0));
+    deleted.unwrap();
 }
 
 async fn create_three(client: &MosaicoClient, prefix: &str) -> Vec<String> {
