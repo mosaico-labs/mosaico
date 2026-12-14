@@ -278,6 +278,7 @@ class _VideoEncoder:
             ),
         )
         self.stream.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+        self.is_depth_map = feature.is_depth_map()
         self.frames = 0
         """The number of frames that came out of the encoder."""
         self.frames_pts = 0
@@ -290,7 +291,16 @@ class _VideoEncoder:
 
     def encode(self, image: PILImage.Image):
         """Encodes `image` as the next frame of the video."""
-        frame = av.VideoFrame.from_image(image.convert("RGB"))
+
+        if self.is_depth_map:
+            np_image = np.asarray(image)
+            frame = av.VideoFrame.from_ndarray(
+                np_image, format=cast(str, self.stream.pix_fmt)
+            )
+
+        else:
+            frame = av.VideoFrame.from_image(image.convert("RGB"))
+
         frame.pts = self.frames_pts
         self.frames_pts += 1
 

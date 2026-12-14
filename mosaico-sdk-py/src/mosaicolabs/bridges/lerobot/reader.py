@@ -40,6 +40,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.ipc as pa_ipc
 import pyarrow.parquet as pq
+from PIL import Image as PILImage
 
 from mosaicolabs import CompressedImage, Header, Serializable
 from mosaicolabs.models.core import Message, resolve_ontology_class
@@ -248,12 +249,21 @@ class VideoDecoder:
         to_ts (float): The time of the end of the episode in the video file, in seconds.
         video_path (Union[str, Path]): The path of the video file (see
             `LeRobotDatasetMeta.get_video_file`).
+        is_depth_map (bool): Whether the video is a depth map: its frames keep the 12-bit codes
+            LeRobot encodes, as 16-bit grayscale images, instead of becoming 8-bit RGB.
     """
 
-    def __init__(self, from_ts: float, to_ts: float, video_path: Union[str, Path]):
+    def __init__(
+        self,
+        from_ts: float,
+        to_ts: float,
+        video_path: Union[str, Path],
+        is_depth_map: bool = False,
+    ):
         self.from_ts = from_ts
         self.to_ts = to_ts
         self.video_path = video_path
+        self.is_depth_map = is_depth_map
 
     def __iter__(self) -> Iterator[Tuple[bytes, str]]:
         """Yields each frame as `(encoded bytes, format)`, e.g. `(b"...", "png")`."""
@@ -266,8 +276,13 @@ class VideoDecoder:
             )
             frames = takewhile(lambda f: f.time < self.to_ts - eps, frames)
             for frame in frames:
+                image = (
+                    PILImage.fromarray(frame.to_ndarray(format="gray12le"))
+                    if self.is_depth_map
+                    else frame.to_image()
+                )
                 buffer = io.BytesIO()
-                frame.to_image().save(buffer, format=_VIDEO_FRAME_FORMAT)
+                image.save(buffer, format=_VIDEO_FRAME_FORMAT)
                 yield buffer.getvalue(), _VIDEO_FRAME_FORMAT
 
     def count_frames(self) -> int:
@@ -768,7 +783,12 @@ class LeRobotReader:
         """The decoder of the frames of a video column in an episode, in its video file."""
         video = self._meta.get_episode_video(episode_index, video_column_name)
         path = self._meta.get_video_file(episode_index, video_column_name)
-        return VideoDecoder(video.from_timestamp, video.to_timestamp, path)
+        is_depth_map = any(
+            f.key == video_column_name and f.is_depth_map() for f in self._meta.features
+        )
+        return VideoDecoder(
+            video.from_timestamp, video.to_timestamp, path, is_depth_map
+        )
 
     def iter_image_batches(self, episode_index: int) -> Iterator[LeRobotBatch]:
         """

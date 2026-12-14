@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional, Sequence, cast
 
+import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -564,10 +565,14 @@ def _video_info(
     )
 
 
-def _video_streamers(lengths: List[int]) -> List[LeRobotEpisodeStreamer]:
-    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with a 64x64
-    frame per row."""
-    frame = CompressedImage.from_image(Image.new("RGB", (64, 64)), ImageFormat.PNG)
+def _video_streamers(
+    lengths: List[int], frame: Optional[CompressedImage] = None
+) -> List[LeRobotEpisodeStreamer]:
+    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with `frame`
+    (a black 64x64 one by default) per row."""
+    frame = frame or CompressedImage.from_image(
+        Image.new("RGB", (64, 64)), ImageFormat.PNG
+    )
     streamers, start = [], 0
     for episode_index, length in enumerate(lengths):
         timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
@@ -633,3 +638,32 @@ def test_write_episode_failing_keeps_the_complete_video_files(tmp_path, mb_is_on
             writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
 
     assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
+
+
+def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
+    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
+    its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
+    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
+    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
+    feature = LeRobotFeature(
+        VIDEO_KEY,
+        "video",
+        (64, 64, 1),
+        info={
+            "is_depth_map": True,
+            "video.codec": "hevc",
+            "video.pix_fmt": "gray12le",
+            "video.extra_options": {"x265-params": "lossless=1"},
+        },
+    )
+    info = replace(_video_info(), features=[*FEATURES, feature])
+
+    with LeRobotWriter(info, tmp_path, TASKS) as writer:
+        writer.write_episode(_video_streamers([30], frame)[0], None)
+
+    with av.open(str(_video_file(tmp_path, 0, 0))) as container:
+        stream = container.streams.video[0]
+        assert stream.codec_context.pix_fmt == "gray12le"
+        frames = [f.to_ndarray(format="gray12le") for f in container.decode(stream)]
+    assert len(frames) == 30
+    np.testing.assert_array_equal(frames[0], depth)
