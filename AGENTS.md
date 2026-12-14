@@ -36,6 +36,8 @@ What those docs don't say:
 
 **Read the "Proposing a change" section of `CONTRIBUTING.md` before opening an RFC, an Issue or a Discussion.** It defines when to open each one, the Issue title and the body for each Issue type.
 
+Open an Issue with one of the forms in `.github/ISSUE_TEMPLATE/`, never with `gh issue create`: it can't fill in a form, so the Issue would miss the type, the `triage` label and the fields the form asks for. Instead, give the user a prefilled link to the form and let them submit it. The link names the form file with `template` and fills in the title and each field by its `id`, with URL-encoded values, for example `https://github.com/mosaico-labs/mosaico/issues/new?template=01-bug.yml&title=...&what-happens=...&how-to-reproduce=...`.
+
 The PR title is checked by `.github/workflows/pr-title.yml`, and the release notes are generated from the titles by git-cliff with `.github/cliff.toml`. Always open a PR with `.github/pull_request_template.md`: read its opening comment, then fill in its sections as "Write a clear PR description" in `CONTRIBUTING.md` asks.
 
 ## Review rules that apply everywhere
