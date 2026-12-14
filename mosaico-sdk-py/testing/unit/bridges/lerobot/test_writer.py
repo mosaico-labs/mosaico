@@ -16,7 +16,6 @@ from mosaicolabs.bridges.lerobot.metadata import (
     LeRobotFeature,
     LeRobotInfo,
 )
-from mosaicolabs.bridges.lerobot.metadata.stats import _sample_indices
 from mosaicolabs.bridges.lerobot.mosaico_loader import LeRobotEpisodeStreamer
 from mosaicolabs.bridges.lerobot.writer import (
     _TMP_SUFFIX,
@@ -723,24 +722,26 @@ def test_write_episode_writes_the_source_images_of_the_sampled_frames(tmp_path):
     """With a `video_samples_path`, each sampled frame of each episode is written there once,
     with the source image as ingested: the frames `compute_episode_stats` samples."""
     lengths = [150, 30]
-    samples_path = tmp_path / "samples.parquet"
+    video_samples_path = tmp_path / "samples.parquet"
     with LeRobotWriter(
-        _video_info(), tmp_path, TASKS, video_samples_path=samples_path
+        _video_info(), tmp_path, TASKS, video_samples_path=video_samples_path
     ) as writer:
         for streamer in _video_streamers(lengths, _indexed_frame):
             writer.write_episode(streamer, None)
 
-    samples = pq.read_table(samples_path)
+    samples = pq.read_table(video_samples_path)
     for episode_index, length in enumerate(lengths):
         episode = samples.filter(
             pa.compute.equal(samples["episode_index"], episode_index)
         )
         frame_index = episode["frame_index"].to_pylist()
-        assert frame_index == _sample_indices(length).to_pylist()
+        assert frame_index == _episode(0, 0, length).sampled_frames
         assert pa.compute.struct_field(episode[VIDEO_KEY], "bytes").to_pylist() == [
             _indexed_frame(i).data for i in frame_index
         ]
-    assert samples.num_rows == sum(len(_sample_indices(n)) for n in lengths)
+    assert samples.num_rows == sum(
+        len(_episode(0, 0, n).sampled_frames) for n in lengths
+    )
 
 
 def test_write_episode_without_a_video_samples_path_writes_no_samples(tmp_path):

@@ -19,6 +19,7 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from PIL import Image as PILImage
 
+from .episode import LeRobotEpisode
 from .feature import _EPISODE_INDEX_COLUMN, _FRAME_INDEX_COLUMN, LeRobotFeature
 
 _NO_STATS_DTYPES = ("string", "language")
@@ -644,7 +645,7 @@ class LeRobotStats:
         number of images (see `_compute_image_stats`).
 
         Args:
-            feature (LeRobotFeature): The feature of the images (not a video).
+            feature (LeRobotFeature): The feature of the images.
             read_images (Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]]): Reads the
                 sampled images of the feature in the episode, a batch at a time, a null value
                 for a frame without an image. It is called once for 8-bit and 16-bit
@@ -787,25 +788,6 @@ class LeRobotStats:
         )
 
 
-def _sample_indices(length: int) -> pa.Array:
-    """
-    Returns the frames of an episode whose images go into its stats, as LeRobot picks them:
-    evenly spaced from the first frame to the last. All the frames of an episode shorter than
-    100 frames, else `length ** 0.75` of them, at least 100 and at most 10,000.
-
-    Args:
-        length (int): The number of frames of the episode.
-
-    Returns:
-        pa.Array: The `frame_index` of the sampled frames, in increasing order, as `int64`
-            (the type of the `frame_index` column).
-    """
-    num_samples = max(min(100, length), min(int(length**0.75), 10_000))
-
-    # Rounded to the nearest frame, as LeRobot does (`dtype=np.int64` would round down)
-    return pa.array(np.round(np.linspace(0, length - 1, num_samples)).astype(np.int64))
-
-
 def _read_images(
     data_file: ds.Dataset, key: str, rows: ds.Expression
 ) -> Iterator[pa.Array]:
@@ -831,56 +813,77 @@ def _read_images(
 
 
 def compute_episode_stats(
-    data_path: Path, episode_index: int, features: List[LeRobotFeature]
+    data_path: Path,
+    episode: LeRobotEpisode,
+    features: List[LeRobotFeature],
+    video_samples_path: Optional[Path] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
     Computes the stats of an episode from its rows in its data file: those of
     each timeseries over all its frames, and those of each image over the
-    sampled frames that have one.
+    sampled frames that have one (see `LeRobotEpisode.sampled_frames`). The stats
+    of each video are computed from the source images of its sampled frames, in
+    `video_samples_path`.
 
     Args:
         data_path (Path): The data file holding the episode, possibly with other episodes.
-        episode_index (int): The index of the episode.
+        episode (LeRobotEpisode): The episode.
         features (List[LeRobotFeature]): The features of the dataset.
+        video_samples_path (Optional[Path]): The source images of the sampled frames of the
+            videos, by `episode_index` (see `LeRobotWriter`), or None without a video.
 
     Returns:
         Dict[str, Dict[str, Any]]: By feature with stats, its stats as `LeRobotEpisode.stats`
             holds them (see `LeRobotStats.to_dict`).
 
     Raises:
-        RuntimeError: If the data file holds no row of the episode.
-        FileNotFoundError: If the data file is missing.
+        ValueError: If a feature is a video and `video_samples_path` is None.
+        RuntimeError: If the data file does not hold `length` rows of the episode.
+        FileNotFoundError: If the data file or `video_samples_path` is missing.
         pa.ArrowInvalid: If the data file is not a readable parquet file (e.g. still being
             written).
     """
-    features = [
-        f for f in features if not f.is_video() and f.dtype not in _NO_STATS_DTYPES
-    ]
+    features = [f for f in features if f.dtype not in _NO_STATS_DTYPES]
+    if video_samples_path is None and any(f.is_video() for f in features):
+        raise ValueError(
+            "The stats of a video need the source images of its sampled frames: "
+            "`video_samples_path` is None."
+        )
 
     data_file = ds.dataset(data_path, format="parquet")
 
     # The data file can hold other episodes: only the rows of this one are read
-    is_considered_episode = ds.field(_EPISODE_INDEX_COLUMN) == episode_index
+    is_considered_episode = ds.field(_EPISODE_INDEX_COLUMN) == episode.episode_index
     num_frames = data_file.count_rows(filter=is_considered_episode)
 
-    if num_frames <= 0:
+    if num_frames != episode.length:
         raise RuntimeError(
-            f"Episode {episode_index} has no row in the data file '{data_path}': its stats "
-            "cannot be computed."
+            f"Episode {episode.episode_index} has {num_frames} rows in the data file "
+            f"'{data_path}', not its length {episode.length}: its stats cannot be computed."
         )
 
     is_sampled = is_considered_episode & ds.field(_FRAME_INDEX_COLUMN).isin(
-        _sample_indices(num_frames)
+        episode.sampled_frames
+    )
+
+    samples_file = (
+        ds.dataset(video_samples_path, format="parquet")
+        if video_samples_path is not None
+        else None
     )
 
     stats: Dict[str, Dict[str, Any]] = {}
     for feature in features:
-        if feature.is_image():
-            # Images are read on the sampled frames only, a batch at a time
+        if feature.is_image() or feature.is_video():
+            # Images are read on the sampled frames only, a batch at a time: the samples
+            # file holds only those
+            source, rows = (
+                (samples_file, is_considered_episode)
+                if feature.is_video()
+                else (data_file, is_sampled)
+            )
             feature_stats = LeRobotStats.from_images(
-                feature,
-                partial(_read_images, data_file, feature.key, is_sampled),
-                num_frames,
+                feature, partial(_read_images, source, feature.key, rows), num_frames
             )
             if feature_stats is None:
                 # No sampled frame has an image (a frame without one is null): no stats

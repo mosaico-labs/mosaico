@@ -285,14 +285,16 @@ class LeRobotSequencesExtractor:
         info = loader.info.with_openable_encoders()
         tasks = loader.tasks
         # Named, passed and deleted here: the writer only writes to it. None without a video
-        samples_path = (
+        video_samples_path = (
             saving_path / _VIDEO_SAMPLES_FILE
             if any(f.is_video() for f in info.features)
             else None
         )
         # The episodes as written: with the data file of each one
         written_episodes: List[LeRobotEpisode] = []
-        with LeRobotWriter(info, saving_path, tasks) as writer:
+        with LeRobotWriter(
+            info, saving_path, tasks, video_samples_path=video_samples_path
+        ) as writer:
             for streamer in loader:
                 episode = streamer.episode_metadata
                 logger.info(
@@ -313,11 +315,11 @@ class LeRobotSequencesExtractor:
 
         # Only now it is possible to compute the per episode stats (now that the parquet files are closed)
         episodes = self._compute_episodes_stats(
-            info, written_episodes, saving_path, samples_path, ui
+            info, written_episodes, saving_path, video_samples_path, ui
         )
         # Before `dump`: the dataset never holds it
-        if samples_path is not None:
-            samples_path.unlink()
+        if video_samples_path is not None:
+            video_samples_path.unlink()
 
         # Every episode has its stats: `dump` reads no data file, it only combines them into
         # `meta/stats.json` and writes the `meta/` folder
@@ -331,7 +333,7 @@ class LeRobotSequencesExtractor:
         info: LeRobotInfo,
         episodes: List[LeRobotEpisode],
         saving_path: Path,
-        samples_path: Optional[Path],
+        video_samples_path: Optional[Path],
         ui: LeRobotProgressManager,
     ) -> List[LeRobotEpisode]:
         """
@@ -343,7 +345,7 @@ class LeRobotSequencesExtractor:
             episodes (List[LeRobotEpisode]): The episodes of the dataset, as written (see
                 `LeRobotWriter.write_episode`).
             saving_path (Path): The root folder of the dataset, holding the data files.
-            samples_path (Optional[Path]): The source images of the sampled video frames
+            video_samples_path (Optional[Path]): The source images of the sampled video frames
                 (see `_VIDEO_SAMPLES_FILE`), or None without a video feature.
             ui (LeRobotProgressManager): The progress UI, whose episode stats bar is created
                 here.
@@ -366,9 +368,8 @@ class LeRobotSequencesExtractor:
             data_path = info.get_path_to_data(
                 saving_path, episode.data_chunk_index, episode.data_file_index
             )
-            # TODO -> change compute_episode_stats to take samples_path
             stats = compute_episode_stats(
-                data_path, episode.episode_index, info.features
+                data_path, episode, info.features, video_samples_path
             )
             episodes_with_stats.append(replace(episode, stats=stats))
             ui.advance_episode_stats()

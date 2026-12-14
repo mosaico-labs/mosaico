@@ -208,6 +208,21 @@ class LeRobotEpisode:
                 row[f"{_VIDEOS_COLUMN_PREFIX}{feature_key}/{name}"] = value
         return row
 
+    @property
+    def sampled_frames(self) -> List[int]:
+        """
+        The frames whose images go into the stats of the episode, as LeRobot picks them:
+        evenly spaced from the first frame to the last. All the frames of an episode shorter
+        than 100 frames, else `length ** 0.75` of them, at least 100 and at most 10,000.
+
+        Returns:
+            List[int]: The `frame_index` of the sampled frames, in increasing order.
+        """
+        num_samples = max(min(100, self.length), min(int(self.length**0.75), 10_000))
+        step = (self.length - 1) / max(num_samples - 1, 1)
+
+        return [round(i * step) for i in range(num_samples)]
+
     def drop_features(self, to_drop: List[str]) -> "LeRobotEpisode":
         """
         Returns a copy of the episode without the stats and videos of the given features.
