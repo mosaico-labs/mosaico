@@ -18,7 +18,7 @@ from mosaicolabs.logging_config import get_logger
 
 from ..helpers import _dotted_name_to_topic_name, _validate_sequence
 from ..loader_base import BaseLoader
-from .metadata import LeRobotEpisode, LeRobotInfo
+from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.dataset_builder import LeRobotDatasetBuilder
 from .reader import _TIMESERIES_MSCO_TOPIC_NAME
 from .schema_metadata import LeRobotSchemaMetadata
@@ -83,6 +83,17 @@ def _unpack_sequence(
         ) from e
 
     return info, ep_tasks
+
+
+def _without_audio(feature: LeRobotFeature) -> LeRobotFeature:
+    """
+    Returns the video `feature` without the `audio.*` keys of its `info`, and with `has_audio`
+    false: the exported videos have no audio stream. Any other feature is returned unchanged.
+    """
+    if not feature.is_video() or feature.info is None:
+        return feature
+    info = {k: v for k, v in feature.info.items() if not k.startswith("audio.")}
+    return replace(feature, info={**info, "has_audio": False})
 
 
 def _check_topics(sequence: SequenceHandler, info: LeRobotInfo) -> None:
@@ -384,6 +395,8 @@ class MosaicoToLeRobotLoader(BaseLoader):
                         chunks_size=self._chunks_size,
                         data_files_size_in_mb=self._data_files_size_in_mb,
                         video_files_size_in_mb=self._video_files_size_in_mb,
+                        # The exported videos have no audio
+                        features=[_without_audio(f) for f in info.features],
                     )
                     # Before any stream is opened: a missing topic would fail the export
                     # halfway, when its episode is written
