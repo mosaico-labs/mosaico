@@ -256,6 +256,17 @@ impl TopicWriter {
         self.topic.reporter.status.dropped()
     }
 
+    /// Returns the number of records sent to the server so far.
+    ///
+    /// The upload runs in the background, so a pushed record counts only once it is sent, and
+    /// the count is final once the topic is finalized. A record that was rejected or dropped,
+    /// or that the writer still held when it closed with an error, never counts. The count is
+    /// kept after the topic is finalized, so comparing it with the records pushed tells how
+    /// many were lost, whatever the cause.
+    pub fn written_record_count(&self) -> u64 {
+        self.topic.reporter.written()
+    }
+
     /// Returns the current status of the writer.
     pub fn status(&self) -> TopicWriterStatus {
         self.topic.reporter.status.lock().status
@@ -609,6 +620,14 @@ impl Reporter {
         self.limit
     }
 
+    pub(crate) fn record_written(&self, rows: u64) {
+        self.status.written.fetch_add(rows, Ordering::Relaxed);
+    }
+
+    pub(crate) fn written(&self) -> u64 {
+        self.status.written.load(Ordering::Relaxed)
+    }
+
     pub(crate) async fn record_dropped(&self, count: u64, largest: usize) {
         self.status.dropped.fetch_add(count, Ordering::Relaxed);
         self.notify(format!(
@@ -652,6 +671,7 @@ struct Closing {
 struct Status {
     state: StateLock<State>,
     dropped: AtomicU64,
+    written: AtomicU64,
 }
 
 struct State {
@@ -667,6 +687,7 @@ impl Status {
                 last_error: None,
             }),
             dropped: AtomicU64::new(0),
+            written: AtomicU64::new(0),
         }
     }
 

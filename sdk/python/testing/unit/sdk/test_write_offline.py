@@ -2,6 +2,7 @@ import os
 import signal
 from collections.abc import Iterable, Iterator
 
+import pyarrow as pa
 import pytest
 
 import mosaicolabs as m
@@ -133,6 +134,7 @@ def test_oversized_push_raises(small_server: FakeServer) -> None:
             topic.push(image_message(1, 10))
             assert topic.status is m.TopicWriterStatus.Active
         assert topic.dropped_record_count == 1
+    assert topic.written_record_count == 2
     assert small_server.uploaded_timestamps() == [0, 1]
     assert small_server.bodies("topic_notification_create") == []
 
@@ -151,6 +153,7 @@ def test_ignore_policy_keeps_the_other_records(small_server: FakeServer) -> None
                     topic.push(image_message(timestamp_ns, size))
     assert topic.status is m.TopicWriterStatus.Finalized
     assert topic.dropped_record_count == 1
+    assert topic.written_record_count == 2
     assert small_server.uploaded_timestamps() == [0, 2]
     notes = small_server.bodies("topic_notification_create")
     assert len(notes) == 1
@@ -173,4 +176,20 @@ def test_finalize_policy_closes_the_topic_and_discards_unsent_records(
                     topic.push(image_message(timestamp_ns, size))
             assert topic.status is m.TopicWriterStatus.FinalizedWithError
     assert topic.dropped_record_count == 1
+    assert topic.written_record_count == 0
     assert small_server.uploaded_timestamps() == []
+
+
+def test_written_count_final(small_server: FakeServer) -> None:
+    schema = pa.schema(list(m.CompressedImage.__msco_pyarrow_struct__))
+    rows = [{"data": b"\0" * 10, "format": "jpeg"}] * 3
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with client.sequence_create("seq", {}) as seq:
+            topic = seq.topic_create("/images", {}, m.CompressedImage)
+            topic.push(image_message(0, 10))
+            topic.push_batch(
+                pa.array([1, 2, 3], pa.int64()),
+                pa.RecordBatch.from_pylist(rows, schema=schema),
+            )
+    assert topic.written_record_count == 4
+    assert small_server.uploaded_timestamps() == [0, 1, 2, 3]
