@@ -342,6 +342,8 @@ def _project(array: pa.Array, model: pa.DataType) -> pa.Array:
     if not (isinstance(model, pa.StructType) and isinstance(array, pa.StructArray)):
         return array
     present = array.type
+    if present.num_fields == model.num_fields and present.equals(model):
+        return array
     fields = [f for f in model if present.get_field_index(f.name) >= 0]
     originals = [array.field(f.name) for f in fields]
     children = [_project(child, f.type) for child, f in zip(originals, fields)]
