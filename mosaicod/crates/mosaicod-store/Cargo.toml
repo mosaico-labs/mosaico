@@ -28,3 +28,6 @@ bytes = { workspace = true }
 jiff = { workspace = true }
 tokio = { workspace = true }
 
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
