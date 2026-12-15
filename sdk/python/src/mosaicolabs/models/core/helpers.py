@@ -75,8 +75,6 @@ def resolve_ontology_class(
             "Try passing a pyarrow schema for inferring a fallback ontology type."
         )
 
-    # If here: DataClass is None, i.e. nothing usable was found lock-free,
-    # so a class may need to be created (or a variant resolved).
     fingerprint = schema_fingerprint or _compute_schema_fingerprint(schema)
 
     # Acquire the lock and re-derive the registry key from *current* registry
@@ -97,10 +95,6 @@ def resolve_ontology_class(
         if DataClass is not None:
             return DataClass
 
-        # NOTE: this happens only once per (ontology tag, schema fingerprint)
-        # pair. Once created, the dynamic class is registered in the
-        # Serializable factory under `registry_key`, so subsequent calls for
-        # this tag+schema hit the lock-free fast path above.
         return make_unmodeled_ontology_class(
             class_name=registry_key,  # Ensure unique class name
             ontology_tag=ontology_tag,

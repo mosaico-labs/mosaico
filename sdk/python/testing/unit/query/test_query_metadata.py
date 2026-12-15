@@ -29,12 +29,11 @@ class TestQueryTopicMetadataAPI:
         ]
 
     def test_wrong_operator(self):
-        # Simulate the User Query
-        with pytest.raises(
-            AttributeError,
-            match="'_QueryableDynamicValueField' object has no operator.",
-        ):
-            QueryTopic().with_user_metadata("some-field", wrong_op="some_value")
+        for op in ("wrong_op", "_cmp", "_aggregate", "__init__"):
+            with pytest.raises(
+                ValueError, match=f"does not support the operator '{op}'"
+            ):
+                QueryTopic().with_user_metadata("some-field", **{op: "some_value"})
 
     def test_wrong_type_on_operator(self):
         # Simulate the User Query
@@ -107,12 +106,11 @@ class TestQuerySequenceMetadataAPI:
         ]
 
     def test_wrong_operator(self):
-        # Simulate the User Query
-        with pytest.raises(
-            AttributeError,
-            match="'_QueryableDynamicValueField' object has no operator.",
-        ):
-            QuerySequence().with_user_metadata("some-field", wrong_op="some_value")
+        for op in ("wrong_op", "_cmp", "_aggregate", "__init__"):
+            with pytest.raises(
+                ValueError, match=f"does not support the operator '{op}'"
+            ):
+                QuerySequence().with_user_metadata("some-field", **{op: "some_value"})
 
     def test_wrong_type_on_operator(self):
         # Simulate the User Query

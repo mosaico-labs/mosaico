@@ -174,7 +174,7 @@ class RGBDCamera(
             if qresponse is not None:
 
                 for item in qresponse.items:
-                    print(f"Sequence: {item.name}")
+                    print(f"Sequence: {item.sequence.name}")
                     print(f"Topics:   {[topic.name for topic in item.topics]}")
         ```
     """
@@ -233,7 +233,7 @@ class ToFCamera(
             if qresponse is not None:
 
                 for item in qresponse.items:
-                    print(f"Sequence: {item.name}")
+                    print(f"Sequence: {item.sequence.name}")
                     print(f"Topics:   {[topic.name for topic in item.topics]}")
         ```
     """
@@ -395,7 +395,7 @@ class StereoCamera(
             if qresponse is not None:
 
                 for item in qresponse.items:
-                    print(f"Sequence: {item.name}")
+                    print(f"Sequence: {item.sequence.name}")
                     print(f"Topics:   {[topic.name for topic in item.topics]}")
     ```
     """

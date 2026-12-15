@@ -4,6 +4,7 @@ import textwrap
 
 import pytest
 
+import mosaicolabs
 from mosaicolabs import InvalidArgumentError, Message, Serializable
 
 from .my_project import RegisteredSensor, UnregisteredSensor
@@ -96,3 +97,13 @@ def test_futures_registration():
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_ontologies_in_all():
+    exported = {
+        name
+        for name, value in vars(mosaicolabs).items()
+        if isinstance(value, type) and issubclass(value, Serializable)
+    }
+    assert "RobotPath" in exported
+    assert exported - set(mosaicolabs.__all__) == set()

@@ -1,14 +1,16 @@
 """
 Queryable Fields Module.
 
-This module defines the concrete types that the `.Q` proxy of a `Serializable`
-class resolves each leaf field to. When you write `IMU.Q.acceleration.x`, the
-`.x` attribute you get back *is* a `QueryableNumeric` instance - one per leaf
-field, one class per underlying data type (`QueryableNumeric`, `QueryableString`,
-`QueryableBool`). Each class only exposes the comparison operators that make
-sense for its data type (e.g. numeric fields get `.lt()`/`.gt()`/`.between()`,
-string fields get `.match()`, boolean fields only get `.eq()`), so building an
-expression on the wrong operator is a type error, not a runtime surprise.
+This module defines the public queryable types, one per underlying data type
+(`QueryableNumeric`, `QueryableString`, `QueryableBool`). The leaf fields of the
+`.Q` proxy of a `Serializable` class work like them: when you write
+`IMU.Q.acceleration.x`, the `.x` attribute you get back has the operators and
+aggregators of a `QueryableNumeric` and builds the same expressions, although it
+is not an instance of that class. Each type only exposes the comparison
+operators that make sense for its data type (e.g. numeric fields get
+`.lt()`/`.gt()`/`.between()`, string fields get `.match()`, boolean fields only
+get `.eq()`), so calling an operator of another data type raises an
+`AttributeError` when the expression is built, before any query is sent.
 
 The same holds for the aggregators, which compare a single value computed over
 the whole topic instead of the single samples (e.g. `.max()`, `.mean()`,
@@ -56,9 +58,10 @@ class QueryableNumeric(_QueryableField, _QueryableNumeric):
     """
     The queryable type of a numeric field.
 
-    `IMU.Q.acceleration.x` *is* a `QueryableNumeric` instance; this class is what
-    you get, and what you can construct directly by path when no resolved class
-    is available. It exposes the numeric operators `.eq()`, `.lt()`, ...
+    `IMU.Q.acceleration.x` works like a `QueryableNumeric` instance, with the
+    same operators, although it is not an instance of this class; construct this
+    class directly by path when no resolved class is available. It exposes the
+    numeric operators `.eq()`, `.lt()`, ...
     Values passed to any operator must be `int` or `float`.
 
     It also exposes all the aggregators: `.max()`, `.min()`, `.range()`,
@@ -94,16 +97,18 @@ class QueryableString(_QueryableField, _QueryableString):
     """
     The queryable type of a string field.
 
-    `IMU.Q.frame_id` *is* a `QueryableString` instance; this class is what you
-    get, and what you can construct directly by path when no resolved class is
-    available. It exposes the string operators `.eq()`, `.match()`, ...
+    `IMU.Q.header.frame_id` works like a `QueryableString` instance, with the
+    same operators, although it is not an instance of this class; construct this
+    class directly by path when no resolved class is available. It exposes the
+    string operators `.eq()`, `.match()`, ...
     Values passed to any operator must be `str`.
 
     It also exposes the aggregators `.max()`, `.min()`, `.first()` and
     `.last()`, whose operators compare strings (lexicographically, for `.max()`
     and `.min()`), and `.count()`, `.count_valid()` and `.rate()`, which return
-    a [`QueryableNumeric`][mosaicolabs.query.queryable_fields.QueryableNumeric]
-    field, e.g. `QueryableString("IMU.frame_id").count().gt(100)`.
+    a numeric field with the operators of
+    [`QueryableNumeric`][mosaicolabs.query.queryable_fields.QueryableNumeric],
+    e.g. `QueryableString("IMU.header.frame_id").count().gt(100)`.
 
     Use it directly when you know the exact server-side field path you want to
     filter on but don't have (or don't want to construct) a `Serializable` class
@@ -114,13 +119,13 @@ class QueryableString(_QueryableField, _QueryableString):
         ```python
         from mosaicolabs.query.queryable_fields import QueryableString
 
-        # Equivalent to `IMU.Q.frame_id.eq("imu_link")`, addressed by path alone.
-        expr = QueryableString("IMU.frame_id").eq("imu_link")
+        # Equivalent to `IMU.Q.header.frame_id.eq("imu_link")`, addressed by path alone.
+        expr = QueryableString("IMU.header.frame_id").eq("imu_link")
         ```
 
     Args:
         path (str): The fully-qualified, dot-notated field path, prefixed by the
-            ontology tag (e.g. `"IMU.frame_id"`, or
+            ontology tag (e.g. `"IMU.header.frame_id"`, or
             `f"{ontology_tag}.status.label"` for an unmodeled ontology).
     """
 
@@ -132,9 +137,10 @@ class QueryableBool(_QueryableField, _QueryableBool):
     """
     The queryable type of a boolean field.
 
-    `ROI.Q.do_rectify` *is* a `QueryableBool` instance; this class is what you
-    get, and what you can construct directly by path when no resolved class is
-    available. Booleans only support equality, so it exposes just `.eq()`.
+    `ROI.Q.do_rectify` works like a `QueryableBool` instance, with the same
+    operators, although it is not an instance of this class; construct this
+    class directly by path when no resolved class is available. Booleans only
+    support equality, so it exposes just `.eq()`.
     Values passed to the operator must be `bool`.
 
     It also exposes the aggregators `.max()` and `.min()`, but no query can use

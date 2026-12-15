@@ -557,7 +557,7 @@ class _QueryableString:
     Mixin providing comparison operators for string fields.
 
     Composed with [`_QueryableField`][mosaicolabs.query.generation.mixins._QueryableField]
-    to build queryable `str` fields (e.g. `IMU.Q.frame_id`). Every operator
+    to build queryable `str` fields (e.g. `IMU.Q.header.frame_id`). Every operator
     validates that its operand is a `str` before delegating to
     `_QueryableField._cmp()`. Ordering operators (`.lt()`, `.leq()`, `.gt()`,
     `.geq()`) compare strings lexicographically.
@@ -1315,6 +1315,12 @@ class _QueryableField:
         else:
             values = list(value)
 
+        if not values:
+            raise ValueError(
+                f"Invalid value for '{self.__class__.__name__}' comparison: "
+                f"empty {type(value).__name__}."
+            )
+
         # --- Check that all values share the same type ---
         first_type = type(values[0])
         if not all(type(v) is first_type for v in values):
@@ -1328,11 +1334,11 @@ class _QueryableField:
             else:
                 allowed = req_type
 
-            if not all(type(v) in allowed for v in values):
-                type_error = {", ".join(f"'{t.__name__}'" for t in allowed)}
+            if first_type not in allowed:
+                type_error = ", ".join(f"'{t.__name__}'" for t in allowed)
                 raise TypeError(
                     f"Invalid type for '{self.__class__.__name__}' comparison: "
-                    f"'{type(value).__name__}'. Expected: {type_error}"
+                    f"'{first_type.__name__}'. Expected: {type_error}"
                 )
         return True
 

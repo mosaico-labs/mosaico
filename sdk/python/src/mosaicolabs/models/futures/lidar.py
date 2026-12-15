@@ -59,7 +59,7 @@ class Lidar(
             if qresponse is not None:
 
                 for item in qresponse.items:
-                    print(f"Sequence: {item.name}")
+                    print(f"Sequence: {item.sequence.name}")
                     print(f"Topics:   {[topic.name for topic in item.topics]}")
         ```
     """

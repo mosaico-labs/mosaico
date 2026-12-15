@@ -239,8 +239,8 @@ def make_unmodeled_ontology_class(
         ontology_tag (Optional[str]): The unique ontology identifier to register the class
             under. If `None`, it is `class_name` as it is, as for a normal
             `Serializable` subclass.
-        serialization_format (SerializationFormat): The batching/serialization strategy for topics
-            using this ontology (see
+        serialization_format (SerializationFormat): The storage format of the topics using this
+            ontology (see
             [`Serializable.__serialization_format__`][mosaicolabs.models.core.Serializable]).
         pyarrow_schema (pa.StructType): The Arrow struct schema describing the ontology's data
             payload, used verbatim as the class's `__msco_pyarrow_struct__`.

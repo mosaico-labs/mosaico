@@ -29,10 +29,10 @@ class SessionLevelErrorPolicy(Enum):
         (i.e. using an API Key), this policy requires the `write` permission.
     
     Important: Lock Status
-        Unlike standard successful finalization, a session finalized via a 
-        `Report` policy is **not placed in a locked state**. 
-        This means the sequence remains mutable at a system level and can be 
-        **deleted in a later moment** once debugging or triage is complete.
+        The session is finalized as on success: its data can no longer change, stays
+        readable, and can be deleted later with
+        [`MosaicoClient.sequence_delete()`][mosaicolabs.comm.MosaicoClient.sequence_delete]
+        once debugging or triage is complete.
     """
 
     Delete = "delete"

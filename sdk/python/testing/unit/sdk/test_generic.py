@@ -77,6 +77,16 @@ class UnknownFormat(FakeCore):
         pass
 
 
+class ForkedCore(FakeCore):
+    @property
+    def serialization_format(self) -> str:  # pyright: ignore[reportIncompatibleVariableOverride]
+        raise m.MosaicoError("used in a child process")
+
+    @serialization_format.setter
+    def serialization_format(self, value: str) -> None:
+        pass
+
+
 def read(
     ontology: Type[Serializable],
     rows: List[Dict[str, Any]],
@@ -521,6 +531,19 @@ def test_unmodeled_rules() -> None:
     )
     assert handler.ontology_type is resolved
     assert handler._reader(pa.schema([])).spec.ontology is resolved
+
+
+def test_format_error_raised() -> None:
+    schema = pa.schema(
+        [
+            pa.field("timestamp_ns", pa.int64(), nullable=False),
+            pa.field("value", pa.float64()),
+        ]
+    )
+    handler = _open_topic(lambda: ForkedCore("TestForkedTag"), Unmodeled)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(m.MosaicoError, match="child process"):
+        handler._reader(schema)
+    assert handler._resolved is None
 
 
 def test_open_any_class() -> None:

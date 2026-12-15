@@ -101,8 +101,9 @@ class _BaseSessionWriter:
         """
         The state of the session, also before and after its `with` block.
 
-        It is `Null` before the block, `Pending` inside it, and `Finalized` or
-        `Error` after it.
+        It is `Null` before the block, `Pending` inside it, and after it
+        `Finalized`, `Discarded` (the block ended without an error and without
+        topics, so the session was deleted) or `Error`.
 
         Returns:
             SessionStatus: The [`SessionStatus`][mosaicolabs.enum.SessionStatus]

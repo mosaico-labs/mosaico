@@ -30,7 +30,8 @@ class GridCells(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, GridCells, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import GridCells
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for cell grid width field values within a specific range
@@ -69,7 +70,8 @@ class GridCells(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, GridCells, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import GridCells
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for cell width within a specific range
@@ -108,7 +110,8 @@ class GridCells(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, GridCells, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import GridCells
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for cell width within a specific range
@@ -155,7 +158,8 @@ class GridCells(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, GridCells, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import GridCells
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for grids with at least one cell beyond a specific X-coordinate
@@ -205,7 +209,8 @@ class MapMetadata(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter MapMetadatas with width AND height
@@ -236,24 +241,26 @@ class MapMetadata(
         description="Time (in nanoseconds) at which the map has been loaded."
     )
     """
-    Time (in nanoseconds) at which the map has been loaded.
+    Time at which the map has been loaded.
 
     ### Querying with the **`.Q` Proxy**
-    The map metadata time is queryable via the `map_load_time` field.
+    The map metadata time is queryable via the `seconds` and `nanoseconds` fields of `map_load_time`.
 
     | Field Access Path | Queryable Type | Supported Operators |
     | :--- | :--- | :--- |
-    | `MapMetadata.Q.map_load_time` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MapMetadata.Q.map_load_time.seconds` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MapMetadata.Q.map_load_time.nanoseconds` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
     
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
-            # Filter for map_load_time in nanoseconds within a specific range
+            # Filter for map_load_time seconds within a specific range
             qresponse = client.query(
-                QueryOntologyCatalog(MapMetadata.Q.map_load_time.between([100000, 200000]))
+                QueryOntologyCatalog(MapMetadata.Q.map_load_time.seconds.between([100000, 200000]))
             )
 
             # Inspect the response
@@ -288,7 +295,8 @@ class MapMetadata(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for resolution within a specific range
@@ -328,7 +336,8 @@ class MapMetadata(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for width within a specific range
@@ -368,7 +377,8 @@ class MapMetadata(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for height within a specific range
@@ -414,7 +424,8 @@ class MapMetadata(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, MapMetadata, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import MapMetadata
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter map metadata where the object is beyond a specific X-coordinate
@@ -460,7 +471,8 @@ class OccupancyGrid(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, OccupancyGrid, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import OccupancyGrid
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for grid width field values within a specific range
@@ -496,7 +508,8 @@ class OccupancyGrid(
 
     | Field Access Path | Queryable Type | Supported Operators |
     | :--- | :--- | :--- |
-    | `OccupancyGrid.Q.info.map_load_time` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `OccupancyGrid.Q.info.map_load_time.seconds` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `OccupancyGrid.Q.info.map_load_time.nanoseconds` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
     | `OccupancyGrid.Q.info.resolution` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
     | `OccupancyGrid.Q.info.width` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
     | `OccupancyGrid.Q.info.height` | `Numeric` | `.eq()`, `.neq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
@@ -511,12 +524,13 @@ class OccupancyGrid(
     
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, OccupancyGrid, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import OccupancyGrid
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for time seconds within a specific range
             qresponse = client.query(
-                QueryOntologyCatalog(OccupancyGrid.Q.info.map_load_time.between([100000, 200000]))
+                QueryOntologyCatalog(OccupancyGrid.Q.info.map_load_time.seconds.between([100000, 200000]))
             )
 
             # Inspect the response
@@ -560,7 +574,8 @@ class OccupancyGrid(
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, OccupancyGrid, QueryOntologyCatalog
+        from mosaicolabs import MosaicoClient, QueryOntologyCatalog
+        from mosaicolabs.models.futures import OccupancyGrid
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for occupancy grids with at least one fully occupied cell

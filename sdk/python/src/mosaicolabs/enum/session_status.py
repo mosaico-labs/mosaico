@@ -12,11 +12,10 @@ class SessionStatus(Enum):
 
     Null = "null"
     """
-    The initial state of a writer before server-side registration.
-    
-    In this state, the local [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] instance 
-    has been created but the `SESSION_CREATE` handshake has not yet been performed 
-    or completed.
+    The initial state of a writer, before its `with` block.
+
+    In this state, the local [`SequenceWriter`][mosaicolabs.handlers.SequenceWriter] instance
+    has been created, but the session is not open on the server yet.
     """
 
     Pending = "pending"
@@ -33,10 +32,11 @@ class SessionStatus(Enum):
     """
     The session has been successfully closed and its data is now immutable.
     
-    This terminal state indicates that the `SequenceWriter._finalize()`
-    action was acknowledged by the server. Once finalized, 
-    the session is typically **locked** and cannot be deleted unless explicitly 
-    unlocked by an administrator.
+    This terminal state is reached when the `with` block of the session ends without
+    an error and the server confirms that the session is finalized. Its data can no
+    longer change, but it can still be deleted with
+    [`MosaicoClient.topic_delete()`][mosaicolabs.comm.MosaicoClient.topic_delete] or
+    [`MosaicoClient.sequence_delete()`][mosaicolabs.comm.MosaicoClient.sequence_delete].
     """
 
     Discarded = "discarded"
@@ -56,8 +56,9 @@ class SessionStatus(Enum):
     
     This state is reached if an exception occurs within the `with` block or during 
     the finalization phase. Depending on the 
-    [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy], the data may have been 
-    purged (`Delete`) or retained in an **unlocked** state for debugging (`Report`).
+    [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy], the data may have been
+    purged (`Delete`) or kept in a finalized session, where it stays readable for debugging
+    (`Report`).
     """
 
 

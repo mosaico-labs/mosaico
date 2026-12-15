@@ -82,3 +82,9 @@ def test_corrupted_data_decoding():
     # Should log an error but return None safely
     result = msg.to_image()
     assert result is None
+
+
+def test_from_image_error_chained():
+    with pytest.raises(RuntimeError, match="format: 'h264'") as info:
+        CompressedImage.from_image(create_test_image(2, 2), format=ImageFormat.H264)
+    assert info.value.__cause__ is not None

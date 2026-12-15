@@ -7,9 +7,8 @@ specific ontology data types (e.g., IMU, Image, Odometry).
 It implements a **Registry/Factory Pattern**:
 1.  **Auto-Registration**: Any subclass defined in the code is automatically registered
     via `__pydantic_init_subclass__`.
-2.  **Factory Creation**: The `._create()` method instantiates specific subclasses based
-    on a string tag.
-3.  **Query Capability**: It injects query proxies allowing users to write `IMU.Q.acc_x > 0`.
+2.  **Query Capability**: It injects query proxies allowing users to write
+    `IMU.Q.acceleration.x.gt(0)`.
 """
 
 import hashlib
@@ -113,8 +112,8 @@ class Serializable(BaseModel, _QueryProxyMixin):
     Understanding these is essential for customizing how your data is treated by the platform:
 
     * **`__serialization_format__`**:
-        Determines the batching strategy and storage optimization.
-        * **Role**: It tells the `SequenceWriter` whether to flush data based on byte size (optimal for heavy data like `Images`) or record count (optimal for light telemetry like `IMU`).
+        Determines the storage layout of the topics of this class.
+        * **Role**: It is sent to the server when a topic is created, and tells the server how to store the data of the topic: `SerializationFormat.Image` for heavy data like `Images`, `SerializationFormat.Ragged` for variable-length lists, `SerializationFormat.Default` for fixed fields like `IMU`. It does not change the data that is written or read, nor when a writer sends it: to control that, use [`TopicWriter.set_flush_policy()`][mosaicolabs.handlers.TopicWriter.set_flush_policy].
         * **Default**: `SerializationFormat.Default`.
 
     * **`__ontology_tag__`**:
@@ -146,7 +145,7 @@ class Serializable(BaseModel, _QueryProxyMixin):
     # --- Factory/Metadata Attributes ---
 
     # Defaults to 'Default' SerializationFormat.
-    # Heavy data types (like Images) should override this to 'Image' (Bytes-based batching).
+    # Heavy data types (like Images) should override this to 'Image'.
     __serialization_format__: ClassVar[SerializationFormat] = (
         SerializationFormat.Default
     )
@@ -241,7 +240,6 @@ class Serializable(BaseModel, _QueryProxyMixin):
         _SCHEMA_REGISTRY[registry_key] = cls
 
         # Query Proxy Injection
-        # Enables syntax like: MySensor.Q.field_name > value
         if not cls.__skip_query_proxy_ingestion__:
             _QueryProxyMixin._inject_query_proxy(
                 cls,

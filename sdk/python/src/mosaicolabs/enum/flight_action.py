@@ -3,10 +3,11 @@ from enum import Enum
 
 class FlightAction(Enum):
     """
-    Internal enumeration of PyArrow Flight action identifiers.
+    Internal enumeration of Arrow Flight action identifiers.
 
-    This enum serves as the single source of truth for all action names used in
-    the handshakes between the SDK and the Mosaico server.
+    It lists the names of the actions that the SDK sends to the Mosaico server,
+    for reference only: the SDK does not read this enum, so the names it sends
+    are not taken from here.
 
     Important: Internal Use Only
         This class is part of the internal communication protocol. End-users

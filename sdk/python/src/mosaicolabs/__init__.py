@@ -292,6 +292,7 @@ __all__ = [
     "Quaternion",
     "Pose",
     "Transform",
+    "RobotPath",
     # Dynamics & Kinematics
     "ForceTorque",
     "Inertia",
