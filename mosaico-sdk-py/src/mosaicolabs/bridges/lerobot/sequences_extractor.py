@@ -281,6 +281,8 @@ class LeRobotSequencesExtractor:
         # The episodes as written: with the data file of each one
         written_episodes: List[LeRobotEpisode] = []
         with LeRobotWriter(info, saving_path, tasks) as writer:
+            # With the fallback encoding of the videos whose encoder cannot be opened
+            info = writer.info
             for streamer in loader:
                 episode = streamer.episode_metadata
                 logger.info(
@@ -298,9 +300,6 @@ class LeRobotSequencesExtractor:
                     raise
 
                 ui.finish_episode(succeeded=True)
-
-        # With the fallback encoding of the videos whose encoder cannot be opened
-        info = writer.info
 
         # Only now it is possible to compute the per episode stats (now that the parquet files are closed)
         episodes = self._compute_episodes_stats(info, written_episodes, saving_path, ui)

@@ -121,7 +121,8 @@ def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
 def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
     """
     Returns whether PyAV opens the encoder of the video `feature` at `fps`, with the size,
-    codec, pixel format and options of its `info`.
+    codec, pixel format and options of its `info`. A depth map without a pixel format cannot
+    be encoded: the default one, `yuv420p`, cannot hold its values.
     """
     info = feature.info or {}
     codec = _video_codec(feature)
@@ -129,10 +130,14 @@ def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
         ctx = cast(av.VideoCodecContext, av.CodecContext.create(codec, "w"))
         ctx.width, ctx.height = info["video.width"], info["video.height"]
         ctx.rate = Fraction(fps)
-        ctx.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+        ctx.pix_fmt = (
+            info["video.pix_fmt"]
+            if feature.is_depth_map()
+            else info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+        )
         ctx.options = _video_codec_options(codec, info)
         ctx.open()
-    except (av.FFmpegError, ValueError):
+    except (av.FFmpegError, ValueError, KeyError):
         return False
     return True
 
@@ -378,7 +383,6 @@ class _VideoEncoder:
             self._mux(self.stream.encode())
         finally:
             self.container.close()
-            del self.container
 
     def _mux(self, packets):
         self.container.mux(packets)
@@ -514,9 +518,13 @@ class LeRobotWriter:
     def _close_video(self, video_key: str, save: bool) -> None:
         """Closes the current video file of `video_key`: an mp4 file cannot be read until its
         encoder is flushed and its container closed."""
-        # Flushes the codec, then closes; kept on failure so a second `close` can retry
-        self._video_encoders[video_key].close()
-        del self._video_encoders[video_key]
+        # Removed first: an mp4 whose flush failed is unreadable, so a second `close` can't fix it
+        encoder = self._video_encoders.pop(video_key)
+        try:
+            encoder.close()
+        except BaseException:
+            _commit_tmp(self._video_path(video_key), save=False)
+            raise
         _commit_tmp(self._video_path(video_key), save)
 
     def _get_or_create_encoders(self, length: int) -> Dict[str, _VideoEncoder]:

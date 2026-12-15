@@ -28,6 +28,7 @@ from mosaicolabs.bridges.lerobot.writer import (
     _to_timeseries_column,
     _video_codec_options,
     _video_enc_fallback,
+    _VideoEncoder,
 )
 from mosaicolabs.bridges.protocols.lerobot import LeRobotSchemaConverter
 from mosaicolabs.models.sensors.image import ImageFormat
@@ -664,6 +665,22 @@ def test_close_closes_the_videos_when_the_data_file_fails(tmp_path, monkeypatch)
     assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
 
 
+def test_close_deletes_the_video_when_its_flush_fails(tmp_path, monkeypatch):
+    """A video whose flush fails is unreadable: `close` raises and deletes its temporary file."""
+    writer = LeRobotWriter(_video_info(), tmp_path, TASKS)
+    writer.write_episode(_video_streamers([30])[0], None)
+
+    def fail(self, packets):
+        raise RuntimeError("Injected failure")
+
+    monkeypatch.setattr(_VideoEncoder, "_mux", fail)
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        writer.close()
+
+    assert list(tmp_path.rglob("*.mp4*")) == []
+    writer.close()  # nothing left to close
+
+
 def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
     """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
     its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
@@ -724,3 +741,15 @@ def test_writer_info_has_the_fallback_of_a_codec_that_cannot_be_opened():
     writer = LeRobotWriter(info, Path("unused"), TASKS)
 
     assert writer.info.features[-1] == _video_enc_fallback(video)
+
+
+def test_writer_info_has_the_depth_fallback_of_a_depth_map_without_pix_fmt():
+    """`yuv420p`, the default pixel format, cannot hold depth values."""
+    video = LeRobotFeature(
+        VIDEO_KEY, "video", (64, 64, 1), None, {**SIZE, "is_depth_map": True}
+    )
+    info = replace(_video_info(), features=[*FEATURES, video])
+
+    writer = LeRobotWriter(info, Path("unused"), TASKS)
+
+    assert writer.info.features[-1].info["video.pix_fmt"] == "gray12le"
