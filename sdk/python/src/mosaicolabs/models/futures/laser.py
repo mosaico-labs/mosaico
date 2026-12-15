@@ -68,7 +68,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find scans with a wide field of view and a long maximum range
@@ -111,7 +111,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 qresponse = client.query(
@@ -151,7 +151,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 qresponse = client.query(
@@ -192,7 +192,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find high-resolution scans (small angular step)
@@ -232,7 +232,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 qresponse = client.query(
@@ -269,7 +269,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find sequences recorded at 10 Hz (scan_time ≈ 0.1 s)
@@ -311,7 +311,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 qresponse = client.query(
@@ -352,7 +352,7 @@ class _LaserScanBase(BaseModel):
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find long-range scanner sessions
@@ -427,7 +427,7 @@ class LaserScan(
     Example:
         ```python
         from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-        from mosaicolabs.model.futures import LaserScan
+        from mosaicolabs.models.futures import LaserScan
 
         with MosaicoClient.connect("localhost", 6726) as client:
             # Find long-range, wide-FOV scans
@@ -478,7 +478,7 @@ class LaserScan(
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find scans with at least one beam returning within 1 meter
@@ -526,7 +526,7 @@ class LaserScan(
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import LaserScan
+            from mosaicolabs.models.futures import LaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find scans with at least one high-intensity beam return
@@ -599,7 +599,7 @@ class MultiEchoLaserScan(
     Example:
         ```python
             from mosaicolabs import MosaicoClient, QueryOntologyCatalog
-            from mosaicolabs.model.futures import MultiEchoLaserScan
+            from mosaicolabs.models.futures import MultiEchoLaserScan
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 # Find long-range, wide-FOV multi-echo scans

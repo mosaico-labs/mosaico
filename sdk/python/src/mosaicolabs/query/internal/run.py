@@ -141,7 +141,16 @@ def _query_entries(
     Optional[List[Tuple[str, str, Any]]],
     Optional[List[Tuple[str, Optional[str], str, Any]]],
 ]:
-    parts = {_part_kind(part): part for part in query._queries}
+    parts: Dict[str, Any] = {}
+    for part in query._queries:
+        kind = _part_kind(part)
+        if kind in parts:
+            raise InvalidArgumentError(
+                f"Duplicate query type detected: '{type(parts[kind]).__name__}' and "
+                f"'{type(part).__name__}' are both {kind} queries. "
+                "A query takes at most one part of each type."
+            )
+        parts[kind] = part
     return (
         _catalog_entries(parts.get("sequence"), "sequence"),
         _catalog_entries(parts.get("topic"), "topic"),

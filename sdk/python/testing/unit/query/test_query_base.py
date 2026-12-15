@@ -29,6 +29,7 @@ from mosaicolabs.query.generation.mixins import (
 )
 from mosaicolabs.query.internal.run import _query_entries
 from mosaicolabs.query.protocols import QueryableProtocol
+from mosaicolabs.query.queryable_fields import QueryableNumeric
 
 _QUERY_TYPES = [QueryOntologyCatalog, QueryTopic, QuerySequence]
 _QUERY_EXPRESSION_TYPES = [
@@ -410,3 +411,21 @@ def test_qyeryable_unsupported_no_operators(operator: str):
     field = cls("", _QueryExpression)
     with pytest.raises(AttributeError, match="provides no operators."):
         getattr(field, operator)
+
+
+def test_type_error_message():
+    field = QueryableNumeric("IMU.acceleration.x")
+    expected = r"comparison: 'str'\. Expected: 'int', 'float'$"
+    with pytest.raises(TypeError, match=expected):
+        field.eq("a")
+    with pytest.raises(TypeError, match=expected):
+        field.in_(["a", "b"])
+    with pytest.raises(TypeError, match=expected):
+        field.between(("a", "b"))
+
+
+def test_eq_empty_list():
+    with pytest.raises(ValueError, match="empty list"):
+        QueryableNumeric("IMU.acceleration.x").eq([])
+    with pytest.raises(ValueError, match="empty tuple"):
+        QueryTopic().with_user_metadata("k", neq=())

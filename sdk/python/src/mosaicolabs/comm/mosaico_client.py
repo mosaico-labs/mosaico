@@ -428,8 +428,12 @@ class MosaicoClient:
 
         It is 10% below the message size limit of the server (see
         [`info()`][mosaicolabs.comm.MosaicoClient.info]). The
-        [`TopicWriter`][mosaicolabs.handlers.TopicWriter] splits larger batches
-        and drops a single row larger than this limit.
+        [`TopicWriter`][mosaicolabs.handlers.TopicWriter] splits larger batches.
+        A single message larger than this limit is dropped: given to
+        [`push()`][mosaicolabs.handlers.TopicWriter.push] it raises a
+        `ValueError`, while a row of
+        [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch] is dropped
+        without an error and reported as a topic notification.
 
         Returns:
             int: The maximum batch size in bytes.
@@ -1088,8 +1092,9 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If no query is given, both the parts and
-                `query` are given, the query is invalid, or `timeout` is not
-                positive.
+                `query` are given, two parts are of the same kind (such as a
+                `QueryTopic` and a subclass of it), the query is invalid, or
+                `timeout` is not positive.
             ValueError: If a part is given twice, as when building a
                 [`Query`][mosaicolabs.query.builders.Query].
             TypeError: If a part or `timeout` is of the wrong type.

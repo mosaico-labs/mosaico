@@ -4,6 +4,8 @@ from typing import List, Tuple
 import numpy as np
 import pytest
 
+from mosaicolabs.errors import InvalidArgumentError
+
 # Import your classes (adjust the import path to match your project structure)
 from mosaicolabs.models.sensors import Image, ImageFormat
 
@@ -399,3 +401,16 @@ def test_from_pillow_16bit_full_range():
 
     stored = np.frombuffer(bytes(img.to_linear_pixels()), dtype=np.uint16)
     assert stored.tolist() == [0] * 4 + [65535] * 4
+
+
+def test_from_pillow_default_format():
+    from PIL import Image as PILImage
+
+    src = PILImage.new("L", (2, 2), 7)
+
+    img = Image.from_pillow(src)
+
+    assert img.format == ImageFormat.PNG
+    assert img.to_pillow().getpixel((1, 1)) == 7
+    with pytest.raises(InvalidArgumentError, match="Invalid image format"):
+        Image.from_pillow(src, output_format=ImageFormat.JPEG)

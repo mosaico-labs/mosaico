@@ -558,7 +558,6 @@ class _QueryProxyMixin:
     The query proxy is available as a class attribute named ``Q``.
     """
 
-    # Class variable, because it is expected to use like: 'IMU.Q.acceleration.x >= 1.234'
     Q: ClassVar[_QueryProxy]
     """The query proxy for the model."""
 

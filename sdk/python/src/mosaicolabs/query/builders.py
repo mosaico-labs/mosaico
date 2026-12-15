@@ -7,12 +7,12 @@ It implements a Domain-Specific Language that allows users to filter **Sequences
 **Key Components:**
 
 * [**`Query`**][mosaicolabs.query.builders.Query]: The root container that aggregates multiple specialized sub-queries.
-* [**`QueryOntologyCatalog`**][mosaicolabs.query.builders.QueryOntologyCatalog]: For fine-grained filtering based on sensor-specific field values (e.g., `IMU.Q.acceleration.x > 9.8`).
+* [**`QueryOntologyCatalog`**][mosaicolabs.query.builders.QueryOntologyCatalog]: For fine-grained filtering based on sensor-specific field values (e.g., `IMU.Q.acceleration.x.gt(9.8)`).
 * [**`QueryTopic`**][mosaicolabs.query.builders.QueryTopic]: Specifically for filtering topic-level metadata.
 * [**`QuerySequence`**][mosaicolabs.query.builders.QuerySequence]: Specifically for filtering sequence-level metadata.
 """
 
-from typing import Any, List, Optional, Tuple, Type
+from typing import Any, Callable, List, Optional, Tuple, Type
 
 # Import the building blocks for expressions
 from .expressions import (
@@ -45,6 +45,33 @@ def _validate_expression_unique_key(
         raise NotImplementedError(
             f"Query builder already contains the key '{new_key}'. The current implementation allows a key can appear only once per query."
         )
+
+
+def _metadata_operator(field: Any, op: str) -> Callable[[Any], _QueryExpression]:
+    """
+    Returns the operator of a metadata field named by the user.
+
+    Args:
+        field (Any): The metadata field the operator is called on.
+        op (str): The operator name given to `with_user_metadata`.
+
+    Returns:
+        Callable[[Any], _QueryExpression]: The bound operator of `field`.
+
+    Raises:
+        ValueError: If `op` is not a public operator of `field`.
+    """
+    operators = sorted(
+        name
+        for name in dir(type(field))
+        if not name.startswith("_") and callable(getattr(type(field), name))
+    )
+    if op not in operators:
+        raise ValueError(
+            f"'with_user_metadata' does not support the operator '{op}'. "
+            f"Supported operators: {', '.join(operators)}"
+        )
+    return getattr(field, op)
 
 
 def _validate_expression_type(
@@ -317,7 +344,7 @@ class QueryTopic:
 
         Example:
             ```python
-            # Find sequences for 'Apollo' project with visibility under 100m
+            # Find the topics of sensor 'ABC123_XYZ' with a focal length between 14 and 24
             query = (
                 QueryTopic()
                 .with_user_metadata("sensor_id", eq="ABC123_XYZ")
@@ -339,7 +366,7 @@ class QueryTopic:
             expression_type=_QueryTopicExpression,
         )
 
-        op_callback = getattr(qfield_inst, op)
+        op_callback = _metadata_operator(qfield_inst, op)
 
         return self._with_expression(op_callback(value))
 
@@ -398,7 +425,7 @@ class QueryTopic:
             from mosaicolabs import MosaicoClient, QueryTopic
 
             with MosaicoClient.connect("localhost", 6726) as client:
-                # Search for all topics containing the word 'camera'
+                # Search for the topics named '/<one lowercase letter>/camera', such as '/a/camera'
                 qresponse = client.query(
                     QueryTopic().with_name_match("/[a-z]/camera")
                 )
@@ -666,7 +693,7 @@ class QuerySequence:
             expression_type=_QuerySequenceExpression,
         )
 
-        op_callback = getattr(qfield_inst, op)
+        op_callback = _metadata_operator(qfield_inst, op)
 
         return self._with_expression(op_callback(value))
 
@@ -884,15 +911,13 @@ class Query:
         self._queries = list(queries)
 
         # --- Validation ---
-        # Check for duplicate query types (e.g., two QueryTopic instances)
-        # as they would overwrite each other in the final query.
         self._types_seen = {}
         for q in queries:
             t = type(q)
             if t in self._types_seen:
                 raise ValueError(
                     f"Duplicate query type detected: '{t.__name__}'. "
-                    "Multiple instances of the same type will override each other when encoded.",
+                    "A query takes at most one part of each type.",
                 )
             else:
                 self._types_seen[t] = True
@@ -932,7 +957,7 @@ class Query:
             if t in self._types_seen:
                 raise ValueError(
                     f"Duplicate query type detected: '{t.__name__}'. "
-                    "Multiple instances of the same type will override each other when encoded.",
+                    "A query takes at most one part of each type.",
                 )
             else:
                 self._types_seen[t] = True

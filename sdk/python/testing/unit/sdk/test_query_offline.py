@@ -127,6 +127,18 @@ def test_core_checks(client: m.MosaicoClient, server: FakeServer) -> None:
     assert server.bodies("query") == []
 
 
+class MyTopic(QueryTopic):
+    pass
+
+
+def test_duplicate_part_kind(client: m.MosaicoClient, server: FakeServer) -> None:
+    with pytest.raises(m.InvalidArgumentError, match="are both topic queries"):
+        client.query(QueryTopic().with_name("a"), MyTopic().with_name("b"))
+    with pytest.raises(m.InvalidArgumentError, match="'QueryTopic' and 'MyTopic'"):
+        client.query(Query(QueryTopic().with_name("a"), MyTopic().with_name("b")))
+    assert server.bodies("query") == []
+
+
 def test_nothing_sent(client: m.MosaicoClient, server: FakeServer) -> None:
     assert client.query(Query()).is_empty()
     assert len(client.query(QuerySequence(), QueryOntologyCatalog())) == 0

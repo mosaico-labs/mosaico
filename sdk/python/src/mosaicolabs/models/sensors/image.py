@@ -181,7 +181,6 @@ class Image(
         ```
     """
 
-    # Sets the batching strategy to 'Bytes' (instead of 'Count') for better network performance
     __serialization_format__ = SerializationFormat.Image
     __supported_image_formats__ = [ImageFormat.PNG, ImageFormat.RAW]
 
@@ -216,7 +215,7 @@ class Image(
         with MosaicoClient.connect("localhost", 6726) as client:
             # Filter for image data based on format
             qresponse = client.query(
-                QueryOntologyCatalog(Image.Q.format.eq(ImageFormat.PNG))
+                QueryOntologyCatalog(Image.Q.format.eq("png"))
             )
 
             # Inspect the response
@@ -585,16 +584,15 @@ class Image(
         Args:
             pil_image (PILImage.Image): Source image.
             target_encoding (Optional[str]): Target pixel format (e.g., "bgr8").
-            output_format (Optional[ImageFormat]): ('raw' or 'png').
+            output_format (Optional[ImageFormat]): Target container ('raw' or
+                'png'). Defaults to 'png' if None.
 
         Returns:
             Image: Populated data object.
-        """
 
-        if output_format not in cls.__supported_image_formats__:
-            raise ValueError(
-                f"Invalid image format '{output_format}'. Supported formats {cls.__supported_image_formats__}"
-            )
+        Raises:
+            InvalidArgumentError: If `output_format` is not 'raw' or 'png'.
+        """
 
         arr = np.array(pil_image)
 
@@ -664,7 +662,8 @@ class StatefulDecodingSession:
 
     Example:
         ```python
-        from mosaicolabs import MosaicoClient, CompressedImage, StatefulDecodingSession
+        from mosaicolabs import CompressedImage, ImageFormat, MosaicoClient
+        from mosaicolabs.models.sensors import StatefulDecodingSession
 
         with MosaicoClient.connect("localhost", 6726) as client:
             seq_handler = client.sequence_handler("multi_camera_mission")
@@ -674,7 +673,11 @@ class StatefulDecodingSession:
 
             # Iterate through interleaved topics
             for topic, msg in seq_handler.get_data_streamer():
-                img = msg.get_data(CompressedImage)
+                img = msg.get_data()
+
+                if not isinstance(img, CompressedImage):
+                    # It is not a CompressedImage
+                    continue
 
                 if img.format in [ImageFormat.H264, ImageFormat.HEVC]:
                     # Use the session for stateful video decoding
@@ -682,7 +685,7 @@ class StatefulDecodingSession:
                     pil_img = decoding_session.decode(
                         img_bytes=img.data,
                         format=img.format,
-                        context=topic
+                        context=topic.name
                     )
                 else:
                     # Use standard stateless decoding for JPEG/PNG
@@ -845,7 +848,8 @@ class CompressedImage(
 
     Example "Reading H264 `CompressedImage`":
         ```python
-        from mosaicolabs import MosaicoClient, CompressedImage, StatefulDecodingSession
+        from mosaicolabs import CompressedImage, ImageFormat, MosaicoClient
+        from mosaicolabs.models.sensors import StatefulDecodingSession
 
         with MosaicoClient.connect("localhost", 6726) as client:
             seq_handler = client.sequence_handler("multi_camera_mission")
@@ -855,9 +859,9 @@ class CompressedImage(
 
             # Iterate through interleaved topics
             for topic, msg in seq_handler.get_data_streamer():
-                img = msg.get_data(CompressedImage)
+                img = msg.get_data()
 
-                if img is None:
+                if not isinstance(img, CompressedImage):
                     # It is not a CompressedImage
                     continue
 
@@ -867,7 +871,7 @@ class CompressedImage(
                     pil_img = decoding_session.decode(
                         img_bytes=img.data,
                         format=img.format,
-                        context=topic
+                        context=topic.name
                     )
                 else:
                     # Use standard stateless decoding for JPEG/PNG
@@ -924,7 +928,6 @@ class CompressedImage(
 
     def to_image(
         self,
-        # TODO: enable param when allowing generic formats (not via Enum)
         codec: Optional[Any] = None,
         **kwargs: Any,
     ) -> Optional[PILImage.Image]:
@@ -966,9 +969,9 @@ class CompressedImage(
 
                 # Iterate through interleaved topics
                 for topic, msg in seq_handler.get_data_streamer():
-                    img = msg.get_data(CompressedImage)
+                    img = msg.get_data()
 
-                    if img is None:
+                    if not isinstance(img, CompressedImage):
                         # It is not a CompressedImage
                         continue
 
@@ -978,7 +981,8 @@ class CompressedImage(
 
         Example "Reading H264 `CompressedImage`":
             ```python
-            from mosaicolabs import MosaicoClient, CompressedImage, StatefulDecodingSession
+            from mosaicolabs import CompressedImage, ImageFormat, MosaicoClient
+            from mosaicolabs.models.sensors import StatefulDecodingSession
 
             with MosaicoClient.connect("localhost", 6726) as client:
                 seq_handler = client.sequence_handler("multi_camera_mission")
@@ -988,9 +992,9 @@ class CompressedImage(
 
                 # Iterate through interleaved topics
                 for topic, msg in seq_handler.get_data_streamer():
-                    img = msg.get_data(CompressedImage)
+                    img = msg.get_data()
 
-                    if img is None:
+                    if not isinstance(img, CompressedImage):
                         # It is not a CompressedImage
                         continue
 
@@ -1000,7 +1004,7 @@ class CompressedImage(
                         pil_img = decoding_session.decode(
                             img_bytes=img.data,
                             format=img.format,
-                            context=topic
+                            context=topic.name
                         )
                     else:
                         # Use standard stateless decoding for JPEG/PNG
@@ -1032,27 +1036,31 @@ class CompressedImage(
         """
         Factory method to create a CompressedImage from a PIL Image.
 
-        NOTE: The function use the _DefaultCodec which is valid for stateless formats
-        only ('png', 'jpeg', ...). If dealing with a stateful compressed image,
+        NOTE: The image is encoded with Pillow, so only stateless formats
+        ('png', 'jpeg', ...) are supported. If dealing with a stateful compressed image,
         the conversion must be made via user defined encoding algorithms.
 
         Args:
             image (PILImage.Image): The source Pillow image.
-            format (ImageFormat): The target compression format (default: 'jpeg').
-            **kwargs: Additional arguments passed to the codec's encode method
+            format (ImageFormat): The target compression format (default: 'png').
+            **kwargs: Additional arguments passed to Pillow's `Image.save`
                       (e.g., quality=90).
 
         Returns:
             CompressedImage: A new instance containing the compressed bytes.
 
         Raises:
-            ValueError: If no codec is found or encoding fails.
+            RuntimeError: If Pillow cannot encode the image in `format`, for
+                example a stateful format such as 'h264'. The error of Pillow is
+                chained as the cause.
         """
         fmt_lower = format.value.lower()
-        _codec = _StatelessDefaultCodec()
-        compressed_bytes = _codec.encode(image, format, **kwargs)
-        if compressed_bytes is None:
+        pil_format = format.value.upper()
+        buf = io.BytesIO()
+        try:
+            image.save(buf, format=pil_format, **kwargs)
+        except Exception as e:
             raise RuntimeError(
-                f"Failed to create CompressedImage (format: '{fmt_lower}')"
-            )
-        return cls(data=compressed_bytes, format=format)
+                f"Failed to create CompressedImage (format: '{fmt_lower}'): {e}"
+            ) from e
+        return cls(data=buf.getvalue(), format=format)

@@ -19,9 +19,9 @@ from mosaicolabs import _core
 from mosaicolabs.enum import SerializationFormat
 from mosaicolabs.errors import (
     InvalidArgumentError,
-    MosaicoError,
     OntologyMismatchError,
     SchemaError,
+    ServerError,
 )
 from mosaicolabs.handlers.helpers import _user_metadata
 from mosaicolabs.handlers.internal.arrow import detached
@@ -636,5 +636,5 @@ class TopicHandler(Generic[T]):
     def _format(self) -> Optional[SerializationFormat]:
         try:
             return SerializationFormat(self._core.serialization_format)
-        except (MosaicoError, ValueError):
+        except ServerError:
             return None
