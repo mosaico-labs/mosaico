@@ -41,6 +41,9 @@ pub struct ServerConfig {
     pub max_batch_size: Option<NonZero<usize>>,
     pub default_parallelism: Option<NonZero<usize>>,
     pub max_concurrent_writes: Option<NonZero<usize>>,
+    pub shutdown_delay: Option<u32>,
+    pub max_connection_age: Option<u32>,
+    pub max_connection_age_grace: Option<u32>,
     pub tls: ServerTlsConfig,
     pub grpc: ServerGrpcConfig,
 }
@@ -228,6 +231,9 @@ mod tests {
             host = "0.0.0.0"
             port = 9999
             gzip_enabled = true
+            shutdown_delay = 5
+            max_connection_age = 600
+            max_connection_age_grace = 300
 
             [server.tls]
             enabled = true
@@ -254,6 +260,9 @@ mod tests {
         assert_eq!(cfg.server.host, Some("0.0.0.0".parse().unwrap()));
         assert_eq!(cfg.server.port, NonZero::new(9999));
         assert_eq!(cfg.server.gzip_enabled, Some(true));
+        assert_eq!(cfg.server.shutdown_delay, Some(5));
+        assert_eq!(cfg.server.max_connection_age, Some(600));
+        assert_eq!(cfg.server.max_connection_age_grace, Some(300));
         assert_eq!(cfg.server.tls.enabled, Some(true));
         assert_eq!(
             cfg.server.tls.certificate_file,

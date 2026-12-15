@@ -1,6 +1,7 @@
 use std::net::IpAddr;
 use std::num::NonZero;
 use std::thread;
+use std::time::Duration;
 
 use clap::Args;
 use mosaicod_config::default;
@@ -95,11 +96,37 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         core::Error::internal(Some("unable to create termination signal".to_owned()))
     })?;
 
-    let shutdown = server.shutdown.clone();
+    let grace = params.max_connection_age_grace.value;
+    if params.max_connection_age.value != 0 {
+        server.options.max_connection_age(
+            Duration::from_secs(params.max_connection_age.value.into()),
+            (grace != 0).then(|| Duration::from_secs(grace.into())),
+        );
+    } else if grace != 0 {
+        return Err(core::Error::invalid_configuration(
+            params.max_connection_age_grace.env.clone(),
+            format!("requires {} to be set", params.max_connection_age.env),
+        )
+        .into());
+    }
+
+    // The first signal drains the server: the health service reports it as not ready, so
+    // the load balancer stops sending it connections, and after the delay the server sends
+    // `GOAWAY` and waits for the calls in progress. A second signal skips what is left of
+    // the delay, but the calls in progress still finish first.
+    let drain = server.drain();
+    let runtime = rt.handle().clone();
+    let delay = Duration::from_secs(params.shutdown_delay.value.into());
     thread::spawn(move || {
+        let mut draining = false;
         for sig in signals.forever() {
             debug!("received signal {:?}", sig);
-            shutdown.shutdown();
+            if draining {
+                drain.stop();
+            } else {
+                draining = true;
+                runtime.spawn(drain.clone().run(delay));
+            }
         }
     });
 

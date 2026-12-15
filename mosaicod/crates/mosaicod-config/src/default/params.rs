@@ -34,6 +34,9 @@ pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
 pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
 pub const DEFAULT_TLS_ENABLED: bool = false;
 pub const DEFAULT_GZIP: bool = false;
+pub const DEFAULT_SHUTDOWN_DELAY: u32 = 0;
+pub const DEFAULT_MAX_CONNECTION_AGE: u32 = 0;
+pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: u32 = 0;
 pub const DEFAULT_API_KEY_ENABLED: bool = false;
 pub const DEFAULT_CLEANUP_TIME_INTERVAL: u32 = 0;
 pub const DEFAULT_CLEANUP_RETENTION_DURATION: u32 = 86400;
@@ -173,6 +176,19 @@ pub struct Params {
 
     /// Whether gzip compression is enabled for gRPC requests and responses.
     pub gzip_enabled: Param<bool>,
+
+    /// Seconds between a termination request and the start of the drain, while the
+    /// health service already reports the server as not ready. `0` drains at once.
+    pub shutdown_delay: Param<u32>,
+
+    /// Maximum lifetime of a connection, in seconds. When it ends, the server closes the
+    /// connection and the client reconnects, which lets a load balancer spread the clients
+    /// across the instances again. `0` keeps connections open.
+    pub max_connection_age: Param<u32>,
+
+    /// Seconds that the calls in progress get to finish once a connection reaches its
+    /// maximum age. `0` waits for them without a limit.
+    pub max_connection_age_grace: Param<u32>,
 
     /// Whether API key enforcement is enabled. See command `mosaicod api-key`.
     pub api_key_enabled: Param<bool>,
@@ -323,6 +339,9 @@ mod tests {
             tls_certificate_file: param(DEFAULT_TLS_CERT_FILE.to_owned()),
             tls_private_key_file: param(DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned()),
             gzip_enabled: param(DEFAULT_GZIP),
+            shutdown_delay: param(DEFAULT_SHUTDOWN_DELAY),
+            max_connection_age: param(DEFAULT_MAX_CONNECTION_AGE),
+            max_connection_age_grace: param(DEFAULT_MAX_CONNECTION_AGE_GRACE),
             api_key_enabled: param(DEFAULT_API_KEY_ENABLED),
             db_url: param("".to_owned()),
             db_user: param("".to_owned()),

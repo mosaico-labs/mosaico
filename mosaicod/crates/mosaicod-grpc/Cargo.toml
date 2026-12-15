@@ -30,7 +30,7 @@ http = { workspace = true }
 tonic = { workspace = true }
 tonic-health = { workspace = true }
 tower = { workspace = true, features = ["util"] }
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]

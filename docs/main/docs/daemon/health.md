@@ -17,6 +17,15 @@ description: "How mosaicod reports liveness and readiness through the gRPC healt
 
 **Readiness** follows the heartbeat that `mosaicod` sends to the database every 30 seconds, so it can lag an outage by up to about a minute. It doesn't check the object store.
 
+## Shutdown
+
+When the server receives `SIGTERM` or `SIGINT`, it shuts down in steps:
+
+1. Readiness turns `NOT_SERVING` at once, so the load balancer stops sending new connections to the server. Liveness stays `SERVING`, and the server keeps serving calls as usual.
+2. After [`MOSAICOD_SHUTDOWN_DELAY`](env.md#mosaicod-shutdown-delay) seconds, the server stops accepting new calls and waits for the ones in progress to finish, then exits.
+
+A second `SIGTERM` or `SIGINT` skips what is left of the delay, but the calls in progress still finish first.
+
 ## Authentication
 
 Health checks never require an API key, even with [API key management](api_key.md) enabled, since probes can't send credentials.
