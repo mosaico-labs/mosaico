@@ -105,7 +105,8 @@ pub enum SessionLevelErrorPolicy {
     /// buffers is dropped. The session is then finalized, so that the uploaded data stays
     /// readable; a session without topics is deleted instead. A topic whose upload failed, or
     /// whose creation was not confirmed, may be deleted, with a notification of the sequence,
-    /// so that the rest of the session can be finalized. As for [`Self::Delete`], with an API
+    /// so that the rest of the session can be finalized; if every topic of the session is
+    /// deleted this way, the session is deleted too. As for [`Self::Delete`], with an API
     /// key ([`crate::ConnectOptions::api_key`]) these deletions need a key with the delete
     /// permission: otherwise the session stays open on the server.
     Report,
