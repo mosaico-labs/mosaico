@@ -178,8 +178,8 @@ pub struct Params {
     /// Whether gzip compression is enabled for gRPC requests and responses.
     pub gzip_enabled: Param<bool>,
 
-    /// Port of a plain-text server that serves only the gRPC health service, for the
-    /// probes of Kubernetes, which cannot speak TLS. The main port serves the health
+    /// Port on which the gRPC health service is also served, alone and always without
+    /// TLS, for health checks that cannot use TLS. The main port serves the health
     /// service too. `0` disables it.
     pub health_port: Param<u16>,
 

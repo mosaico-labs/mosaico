@@ -79,7 +79,7 @@ pub struct Options {
     /// Added around the gRPC services, outside the API key check.
     layer: Option<Layer>,
 
-    /// Port of a plain-text server with only the health service.
+    /// Port on which the health service is also served, alone and without TLS.
     health_port: Option<u16>,
 
     /// Age after which a connection is closed.
@@ -132,10 +132,11 @@ impl Options {
         self.layer = Some(layer);
     }
 
-    /// Serves the health service alone, in plain text, on `port`, for the probes that
-    /// cannot speak TLS. The main port serves it too, so without TLS the extra port only
-    /// lets the probes use the same port whether TLS is enabled or not.
-    pub fn health_port(&mut self, port: u16) {
+    /// Also serves the health service on `port`, alone and always without TLS, for health
+    /// checks that cannot use TLS. The main port serves the health service too, so with
+    /// TLS disabled this port is optional: it only keeps the health checks on the same
+    /// port whether TLS is enabled or not.
+    pub const fn health_port(&mut self, port: u16) {
         self.health_port = Some(port);
     }
 
@@ -236,17 +237,13 @@ impl Server {
     }
 }
 
-/// Formats `error` followed by its sources, which hold the cause of a failure, such as a
-/// port already in use for the transport of tonic, or an unreachable host for a connection.
-pub fn with_sources(error: &dyn std::error::Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(e) = source {
-        text.push_str(": ");
-        text.push_str(&e.to_string());
-        source = e.source();
-    }
-    text
+/// Formats `error` and each of its sources, separated by `: `. The top-level error often
+/// says only that something failed, while a source says why, such as a port already in use.
+fn with_sources(error: &dyn std::error::Error) -> String {
+    std::iter::successors(Some(error), |e| e.source())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 /// Drains the server on shutdown. See [`Drain::run`].
@@ -322,8 +319,8 @@ pub async fn serve(
 
     if opts.health_port.is_none() && opts.tls.is_some() {
         warn!(
-            "TLS is enabled and no health port is set, so probes that cannot speak TLS \
-             cannot reach the health service"
+            "TLS is enabled and no health port is set, so health checks that cannot use \
+             TLS cannot reach the health service"
         );
     }
 
@@ -367,10 +364,10 @@ pub async fn serve(
     let (health, health_svc) = health::Health::start(db_reachable, draining).await;
 
     let health_server = opts.health_port.map(|port| {
-        info!("serving the health service in plain text on port {port}");
+        info!("serving the health service without TLS on port {port}");
         (
             SocketAddr::new(opts.host, port),
-            TonicServer::builder().add_service(health.service()),
+            TonicServer::builder().add_service(health_svc.clone()),
         )
     });
 
@@ -379,57 +376,46 @@ pub async fn serve(
         .add_service(flight_svc)
         .add_service(health_svc);
 
-    // Both servers stop once the health statuses are `NOT_SERVING` and their `Watch` streams
-    // have ended, which would otherwise hold up a graceful shutdown forever.
+    // On shutdown, the health service first reports `NOT_SERVING` and ends its `Watch`
+    // streams, and only then are both ports stopped: an open `Watch` stream would keep a
+    // graceful shutdown waiting forever.
     let stopped = CancellationToken::new();
     let stop = async {
-        match shutdown {
-            Some(shutdown_notifier) => {
-                shutdown_notifier.wait_for_shutdown().await;
-                debug!("received shutdown notification");
-                health.shutdown().await;
-                stopped.cancel();
-            }
-            None => std::future::pending().await,
-        }
+        let Some(shutdown) = shutdown else {
+            return std::future::pending().await;
+        };
+        shutdown.wait_for_shutdown().await;
+        debug!("received shutdown notification");
+        health.shutdown().await;
+        stopped.cancel();
+        Ok(())
     };
 
     let serve_main = async {
         server
-            .serve_with_shutdown(addr, stopped.clone().cancelled_owned())
+            .serve_with_shutdown(addr, stopped.cancelled())
             .await
             .map_err(|e| format!("grpc server on port {}: {}", opts.port, with_sources(&e)))
     };
     let serve_health = async {
-        match health_server {
-            Some((addr, server)) => server
-                .serve_with_shutdown(addr, stopped.clone().cancelled_owned())
-                .await
-                .map_err(|e| {
-                    format!(
-                        "health server on port {}: {}",
-                        addr.port(),
-                        with_sources(&e)
-                    )
-                }),
-            None => Ok(()),
-        }
+        let Some((addr, server)) = health_server else {
+            return Ok(());
+        };
+        server
+            .serve_with_shutdown(addr, stopped.cancelled())
+            .await
+            .map_err(|e| {
+                format!(
+                    "health service on port {}: {}",
+                    addr.port(),
+                    with_sources(&e)
+                )
+            })
     };
 
-    // A server that fails stops the other one too.
-    let served = async {
-        let res = tokio::try_join!(serve_main, serve_health);
-        stopped.cancel();
-        res
-    };
-
-    let (res, ()) = tokio::join!(served, async {
-        tokio::select! {
-            () = stop => {}
-            () = stopped.cancelled() => {}
-        }
-    });
-    res?;
+    // If one port fails, its error is returned at once and the other port is stopped
+    // without a graceful shutdown.
+    tokio::try_join!(stop, serve_main, serve_health)?;
 
     Ok(())
 }
