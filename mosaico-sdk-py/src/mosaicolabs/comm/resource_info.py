@@ -35,24 +35,38 @@ def _batch(
 ) -> List[Tuple[str, Any]]:
     """
     Runs a batch action over `locators`, split into requests of at most
-    `MAX_BATCH_LOCATORS`, and returns the items in request order.
+    `MAX_BATCH_LOCATORS`, and returns one item per distinct locator.
 
     Raises:
-        Exception: If a request fails as a whole.
+        Exception: If a request fails as a whole, or its response doesn't hold exactly one
+            item per requested locator.
     """
     unique_locators = list(dict.fromkeys(locators))
     items: List[Tuple[str, Any]] = []
     for start in range(0, len(unique_locators), MAX_BATCH_LOCATORS):
+        requested = unique_locators[start : start + MAX_BATCH_LOCATORS]
         response = _do_action(
             client=client,
             action=action,
-            request=requests_pb2.ResourceLocators(
-                locators=unique_locators[start : start + MAX_BATCH_LOCATORS]
-            ),
+            request=requests_pb2.ResourceLocators(locators=requested),
             expected_type=expected_type,
         )
         if response is None:
             raise RuntimeError(f"Action '{action.value}' returned no response")
+        returned = [locator for locator, _ in response.items]
+        if len(returned) != len(requested):
+            raise RuntimeError(
+                f"Action '{action.value}' returned an invalid response: the number of "
+                f"items ({len(returned)}) differs from the number of requested "
+                f"locators ({len(requested)})"
+            )
+        returned_set = set(returned)
+        for locator in requested:
+            if locator not in returned_set:
+                raise RuntimeError(
+                    f"Action '{action.value}' returned an invalid response: "
+                    f"'{locator}' is missing"
+                )
         items.extend(response.items)
     return items
 
@@ -122,7 +136,7 @@ def _topics_info(
 
     Returns:
         List[Tuple[str, Union[TopicInfo, ResourceItemError]]]: One item per distinct
-            locator, in request order, with its description or the reason it has none.
+            locator, with its description or the reason it has none.
     """
     if not topic_locators:
         return []

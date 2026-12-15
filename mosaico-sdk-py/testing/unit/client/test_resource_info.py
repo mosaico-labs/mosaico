@@ -105,6 +105,30 @@ def test_batch_is_split_and_deduplicated():
     assert [locator for locator, _ in items] == locators
 
 
+@pytest.mark.parametrize(
+    "returned, reason",
+    [
+        (["s/a"], r"number of items \(1\) differs"),
+        (["s/a", "s/b", "s/c"], r"number of items \(3\) differs"),
+        (["s/a", "s/c"], "'s/b' is missing"),
+    ],
+    ids=["missing item", "extra item", "different locator"],
+)
+def test_response_not_matching_the_request_raises(returned: List[str], reason: str):
+    client = _FakeClient(lambda _: _topic_info_list(returned))
+
+    with pytest.raises(RuntimeError, match=reason):
+        _topics_info(client, ["s/a", "s/b"])
+
+
+def test_response_in_a_different_order_is_accepted():
+    client = _FakeClient(lambda _: _topic_info_list(["s/b", "s/a"]))
+
+    items = _topics_info(client, ["s/a", "s/b"])
+
+    assert [locator for locator, _ in items] == ["s/b", "s/a"]
+
+
 def test_no_topics_sends_no_request():
     client = _FakeClient(_topic_info_list)
 
