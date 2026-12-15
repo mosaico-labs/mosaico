@@ -72,14 +72,12 @@ _VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
 """The encoders of the codecs stored in `video.codec`, which names the stream codec
 (LeRobot's `VIDEO_CODECS_ALIASES`)."""
 
-_DEPTH_VIDEO_CODEC = "hevc"
-"""The codec of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
-
-_DEPTH_VIDEO_PIX_FMT = "gray12le"
-"""The pixel format of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
-
-_DEPTH_VIDEO_EXTRA_OPTIONS = {"x265-params": "lossless=1"}
-"""The extra encoder options of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+_DEPTH_VIDEO_ENCODING = {
+    "video.codec": "hevc",
+    "video.pix_fmt": "gray12le",
+    "video.extra_options": {"x265-params": "lossless=1"},
+}
+"""The encoding of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
 
 _VIDEO_ENCODER_KEYS = {
     "video.codec",
@@ -144,25 +142,17 @@ def _video_enc_fallback(feature: LeRobotFeature) -> LeRobotFeature:
     Returns the video `feature` with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set
     to the fallback encoding: the exported videos fall back to it when their own codec fails to
     encode. The stream keys and the depth quantization keys are kept. Depth maps and other videos
-    have different fallbacks. Any other feature is returned unchanged.
+    have different fallbacks.
     """
-    if not feature.is_video() or feature.info is None:
+    if feature.info is None:
         return feature
     info = {k: v for k, v in feature.info.items() if k not in _VIDEO_ENCODER_KEYS}
-    if feature.is_depth_map():
-        return replace(
-            feature,
-            info={
-                **info,
-                "video.codec": _DEPTH_VIDEO_CODEC,
-                "video.pix_fmt": _DEPTH_VIDEO_PIX_FMT,
-                "video.extra_options": _DEPTH_VIDEO_EXTRA_OPTIONS,
-            },
-        )
-    return replace(
-        feature,
-        info={**info, "video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT},
+    fallback = (
+        _DEPTH_VIDEO_ENCODING
+        if feature.is_depth_map()
+        else {"video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT}
     )
+    return replace(feature, info={**info, **fallback})
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
