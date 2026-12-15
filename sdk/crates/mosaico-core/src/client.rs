@@ -427,7 +427,7 @@ impl MosaicoClient {
         for session in handler.sessions() {
             if session.completed_timestamp.is_some() {
                 for topic in &session.topics {
-                    self.topic_delete(sequence_name, topic).await?;
+                    already_removed(self.topic_delete(sequence_name, topic).await)?;
                 }
                 continue;
             }
@@ -436,12 +436,11 @@ impl MosaicoClient {
                     session.locator.clone(),
                 )),
             };
-            self.connection
-                .action_empty(ActionKind::SessionAbort, &request)
-                .await
-                .map_err(|e| {
-                    e.or_not_found(|| format!("session '{}' not found", session.locator))
-                })?;
+            already_removed(
+                self.connection
+                    .action_empty(ActionKind::SessionAbort, &request)
+                    .await,
+            )?;
         }
         Ok(())
     }
@@ -607,6 +606,13 @@ fn not_found(error: Error, kind: &str, request: &proto::requests::ResourceLocato
     error.or_not_found(|| format!("{kind} '{}' not found", request.locator))
 }
 
+fn already_removed(result: Result<()>) -> Result<()> {
+    match result {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
 fn sequence_locator(name: &str) -> Result<proto::requests::ResourceLocator> {
     Ok(proto::requests::ResourceLocator {
         locator: sequence_name(name)?.to_owned(),
@@ -636,6 +642,9 @@ async fn exists(connection: &Connection, locator: &str) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use arrow_flight::{FlightEndpoint, FlightInfo};
     use prost::Message;
     use tonic::Status;
@@ -847,6 +856,64 @@ mod tests {
         assert_eq!(
             mock.actions().last().map(String::as_str),
             Some("sequence_delete")
+        );
+    }
+
+    #[tokio::test]
+    async fn sequence_delete_skips_removed() {
+        let denied = Arc::new(AtomicBool::new(false));
+        let deny = denied.clone();
+        let (port, mock) = spawn_mock_info(
+            move |action, body| match action {
+                "info" => Reply::Bodies(vec![info_body()]),
+                "topic_delete" if deny.load(Ordering::SeqCst) => {
+                    Reply::Refuse(Status::permission_denied("delete permission required"))
+                }
+                "topic_delete"
+                    if proto::requests::ResourceLocator::decode(body)
+                        .unwrap()
+                        .locator
+                        == "run/a" =>
+                {
+                    Reply::Refuse(Status::not_found("not found"))
+                }
+                "session_abort" => Reply::Refuse(Status::not_found("not found")),
+                _ => Reply::Bodies(Vec::new()),
+            },
+            |cmd| match proto::flight::GetFlightInfoCmd::decode(cmd)
+                .unwrap()
+                .locator
+                .as_str()
+            {
+                "run" => Ok(sequence_with_sessions()),
+                _ => Err(Status::not_found("not found")),
+            },
+        )
+        .await;
+        let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
+            .await
+            .unwrap();
+        client.sequence_delete("run", false).await.unwrap();
+        let sent: Vec<_> = mock
+            .actions()
+            .into_iter()
+            .filter(|action| action != "info")
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                "topic_delete",
+                "topic_delete",
+                "session_abort",
+                "sequence_delete"
+            ]
+        );
+        denied.store(true, Ordering::SeqCst);
+        let error = client.sequence_delete("run", false).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(
+            mock.actions().last().map(String::as_str),
+            Some("topic_delete")
         );
     }
 }

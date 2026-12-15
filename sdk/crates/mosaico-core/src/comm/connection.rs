@@ -358,7 +358,13 @@ impl ServerInfo {
     ///
     /// It is 10% below [`ServerConfig::grpc_max_decode_message_size`], rounded down. A
     /// [`TopicWriter`](crate::TopicWriter) splits larger batches, and drops a record that is
-    /// larger than this limit on its own, which it reports in a notification.
+    /// larger than this limit on its own: [`TopicWriter::push`](crate::TopicWriter::push) and
+    /// [`TopicWriter::push_row`](crate::TopicWriter::push_row) then fail with
+    /// [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument), while a record found
+    /// too large in the background, such as a row of
+    /// [`TopicWriter::push_batch`](crate::TopicWriter::push_batch), is dropped without an error
+    /// and reported in a notification of the topic. See
+    /// [Records too large](crate::TopicWriter#records-too-large).
     pub fn max_batch_size_bytes(&self) -> u64 {
         let limit = self.config.grpc_max_decode_message_size;
         limit - limit.div_ceil(10)

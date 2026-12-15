@@ -272,8 +272,7 @@ impl SequenceWriter {
     ///
     /// Returns [`SessionStatus::Finalized`], or [`SessionStatus::Discarded`] if the session
     /// has no topic: it is then deleted instead of being finalized, and a sequence created by
-    /// [`crate::MosaicoClient::sequence_create`] is left empty. A session whose topics were
-    /// all deleted because their upload failed is discarded too.
+    /// [`crate::MosaicoClient::sequence_create`] is left empty.
     ///
     /// # Errors
     ///

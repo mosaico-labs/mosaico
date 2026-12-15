@@ -294,6 +294,10 @@ fn fits<T: TryFrom<V>, V: Copy + std::fmt::Display>(value: V, width: usize, kind
         .map_err(|_| Mismatch::new(format!("value {value} does not fit {kind}")))
 }
 
+fn data_len(offsets: &[i32]) -> usize {
+    (offsets[offsets.len() - 1] - offsets[0]) as usize
+}
+
 impl Slot {
     fn check(&self, it: &mut Iter<'_, RowValue>, row: &Row) -> Checked {
         let value = it
@@ -423,10 +427,10 @@ impl Col {
             (Col::I64(_), DataType::Int64) | (Col::U64(_), DataType::UInt64) => 8,
             (Col::F64(_), DataType::Float64) => 8,
             (Col::Utf8(_), DataType::Utf8) => {
-                return Some(items.as_string::<i32>().value_data().len() + 4 * items.len());
+                return Some(data_len(items.as_string::<i32>().value_offsets()) + 4 * items.len());
             }
             (Col::Binary(_), DataType::Binary) => {
-                return Some(items.as_binary::<i32>().value_data().len() + 4 * items.len());
+                return Some(data_len(items.as_binary::<i32>().value_offsets()) + 4 * items.len());
             }
             _ => return None,
         };
@@ -803,6 +807,40 @@ mod tests {
         let arrays = columns.finish().unwrap();
         let tags = arrays[0].as_list::<i32>().values().as_string::<i32>();
         assert_eq!(tags.iter().collect::<Vec<_>>(), vec![Some("ab"), None]);
+    }
+
+    #[test]
+    fn sliced_items_sized() {
+        let fields = Fields::from(vec![
+            Field::new_list("tags", Field::new("item", DataType::Utf8, false), false),
+            Field::new_list("blobs", Field::new("item", DataType::Binary, false), false),
+        ]);
+        let mut columns = RowColumns::new(&fields).unwrap();
+        let long = "x".repeat(1000);
+        let tags: ArrayRef = Arc::new(arrow_array::StringArray::from(vec![
+            long.as_str(),
+            "ab",
+            "c",
+        ]));
+        let blobs: ArrayRef = Arc::new(arrow_array::BinaryArray::from(vec![
+            b"de".as_slice(),
+            b"f".as_slice(),
+            long.as_bytes(),
+        ]));
+        let values = of(vec![
+            RowValue::Items(tags.slice(1, 2)),
+            RowValue::Items(blobs.slice(0, 2)),
+        ]);
+        assert_eq!(columns.check(&values).unwrap(), (4 + 3 + 8) + (4 + 3 + 8));
+        columns.append(&values);
+        let arrays = columns.finish().unwrap();
+        let tags = arrays[0].as_list::<i32>().values().as_string::<i32>();
+        assert_eq!(tags.iter().collect::<Vec<_>>(), vec![Some("ab"), Some("c")]);
+        let blobs = arrays[1].as_list::<i32>().values().as_binary::<i32>();
+        assert_eq!(
+            blobs.iter().collect::<Vec<_>>(),
+            vec![Some(b"de".as_slice()), Some(b"f".as_slice())]
+        );
     }
 
     #[test]

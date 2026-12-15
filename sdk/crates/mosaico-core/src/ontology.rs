@@ -207,9 +207,11 @@ pub trait Encode: Ontology {
     fn fields() -> Fields;
     /// Returns the approximate size of the value in its Arrow columns, in bytes.
     ///
-    /// The writer uses it for the byte limit of its [`crate::FlushPolicy`], and drops, without
-    /// an error, a value whose size is larger than the server's message size limit, since it
-    /// cannot be sent.
+    /// The writer uses it for the byte limit of its [`crate::FlushPolicy`], and to refuse a
+    /// value that cannot be sent: if the size is larger than the server's message size limit,
+    /// [`crate::TopicWriter::push`] drops the value and fails with
+    /// [`crate::ErrorKind::InvalidArgument`]. See
+    /// [Records too large](crate::TopicWriter#records-too-large).
     fn size(&self) -> usize;
 
     /// Checks the value before it is pushed.
