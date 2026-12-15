@@ -78,6 +78,8 @@ python-source = "src"
 module-name = "mosaicolabs._core"
 python-packages = ["mosaicolabs_cli"]
 features = ["pyo3/extension-module"]
+# `proto` links to the repository's `proto/`: the sdist needs the schemas at its root to build.
+include = [{ path = "proto/**/*.proto", format = "sdist" }]
 
 [tool.ruff]
 line-length = 88

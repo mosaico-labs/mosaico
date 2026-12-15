@@ -145,7 +145,7 @@ flowchart TD
 
     subgraph build["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 1: build"]
         binaries["binaries<br/>amd64, arm64<br/>tar.gz + sha256"]
-        pythonSdk["python-sdk<br/>wheels per Python version,<br/>tested on Py 3.11-3.15"]
+        pythonSdk["python-sdk<br/>wheels per Python version<br/>and sdist,<br/>tested on Py 3.11-3.15"]
         docsMain["docs-main<br/>Docusaurus"]
         docsPy["docs-py<br/>MkDocs"]
         container["container<br/>amd64, arm64,<br/>pushed by digest<br/>(only built in dry run)"]
@@ -153,13 +153,13 @@ flowchart TD
 
     subgraph pub["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 2: publish"]
         pubImage["publish-container<br/>GHCR X.Y.Z, X.Y,<br/>latest if latest"]
-        pubPypi["publish-pypi<br/>wheels to PyPI,<br/>every release"]
+        pubPypi["publish-pypi<br/>wheels and sdist<br/>to PyPI, every release"]
         pubDocs["publish-docs<br/>docs online if latest,<br/>else skipped"]
     end
 
     allBuilt{"All built?"}
     noneFailed{"None failed?<br/>(skipped is fine)"}
-    ghRelease(["github-release<br/>notes, binaries,<br/>wheels"])
+    ghRelease(["github-release<br/>notes, binaries,<br/>wheels, sdist"])
     failSign(["FAIL: nothing built<br/>or published"])
     failVersion(["FAIL: versions<br/>differ from the tag"])
     failBuild(["FAIL: nothing published"])
@@ -209,16 +209,17 @@ A run can also be started again from the tag with `workflow_dispatch`.
    public yet:
    - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and for
      arm64 on macOS, as tarballs with their checksums;
-   - `python-sdk`: the wheels, built once by `py-wheel.yml`. There is one
-     wheel per platform (Linux x86_64 and aarch64, macOS x86_64 and arm64,
-     Windows x86_64) and Python version (3.11 to 3.15). The Linux x86_64
-     wheels run the unit, full-stack and CLI smoke tests, each on its Python
-     version, the Linux aarch64 and macOS arm64 wheels for Python 3.11 run the
-     unit tests, and the Windows one a smoke test, so the files that get
-     published are the files that were tested. The macOS x86_64 wheels are
-     built but not tested. There is no sdist: the build needs the protobuf
-     schemas at the root of the repository, which an sdist of `sdk/python`
-     cannot include;
+   - `python-sdk`: the wheels and the sdist, built once by `py-wheel.yml`.
+     There is one wheel per platform (Linux x86_64 and aarch64, macOS x86_64
+     and arm64, Windows x86_64) and Python version (3.11 to 3.15). The Linux
+     x86_64 wheels run the unit, full-stack and CLI smoke tests, each on its
+     Python version, the Linux aarch64 and macOS arm64 wheels for Python 3.11
+     run the unit tests, and the Windows one a smoke test, so the files that
+     get published are the files that were tested. The macOS x86_64 wheels
+     are built but not tested. The sdist is tested by building a wheel from
+     it, as pip does on a platform with no wheel, and running the unit tests
+     on it. It carries the protobuf schemas through the `sdk/python/proto`
+     link to `proto/`;
    - `docs-main` and `docs-py`: the Docusaurus docs and the MkDocs docs of the
      Python SDK;
    - `container`: one image per platform, pushed to GHCR by digest only.
@@ -228,16 +229,16 @@ A run can also be started again from the tag with `workflow_dispatch`.
 3. **Phase 2: publish.** These jobs only upload what phase 1 built:
    - `publish-container` joins the two images into a multi-platform image with
      the tags `X.Y.Z` and `X.Y`. Only the highest release also gets `latest`;
-   - `publish-pypi` uploads the wheels to PyPI. A security update of an older
-     release is uploaded too, because pip always installs the highest version
-     anyway;
+   - `publish-pypi` uploads the wheels and the sdist to PyPI. A security
+     update of an older release is uploaded too, because pip always installs
+     the highest version anyway;
    - `publish-docs` replaces the online docs, only for the highest release. For
      an older release it is skipped.
 4. **github-release** runs last, so a release is announced only once it is
    available everywhere. It also runs when `publish-docs` is skipped, but never
    after a failed or cancelled job. It writes the release notes with git-cliff
-   and attaches the binaries with their checksums and the wheels.
-   Only the highest release is marked as the latest GitHub release.
+   and attaches the binaries with their checksums, the wheels and the
+   sdist. Only the highest release is marked as the latest GitHub release.
 
 ### Dry run
 
@@ -249,7 +250,7 @@ never pushed to GHCR. Phase 2 checks what it would publish without uploading
 anything. `publish-container` computes the image tags and lists them in the run
 summary. `publish-docs` runs `aws s3 sync --dryrun`, which checks the R2
 credentials and lists the files that would change. `publish-pypi` is skipped,
-because PyPI has no dry run, but its wheels are the ones tested in
+because PyPI has no dry run, but its files are the ones tested in
 phase 1. Finally, `github-release` writes the release notes and collects the
 files, then shows them in the run summary instead of creating the release.
 
