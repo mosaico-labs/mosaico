@@ -71,6 +71,7 @@ class Proxy:
         self._replies = threading.Event()
         self._replies.set()
         self._closed = threading.Event()
+        self._lock = threading.Lock()
         self._sockets: List[socket.socket] = []
         self.reply_delay = 0.0
         self.upstream: List[int] = []
@@ -91,12 +92,14 @@ class Proxy:
             _shut(sock)
 
     def close(self) -> None:
-        self._closed.set()
-        self._replies.set()
-        for sock in list(self._sockets):
+        with self._lock:
+            self._closed.set()
+            sockets = list(self._sockets)
+        self._listener.close()
+        for sock in sockets:
             _shut(sock)
             sock.close()
-        self._listener.close()
+        self._replies.set()
 
     def _accept(self) -> None:
         while not self._closed.is_set():
@@ -106,8 +109,12 @@ class Proxy:
                 continue
             except OSError:
                 return
-            upstream = socket.create_connection((self._host, self._port))
-            self._sockets.extend((downstream, upstream))
+            with self._lock:
+                if self._closed.is_set():
+                    downstream.close()
+                    return
+                upstream = socket.create_connection((self._host, self._port))
+                self._sockets.extend((downstream, upstream))
             threading.Thread(
                 target=_pipe,
                 args=(downstream, upstream, None, None, self.upstream.append),
