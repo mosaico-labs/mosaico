@@ -280,6 +280,7 @@ def test_zero_fps_skips_short_episode_without_raising():
         {"placeholder_task_pattern": "("},
         {"placeholder_task_pattern": "a{999999999999999999999}"},
         {"placeholder_task_pattern": 123},
+        {"placeholder_task_pattern": "(" * 1000 + "a" + ")" * 1000},
     ],
 )
 def test_invalid_thresholds_are_rejected(thresholds):

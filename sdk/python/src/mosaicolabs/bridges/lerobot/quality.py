@@ -106,7 +106,7 @@ class LeRobotQualityThresholds:
 
         try:
             re.compile(self.placeholder_task_pattern)
-        except (re.error, OverflowError) as e:
+        except (re.error, OverflowError, RecursionError) as e:
             raise ValueError(
                 f"'placeholder_task_pattern' is not a valid regular expression: '{e}'"
             ) from e
