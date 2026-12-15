@@ -498,6 +498,25 @@ class TopicWriter:
         return self._wrstate._oversized_records
 
     @property
+    def written_record_count(self) -> int:
+        """
+        The number of records written to the server so far, by
+        [`push()`][mosaicolabs.handlers.TopicWriter.push] and
+        [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch]. A record that
+        [`push()`][mosaicolabs.handlers.TopicWriter.push] only buffered counts once the
+        buffer is flushed. A record that was rejected, dropped or discarded when the writer
+        was closed because of an error never counts. The value is kept after the writer
+        is finalized, so comparing it with the number of records handed to the writer tells
+        how many were lost, whatever the cause (see also
+        [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count],
+        which covers only oversized records).
+
+        Returns:
+            int: The number of written records.
+        """
+        return self._wrstate._written_records
+
+    @property
     def status(self) -> TopicWriterStatus:
         """
         The current status of the writer.

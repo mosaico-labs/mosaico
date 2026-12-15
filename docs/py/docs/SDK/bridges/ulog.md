@@ -43,7 +43,9 @@ Rows with `timestamp == 0` or whose timestamp would overflow a signed 64-bit int
 2. Create the sequence and attach its `_ulog_` metadata. Create each accepted topic with its own `_ulog_` metadata.
 3. Translate each batch with the topic's adapter and write it with `TopicWriter.push_batch`, within `MosaicoClient.max_batch_size_bytes`. Topic errors follow `topics_on_error`.
 
-`run()` returns `COMPLETED` when ingestion finishes, `CANCELLED` if the user interrupts it, or `DRY_RUN` after a report that requires no server connection. Fatal errors are logged and re-raised.
+`run()` returns `COMPLETED` when ingestion finishes, `PARTIAL` if some rows were not written, `CANCELLED` if the user interrupts it, or `DRY_RUN` after a report that requires no server connection. Fatal errors are logged and re-raised.
+
+A write error (e.g. a batch larger than the server's message-size limit, or a batch that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the batch is dropped. With `Finalize` the topic is closed at its first error, so the rest of its rows are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of rows not written, and returns `InjectionStatus.PARTIAL`. A run where no row at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `ulog_injector` command then exits with code `1`.
 
 #### Configuring the Ingestion
 

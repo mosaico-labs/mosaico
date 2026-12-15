@@ -79,7 +79,7 @@ An episode that fails to upload does not stop the ingestion. Its sequence applie
 `run()` returns an `InjectionStatus` (from `mosaicolabs.bridges.base_injector`):
 
 * `COMPLETED` once every episode is ingested.
-* `PARTIAL` if some episodes were skipped or failed: their indexes are in `LeRobotInjector.failed_episodes`.
+* `PARTIAL` if some episodes were skipped or failed (their indexes are in `LeRobotInjector.failed_episodes`), or if some rows of an episode were not written because the `Ignore` or `Finalize` topic error policy suppressed a write error (the indexes of these episodes are in `LeRobotInjector.incomplete_episodes`; their sequences are kept). A run where no row at all was written, but the topics were created, is `PARTIAL` too.
 * `CANCELLED` if the run was interrupted (`KeyboardInterrupt`).
 * `DRY_RUN` in [dry-run](#configuring-the-ingestion) mode.
 

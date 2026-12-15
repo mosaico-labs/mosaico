@@ -43,6 +43,7 @@ from ..base_injector import (
     InjectionStatus,
     _check_upload_status,
     _status_of_upload,
+    _UploadTally,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -204,7 +205,7 @@ class MCAPInjector:
         self._malformed_message_counts: Dict[str, int] = (
             dict()
         )  # Tracks malformed message counts per topic
-        self._dropped_record_counts: Dict[str, int] = {}
+        self._tally = _UploadTally()
         self._loader: Optional[MCAPLoader] = None
 
     def _open_or_get_loader(self) -> MCAPLoader:
@@ -280,18 +281,20 @@ class MCAPInjector:
         without connecting to the server.
 
         Returns:
-            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if it was
-                injected but some records were too large to be sent (only possible with
-                the `Ignore` topic error policy, which drops them, or `Finalize`, which
-                also drops the rest of their topic), `CANCELLED` if the user interrupted
-                the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
+            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if some
+                records were not written (only possible with the `Ignore` topic error
+                policy, which drops the record of a suppressed error, or `Finalize`, which
+                also drops the rest of the topic; a run that wrote nothing but created
+                its topics is `PARTIAL` too, and its sequence is kept), `CANCELLED` if the
+                user interrupted the injection (`KeyboardInterrupt`), `DRY_RUN` in
+                dry-run mode.
 
         Raises:
             Exception: Any fatal error encountered during connection, loading, or upload is
                 logged and then re-raised, so callers can detect failure (e.g. `try`/`except`
                 around `run()`, or a non-zero process exit code from the CLI entry point).
         """
-        self._dropped_record_counts = {}
+        self._tally = _UploadTally()
 
         if self._cfg.dry_run:
             self._dry_run_report()
@@ -377,7 +380,9 @@ class MCAPInjector:
             logger.exception(f"Fatal error during ingestion: '{e}'")
             raise
 
-        return _status_of_upload(self._dropped_record_counts, self._get_topic_on_error)
+        return _status_of_upload(
+            self._tally.lost(), self._cfg.sequence_name, self._get_topic_on_error
+        )
 
     def _print_summary(self, original_size: int, remote_size: int):
         """
@@ -499,6 +504,8 @@ class MCAPInjector:
             ui.advance_global()
             return
 
+        # Every record handed over to a topic is counted, written or not
+        self._tally.offer(mcap_msg.channel_name)
         # Retrieve the writer from SequenceWriter local cache or create new one on server
         sanitized_name = _sanitize_mcap_name(mcap_msg.channel_name)
         twriter = session_writer.get_topic_writer(sanitized_name)
@@ -545,6 +552,8 @@ class MCAPInjector:
                 ui.advance_all(mcap_msg.channel_name)
                 return
 
+        self._tally.track(mcap_msg.channel_name, twriter)
+
         # --- Adapt & Push ---
         if (
             twriter.is_active
@@ -552,10 +561,6 @@ class MCAPInjector:
             with twriter:
                 # Convert MCAPMessage -> Mosaico Object -> Arrow Batch
                 twriter.push(adapter.translate(mcap_msg))
-            if twriter.dropped_record_count:
-                self._dropped_record_counts[mcap_msg.channel_name] = (
-                    twriter.dropped_record_count
-                )
             if twriter.status == TopicWriterStatus.IgnoredLastError:
                 # If writing fails (e.g. network error, validation error), update UI
                 ui.update_status(
@@ -706,6 +711,11 @@ def mcap_injector():
     # Interrupted by the user while uploading: same exit code as an interrupt outside `run()`
     if status is InjectionStatus.CANCELLED:
         sys.exit(130)
+
+    # Some records were not written (already logged): exit non-zero so calling scripts/CI
+    # can detect it
+    if status is InjectionStatus.PARTIAL:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
