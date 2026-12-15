@@ -90,6 +90,7 @@ pub struct Options {
 }
 
 impl Options {
+    #[must_use]
     pub fn new(host: IpAddr, port: u16) -> Self {
         Self {
             host,
@@ -150,6 +151,7 @@ impl Options {
 
 impl Server {
     /// Creates a new server.
+    #[must_use]
     pub fn new(host: IpAddr, port: u16, store: store::StoreRef, db: db::Database) -> Self {
         Self {
             options: Options::new(host, port),
@@ -161,6 +163,7 @@ impl Server {
     }
 
     /// Returns the handle that drains the server on shutdown.
+    #[must_use]
     pub fn drain(&self) -> Drain {
         Drain {
             draining: self.draining.clone(),
@@ -177,6 +180,12 @@ impl Server {
     /// between, a background task sends its heartbeats until the server shuts down, so that
     /// the entry isn't purged as expired. The heartbeat also drives the readiness health status
     /// (see [`health::READINESS_SERVICE`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the hook dispatcher cannot be started. A failure of the gRPC server
+    /// itself, such as an unusable TLS certificate or an address that cannot be bound, is logged
+    /// and stops the server, but is not returned.
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,
@@ -276,6 +285,11 @@ impl Drain {
 ///
 /// `db_reachable` and `draining` drive the readiness health status, see
 /// [`health::READINESS_SERVICE`].
+///
+/// # Errors
+///
+/// Returns an error if the flight service cannot be created, if the TLS certificate or private
+/// key cannot be loaded, if the address cannot be bound, or if the server fails while serving.
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
