@@ -16,12 +16,12 @@
       },
       {
         "ordinal": 1,
-        "name": "payload",
+        "name": "payload_hash",
         "type_info": "Bytea",
         "origin": {
           "Table": {
             "table": "api_key_t",
-            "name": "payload"
+            "name": "payload_hash"
           }
         }
       },

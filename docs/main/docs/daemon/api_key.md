@@ -41,7 +41,7 @@ msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530
 
 **Header**. A fixed prefix that easily identifies the token as a Mosaico API key. This helps developers quickly spot Mosaico tokens in configuration files or environment variables.
 
-**Payload**. The actual secret token. It is a 32-byte string consisting entirely of lowercase, alphanumeric ASCII characters. **This payload must be kept secret and should never be exposed in client-side code.**
+**Payload**. The actual secret token. It is a 32-byte string consisting entirely of lowercase, alphanumeric ASCII characters. **This payload must be kept secret and should never be exposed in client-side code.** Mosaico stores only a cryptographic hash of the payload, so the full key is shown only once, when it is created, and can't be retrieved later.
 
 **Fingerprint**. An hash of the payload. Mosaico uses the fingerprint to identify the key within the system without needing to handle or log the raw secret payload. It is primarily used for administrative actions, such as checking the key's status or revoking it.
 

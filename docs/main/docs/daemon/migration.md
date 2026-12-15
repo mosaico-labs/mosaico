@@ -188,3 +188,18 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 ### Database schema changes
 
 This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
+
+### API keys
+
+`mosaicod` 0.10 no longer stores the secret part of API keys. It keeps only a hash of it, which can't be used to authenticate. On the first startup a migration replaces the secret of every existing key with its hash, so existing valid keys keep working and clients don't need any change.
+
+Follow these steps to upgrade:
+
+1. Stop every `mosaicod` instance, including `mosaicod api-key` commands. After the migration, 0.9 refuses to start on the database, so don't run 0.9 and 0.10 against the same database.
+2. Back up your database. The migration can't be undone: to go back to 0.9 you need to restore this backup, which also undoes every other database change made after the upgrade. Keys revoked after the upgrade would be valid again, so after a restore, and before letting clients connect, revoke every key with the `mosaicod` 0.9 `api-key revoke` command and create new ones.
+3. Start `mosaicod` 0.10.
+4. Rotate your API keys. This step is optional but highly recommended: backups and archived write-ahead logs taken before the upgrade, including the one from step 2, still contain the secrets, so anyone who can read them can still use the old keys. `mosaicod api-key list` shows every key. For each old key that hasn't expired:
+   1. Check its permissions and expiration with `mosaicod api-key status <FINGERPRINT>`.
+   2. Create a new key with the same permissions with `mosaicod api-key create`. If the old key expires, set an expiration with `--expires-at` in RFC 3339 format: for an old key that expires at `2027-01-15 12:30 UTC`, pass `--expires-at 2027-01-15T12:30:00Z`. A key created without an expiration never expires.
+   3. Switch every client that uses the old key to the new one.
+   4. Revoke the old key with `mosaicod api-key revoke <FINGERPRINT>`.

@@ -29,13 +29,13 @@ async fn test_api_key_read_only(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let api_key = server.create_api_key(Permission::Read.into(), None).await;
+    let (api_key, token) = server.create_api_key(Permission::Read.into(), None).await;
 
     assert!(api_key.permission.can_read());
     assert!(!api_key.permission.can_write());
     assert!(!api_key.permission.can_delete());
 
-    let mut client = make_client(&api_key.key, server.port()).await;
+    let mut client = make_client(&token, server.port()).await;
 
     // Read is allowed: the request must not be rejected by the permission gate.
     assert_ne!(
@@ -64,13 +64,13 @@ async fn test_api_key_write_only(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let api_key = server.create_api_key(Permission::Write.into(), None).await;
+    let (api_key, token) = server.create_api_key(Permission::Write.into(), None).await;
 
     assert!(!api_key.permission.can_read());
     assert!(api_key.permission.can_write());
     assert!(!api_key.permission.can_delete());
 
-    let mut client = make_client(&api_key.key, server.port()).await;
+    let mut client = make_client(&token, server.port()).await;
 
     // Write is allowed.
     let res = actions::sequence_create(&mut client, "write_only_seq", "").await;
@@ -99,16 +99,16 @@ async fn test_api_key_delete_only(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let writer = server.create_api_key(Permission::Write.into(), None).await;
-    let deleter = server.create_api_key(Permission::Delete.into(), None).await;
+    let (_, writer_token) = server.create_api_key(Permission::Write.into(), None).await;
+    let (deleter, deleter_token) = server.create_api_key(Permission::Delete.into(), None).await;
 
     assert!(!deleter.permission.can_read());
     assert!(!deleter.permission.can_write());
     assert!(deleter.permission.can_delete());
 
     let port = server.port();
-    let mut client_writer = make_client(&writer.key, port).await;
-    let mut client_deleter = make_client(&deleter.key, port).await;
+    let mut client_writer = make_client(&writer_token, port).await;
+    let mut client_deleter = make_client(&deleter_token, port).await;
 
     let seq_name = "delete_only_seq";
 
@@ -143,10 +143,10 @@ async fn test_api_key_combined_permissions(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let write_delete = server
+    let (write_delete, write_delete_token) = server
         .create_api_key("write|delete".parse().unwrap(), None)
         .await;
-    let full = server
+    let (full, full_token) = server
         .create_api_key("read|write|delete".parse().unwrap(), None)
         .await;
 
@@ -159,8 +159,8 @@ async fn test_api_key_combined_permissions(pool: sqlx::Pool<db::DatabaseType>) {
     assert!(full.permission.can_delete());
 
     let port = server.port();
-    let mut client_wd = make_client(&write_delete.key, port).await;
-    let mut client_full = make_client(&full.key, port).await;
+    let mut client_wd = make_client(&write_delete_token, port).await;
+    let mut client_full = make_client(&full_token, port).await;
 
     // write|delete: can create and delete, cannot read.
     actions::sequence_create(&mut client_wd, "wd_seq", "")
@@ -279,16 +279,16 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
     // grants every permission, so any request the server accepted would show up below.
     let other = types::auth::Token::new();
     assert_ne!(other.payload(), presented.payload());
-    let stored = types::ApiKey {
-        key: types::auth::Token::from_bytes(
-            other.payload().as_bytes().try_into().unwrap(),
-            presented.fingerprint().as_bytes().try_into().unwrap(),
-        ),
-        permission: "read|write|delete".parse().unwrap(),
-        description: String::new(),
-        created_at: types::Timestamp::now(),
-        expires_at: None,
-    };
+    let mut stored = types::ApiKey::new(
+        &other,
+        "read|write|delete".parse().unwrap(),
+        String::new(),
+        None,
+    );
+    stored.key = types::auth::StoredToken::from_bytes(
+        *stored.key.payload_hash(),
+        presented.fingerprint().as_bytes().try_into().unwrap(),
+    );
     db::api_key_create(&mut server.context().db.connection(), stored)
         .await
         .unwrap();
@@ -334,16 +334,16 @@ async fn test_api_key_expiration(pool: sqlx::Pool<db::DatabaseType>) {
 
     let port = server.port();
 
-    let stable_key = server.create_api_key(Permission::Write.into(), None).await;
-    let mut client_stable = make_client(&stable_key.key, port).await;
+    let (_, stable_key_token) = server.create_api_key(Permission::Write.into(), None).await;
+    let mut client_stable = make_client(&stable_key_token, port).await;
 
-    let expiring_key = server
+    let (_, expiring_key_token) = server
         .create_api_key(
             Permission::Write.into(),
             Some(types::Timestamp::now() + TTL),
         )
         .await;
-    let mut client_expiring = make_client(&expiring_key.key, port).await;
+    let mut client_expiring = make_client(&expiring_key_token, port).await;
 
     let res = actions::sequence_create(&mut client_expiring, "test_before_expiry", "").await;
     assert!(res.is_ok());
@@ -369,16 +369,16 @@ async fn test_api_key_concurrent_same_sequence(pool: sqlx::Pool<db::DatabaseType
         .build()
         .await;
 
-    let api_key_w1 = server.create_api_key(Permission::Write.into(), None).await;
-    let api_key_w2 = server.create_api_key(Permission::Write.into(), None).await;
-    let api_key_d1 = server.create_api_key(Permission::Delete.into(), None).await;
-    let api_key_d2 = server.create_api_key(Permission::Delete.into(), None).await;
+    let (_, api_key_w1_token) = server.create_api_key(Permission::Write.into(), None).await;
+    let (_, api_key_w2_token) = server.create_api_key(Permission::Write.into(), None).await;
+    let (_, api_key_d1_token) = server.create_api_key(Permission::Delete.into(), None).await;
+    let (_, api_key_d2_token) = server.create_api_key(Permission::Delete.into(), None).await;
 
     let port = server.port();
-    let mut client_w1 = make_client(&api_key_w1.key, port).await;
-    let mut client_w2 = make_client(&api_key_w2.key, port).await;
-    let mut client_d1 = make_client(&api_key_d1.key, port).await;
-    let mut client_d2 = make_client(&api_key_d2.key, port).await;
+    let mut client_w1 = make_client(&api_key_w1_token, port).await;
+    let mut client_w2 = make_client(&api_key_w2_token, port).await;
+    let mut client_d1 = make_client(&api_key_d1_token, port).await;
+    let mut client_d2 = make_client(&api_key_d2_token, port).await;
 
     let seq_name = "test_concurrent_create";
     let (r1, r2) = tokio::join!(

@@ -1,6 +1,7 @@
 use std::str::FromStr;
 
 use crc32fast::Hasher;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use super::*;
@@ -47,6 +48,8 @@ impl PublicError for ApiKeyError {
 
 pub type TokenPayload = [u8; Token::PAYLOAD_LENGTH];
 pub type TokenFingerprint = [u8; Token::FINGERPRINT_LENGTH];
+/// SHA-256 hash of a [`TokenPayload`], as raw bytes: a SHA-256 hash is 32 bytes long.
+pub type PayloadHash = [u8; 32];
 
 /// Mosaico API Key.
 ///
@@ -227,6 +230,56 @@ impl Default for Token {
     }
 }
 
+/// What the server keeps of a [`Token`]: its fingerprint and a SHA-256 hash of its payload.
+///
+/// The payload cannot be recovered from the hash, so a stored token cannot be used to
+/// authenticate. Check a token presented by a client with [`StoredToken::matches`].
+#[derive(Clone, Copy, Debug)]
+pub struct StoredToken {
+    fingerprint: TokenFingerprint,
+    payload_hash: PayloadHash,
+}
+
+impl StoredToken {
+    /// Builds a stored token from the SHA-256 hash of its payload and its fingerprint.
+    pub fn from_bytes(payload_hash: PayloadHash, fingerprint: TokenFingerprint) -> Self {
+        Self {
+            fingerprint,
+            payload_hash,
+        }
+    }
+
+    /// Builds the stored part of `token`.
+    fn from_token(token: &Token) -> Self {
+        Self::from_bytes(hash_payload(&token.payload), token.fingerprint)
+    }
+
+    /// Returns the public fingerprint that identifies the token.
+    pub fn fingerprint(&self) -> &str {
+        std::str::from_utf8(&self.fingerprint).unwrap()
+    }
+
+    /// Returns the SHA-256 hash of the token's payload.
+    pub fn payload_hash(&self) -> &PayloadHash {
+        &self.payload_hash
+    }
+
+    /// Returns `true` if `token` is the token this was made from.
+    ///
+    /// Runs in constant time: an early-exit comparison would leak how many leading bytes
+    /// of the hash matched.
+    #[must_use]
+    pub fn matches(&self, token: &Token) -> bool {
+        let presented_hash = hash_payload(&token.payload);
+        (self.fingerprint.ct_eq(&token.fingerprint) & self.payload_hash.ct_eq(&presented_hash))
+            .into()
+    }
+}
+
+fn hash_payload(payload: &TokenPayload) -> PayloadHash {
+    Sha256::digest(payload).into()
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // PERMISSIONS
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -339,13 +392,14 @@ impl TryFrom<u8> for Permissions {
 /// Represent an authorization policy.
 ///
 /// The policy is composed of:
-/// * an API Key like `msco:0938n8b37r378brf`
+/// * the stored part of an API key token (see [`StoredToken`])
 /// * the associated permissions (like: read, write, ..)
 /// * a description to keep track of the purpose of the key
 /// * an optional expire date.
 #[derive(Clone)]
 pub struct ApiKey {
-    pub key: Token,
+    /// Fingerprint and payload hash of the token that authenticates the key.
+    pub key: StoredToken,
 
     /// Permissions associated with the scope.
     pub permission: Permissions,
@@ -361,32 +415,38 @@ pub struct ApiKey {
 }
 
 impl ApiKey {
-    /// Create a new API key
+    /// Create a new API key authenticated by `token`.
+    ///
+    /// The key keeps only a hash of the token's payload.
     ///
     /// Permissions are granular and independent: each one grants only its own
     /// capability and can be combined explicitly.
     ///
     /// # Example
     /// ```
-    /// use mosaicod_core::types::{ApiKey, auth::{Permission, Permissions}};
+    /// use mosaicod_core::types::{ApiKey, auth::{Permission, Permissions, Token}};
     ///
     /// // Read-only key.
-    /// let policy = ApiKey::new(Permission::Read.into(), "dummy key".to_owned(), None);
+    /// let token = Token::new();
+    /// let policy = ApiKey::new(&token, Permission::Read.into(), "dummy key".to_owned(), None);
+    /// assert!(policy.key.matches(&token));
     ///
     /// // Combined read + write key (write does NOT imply read).
     /// let policy = ApiKey::new(
+    ///     &Token::new(),
     ///     "read|write".parse::<Permissions>().unwrap(),
     ///     "dummy key".to_owned(),
     ///     None,
     /// );
     /// ```
     pub fn new(
+        token: &Token,
         permission: Permissions,
         description: String,
         expires_at: Option<types::Timestamp>,
     ) -> Self {
         Self {
-            key: Token::new(),
+            key: StoredToken::from_token(token),
             permission,
             created_at: Timestamp::now(),
             expires_at,
@@ -394,9 +454,9 @@ impl ApiKey {
         }
     }
 
-    /// Get the token associated with this API key.
-    pub fn token(&self) -> &Token {
-        &self.key
+    /// Get the fingerprint that identifies this API key.
+    pub fn fingerprint(&self) -> &str {
+        self.key.fingerprint()
     }
 
     /// Check if the API key is expired.
@@ -503,6 +563,37 @@ mod tests {
             format!("{token:?}"),
             format!("Token {{ fingerprint: {:?}, .. }}", token.fingerprint()),
         );
+    }
+
+    #[test]
+    fn stored_token_hashes_payload() {
+        let token: Token = "msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530"
+            .parse()
+            .unwrap();
+        let stored = StoredToken::from_token(&token);
+
+        // SHA-256 of "vrfeceju4lqivysxgaseefa3tsxs0vrl".
+        let expected: PayloadHash = [
+            0xc9, 0x10, 0x6d, 0x6d, 0xa5, 0xae, 0x04, 0xc6, 0x57, 0xed, 0xef, 0x12, 0x5e, 0x73,
+            0xa1, 0xdb, 0x5d, 0xe2, 0x25, 0x04, 0x61, 0x88, 0x4e, 0x9b, 0x29, 0x5e, 0x09, 0xed,
+            0xfa, 0x51, 0xbe, 0xdc,
+        ];
+        assert_eq!(stored.payload_hash(), &expected);
+        assert_eq!(stored.fingerprint(), token.fingerprint());
+    }
+
+    #[test]
+    fn stored_token_matches_only_its_token() {
+        let token = Token::try_from_parts("vrfeceju4lqivysxgaseefa3tsxs0vrl", "1b676530").unwrap();
+        let stored = StoredToken::from_token(&token);
+        assert!(stored.matches(&token));
+
+        // Same fingerprint, different payload hash.
+        assert!(!StoredToken::from_bytes([0; 32], token.fingerprint).matches(&token));
+
+        // Same payload, different fingerprint.
+        let other = Token::try_from_parts("vrfeceju4lqivysxgaseefa3tsxs0vrl", "00000000").unwrap();
+        assert!(!stored.matches(&other));
     }
 
     #[test]

@@ -241,16 +241,18 @@ impl Server {
         facade::Context::new((*self.store).clone(), self.db.clone(), self.ts_gw.clone())
     }
 
+    /// Creates an API key and returns it with the token that authenticates it.
     pub async fn create_api_key(
         &mut self,
         permissions: types::auth::Permissions,
         expires_at: Option<types::Timestamp>,
-    ) -> types::ApiKey {
-        let handle = facade::auth::create(&self.context(), permissions, "".to_string(), expires_at)
-            .await
-            .expect("Failed to create api.");
+    ) -> (types::ApiKey, types::auth::Token) {
+        let (handle, token) =
+            facade::auth::create(&self.context(), permissions, "".to_string(), expires_at)
+                .await
+                .expect("Failed to create api.");
 
-        handle.api_key().clone()
+        (handle.into(), token)
     }
 }
 

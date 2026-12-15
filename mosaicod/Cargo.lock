@@ -2806,6 +2806,7 @@ dependencies = [
  "crc32fast",
  "jiff",
  "rand 0.10.4",
+ "sha2",
  "subtle",
  "thiserror",
  "ulid",

@@ -131,7 +131,7 @@ Manage API keys.
 
 ### create
 
-Create a new API key.
+Create a new API key and print it.
 
 ```bash
 mosaicod api-key create --permissions <PERMISSIONS> [OPTIONS]

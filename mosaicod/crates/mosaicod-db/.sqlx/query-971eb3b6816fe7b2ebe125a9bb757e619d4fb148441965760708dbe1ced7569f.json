@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO api_key_t\n            (\n                fingerprint, \n                payload, \n                permissions,\n                description,\n                creation_unix_timestamp,\n                expiration_unix_timestamp\n            )\n        VALUES\n            ($1, $2, $3, $4, $5, $6)\n        RETURNING\n            *\n        ",
+  "query": "\n        INSERT INTO api_key_t\n            (\n                fingerprint, \n                payload_hash,\n                permissions,\n                description,\n                creation_unix_timestamp,\n                expiration_unix_timestamp\n            )\n        VALUES\n            ($1, $2, $3, $4, $5, $6)\n        RETURNING\n            *\n        ",
   "describe": {
     "columns": [
       {
@@ -16,12 +16,12 @@
       },
       {
         "ordinal": 1,
-        "name": "payload",
+        "name": "payload_hash",
         "type_info": "Bytea",
         "origin": {
           "Table": {
             "table": "api_key_t",
-            "name": "payload"
+            "name": "payload_hash"
           }
         }
       },
@@ -89,5 +89,5 @@
       true
     ]
   },
-  "hash": "fa5a92c2dd0940e898c166feca4b92556e9c1e2ad552f11c40716388a21eba21"
+  "hash": "971eb3b6816fe7b2ebe125a9bb757e619d4fb148441965760708dbe1ced7569f"
 }

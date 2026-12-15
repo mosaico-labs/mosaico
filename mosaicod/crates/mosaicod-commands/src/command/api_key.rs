@@ -142,16 +142,14 @@ fn auth(auth: ApiKey) -> Result<()> {
             // If no description is provided use the empty string
             let description = description.unwrap_or_default();
 
-            let policy: core::error::PublicResult<types::ApiKey> = rt.block_on(async {
-                let handle =
-                    facade::auth::create(&context, permissions, description, expiration_datetime)
-                        .await?;
-                Ok(handle.into())
-            });
+            let (_, token) = rt.block_on(facade::auth::create(
+                &context,
+                permissions,
+                description,
+                expiration_datetime,
+            ))?;
 
-            let policy = policy?;
-
-            println!("{}", policy.key);
+            println!("{token}");
         }
 
         ApiKey::Revoke { fingerprints } => {
@@ -200,7 +198,7 @@ fn auth(auth: ApiKey) -> Result<()> {
                 let mut errors = Vec::new();
                 let keys = facade::auth::all_keys(&context).await?;
                 for key in keys.iter().filter(|k| all || k.is_expired()) {
-                    let fingerprint = key.token().fingerprint();
+                    let fingerprint = key.fingerprint();
 
                     let result: Result<()> = async {
                         let handle =
@@ -302,7 +300,7 @@ fn print_authz_policy_list(policies: Vec<types::ApiKey>) {
 
         println!(
             "{:<W_FINGERPRINT$} {:<W_CREATED$} {} {} {:<W_PERMISSIONS$} {}",
-            policy.token().fingerprint(),
+            policy.fingerprint(),
             created.to_string(),
             expires,
             status,

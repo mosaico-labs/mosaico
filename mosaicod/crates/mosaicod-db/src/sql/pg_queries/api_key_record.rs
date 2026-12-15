@@ -20,7 +20,7 @@ pub async fn api_key_create(
         INSERT INTO api_key_t
             (
                 fingerprint, 
-                payload, 
+                payload_hash,
                 permissions,
                 description,
                 creation_unix_timestamp,
@@ -32,7 +32,7 @@ pub async fn api_key_create(
             *
         "#,
         key.fingerprint,
-        key.payload,
+        key.payload_hash,
         key.permissions,
         key.description,
         key.creation_unix_timestamp,

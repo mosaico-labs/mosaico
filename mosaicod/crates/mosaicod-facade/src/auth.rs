@@ -29,9 +29,9 @@ pub struct Handle {
 impl Handle {
     /// Authenticates a token presented by a client and returns the [`Handle`] of its key.
     ///
-    /// The key is looked up by the token's fingerprint, then the stored token is compared
-    /// with the presented one in constant time. Expired keys are returned as well, and
-    /// the caller decides how to handle them.
+    /// The key is looked up by the token's fingerprint, then the hash of the presented
+    /// payload is compared with the stored one in constant time. Expired keys are returned
+    /// as well, and the caller decides how to handle them.
     pub async fn try_from_token(
         context: &Context,
         token: &types::auth::Token,
@@ -43,7 +43,7 @@ impl Handle {
             Err(e) => return Err(TokenError::Other(e.into())),
         };
 
-        if api_key.token() != token {
+        if !api_key.key.matches(token) {
             return Err(TokenError::PayloadMismatch);
         }
 
@@ -74,16 +74,24 @@ impl From<Handle> for types::ApiKey {
 }
 
 /// Creates a new API key in the system.
+///
+/// Returns the [`Handle`] of the key and its token. The system keeps only a hash of the
+/// token's payload, so the returned token is the only copy of the secret.
+///
+/// # Errors
+///
+/// Returns an error if the key can't be stored.
 pub async fn create(
     context: &Context,
     permissions: types::auth::Permissions,
     description: String,
     expires_at: Option<types::Timestamp>,
-) -> Result<Handle> {
-    let api_key = types::ApiKey::new(permissions, description, expires_at);
+) -> Result<(Handle, types::auth::Token)> {
+    let token = types::auth::Token::new();
+    let api_key = types::ApiKey::new(&token, permissions, description, expires_at);
     let mut cx = context.db.connection();
     let api_key = db::api_key_create(&mut cx, api_key).await?;
-    Ok(Handle { api_key })
+    Ok((Handle { api_key }, token))
 }
 
 /// Returns a list of all API keys in the system.
@@ -95,7 +103,7 @@ pub async fn all_keys(context: &Context) -> Result<Vec<types::ApiKey>> {
 /// Deletes the current API key.
 pub async fn delete(context: &Context, handle: Handle) -> Result<()> {
     let mut cx = context.db.connection();
-    db::api_key_delete(&mut cx, handle.api_key.token().fingerprint()).await?;
+    db::api_key_delete(&mut cx, handle.api_key.fingerprint()).await?;
     Ok(())
 }
 
@@ -120,7 +128,7 @@ mod tests {
     async fn auth_policy_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
         let context = test_context(pool);
 
-        let handle = create(
+        let (handle, token) = create(
             &context,
             types::auth::Permission::Read.into(),
             "some text".to_owned(),
@@ -134,12 +142,12 @@ mod tests {
         {
             let mut cx = context.db.connection();
 
-            let res_key = db::api_key_find_by_fingerprint(&mut cx, key.token().fingerprint())
+            let res_key = db::api_key_find_by_fingerprint(&mut cx, key.fingerprint())
                 .await
                 .unwrap();
 
             assert_eq!(res_key.permission, key.permission);
-            assert_eq!(res_key.token(), key.token());
+            assert!(res_key.key.matches(&token));
         }
 
         delete(&context, handle).await.unwrap();
@@ -147,8 +155,7 @@ mod tests {
         {
             let mut cx = context.db.connection();
 
-            let res_policy =
-                db::api_key_find_by_fingerprint(&mut cx, key.token().fingerprint()).await;
+            let res_policy = db::api_key_find_by_fingerprint(&mut cx, key.fingerprint()).await;
 
             assert!(res_policy.is_err());
         }
@@ -160,21 +167,18 @@ mod tests {
     async fn try_from_token_checks_payload(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
-        let key = create(
+        let (_, token) = create(
             &context,
             types::auth::Permission::Read.into(),
             "some text".to_owned(),
             None,
         )
         .await
-        .unwrap()
-        .api_key()
-        .clone();
-        let token = key.token();
+        .unwrap();
 
         // The registered token authenticates.
-        let handle = Handle::try_from_token(&context, token).await.unwrap();
-        assert_eq!(handle.api_key().token(), token);
+        let handle = Handle::try_from_token(&context, &token).await.unwrap();
+        assert_eq!(handle.api_key().fingerprint(), token.fingerprint());
 
         // The registered fingerprint with a different payload does not.
         let other = types::auth::Token::new();

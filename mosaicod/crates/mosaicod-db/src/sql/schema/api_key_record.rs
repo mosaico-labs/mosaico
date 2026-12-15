@@ -7,8 +7,8 @@ pub struct ApiKeyRecord {
     /// This identifier is the fingerprint part of the API key.
     pub(crate) fingerprint: Vec<u8>,
 
-    /// Payload part of the API key.
-    pub(crate) payload: Vec<u8>,
+    /// SHA-256 hash of the payload part of the API key.
+    pub(crate) payload_hash: Vec<u8>,
 
     /// Permissions are stored as 2 bytes (for future usages, and since some modern database
     /// system have no support for 1 byte words).
@@ -28,8 +28,8 @@ impl TryFrom<ApiKeyRecord> for types::ApiKey {
     type Error = types::auth::ApiKeyError;
 
     fn try_from(value: ApiKeyRecord) -> Result<Self, Self::Error> {
-        let payload: types::auth::TokenPayload = value
-            .payload
+        let payload_hash: types::auth::PayloadHash = value
+            .payload_hash
             .try_into()
             .map_err(|_| types::auth::ApiKeyError::BadTokenPayload)?;
 
@@ -39,7 +39,7 @@ impl TryFrom<ApiKeyRecord> for types::ApiKey {
             .map_err(|_| types::auth::ApiKeyError::BadTokenFingerprint)?;
 
         Ok(Self {
-            key: types::auth::Token::from_bytes(payload, fingerprint),
+            key: types::auth::StoredToken::from_bytes(payload_hash, fingerprint),
             permission: (value.permissions as u8).try_into()?,
             description: value.description,
             created_at: value.creation_unix_timestamp.into(),
@@ -51,8 +51,8 @@ impl TryFrom<ApiKeyRecord> for types::ApiKey {
 impl From<types::ApiKey> for ApiKeyRecord {
     fn from(value: types::ApiKey) -> Self {
         Self {
-            fingerprint: value.token().fingerprint().as_bytes().into(),
-            payload: value.token().payload().as_bytes().into(),
+            fingerprint: value.fingerprint().as_bytes().into(),
+            payload_hash: value.key.payload_hash().to_vec(),
             permissions: value.permission.bits() as i16,
             description: value.description,
             creation_unix_timestamp: value.created_at.into(),
