@@ -168,6 +168,12 @@ fn build_params(
             cfg.server.gzip_enabled,
             DEFAULT_GZIP,
         )?,
+        health_port: Param::optional(
+            "MOSAICOD_HEALTH_PORT",
+            env,
+            cfg.server.health_port,
+            DEFAULT_HEALTH_PORT,
+        )?,
         shutdown_delay: Param::optional(
             "MOSAICOD_SHUTDOWN_DELAY",
             env,
@@ -390,6 +396,7 @@ mod tests {
                 max_batch_size: NonZero::new(4096),
                 default_parallelism: NonZero::new(3),
                 max_concurrent_writes: NonZero::new(7),
+                health_port: Some(6727),
                 shutdown_delay: Some(5),
                 max_connection_age: Some(600),
                 max_connection_age_grace: Some(300),
@@ -455,6 +462,7 @@ mod tests {
         assert_eq!(p.host.value, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
         assert_eq!(p.port.value.get(), 1234);
         assert!(p.gzip_enabled.value);
+        assert_eq!(p.health_port.value, 6727);
         assert_eq!(p.shutdown_delay.value, 5);
         assert_eq!(p.max_connection_age.value, 600);
         assert_eq!(p.max_connection_age_grace.value, 300);

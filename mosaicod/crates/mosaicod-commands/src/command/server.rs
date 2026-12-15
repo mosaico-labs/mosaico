@@ -96,6 +96,10 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         core::Error::internal(Some("unable to create termination signal".to_owned()))
     })?;
 
+    if params.health_port.value != 0 {
+        server.options.health_port(params.health_port.value);
+    }
+
     let grace = params.max_connection_age_grace.value;
     if params.max_connection_age.value != 0 {
         server.options.max_connection_age(

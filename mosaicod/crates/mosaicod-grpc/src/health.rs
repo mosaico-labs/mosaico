@@ -1,6 +1,7 @@
 //! The standard gRPC health checking protocol (`grpc.health.v1.Health`), served on the same
 //! port as the Flight service so that orchestrators can probe it natively (e.g. Kubernetes
-//! `grpc:` probes). The auth middleware lets its calls through without an API key.
+//! `grpc:` probes). The auth middleware lets its calls through without an API key. The
+//! health port, when set, serves it again in plain text, for the probes that can't speak TLS.
 
 use tokio::{sync::watch, task::JoinHandle};
 use tonic_health::{
@@ -23,6 +24,7 @@ pub const READINESS_SERVICE: &str = "mosaicod";
 /// Keeps the health statuses up to date while the server runs.
 pub(crate) struct Health {
     reporter: HealthReporter,
+    service: HealthServer<HealthService>,
     track_readiness: JoinHandle<()>,
 }
 
@@ -76,10 +78,16 @@ impl Health {
 
         let health = Self {
             reporter,
+            service: service.clone(),
             track_readiness,
         };
 
         (health, service)
+    }
+
+    /// Returns another handle to the gRPC service, which shares the same statuses.
+    pub(crate) fn service(&self) -> HealthServer<HealthService> {
+        self.service.clone()
     }
 
     /// Reports both services as `NOT_SERVING`, then ends their `Watch` streams, which would

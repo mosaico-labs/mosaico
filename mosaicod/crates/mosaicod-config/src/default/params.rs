@@ -34,6 +34,7 @@ pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
 pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
 pub const DEFAULT_TLS_ENABLED: bool = false;
 pub const DEFAULT_GZIP: bool = false;
+pub const DEFAULT_HEALTH_PORT: u16 = 0;
 pub const DEFAULT_SHUTDOWN_DELAY: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: u32 = 0;
@@ -176,6 +177,11 @@ pub struct Params {
 
     /// Whether gzip compression is enabled for gRPC requests and responses.
     pub gzip_enabled: Param<bool>,
+
+    /// Port of a plain-text server that serves only the gRPC health service, for the
+    /// probes of Kubernetes, which cannot speak TLS. The main port serves the health
+    /// service too. `0` disables it.
+    pub health_port: Param<u16>,
 
     /// Seconds between a termination request and the start of the drain, while the
     /// health service already reports the server as not ready. `0` drains at once.
@@ -339,6 +345,7 @@ mod tests {
             tls_certificate_file: param(DEFAULT_TLS_CERT_FILE.to_owned()),
             tls_private_key_file: param(DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned()),
             gzip_enabled: param(DEFAULT_GZIP),
+            health_port: param(DEFAULT_HEALTH_PORT),
             shutdown_delay: param(DEFAULT_SHUTDOWN_DELAY),
             max_connection_age: param(DEFAULT_MAX_CONNECTION_AGE),
             max_connection_age_grace: param(DEFAULT_MAX_CONNECTION_AGE_GRACE),

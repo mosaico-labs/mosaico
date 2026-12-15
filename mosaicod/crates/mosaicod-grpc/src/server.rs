@@ -17,6 +17,7 @@ use mosaicod_store as store;
 #[cfg(feature = "usage-reporting")]
 use mosaicod_usage as usage;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use tonic::body::Body;
 use tonic::service::Routes;
 use tonic::transport::Server as TonicServer;
@@ -78,6 +79,9 @@ pub struct Options {
     /// Added around the gRPC services, outside the API key check.
     layer: Option<Layer>,
 
+    /// Port of a plain-text server with only the health service.
+    health_port: Option<u16>,
+
     /// Age after which a connection is closed.
     max_connection_age: Option<Duration>,
 
@@ -96,6 +100,7 @@ impl Options {
             #[cfg(feature = "usage-reporting")]
             usage: None,
             layer: None,
+            health_port: None,
             max_connection_age: None,
             max_connection_age_grace: None,
         }
@@ -125,6 +130,13 @@ impl Options {
     /// Adds `layer` around the gRPC services, outside the API key check.
     pub fn layer(&mut self, layer: Layer) {
         self.layer = Some(layer);
+    }
+
+    /// Serves the health service alone, in plain text, on `port`, for the probes that
+    /// cannot speak TLS. The main port serves it too, so without TLS the extra port only
+    /// lets the probes use the same port whether TLS is enabled or not.
+    pub fn health_port(&mut self, port: u16) {
+        self.health_port = Some(port);
     }
 
     /// Closes every connection once it is `age` old, and gives its calls in progress up
@@ -224,6 +236,19 @@ impl Server {
     }
 }
 
+/// Formats `error` followed by its sources, which hold the cause of a failure, such as a
+/// port already in use for the transport of tonic, or an unreachable host for a connection.
+pub fn with_sources(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(e) = source {
+        text.push_str(": ");
+        text.push_str(&e.to_string());
+        source = e.source();
+    }
+    text
+}
+
 /// Drains the server on shutdown. See [`Drain::run`].
 #[derive(Clone)]
 pub struct Drain {
@@ -295,6 +320,13 @@ pub async fn serve(
         builder = builder.max_connection_age_grace(grace);
     }
 
+    if opts.health_port.is_none() && opts.tls.is_some() {
+        warn!(
+            "TLS is enabled and no health port is set, so probes that cannot speak TLS \
+             cannot reach the health service"
+        );
+    }
+
     if let Some(tls) = opts.tls {
         builder = builder.tls_config(ext::tonic::load_tls_config(
             &tls.certificate_file,
@@ -334,22 +366,70 @@ pub async fn serve(
 
     let (health, health_svc) = health::Health::start(db_reachable, draining).await;
 
+    let health_server = opts.health_port.map(|port| {
+        info!("serving the health service in plain text on port {port}");
+        (
+            SocketAddr::new(opts.host, port),
+            TonicServer::builder().add_service(health.service()),
+        )
+    });
+
     let server = builder
         .layer(layer)
         .add_service(flight_svc)
         .add_service(health_svc);
 
-    if let Some(shutdown_notifier) = shutdown {
-        server
-            .serve_with_shutdown(addr, async move {
+    // Both servers stop once the health statuses are `NOT_SERVING` and their `Watch` streams
+    // have ended, which would otherwise hold up a graceful shutdown forever.
+    let stopped = CancellationToken::new();
+    let stop = async {
+        match shutdown {
+            Some(shutdown_notifier) => {
                 shutdown_notifier.wait_for_shutdown().await;
                 debug!("received shutdown notification");
                 health.shutdown().await;
-            })
-            .await?;
-    } else {
-        server.serve(addr).await?;
-    }
+                stopped.cancel();
+            }
+            None => std::future::pending().await,
+        }
+    };
+
+    let serve_main = async {
+        server
+            .serve_with_shutdown(addr, stopped.clone().cancelled_owned())
+            .await
+            .map_err(|e| format!("grpc server on port {}: {}", opts.port, with_sources(&e)))
+    };
+    let serve_health = async {
+        match health_server {
+            Some((addr, server)) => server
+                .serve_with_shutdown(addr, stopped.clone().cancelled_owned())
+                .await
+                .map_err(|e| {
+                    format!(
+                        "health server on port {}: {}",
+                        addr.port(),
+                        with_sources(&e)
+                    )
+                }),
+            None => Ok(()),
+        }
+    };
+
+    // A server that fails stops the other one too.
+    let served = async {
+        let res = tokio::try_join!(serve_main, serve_health);
+        stopped.cancel();
+        res
+    };
+
+    let (res, ()) = tokio::join!(served, async {
+        tokio::select! {
+            () = stop => {}
+            () = stopped.cancelled() => {}
+        }
+    });
+    res?;
 
     Ok(())
 }
@@ -374,7 +454,7 @@ mod tests {
     ) {
         // "123.123.123.123" is a valid IP address, but no interface has this IP associated.
         // So `serve()` fails immediately while parsing the bind address.
-        let server = spawn_server(&pool, "123.123.123.123", 0);
+        let server = spawn_server(&pool, "123.123.123.123", 0, None);
 
         let completed = tokio::time::timeout(StdDuration::from_secs(60), server.stopped).await;
 
@@ -407,14 +487,20 @@ mod tests {
         thread: thread::JoinHandle<()>,
     }
 
-    /// Starts a server on `host` and `port`, in a new thread with its own runtime.
+    /// Starts a server on `host` and `port`, and on `health_port` if set, in a new thread
+    /// with its own runtime.
     ///
     /// The instance registration and `start_and_wait`'s queries run on that runtime.
     /// `pool`, however, was established under the ambient `#[sqlx::test]` runtime: a
     /// `sqlx::Pool`'s already-open connections are tied to the reactor of whichever runtime
     /// was driving them when they were opened, and can't be safely reused from a different
     /// runtime. So the server gets a fresh pool, opened from within its own runtime.
-    fn spawn_server(pool: &sqlx::Pool<db::DatabaseType>, host: &str, port: u16) -> SpawnedServer {
+    fn spawn_server(
+        pool: &sqlx::Pool<db::DatabaseType>,
+        host: &str,
+        port: u16,
+        health_port: Option<u16>,
+    ) -> SpawnedServer {
         // `start_and_wait` reads `default::params()` internally, so it must be initialized first.
         mosaicod_config::testing::load();
 
@@ -452,6 +538,9 @@ mod tests {
                 .instance_id;
 
             let mut server = Server::new(host, port, (*test_store).clone(), (*test_db).clone());
+            if let Some(health_port) = health_port {
+                server.options.health_port(health_port);
+            }
             let _ = drain_tx.send(server.drain());
 
             let result = server.start_and_wait(&rt, instance_id, || {});
@@ -525,9 +614,9 @@ mod tests {
         }
     }
 
-    /// Covers the drain that the health probes see. The drain reports the server as
-    /// not ready at once, keeps it alive and serving during the delay, then stops the
-    /// server.
+    /// Covers the drain that the health probes see, on the main port and on the health
+    /// port. The drain reports the server as not ready at once, keeps it alive and serving
+    /// during the delay, then stops the server.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     async fn drain_reports_not_ready_then_stops(pool: sqlx::Pool<db::DatabaseType>) {
         use health::{LIVENESS_SERVICE, READINESS_SERVICE};
@@ -538,24 +627,29 @@ mod tests {
         const DRAIN_DELAY: StdDuration = StdDuration::from_secs(2);
 
         let port = free_port();
-        let server = spawn_server(&pool, "127.0.0.1", port);
+        let health_port = free_port();
+        let server = spawn_server(&pool, "127.0.0.1", port, Some(health_port));
 
-        // Running: alive and ready.
-        eventually(StdDuration::from_secs(30), async || {
-            health_status(port, READINESS_SERVICE).await == SERVING
-        })
-        .await;
-        assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        // Running: alive and ready on both ports.
+        for port in [port, health_port] {
+            eventually(StdDuration::from_secs(30), async || {
+                health_status(port, READINESS_SERVICE).await == SERVING
+            })
+            .await;
+            assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        }
         assert_ne!(flight_code(port).await, tonic::Code::Unavailable);
 
         // Draining: not ready at once, but still alive and serving until the delay ends.
         let drain_started = tokio::time::Instant::now();
         tokio::spawn(server.drain.run(DRAIN_DELAY));
-        eventually(StdDuration::from_secs(1), async || {
-            health_status(port, READINESS_SERVICE).await == NOT_SERVING
-        })
-        .await;
-        assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        for port in [port, health_port] {
+            eventually(StdDuration::from_secs(1), async || {
+                health_status(port, READINESS_SERVICE).await == NOT_SERVING
+            })
+            .await;
+            assert_eq!(health_status(port, LIVENESS_SERVICE).await, SERVING);
+        }
         assert_ne!(flight_code(port).await, tonic::Code::Unavailable);
 
         let stopped = tokio::time::timeout(StdDuration::from_secs(30), server.stopped)
@@ -565,6 +659,7 @@ mod tests {
         assert_eq!(stopped, Ok(()));
         assert!(drain_started.elapsed() >= DRAIN_DELAY);
         assert_eq!(health_status(port, LIVENESS_SERVICE).await, None);
+        assert_eq!(health_status(health_port, LIVENESS_SERVICE).await, None);
 
         server
             .thread
