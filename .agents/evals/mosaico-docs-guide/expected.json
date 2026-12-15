@@ -251,8 +251,8 @@
     "area": "watchdog",
     "must_contain": [
       {
-        "fact": "The Watchdog, installed with the SDK as mosaicolabs.watchdog, ingests every new .mcap/.bag/.db3 in a folder",
-        "source": "docs/main/docs/learn/watchdog.mdx:32, 45"
+        "fact": "The Watchdog, launched with mosaico watchdog monitor (or the mosaicolabs.watchdog script), ingests every new .mcap/.bag/.db3 in a folder",
+        "source": "docs/main/docs/learn/watchdog.mdx:32, 45, 57"
       },
       {
         "fact": "Daemon mode keeps watching the folder; single-pass (default) scans once and exits",
@@ -264,7 +264,7 @@
       },
       {
         "fact": "Files modified in the last 30 seconds are skipped until a later scan (--min-file-age)",
-        "source": "docs/main/docs/learn/watchdog.mdx:69"
+        "source": "docs/main/docs/learn/watchdog.mdx:71"
       }
     ],
     "acceptable_citations": [

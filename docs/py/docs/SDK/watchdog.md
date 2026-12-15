@@ -127,24 +127,24 @@ watchdog.run()  # Blocks until Ctrl-C or an error (daemon mode)
 
 ### CLI Usage
 
-The Watchdog is installed with the SDK as the `mosaicolabs.watchdog` command. The full list of options can be retrieved by running `mosaicolabs.watchdog -h`.
+The Watchdog runs from a terminal with the [`mosaico watchdog monitor`](https://docs.mosaico.dev/cli/commands#mosaico-watchdog) command, which reaches the server through the active [connection profile](https://docs.mosaico.dev/cli/profiles). The full list of options can be retrieved by running `mosaico watchdog monitor --help`.
 
 ```bash
 # Single Pass: ingest every new file, then exit
-mosaicolabs.watchdog /data/recordings
+mosaico watchdog monitor /data/recordings
 
 # Daemon: keep watching the folder, retrying failed files twice before quarantining them
-mosaicolabs.watchdog /data/recordings \
+mosaico watchdog monitor /data/recordings \
   --mode daemon \
   --polling-interval 10 \
   --glob-pattern "run_*/*.mcap" \
   --on-error retry \
-  --retry-number 2 \
-  --host localhost \
-  --port 6726
+  --retry-number 2
 ```
 
-Unlike `WatchdogConfig`, the CLI skips by default the files modified in the last 30 seconds (`--min-file-age`). The API key can be passed with `--api-key` or, to keep it out of the shell history, through the `MOSAICO_API_KEY` environment variable. The command exits with code `130` on Ctrl-C, and with code `1` if the Watchdog cannot start or stops on an error with `--on-error raise`.
+Unlike `WatchdogConfig`, the CLI skips by default the files modified in the last 30 seconds (`--min-file-age`). The command exits with code `130` on Ctrl-C, and with code `1` if the Watchdog cannot start or stops on an error with `--on-error raise`.
+
+The Watchdog is also installed with the SDK as the `mosaicolabs.watchdog` command, which takes the same options but no profile: the server is given with its `--host`, `--port`, `--api-key` (or the `MOSAICO_API_KEY` environment variable), `--tls-cert` and `--enable-tls` options.
 
 ## Known Issues & Limitations
 

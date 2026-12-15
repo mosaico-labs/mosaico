@@ -42,17 +42,19 @@ The Watchdog runs in one of two modes:
 
 ## Launching the Watchdog
 
-The Watchdog is installed with the Python SDK as the `mosaicolabs.watchdog` command. Its only required argument is the folder to watch, which must be writable, since the Watchdog keeps its state files there.
+The Watchdog is launched with the [`mosaico watchdog monitor`](../cli/commands.md#mosaico-watchdog) command, which reaches the server through the active [connection profile](../cli/profiles.md). Its only required argument is the folder to watch, which must be writable, since the Watchdog keeps its state files there.
 
 ```bash title="Launch the Watchdog"
 # Ingest every recording currently in the folder, then exit
-mosaicolabs.watchdog /data/recordings
+mosaico watchdog monitor /data/recordings
 
 # Keep watching the folder, ingesting new recordings as they appear
-mosaicolabs.watchdog /data/recordings --mode daemon --host my-mosaico-server --port 6726
+mosaico watchdog monitor /data/recordings --mode daemon
 ```
 
-The API key, which needs the `write` permission, can be passed with `--api-key` or, to keep it out of your shell history, through the `MOSAICO_API_KEY` environment variable. Run the command with `--help` to see all available options, such as `--glob-pattern` to ingest only some of the files, or `--on-error` to choose what happens when a file cannot be ingested (quarantine it, retry it, or stop the Watchdog).
+The API key of the profile needs the `write` permission. Run the command with `--help` to see all available options, such as `--glob-pattern` to ingest only some of the files, or `--on-error` to choose what happens when a file cannot be ingested (quarantine it, retry it, or stop the Watchdog).
+
+The Watchdog is also installed with the Python SDK as the `mosaicolabs.watchdog` command, which takes the same options but no profile: the server is given with its `--host`, `--port` and `--api-key` options instead.
 
 ## Use Cases
 
@@ -61,7 +63,7 @@ The API key, which needs the `write` permission, can be passed with `--api-key` 
 You have a folder full of recordings, such as a network share or an external drive holding the logs of past test campaigns. Run the Watchdog once, in single-pass mode: it ingests every file, one sequence per recording, and exits. Running it again later only ingests the files added in the meantime, so it can also be scheduled (e.g. with `cron`) to keep Mosaico in sync with the folder.
 
 ```bash title="Ingest a folder of recordings"
-mosaicolabs.watchdog /mnt/test_campaigns
+mosaico watchdog monitor /mnt/test_campaigns
 ```
 
 ### Uploading Logs as Soon as a Recording Ends
@@ -69,7 +71,7 @@ mosaicolabs.watchdog /mnt/test_campaigns
 A robot, or a recording process such as `ros2 bag record`, writes its logs into a folder while it runs. Run the Watchdog in daemon mode on that folder: every log is uploaded to Mosaico shortly after it is complete, with no manual step between the end of a recording and its availability in Mosaico. To avoid ingesting a file that is still being written, the Watchdog skips the files modified in the last 30 seconds (tunable with `--min-file-age`) and picks them up at a later scan.
 
 ```bash title="Upload logs as they are completed"
-mosaicolabs.watchdog /robot/logs --mode daemon
+mosaico watchdog monitor /robot/logs --mode daemon
 ```
 
 :::note

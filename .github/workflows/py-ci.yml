@@ -95,3 +95,4 @@ jobs:
           uv run --isolated --no-project --with "${wheels[0]}" mosaico extract lerobot --help
           uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ls
           uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ros_injection --help
+          uv run --isolated --no-project --with "${wheels[0]}" mosaico watchdog monitor --help
