@@ -135,7 +135,7 @@ OverwriteOpt = Annotated[
     bool,
     typer.Option(
         "--overwrite",
-        help="Delete and recreate the output path if it already exists.",
+        help="Replace the output if it already exists.",
     ),
 ]
 

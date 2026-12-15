@@ -68,8 +68,8 @@ class ExtractorConfig:
             from which to start extracting data. Defaults to None.
         end_timestamp_ns (Optional[int]): Exclusive upper-bound timestamp (in nanoseconds)
             at which to stop extracting data. Defaults to None.
-        overwrite (bool): If True, delete and recreate the output path if it already
-            exists. Defaults to False.
+        overwrite (bool): If True, replace the output if it already exists.
+            Defaults to False.
         dry_run (bool): If True, report which topics would be extracted or rejected and
             whether the output path already exists, without writing or deleting any file.
             Defaults to False.
@@ -140,7 +140,7 @@ class ExtractorConfig:
     """Exclusive timestamp lower-bound (in nanoseconds) to finish extracting data of specified sequence"""
 
     overwrite: bool = False
-    """If True, delete and recreate the output path if it already exists. Defaults to False."""
+    """If True, replace the output if it already exists. Defaults to False."""
 
     dry_run: bool = False
     """
@@ -359,7 +359,7 @@ class SequenceExtractor(ABC):
 
         Reports, per topic: acceptance status, resolved adapter and native message type (or
         rejection reason), and message count. Also reports whether the target output path
-        already exists and what `run` would do about it (fail, or delete+recreate under
+        already exists and what `run` would do about it (fail, or replace it under
         `overwrite=True`), without actually deleting anything.
         """
         from rich.table import Table
@@ -409,7 +409,7 @@ class SequenceExtractor(ABC):
                     if self.cfg.overwrite:
                         self.console.print(
                             f"[yellow]Output path '{output_path}' already exists and would "
-                            "be deleted and recreated (overwrite=True).[/yellow]"
+                            "be replaced (overwrite=True).[/yellow]"
                         )
                     else:
                         self.console.print(
@@ -564,7 +564,7 @@ def _add_common_arguments(
         "--overwrite",
         action="store_true",
         default=False,
-        help="Delete and recreate the output path if it already exists",
+        help="Replace the output if it already exists",
     )
     parser.add_argument(
         "--dry-run",

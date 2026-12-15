@@ -7,6 +7,7 @@ import pyarrow as pa
 import pytest
 from pyulog import ULog
 
+from mosaicolabs import MosaicoClient
 from mosaicolabs.bridges.topic_status import TopicStatus
 from mosaicolabs.bridges.ulog import (
     MosaicoToULogLoader,
@@ -312,3 +313,26 @@ def test_failing_topic_is_skipped(tmp_path):
     assert writer.write.call_count == 1
     assert ui.advance_all.call_count == 1
     assert ui.advance_global.call_count == 2
+
+
+def test_overwrite_keeps_previous_file_until_complete(tmp_path, monkeypatch):
+    """With `overwrite`, the previous file stays until the new one is complete."""
+    previous = tmp_path / "flight" / "flight.ulg"
+    previous.parent.mkdir()
+    previous.write_bytes(b"previous")
+    monkeypatch.setattr(
+        MosaicoClient, "connect", MagicMock(side_effect=ConnectionError)
+    )
+    extractor = ULogSequenceExtractor(
+        ULogExtractorConfig(
+            saving_path=tmp_path, sequence_name="flight", overwrite=True
+        )
+    )
+
+    with pytest.raises(ConnectionError):
+        extractor.run()
+    assert previous.read_bytes() == b"previous"
+
+    with ULogFileWriter(extractor._prepare_output_path(), {}, []):
+        pass
+    assert previous.read_bytes().startswith(b"ULog")
