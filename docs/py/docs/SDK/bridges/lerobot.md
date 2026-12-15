@@ -289,7 +289,7 @@ The CLI always uses the default `on_error` policy (`Delete`) and the default `to
 1. **Output Check**: before connecting, checks the dataset folder, `saving_path / dataset_name`. If it exists and `overwrite` is `False`, `run()` raises a `FileExistsError`. If it exists, is not empty and is not a LeRobot dataset (a folder holding `meta/info.json`, `meta/episodes/` and `data/`), `run()` raises a `ValueError` even with `overwrite`.
 2. **Handshake**: connects to the Mosaico server and resolves the sequences (see [Reading Back the Sequences](#reading-back-the-sequences-mosaicotolerobotloader)). If no sequence can be exported, `run()` raises a `RuntimeError`.
 3. **Data**: streams each episode from its sequence and writes it to the data file and the video files, in episode order.
-4. **Statistics**: computes the statistics of each episode from the data file written and, for the videos, from their sampled frames, then the dataset-wide statistics from those of the episodes.
+4. **Statistics**: computes the statistics of each episode from the data file written and, for the videos, from their sampled frames, then the dataset-wide statistics from those of the episodes. Depth maps are turned back into depth first.
 5. **Metadata**: writes the `meta/` folder.
 
 The dataset is written to a hidden temporary folder in `saving_path`, and moved to the dataset folder only once complete. A failure, or an interruption with `Ctrl+C`, deletes the temporary folder and leaves an existing dataset folder untouched.
