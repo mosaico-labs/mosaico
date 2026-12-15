@@ -8,6 +8,7 @@ held by a `LeRobotStats`.
 
 import io
 import itertools
+import math
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -49,6 +50,14 @@ LeRobot."""
 
 _IMAGE_BATCH_SIZE = 32
 """The number of images read and decoded at a time, for the stats."""
+
+_DEPTH_QMAX = 4095
+"""The highest code of a frame of a depth-map video, whose depth is quantized to 12 bits
+(`DEPTH_QMAX` in LeRobot)."""
+
+_DEPTH_QUANTIZER = {"depth_min": 0.01, "depth_max": 10.0, "shift": 3.5, "use_log": True}
+"""The parameters of the depth quantizer when the feature `info` has none, LeRobot's defaults,
+in metres (`DepthEncoderConfig` in `lerobot/configs/video.py`)."""
 
 
 def _is_quantile(name: str) -> bool:
@@ -109,6 +118,45 @@ def _decode_image(
         pixels.append(image.reshape(-1, channels))
 
     return np.concatenate(pixels)
+
+
+def _dequantize_depth(codes: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
+    """
+    Turns the codes of the frames of a depth-map video back into depth, as LeRobot does when
+    it loads the video (`dequantize_depth` in `lerobot/datasets/depth_utils.py`), in the
+    `depth_unit` of the feature `info`, millimetres if it has none: the unit LeRobot keeps the
+    stats of a depth map in.
+
+    Args:
+        codes (np.ndarray): The codes, from 0 to `_DEPTH_QMAX`.
+        info (Dict[str, Any]): The `info` of the feature, with the parameters of the quantizer
+            (`video.depth_min`, `video.depth_max`, `video.shift` and `video.use_log`).
+
+    Returns:
+        np.ndarray: The depth of each code, in the shape of `codes`.
+
+    Raises:
+        ValueError: If the `depth_unit` of `info` is neither `m` nor `mm`.
+    """
+    unit = info.get("depth_unit") or "mm"
+    if unit not in ("m", "mm"):
+        raise ValueError(f"The depth unit {unit!r} is neither 'm' nor 'mm'.")
+
+    depth_min, depth_max, shift, use_log = (
+        default if info.get(f"video.{name}") is None else info[f"video.{name}"]
+        for name, default in _DEPTH_QUANTIZER.items()
+    )
+    low, high = (
+        (math.log(depth_min + shift), math.log(depth_max + shift))
+        if use_log
+        else (depth_min, depth_max)
+    )
+    # In float32 from the scaled codes on, as LeRobot: its depth, rounded to mm, is the same
+    depth = (codes * ((high - low) / _DEPTH_QMAX)).astype(np.float32) + low
+    if use_log:
+        depth = np.exp(depth) - shift
+    depth = np.clip(depth, depth_min, depth_max)
+    return np.rint(depth * 1000) if unit == "mm" else depth
 
 
 def _to_matrix(feature: LeRobotFeature, column: pa.ChunkedArray) -> np.ndarray:
@@ -368,7 +416,9 @@ def _is_counted(dtype: np.dtype) -> bool:
 
 
 def _image_stats_from_counts(
-    batches: Iterable[np.ndarray], first: np.ndarray
+    batches: Iterable[np.ndarray],
+    first: np.ndarray,
+    dequantize: Optional[Callable[[np.ndarray], np.ndarray]] = None,
 ) -> Dict[str, np.ndarray]:
     """
     Computes the stats of the pixels of images, per channel, in a single pass: each channel
@@ -384,6 +434,9 @@ def _image_stats_from_counts(
             first one included, each of shape `(pixels, channels)` (see `_decode_image`).
         first (np.ndarray): The pixels of the first batch, unsigned integers (see
             `_is_counted`).
+        dequantize (Optional[Callable[[np.ndarray], np.ndarray]]): Turns the pixel values
+            into the values the stats are computed over, in the same order (e.g.
+            `_dequantize_depth`), or None to keep them.
 
     Returns:
         Dict[str, np.ndarray]: Each stat, of shape `(channels,)`.
@@ -400,6 +453,8 @@ def _image_stats_from_counts(
 
     count = int(counts[0].sum())
     values = np.arange(num_values, dtype=np.float64)
+    if dequantize is not None:
+        values = dequantize(values).astype(np.float64)
     is_present = counts > 0
 
     minimum = values[np.argmax(is_present, axis=1)]
@@ -483,6 +538,7 @@ def _image_stats_in_two_passes(
 
 def _compute_image_stats(
     read_pixels: Callable[[], Iterable[np.ndarray]],
+    dequantize: Optional[Callable[[np.ndarray], np.ndarray]] = None,
 ) -> Optional[Dict[str, np.ndarray]]:
     """
     Computes the stats of the pixels of images, per channel, as LeRobot does over all the
@@ -494,13 +550,17 @@ def _compute_image_stats(
         read_pixels (Callable[[], Iterable[np.ndarray]]): Reads the pixels of the images, a
             batch at a time, each of shape `(pixels, channels)` (see `_decode_image`). It is
             called once for unsigned integers, twice otherwise.
+        dequantize (Optional[Callable[[np.ndarray], np.ndarray]]): Turns the pixel values,
+            unsigned integers, into the values the stats are computed over (e.g.
+            `_dequantize_depth`), or None to keep them.
 
     Returns:
         Optional[Dict[str, np.ndarray]]: Each stat, of shape `(channels, 1, 1)`, or None if
             there is no image.
 
     Raises:
-        ValueError: If the images are not all alike (see `_check_pixels`).
+        ValueError: If the images are not all alike (see `_check_pixels`), or `dequantize`
+            is given and the pixels are not unsigned integers of at most 16 bits.
     """
     batches = iter(read_pixels())
     first = next(batches, None)
@@ -509,7 +569,12 @@ def _compute_image_stats(
 
     first_pass = itertools.chain([first], batches)
     if _is_counted(first.dtype):
-        stats = _image_stats_from_counts(first_pass, first)
+        stats = _image_stats_from_counts(first_pass, first, dequantize)
+    elif dequantize is not None:
+        raise ValueError(
+            f"The images hold pixels of {first.dtype}, not the quantized codes of a "
+            "depth-map video."
+        )
     else:
         stats = _image_stats_in_two_passes(first_pass, read_pixels, first)
 
@@ -639,7 +704,9 @@ class LeRobotStats:
         Computes the stats of an image feature from its sampled images in an episode, as
         LeRobot does: over every pixel of the images, a value per channel (see
         `_decode_image`), of shape `(channels, 1, 1)`, as LeRobot stores them. Except for
-        depth maps, the stats are then divided by 255, into `[0, 1]`, as LeRobot does.
+        depth maps, the stats are then divided by 255, into `[0, 1]`, as LeRobot does. The
+        frames of a depth-map video hold quantized codes: they are turned back into depth
+        first (see `_dequantize_depth`).
 
         The images are read a batch at a time, so the memory used does not grow with the
         number of images (see `_compute_image_stats`).
@@ -658,10 +725,17 @@ class LeRobotStats:
                 sampled frame has an image.
 
         Raises:
-            ValueError: If the images do not all have the same dtype and number of channels.
+            ValueError: If the images do not all have the same dtype and number of channels,
+                or the feature is a depth-map video whose images are not 16-bit codes, or
+                whose `depth_unit` is neither `m` nor `mm`.
         """
+        dequantize = (
+            partial(_dequantize_depth, info=feature.info or {})
+            if feature.is_video() and feature.is_depth_map()
+            else None
+        )
         stats = _compute_image_stats(
-            partial(_decode_images, read_images, feature.is_depth_map())
+            partial(_decode_images, read_images, feature.is_depth_map()), dequantize
         )
         if stats is None:
             return None

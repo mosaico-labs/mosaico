@@ -384,6 +384,38 @@ def test_from_images_of_depth_maps(info):
     assert stats.mean.tolist() == [[[2000.0]]]
 
 
+@pytest.mark.parametrize(
+    "info, codes, expected",
+    [
+        # LeRobot's log quantizer: the lowest and highest codes are depth_min and depth_max
+        ({}, (0, 4095), {"min": 10.0, "max": 10000.0, "mean": 5005.0}),
+        (
+            {
+                "video.depth_min": 0.0,
+                "video.depth_max": 4.095,
+                "video.use_log": False,
+                "depth_unit": "m",
+            },
+            (1000, 3000),
+            {"min": 1.0, "max": 3.0, "mean": 2.0},
+        ),
+    ],
+)
+def test_from_images_of_a_depth_map_video_are_in_its_depth_unit(info, codes, expected):
+    """The frames of a depth-map video hold quantized codes: the stats are of the depth."""
+    feature = LeRobotFeature.from_dict(
+        CAMERA_COLUMN_NAMES[0],
+        {"dtype": "video", "shape": [4, 4, 1], "info": {"is_depth_map": True, **info}},
+    )
+    read = _ImageReader(_images(*(_depth_map(code) for code in codes)))
+
+    stats = LeRobotStats.from_images(feature, read, count=2)
+
+    assert stats is not None
+    for name, value in expected.items():
+        np.testing.assert_allclose(getattr(stats, name).ravel(), [value], rtol=1e-6)
+
+
 def test_from_images_of_float_depth_maps_in_two_passes():
     """Float pixels cannot be counted per value: the images are read twice, the second time
     for the histogram of the quantiles, and the stats are those of all the pixels at once."""
