@@ -2,14 +2,15 @@
 Quality flags of the LeRobot episodes.
 
 An episode that passes the ingestion checks, and is therefore well formed, can still be useless
-for training: too short, a placeholder task, a black or blank camera, a frozen signal, or an
-`action` that does not match `observation.state`. The checks in this module read only metadata
+for training: too short, without a task or with a placeholder one, a black or blank camera, or a
+frozen signal. The checks in this module read only metadata
 (the features of `meta/info.json` and the `stats/` columns of `meta/episodes`), so they never open
 a data or video file. They flag such episodes without skipping them: the result is stored in the
 `quality` field of the reserved `_lerobot_` metadata (see `LeRobotSchemaMetadata`).
 
 The checks that need a single feature are skipped, and left out of `checks`, when its stats are
-missing, empty or non-finite: older datasets and some video features have no stats.
+missing, empty, non-finite or cannot be converted to numbers: older datasets and some
+video features have no stats. `constant_signal` also needs at least 2 frames.
 """
 
 import math
@@ -25,10 +26,6 @@ from .metadata.stats import _NO_STATS_DTYPES
 _QUALITY_VERSION = 1
 """The version of the quality checks, stored with their thresholds, checks and flags."""
 
-_OBSERVATION_STATE_KEY = "observation.state"
-_ACTION_KEY = "action"
-
-_STATE_ACTION_MISMATCH = "state_action_mismatch"
 _SHORT_EPISODE = "short_episode"
 _PLACEHOLDER_TASK = "placeholder_task"
 _BLACK_CAMERA = "black_camera"
@@ -40,8 +37,8 @@ _DEFAULT_MIN_DURATION_S = 1.0
 
 _DEFAULT_PLACEHOLDER_TASK_PATTERN = r"^(task|default|test|none|null|todo)?[_\-\s]?\d*$"
 """The tasks that are placeholders when they match it, ignoring case (e.g. `task_3`, `TODO` and
-the bare number `3`). An empty task is always a placeholder, even if a custom pattern does not
-match it."""
+the bare number `3`). An episode with no task, or a task that is empty or not a string, is always
+a placeholder, even if a custom pattern does not match it."""
 
 _DEFAULT_BLACK_CAMERA_MAX = 0.02
 """The value the `max` of every camera channel must be below for the camera to be `black_camera`.
@@ -56,19 +53,19 @@ class LeRobotQualityThresholds:
     """
     The thresholds of the LeRobot quality flags.
 
-    The instances are validated when created (see `__post_init__`), so an invalid threshold is
+    The instances are validated when created, so an invalid threshold is
     reported before any episode is read. The values are stored with the flags in the `quality`
     field of the `_lerobot_` metadata (see `LeRobotSchemaMetadata`), so a flag can be read
     without knowing the defaults of the release that set it.
     """
 
     min_duration_s: float = _DEFAULT_MIN_DURATION_S
-    """The shortest episode, in seconds, that is not `short_episode`. A value of `0` means the
-    flag can never be set."""
+    """The shortest episode, in seconds, that is not `short_episode`. A value of `0` never
+    flags."""
 
     placeholder_task_pattern: str = _DEFAULT_PLACEHOLDER_TASK_PATTERN
     """The regular expression a task matches when it is a placeholder, ignoring case. An empty
-    task is always a placeholder (see `check_episode`)."""
+    task, a task that is not a string, or an episode with no task is always a placeholder."""
 
     black_camera_max: float = _DEFAULT_BLACK_CAMERA_MAX
     """The value the `max` of every camera channel must be below for the camera to be
@@ -83,15 +80,29 @@ class LeRobotQualityThresholds:
         Checks that the thresholds are usable.
 
         Raises:
-            ValueError: If a float is not finite or is negative, or if
-                `placeholder_task_pattern` is not a valid regular expression.
+            ValueError: If a number is not an `int` or a `float`, is a `bool`, is too large for a
+                float, is not finite or is negative, or if `placeholder_task_pattern` is not a
+                string or is not a valid regular expression.
         """
         for name in ("min_duration_s", "black_camera_max", "blank_camera_std"):
             value = getattr(self, name)
-            if not math.isfinite(value) or value < 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise ValueError(f"'{name}' must be an int or a float, got {value!r}.")
+
+            try:
+                finite = math.isfinite(value)
+            except OverflowError:
+                finite = False
+            if not finite or value < 0:
                 raise ValueError(
                     f"'{name}' must be a finite, non-negative number, got {value!r}."
                 )
+
+        if not isinstance(self.placeholder_task_pattern, str):
+            raise ValueError(
+                "'placeholder_task_pattern' must be a string, "
+                f"got {self.placeholder_task_pattern!r}."
+            )
 
         try:
             re.compile(self.placeholder_task_pattern)
@@ -104,7 +115,7 @@ class LeRobotQualityThresholds:
 @dataclass(frozen=True)
 class QualityReport:
     """
-    The quality checks that ran on a dataset or an episode, and the flags they found.
+    The quality checks that ran on an episode, and the flags they found.
 
     A check that did not run (e.g. because the stats it reads are missing) is left out of
     `checks`, so that an empty `flags` is not confused with a feature that was never checked.
@@ -117,51 +128,6 @@ class QualityReport:
     flags: List[str] = field(default_factory=list)
     """The identifiers of the checks that failed, a subset of `checks`."""
 
-    def merge(self, other: "QualityReport") -> "QualityReport":
-        """
-        Combines this report with another one, keeping the checks and flags of both.
-
-        Args:
-            other (QualityReport): The report to merge.
-
-        Returns:
-            QualityReport: A new report with the checks and flags of both reports.
-        """
-        return QualityReport(
-            checks=[*self.checks, *other.checks],
-            flags=[*self.flags, *other.flags],
-        )
-
-
-def check_dataset(features: Dict[str, LeRobotFeature]) -> QualityReport:
-    """
-    Runs the dataset-wide quality checks, which are computed once for the whole dataset.
-
-    `state_action_mismatch` runs only when both `observation.state` and `action` are features. It
-    flags them when their `shape` differs, or when both have `names` and those differ.
-
-    Args:
-        features (Dict[str, LeRobotFeature]): The features of `meta/info.json`, keyed by name.
-
-    Returns:
-        QualityReport: The checks that ran, and the flags they found.
-    """
-    if _ACTION_KEY not in features or _OBSERVATION_STATE_KEY not in features:
-        return QualityReport()
-
-    action = features[_ACTION_KEY]
-    state = features[_OBSERVATION_STATE_KEY]
-    mismatched = action.shape != state.shape or (
-        action.names is not None
-        and state.names is not None
-        and action.names != state.names
-    )
-
-    return QualityReport(
-        checks=[_STATE_ACTION_MISMATCH],
-        flags=[_STATE_ACTION_MISMATCH] if mismatched else [],
-    )
-
 
 def check_episode(
     episode: LeRobotEpisode,
@@ -173,9 +139,12 @@ def check_episode(
     """
     Runs the quality checks on one episode, from its metadata only.
 
-    `short_episode` runs only when `fps` is positive. `placeholder_task` always runs. The
+    `short_episode` runs only when `fps` is positive. `placeholder_task` always runs; an episode
+    with no task, or a task that is empty, not a string or matches the pattern, is flagged. The
     per-feature checks run on the features that have usable stats in `stats`: a feature with no
-    stats, or with `None`, empty or non-finite ones, is left out of `checks`.
+    stats, or with `None`, empty, non-finite or non-numeric ones, is left out of `checks`.
+    `constant_signal` runs only when `episode.length` is at least 2; the camera checks run for any
+    length.
 
     Args:
         episode (LeRobotEpisode): The episode row, with its `tasks` and `length`.
@@ -198,14 +167,16 @@ def check_episode(
 
     checks.append(_PLACEHOLDER_TASK)
     pattern = re.compile(thresholds.placeholder_task_pattern, re.IGNORECASE)
-    if any(_is_placeholder_task(task, pattern) for task in episode.tasks):
+    if not episode.tasks or any(
+        _is_placeholder_task(task, pattern) for task in episode.tasks
+    ):
         flags.append(_PLACEHOLDER_TASK)
 
     for feature in features.values():
         feature_stats = stats.get(feature.key, {})
         if feature.is_image() or feature.is_video():
             feature_report = _check_camera(feature, feature_stats, thresholds)
-        elif _has_constant_signal_check(feature):
+        elif _has_constant_signal_check(feature) and episode.length >= 2:
             feature_report = _check_constant_signal(feature, feature_stats)
         else:
             continue
@@ -216,8 +187,11 @@ def check_episode(
     return QualityReport(checks=checks, flags=flags)
 
 
-def _is_placeholder_task(task: str, pattern: Pattern[str]) -> bool:
-    """Whether `task` is empty or matches the placeholder pattern, ignoring case."""
+def _is_placeholder_task(task: Any, pattern: Pattern[str]) -> bool:
+    """Whether `task` is a placeholder: not a string, empty, or matching the pattern, ignoring
+    case."""
+    if not isinstance(task, str):
+        return True
     stripped = task.strip()
     return not stripped or pattern.fullmatch(stripped) is not None
 
@@ -243,13 +217,17 @@ def _has_constant_signal_check(feature: LeRobotFeature) -> bool:
 def _stat_values(feature_stats: Dict[str, Any], name: str) -> Optional[np.ndarray]:
     """
     Returns a stat of a feature as a flat float array, or `None` if it is missing, `None`, empty
-    or holds a non-finite value: its check is then skipped.
+    or holds a non-finite value, or cannot be converted to numbers: its check is then skipped.
     """
     value = feature_stats.get(name)
     if value is None:
         return None
 
-    values = np.asarray(value, dtype=float).ravel()
+    try:
+        values = np.asarray(value, dtype=float).ravel()
+    except (ValueError, TypeError, OverflowError):
+        return None
+
     if values.size == 0 or not bool(np.isfinite(values).all()):
         return None
     return values
@@ -296,6 +274,7 @@ def _check_constant_signal(
     """
     Runs `constant_signal` on one feature: it flags a signal whose `min` and `max` are equal on
     every element. A vector with only some constant elements is not flagged.
+    `check_episode` calls it only when the episode has at least 2 frames.
     """
     min_values = _stat_values(feature_stats, "min")
     max_values = _stat_values(feature_stats, "max")

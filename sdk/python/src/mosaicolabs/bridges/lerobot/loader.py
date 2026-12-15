@@ -92,9 +92,6 @@ class LeRobotLoader(BaseLoader):
         self._meta: Optional[LeRobotDatasetMeta] = None
         """The dataset metadata, lazily loaded (see `_resolve_metadata`)."""
 
-        self._source_features: Dict[str, LeRobotFeature] = {}
-        """The dataset features before the column filter, keyed by name (see `source_features`)."""
-
     @staticmethod
     def is_dataset(path: Path) -> bool:
         """
@@ -134,9 +131,6 @@ class LeRobotLoader(BaseLoader):
             return self._reader
 
         metadata = self._resolve_metadata()
-
-        # Kept before the filter, for the checks that must see every feature of `meta/info.json`
-        self._source_features = {feature.key: feature for feature in metadata.features}
 
         # Resolved topics are the image, video and timeseries features (not:
         # timestamp, index, frame_index, episode_index)
@@ -222,15 +216,6 @@ class LeRobotLoader(BaseLoader):
         """
         metadata = self._resolve_columns()._meta
         return {feature.key: feature for feature in metadata.features}
-
-    @property
-    def source_features(self) -> Dict[str, LeRobotFeature]:
-        """
-        The features of `meta/info.json` before the column filter, keyed by name. They include
-        the columns excluded by `columns`, which the dataset-wide quality checks read.
-        """
-        self._resolve_columns()
-        return dict(self._source_features)
 
     def msco_topic_name(self, column_name: str) -> Optional[str]:
         """

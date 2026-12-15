@@ -1,4 +1,3 @@
-import json
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -14,7 +13,6 @@ from mosaicolabs.bridges.lerobot import (
 from mosaicolabs.enum.session_status import SessionStatus
 
 from .config import (
-    ACTION_COLUMN_NAME,
     EPISODE_LENGTHS,
     STATE_COLUMN_NAME,
     lengthen_first_episode,
@@ -68,13 +66,6 @@ def recording_client(monkeypatch):
 
 def _injector(root) -> LeRobotInjector:
     return LeRobotInjector(LeRobotInjectionConfig(file_path=root, sequence_name="seq"))
-
-
-def _set_feature(root, key: str, shape, names):
-    path = root / "meta" / "info.json"
-    info = json.loads(path.read_text())
-    info["features"][key] = {"dtype": "float32", "shape": shape, "names": names}
-    path.write_text(json.dumps(info))
 
 
 def test_failed_episodes_is_empty_before_a_run(lerobot_dataset):
@@ -145,28 +136,6 @@ def test_every_ingested_episode_carries_its_quality_flags(
     for block in quality.values():
         assert block["version"] == 1
         assert block["thresholds"]["min_duration_s"] == 0.3
-
-
-def test_state_action_mismatch_is_flagged_when_action_is_filtered_out(
-    recording_client, lerobot_dataset_factory
-):
-    root = lerobot_dataset_factory()
-    _set_feature(root, ACTION_COLUMN_NAME, [3], ["a", "b", "c"])
-    _set_feature(root, STATE_COLUMN_NAME, [2], ["x", "y"])
-    config = LeRobotInjectionConfig(
-        file_path=root,
-        sequence_name="seq",
-        column_names=[f"!{ACTION_COLUMN_NAME}"],
-        quality_thresholds=LeRobotQualityThresholds(min_duration_s=0.0),
-    )
-
-    assert LeRobotInjector(config).run() is InjectionStatus.COMPLETED
-
-    flags = [
-        metadata["_lerobot_"]["quality"]["flags"]
-        for metadata in recording_client.values()
-    ]
-    assert flags == [["state_action_mismatch"]] * len(EPISODE_LENGTHS)
 
 
 def test_quality_checks_ignore_the_filtered_out_columns(
