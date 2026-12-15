@@ -61,7 +61,6 @@ from .quality import (
     _QUALITY_VERSION,
     LeRobotQualityThresholds,
     QualityReport,
-    check_dataset,
     check_episode,
 )
 from .schema_metadata import LeRobotSchemaMetadata
@@ -177,9 +176,9 @@ class LeRobotInjectionConfig(InjectionConfigBase):
         default_factory=LeRobotQualityThresholds
     )
     """
-    The thresholds of the quality checks: an episode shorter than `min_duration_s`, with a
-    placeholder task, a black or blank camera, a frozen signal, or an `action` that does not match
-    `observation.state` is flagged, but still ingested (see `check_episode`).
+    The thresholds of the quality checks: an episode shorter than `min_duration_s`, with no task
+    or a placeholder task, a black or blank camera, or a frozen signal is flagged, but still
+    ingested.
     """
 
 
@@ -315,9 +314,6 @@ class LeRobotInjector:
         any upload, and logs the flags found. Flagged episodes are not skipped: they are
         uploaded like the others.
 
-        The dataset-wide checks run once (see `check_dataset`) and their report is merged into
-        the one of every episode (see `check_episode`).
-
         Args:
             lerobot_loader (LeRobotLoader): The loader of the dataset.
             skipped_episodes (Set[int]): The indexes of the episodes that are not uploaded.
@@ -326,7 +322,6 @@ class LeRobotInjector:
             Dict[int, QualityReport]: The report of each assessed episode, keyed by episode
                 index.
         """
-        dataset_report = check_dataset(lerobot_loader.source_features)
         features = lerobot_loader.features
         quality: Dict[int, QualityReport] = {}
 
@@ -340,7 +335,7 @@ class LeRobotInjector:
                 features,
                 lerobot_loader.fps,
                 self._cfg.quality_thresholds,
-            ).merge(dataset_report)
+            )
 
             if report.flags:
                 logger.warning(
@@ -657,7 +652,6 @@ class LeRobotInjector:
         """
         self._failed_episodes = []
         self._incomplete_episodes = []
-
         self._quality = {}
 
         if self._cfg.dry_run:
@@ -790,7 +784,7 @@ def lerobot_injector():
         default=quality_defaults.min_duration_s,
         help=(
             "Flag an episode shorter than this many seconds as 'short_episode'. "
-            "A value of 0 disables the check."
+            "A value of 0 never flags."
         ),
     )
     parser.add_argument(
@@ -798,7 +792,7 @@ def lerobot_injector():
         default=quality_defaults.placeholder_task_pattern,
         help=(
             "Regular expression that a task must fully match to be a placeholder, "
-            "ignoring case. An empty task is always a placeholder."
+            "ignoring case. No task, or an empty one, is always a placeholder."
         ),
     )
     parser.add_argument(

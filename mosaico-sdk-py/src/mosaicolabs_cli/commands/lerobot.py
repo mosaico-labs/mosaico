@@ -55,7 +55,7 @@ def inject(
             "--min-duration-s",
             help=(
                 "Flag an episode shorter than this many seconds as 'short_episode'. "
-                "Defaults to 1.0; a value of 0 disables the check."
+                "Defaults to 1.0; a value of 0 never flags."
             ),
         ),
     ] = None,
@@ -65,9 +65,9 @@ def inject(
             "--placeholder-task-pattern",
             help=(
                 "Regular expression that a task must fully match to be a placeholder, "
-                "ignoring case. An empty task is always a placeholder. Defaults to "
-                "'task', 'default', 'test', 'none', 'null' or 'todo', each optionally "
-                "followed by a number, or a bare number."
+                "ignoring case. No task, or an empty one, is always a placeholder. "
+                "Defaults to 'task', 'default', 'test', 'none', 'null' or 'todo', each "
+                "optionally followed by a number, or a bare number."
             ),
         ),
     ] = None,

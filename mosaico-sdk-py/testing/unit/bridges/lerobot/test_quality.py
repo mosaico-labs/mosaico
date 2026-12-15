@@ -6,7 +6,6 @@ from mosaicolabs.bridges.lerobot.metadata import LeRobotEpisode, LeRobotFeature
 from mosaicolabs.bridges.lerobot.quality import (
     LeRobotQualityThresholds,
     QualityReport,
-    check_dataset,
     check_episode,
 )
 from mosaicolabs.bridges.lerobot.schema_metadata import LeRobotSchemaMetadata
@@ -35,7 +34,7 @@ def _episode(tasks=("Pick up the cube",), length: int = 100) -> LeRobotEpisode:
     """An episode of `length` frames at the default `min_duration_s`, so that it is not short."""
     return LeRobotEpisode(
         episode_index=0,
-        tasks=list(tasks),
+        tasks=None if tasks is None else list(tasks),
         length=length,
         data_chunk_index=0,
         data_file_index=0,
@@ -81,9 +80,11 @@ def test_short_episode_ignores_an_episode_long_enough():
     assert report.flags == []
 
 
-@pytest.mark.parametrize("task", ["", "   ", "task_3", "TODO"])
-def test_placeholder_task_flags_placeholder_tasks(task):
-    report = _report(tasks=[task])
+@pytest.mark.parametrize(
+    "tasks", [[""], ["   "], ["task_3"], ["TODO"], [], None, [None]]
+)
+def test_placeholder_task_flags_placeholder_tasks(tasks):
+    report = _report(tasks=tasks)
 
     assert "placeholder_task" in report.checks
     assert report.flags == ["placeholder_task"]
@@ -189,42 +190,21 @@ def test_constant_signal_ignores_bookkeeping_columns(key):
     assert report.flags == []
 
 
-def test_state_action_mismatch_flags_different_shapes():
-    features = {
-        ACTION: _feature(ACTION, shape=(2,), names=["a", "b"]),
-        STATE: _feature(STATE, shape=(3,), names=["a", "b", "c"]),
+def test_one_frame_episode_does_not_run_constant_signal():
+    stats = {
+        STATE: {"min": [1.0, -1.0], "max": [1.0, -1.0]},
+        CAMERA: {"max": [[[0.5]]] * 3},
     }
 
-    report = check_dataset(features)
+    report = _report(
+        length=1,
+        stats=stats,
+        features={STATE: FEATURES[STATE], CAMERA: _camera()},
+    )
 
-    assert report.checks == ["state_action_mismatch"]
-    assert report.flags == ["state_action_mismatch"]
-
-
-def test_state_action_mismatch_flags_different_names():
-    features = {
-        ACTION: _feature(ACTION, shape=(2,), names=["x", "y"]),
-        STATE: _feature(STATE, shape=(2,), names=["a", "b"]),
-    }
-
-    report = check_dataset(features)
-
-    assert report.checks == ["state_action_mismatch"]
-    assert report.flags == ["state_action_mismatch"]
-
-
-def test_state_action_mismatch_ignores_matching_features():
-    report = check_dataset(dict(FEATURES))
-
-    assert report.checks == ["state_action_mismatch"]
-    assert report.flags == []
-
-
-def test_state_action_mismatch_does_not_run_without_both_features():
-    report = check_dataset({STATE: FEATURES[STATE]})
-
-    assert report.checks == []
-    assert report.flags == []
+    assert not any(check.startswith("constant_signal:") for check in report.checks)
+    assert not any(flag.startswith("constant_signal:") for flag in report.flags)
+    assert f"black_camera:{CAMERA}" in report.checks
 
 
 def test_feature_without_stats_is_left_out_of_the_checks():
@@ -238,7 +218,18 @@ def test_feature_without_stats_is_left_out_of_the_checks():
 
 
 @pytest.mark.parametrize(
-    "stat", [None, math.nan, [], [[]], [math.nan], [0.0, math.inf]]
+    "stat",
+    [
+        None,
+        math.nan,
+        [],
+        [[]],
+        [math.nan],
+        [0.0, math.inf],
+        [[1.0, 2.0], [3.0]],
+        "not a number",
+        {"value": 1.0},
+    ],
 )
 def test_feature_with_unusable_stats_is_left_out_of_the_checks(stat):
     stats = {
@@ -282,8 +273,13 @@ def test_zero_fps_skips_short_episode_without_raising():
         {"black_camera_max": math.inf},
         {"blank_camera_std": -0.1},
         {"min_duration_s": -1.0},
+        {"min_duration_s": "1.0"},
+        {"black_camera_max": None},
+        {"blank_camera_std": True},
+        {"min_duration_s": 10**400},
         {"placeholder_task_pattern": "("},
         {"placeholder_task_pattern": "a{999999999999999999999}"},
+        {"placeholder_task_pattern": 123},
     ],
 )
 def test_invalid_thresholds_are_rejected(thresholds):

@@ -106,20 +106,22 @@ After the episode checks, every remaining episode is assessed from its metadata 
 | Flag | Source | Condition |
 | :--- | :--- | :--- |
 | `short_episode` | `length` of `meta/episodes`, `fps` of `meta/info.json` | `fps` is positive and `length / fps` is below `min_duration_s`. |
-| `placeholder_task` | `tasks` of `meta/episodes` | A task is empty after `strip()`, or matches `placeholder_task_pattern`, ignoring case. |
+| `placeholder_task` | `tasks` of `meta/episodes` | The episode has no task, or a task is not a string, is empty after `strip()`, or matches `placeholder_task_pattern`, ignoring case. |
 | `black_camera:<feature>` | `stats/<feature>/max` | An image or video feature that is not a depth map, with the `max` of every channel below `black_camera_max`. |
 | `blank_camera:<feature>` | `stats/<feature>/std` | An image or video feature that is not a depth map, with the `std` of every channel below `blank_camera_std`. It is not flagged when `black_camera` is. |
-| `constant_signal:<feature>` | `stats/<feature>/min` and `stats/<feature>/max` | A feature whose `min` and `max` are equal on every element. A vector with only some constant elements is not flagged. Strings, language features and the `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` columns are skipped. |
-| `state_action_mismatch` | `features` of `meta/info.json` | `action` and `observation.state` both exist and their `shape` differs, or both have `names` and those differ. The check runs once for the dataset, and its flag goes on every episode. |
+| `constant_signal:<feature>` | `stats/<feature>/min` and `stats/<feature>/max` | A feature of an episode with at least 2 frames whose `min` and `max` are equal on every element. A vector with only some constant elements is not flagged. Strings, language features and the `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` columns are skipped. |
 
-A check whose stats are missing, `null`, empty or non-finite is skipped and left out of `checks`: older datasets and some video features have no stats. The checks that ran are listed in `checks`, and the ones that failed in `flags`, both with the feature-qualified identifiers of the table (e.g. `black_camera:observation.images.front`). An empty `flags` therefore does not hide a feature that was never checked.
+A check whose stats are missing, `null`, empty, non-finite or cannot be converted to numbers is skipped and left out of `checks`: older datasets and some video features have no stats.
+`constant_signal` is also skipped and left out of `checks` for an episode with a single frame; the camera checks still run.
+The checks that ran are listed in `checks`, and the ones that failed in `flags`, both with the feature-qualified identifiers of the table (e.g. `black_camera:observation.images.front`).
+An empty `flags` therefore does not hide a feature that was never checked.
 
 The thresholds are held by `LeRobotQualityThresholds`, set on the config:
 
 | Field | Default | Description |
 | :--- | :--- | :--- |
-| `min_duration_s` | `1.0` | The shortest episode, in seconds, that is not `short_episode`. A value of `0` means `short_episode` is never flagged. |
-| `placeholder_task_pattern` | matching `task`, `default`, `test`, `none`, `null` or `todo`, with an optional separator and number | The regular expression a task matches when it is a placeholder, ignoring case (e.g. `task_3`, `TODO`, `Task 12`, `3`). An empty task is always a placeholder. |
+| `min_duration_s` | `1.0` | The shortest episode, in seconds, that is not `short_episode`. A value of `0` never flags. |
+| `placeholder_task_pattern` | matching `task`, `default`, `test`, `none`, `null` or `todo`, with an optional separator and number | The regular expression a task matches when it is a placeholder, ignoring case (e.g. `task_3`, `TODO`, `Task 12`, `3`). No task, or an empty one, is always a placeholder. A task that is not a string also counts as a placeholder. |
 | `black_camera_max` | `0.02` | The value the `max` of every camera channel must be below for the camera to be `black_camera`, over `[0, 1]`. |
 | `blank_camera_std` | `0.005` | The value the `std` of every camera channel must be below for the camera to be `blank_camera`. |
 
@@ -149,7 +151,7 @@ The thresholds are stored with the flags, so a flag can be read without knowing 
       "black_camera_max": 0.01,
       "blank_camera_std": 0.005
     },
-    "checks": ["short_episode", "placeholder_task", "constant_signal:observation.state", "state_action_mismatch"],
+    "checks": ["short_episode", "placeholder_task", "constant_signal:observation.state"],
     "flags": ["short_episode"]
   }
 }
