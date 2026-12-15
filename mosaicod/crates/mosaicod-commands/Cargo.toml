@@ -26,7 +26,8 @@ mosaicod-usage = { workspace = true, optional = true }
 clap = { workspace = true }
 tokio-util = { workspace = true }
 dotenvy = { workspace = true }
-colored = { workspace = true }
+anstream = { workspace = true, features = ["auto"] }
+owo-colors = { workspace = true }
 signal-hook = { workspace = true }
 if-addrs = { workspace = true }
 tokio = { workspace = true }

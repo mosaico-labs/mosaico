@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
+use anstream::println;
 use clap::{ArgGroup, Subcommand};
-use colored::Colorize;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
 use mosaicod_query as query;
+use owo_colors::OwoColorize;
 use tracing::error;
 
 use crate::{Context, Execute, common};
@@ -258,9 +259,9 @@ fn print_authz_policy_details(policy: types::ApiKey) {
         "{:>13} {}",
         "EXPIRED:".bold(),
         if policy.is_expired() {
-            "expired".red()
+            "expired".red().to_string()
         } else {
-            "valid".green()
+            "valid".green().to_string()
         }
     );
 
@@ -288,14 +289,16 @@ fn print_authz_policy_list(policies: Vec<types::ApiKey>) {
         let created: types::DateTime = policy.created_at.into();
 
         let expires = match policy.expires_at {
-            Some(ts) => format!("{:<W_EXPIRES$}", types::DateTime::from(ts).to_string()).white(),
-            None => format!("{:<W_EXPIRES$}", "never").yellow(),
+            Some(ts) => format!("{:<W_EXPIRES$}", types::DateTime::from(ts).to_string())
+                .white()
+                .to_string(),
+            None => format!("{:<W_EXPIRES$}", "never").yellow().to_string(),
         };
 
         let status = if policy.is_expired() {
-            format!("{:<W_STATUS$}", "expired").red()
+            format!("{:<W_STATUS$}", "expired").red().to_string()
         } else {
-            format!("{:<W_STATUS$}", "valid").green()
+            format!("{:<W_STATUS$}", "valid").green().to_string()
         };
 
         println!(

@@ -48,11 +48,11 @@ tonic-health = { version = "0.14.9", default-features = false }
 object_store = { version = "0.14.2", default-features = false, features = ["aws-base", "reqwest", "aws-lc-rs", "fs"] }
 rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
 
+anstream = { version = "1.0.0", default-features = false }
 base64 = { version = "0.23.1", default-features = false }
 bincode = { version = "2.0.1", default-features = false, features = ["alloc", "derive", "serde"] }
 bytes = { version = "1.11.1", default-features = false }
 clap = { version = "4.6.1", default-features = false, features = ["std", "color", "help", "usage", "error-context", "suggestions", "derive"] }
-colored = { version = "3.1.1", default-features = false }
 dotenvy = { version = "0.15.7", default-features = false }
 etcetera = { version = "0.11.0", default-features = false }
 futures = { version = "0.3.32", default-features = false, features = ["async-await"] }
@@ -60,6 +60,7 @@ hostname = { version = "0.4.1", default-features = false }
 if-addrs = { version = "0.16.0", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 mimalloc = { version = "0.1", default-features = false }
+owo-colors = { version = "4.4.2", default-features = false }
 rand = { version = "0.10.2", default-features = false, features = ["thread_rng"] }
 fastrand = { version = "2.4.1", default-features = false, features = ["alloc"] }
 serde = { version = "1.0.228", default-features = false, features = ["alloc", "derive"] }

@@ -1,10 +1,11 @@
 use std::{net::IpAddr, time::Instant};
 
-use colored::Colorize;
+use anstream::{eprintln, print, println};
 use mosaicod_core::{error::PublicError, types};
 use mosaicod_db as db;
 use mosaicod_log as log;
 use mosaicod_store as store;
+use owo_colors::OwoColorize;
 use tracing::error;
 
 fn format_addr(is_loopback: bool, msg: String) {
@@ -19,7 +20,7 @@ fn format_addr(is_loopback: bool, msg: String) {
 /// Enable or disable colors based on the log format.
 pub fn set_colors(format: log::Format) {
     if matches!(format, log::Format::Plain) {
-        colored::control::set_override(false);
+        anstream::ColorChoice::Never.write_global();
     }
 }
 
@@ -225,9 +226,9 @@ pub fn print_instance_list(
         };
 
         let status_str = match status {
-            types::InstanceStatus::Alive => "alive".green(),
-            types::InstanceStatus::Stale => "stale".yellow(),
-            types::InstanceStatus::Dead => "dead".red(),
+            types::InstanceStatus::Alive => "alive".green().to_string(),
+            types::InstanceStatus::Stale => "stale".yellow().to_string(),
+            types::InstanceStatus::Dead => "dead".red().to_string(),
         };
 
         let mut row = vec![
@@ -249,7 +250,7 @@ pub fn print_instance_list(
             format_elapsed_since(jiff::Timestamp::now().duration_since(last_heartbeat_datetime))
         };
         row.push(format!("{:<W_HEARTBEAT$}", heartbeat_str));
-        row.push(status_str.to_string());
+        row.push(status_str);
 
         println!("{}", row.join(" "));
     }
