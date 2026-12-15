@@ -130,8 +130,8 @@ pub(super) mod internal {
         })
     }
 
-    /// Returns the statistics of the topic data within `time_window`, or within the whole topic
-    /// when no window is given. Only a window requires reading the data.
+    /// Returns the info of the topic data within `time_window`.
+    /// If a `time_window` is provided, info needs to be recomputed from the data in the store.
     pub async fn time_window_info(
         exe: &mut impl db::AsExec,
         ts_engine: &query::TimeseriesEngineRef,
@@ -159,8 +159,9 @@ pub(super) mod internal {
         }
     }
 
-    /// Returns the [`types::TopicReadInfo`] of the given `topic_record`, with the statistics of
-    /// its data within `time_window`, or within the whole topic when no window is given.
+    /// Returns the [`types::TopicReadInfo`] for the given `topic_record`.
+    ///
+    /// Data statistics are scoped to `time_window`, or to the entire topic if `time_window` is `None`.
     pub async fn read_info(
         exe: &mut impl db::AsExec,
         ts_engine: &query::TimeseriesEngineRef,
@@ -315,8 +316,9 @@ pub async fn try_create(
     Ok(record.uuid())
 }
 
-/// Returns what a reader needs to read the topic data, with the statistics of the data within
-/// `time_window`, or within the whole topic when no window is given.
+/// Retrieves the [`types::TopicReadInfo`] for the topic identified by `locator`.
+///
+/// Data statistics are scoped to `time_window`, or to the entire topic if `None`.
 pub async fn read_info(
     context: &Context,
     locator: &types::TopicLocator,
@@ -338,8 +340,7 @@ pub async fn read_info(
     .await
 }
 
-/// Retrieves the [`types::TopicInfo`] of the given topics. Neither their data nor their user
-/// metadata are read.
+/// Retrieves the [`types::TopicInfo`] of the given topics.
 ///
 /// Returns one item per locator, in the same order: `None` if the topic does not exist.
 pub async fn info_batch(

@@ -92,8 +92,7 @@ async fn topic_flight_info(
     Ok(flight_info)
 }
 
-/// Builds the [`FlightEndpoint`] of a topic: the ticket to read its data within
-/// `timestamp_range`, and what a reader needs to read that data as app metadata.
+/// Builds the [`FlightEndpoint`] of a topic: flight ticket and [`types::TopicReadInfo`] as app metadata.
 fn topic_endpoint(
     read_info: types::TopicReadInfo,
     timestamp_range: Option<types::TimestampRange>,

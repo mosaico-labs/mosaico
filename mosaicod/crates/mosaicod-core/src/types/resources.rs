@@ -266,8 +266,7 @@ pub struct TopicTimeWindowInfo {
     pub row_count: u64,
 }
 
-/// What a reader needs to read the data of a topic within a time window: how the data is
-/// encoded, and the statistics of the data in the window.
+/// Information required to read topic data within a time window: encoding format and window statistics.
 #[derive(Debug, Clone)]
 pub struct TopicReadInfo {
     pub locator: TopicLocator,

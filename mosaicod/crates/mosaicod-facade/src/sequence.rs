@@ -169,8 +169,8 @@ pub async fn notification_purge(context: &Context, locator: &types::SequenceLoca
     Ok(())
 }
 
-/// Returns what a reader needs to read the data of every topic of the given sequence, with
-/// the statistics of the data within `time_window`, or within the whole topic when no window
+/// Returns the information required to read all topics in the given sequence.
+/// Data statistics are computed over `time_window`, or over the entire topic if no window is provided.
 /// is given.
 pub async fn topics_read_info(
     context: &Context,
@@ -204,7 +204,7 @@ pub async fn topics_read_info(
     Ok(res)
 }
 
-/// Retrieves the [`types::SequenceInfo`] of the given sequences. User metadata is not read.
+/// Retrieves the [`types::SequenceInfo`] of the given sequences.
 ///
 /// Returns one item per locator, in the same order: `None` if the sequence does not exist.
 pub async fn info_batch(
