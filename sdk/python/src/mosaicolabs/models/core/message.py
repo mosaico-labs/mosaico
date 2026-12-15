@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+_ENVELOPE_CHECKED: Dict[Type[Serializable], pa.StructType] = {}
+_UNCHECKED = object()
+
 T = TypeVar("T", bound=Serializable)
 S = TypeVar("S", bound=Serializable)
 
@@ -216,7 +219,10 @@ class Message(Generic[T]):
                     f"'timestamp_ns' must be an int64, got {timestamp_ns!r}"
                 )
             timestamp_ns = operator.index(timestamp_ns)
-            Message._check_envelope_collision(data.__msco_pyarrow_struct__)
+            data_struct = data.__msco_pyarrow_struct__
+            if _ENVELOPE_CHECKED.get(type(data), _UNCHECKED) is not data_struct:
+                Message._check_envelope_collision(data_struct)
+                _ENVELOPE_CHECKED[type(data)] = data_struct
         self.timestamp_ns = timestamp_ns
         self.data = data
         self._spec = _spec

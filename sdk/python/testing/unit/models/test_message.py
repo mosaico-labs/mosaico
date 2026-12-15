@@ -38,8 +38,9 @@ def test_model_with_colliding_fields():
     )
 
     # Test when constructing a Message
-    with pytest.raises(ValueError, match="Fields name collision detected"):
-        Message(timestamp_ns=123456, data=DataModel(raw_data={"timestamp_ns": 0}))
+    for _ in range(2):
+        with pytest.raises(ValueError, match="Fields name collision detected"):
+            Message(timestamp_ns=123456, data=DataModel(raw_data={"timestamp_ns": 0}))
 
     # Test when returning the full schema
     with pytest.raises(ValueError, match="Fields name collision detected"):
