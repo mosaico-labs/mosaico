@@ -51,12 +51,7 @@ jobs:
         #   which cannot run under Miri
         # - `--no-fail-fast`: without it, Cargo stops at the first test target
         #   that fails, so an error in one crate would hide the other results
-        run: |
-          cargo miri test \
-            --workspace \
-            --exclude tests \
-            --no-fail-fast \
-            2>&1 | tee miri.log
+        run: cargo miri test --workspace --exclude tests --no-fail-fast 2>&1 | tee miri.log
 
       - name: Upload the log
         id: log
