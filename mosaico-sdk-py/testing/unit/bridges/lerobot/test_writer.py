@@ -688,22 +688,25 @@ def test_close_deletes_the_video_when_its_flush_fails(tmp_path, monkeypatch):
     writer.close()  # nothing left to close
 
 
-def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
-    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
-    its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
-    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
-    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
-    feature = LeRobotFeature(
-        VIDEO_KEY,
-        "video",
-        (64, 64, 1),
-        info={
-            **SIZE,
-            "is_depth_map": True,
+@pytest.mark.parametrize(
+    "encoding",
+    [
+        {
             "video.codec": "hevc",
             "video.pix_fmt": "gray12le",
             "video.extra_options": {"x265-params": "lossless=1"},
         },
+        {},
+    ],
+)
+def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path, encoding):
+    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, or
+    LeRobot's depth-map encoding when its `info` has none, so its depth values survive
+    (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
+    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
+    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
+    feature = LeRobotFeature(
+        VIDEO_KEY, "video", (64, 64, 1), info={**SIZE, "is_depth_map": True, **encoding}
     )
     info = replace(_video_info(), features=[*FEATURES, feature])
 
