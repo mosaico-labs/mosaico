@@ -2,6 +2,7 @@ import pytest
 
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.models.core.serializable import _compute_schema_fingerprint
+from mosaicolabs.platform.info import ResourceItemError
 from testing.integration.config import (
     QUERY_SEQUENCES_MOCKUP,
     UPLOADED_SEQUENCE_METADATA,
@@ -67,6 +68,16 @@ def test_sequence_does_not_exist(
     """Test that the sent and reconstructed sequence metadata are the same as original ones"""
     # Sequence must not exist
     assert not mosaico_client.sequence_exists("non_existent_sequence")
+
+
+def test_sequence_exists_raises_on_an_invalid_name(
+    mosaico_client: MosaicoClient,
+):
+    # A topic name is not a valid sequence name: the server can't answer, so the call
+    # raises instead of reporting that the sequence doesn't exist.
+    with pytest.raises(ResourceItemError) as e:
+        mosaico_client.sequence_exists(f"{UPLOADED_SEQUENCE_NAME}/topic")
+    assert not e.value.not_found
 
 
 @pytest.mark.parametrize("topic_name", topic_list)

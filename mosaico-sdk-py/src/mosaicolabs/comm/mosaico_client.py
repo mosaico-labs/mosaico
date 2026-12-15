@@ -442,13 +442,19 @@ class MosaicoClient:
 
         Returns:
             bool: True if the sequence exists, False otherwise.
+
+        Raises:
+            Exception: If the server can't tell whether the sequence exists, e.g. the name
+                is not a valid sequence name or the connection is lost.
         """
         try:
             _sequence_info(
                 self._connection.flight_client, sanitize_sequence_name(sequence_name)
             )
-        except Exception:
-            return False
+        except ResourceItemError as e:
+            if e.not_found:
+                return False
+            raise
         return True
 
     def topic_handler(
@@ -519,6 +525,10 @@ class MosaicoClient:
 
         Returns:
             bool: True if the topic exists, False otherwise.
+
+        Raises:
+            Exception: If the server can't tell whether the topic exists, e.g. the name
+                is not a valid topic name or the connection is lost.
         """
         try:
             _topic_info(
@@ -528,8 +538,10 @@ class MosaicoClient:
                     sanitize_topic_name(topic_name),
                 ),
             )
-        except Exception:
-            return False
+        except ResourceItemError as e:
+            if e.not_found:
+                return False
+            raise
         return True
 
     # --- Main API Methods ---
