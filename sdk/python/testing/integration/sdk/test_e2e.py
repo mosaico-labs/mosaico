@@ -1838,6 +1838,11 @@ def test_schema_mismatch(client: m.MosaicoClient, name: str) -> None:
 
 BLOB_ROWS = 96
 
+# Without compression and with a small read window, the server holds back most of
+# the stream until the client reads it, so the stream is still open when a test
+# cuts the connection or holds the replies.
+BLOB_READ = {"compression": None, "read_window_size": 64 << 10}
+
 
 def write_blobs(
     client: m.MosaicoClient, name: str, topics: Tuple[str, ...] = ("/cam",)
@@ -1865,7 +1870,7 @@ def test_read_connection_lost(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
     write_blobs(client, name)
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.topic_handler(
             name, "/cam", ontology_type=CompressedImage
         ).get_batch_streamer()
@@ -1885,7 +1890,7 @@ def test_copy_connection_lost(
     write_blobs(client, name)
     copy = f"{name}_copy"
     try:
-        with connect(host="127.0.0.1", port=proxy.port) as proxied:
+        with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
             stream = proxied.topic_handler(
                 name, "/cam", ontology_type=CompressedImage
             ).get_batch_streamer()
@@ -1907,7 +1912,7 @@ def test_ctrl_c_in_read(
 ) -> None:
     write_blobs(client, name)
     interrupt = threading.Timer(1, os.kill, (os.getpid(), signal.SIGINT))
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.topic_handler(
             name, "/cam", ontology_type=CompressedImage
         ).get_batch_streamer()
@@ -1935,7 +1940,7 @@ def test_signal_error_c_stream(
         raise TimeoutError("alarm")
 
     old = signal.signal(signal.SIGALRM, handler)
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.topic_handler(
             name, "/cam", ontology_type=CompressedImage
         ).get_batch_streamer()
@@ -1960,7 +1965,7 @@ def test_close_from_thread(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
     write_blobs(client, name)
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.topic_handler(
             name, "/cam", ontology_type=CompressedImage
         ).get_batch_streamer()
@@ -2959,7 +2964,7 @@ def test_merge_connection_lost(
     client: m.MosaicoClient, name: str, proxy: Proxy, joined: bool, connect: Connect
 ) -> None:
     write_blobs(client, name, ("/cam", "/cam2"))
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.sequence_handler(name).get_data_streamer(["cam", "cam2"])
         next(stream)
         rows = 1
@@ -2977,7 +2982,7 @@ def test_ctrl_c_in_merge(
 ) -> None:
     write_blobs(client, name, ("/cam", "/cam2"))
     interrupt = threading.Timer(1, os.kill, (os.getpid(), signal.SIGINT))
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.sequence_handler(name).get_data_streamer(["cam", "cam2"])
         proxy.hold_replies()
         rows: List[Tuple[str, int]] = []
@@ -2998,7 +3003,7 @@ def test_merge_close_from_thread(
     client: m.MosaicoClient, name: str, proxy: Proxy, joined: bool, connect: Connect
 ) -> None:
     write_blobs(client, name, ("/cam", "/cam2"))
-    with connect(host="127.0.0.1", port=proxy.port) as proxied:
+    with connect(host="127.0.0.1", port=proxy.port, **BLOB_READ) as proxied:
         stream = proxied.sequence_handler(name).get_data_streamer(["cam", "cam2"])
         proxy.hold_replies()
         closer = threading.Timer(0.5, stream.close)
