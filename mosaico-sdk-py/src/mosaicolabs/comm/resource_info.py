@@ -113,7 +113,7 @@ def _topic_info(client: fl.FlightClient, topic_locator: str) -> TopicInfo:
     )
 
 
-def _topic_infos(
+def _topics_info(
     client: fl.FlightClient, topic_locators: List[str]
 ) -> List[Tuple[str, Union[TopicInfo, ResourceItemError]]]:
     """

@@ -8,7 +8,7 @@ from mosaicolabs.comm.resource_info import (
     MAX_BATCH_LOCATORS,
     _sequence_info,
     _sequence_user_metadata,
-    _topic_infos,
+    _topics_info,
 )
 from mosaicolabs.platform.info import ResourceItemError, TopicInfo
 from mosaicolabs.proto.v1 import core_pb2, requests_pb2, responses_pb2
@@ -63,7 +63,7 @@ def test_batch_items_keep_request_order_and_errors():
             ]
         ).SerializeToString()
 
-    items = _topic_infos(_FakeClient(respond), ["s/a", "s/b"])
+    items = _topics_info(_FakeClient(respond), ["s/a", "s/b"])
 
     assert [locator for locator, _ in items] == ["s/a", "s/b"]
     assert isinstance(items[0][1], TopicInfo)
@@ -88,7 +88,7 @@ def test_undecodable_item_does_not_fail_the_batch():
             ]
         ).SerializeToString()
 
-    items = dict(_topic_infos(_FakeClient(respond), ["s/a", "s/b"]))
+    items = dict(_topics_info(_FakeClient(respond), ["s/a", "s/b"]))
 
     assert isinstance(items["s/a"], TopicInfo)
     assert isinstance(items["s/b"], ResourceItemError)
@@ -99,7 +99,7 @@ def test_batch_is_split_and_deduplicated():
     client = _FakeClient(_topic_info_list)
     locators = [f"s/t{i}" for i in range(MAX_BATCH_LOCATORS + 1)]
 
-    items = _topic_infos(client, locators + locators[:10])
+    items = _topics_info(client, locators + locators[:10])
 
     assert [len(request) for request in client.requests] == [MAX_BATCH_LOCATORS, 1]
     assert [locator for locator, _ in items] == locators
@@ -108,7 +108,7 @@ def test_batch_is_split_and_deduplicated():
 def test_no_topics_sends_no_request():
     client = _FakeClient(_topic_info_list)
 
-    assert _topic_infos(client, []) == []
+    assert _topics_info(client, []) == []
     assert client.requests == []
 
 

@@ -16,7 +16,7 @@ from ..comm.connection import (
 from ..comm.resource_info import (
     _sequence_info,
     _sequence_user_metadata,
-    _topic_infos,
+    _topics_info,
 )
 from ..enum import SessionLevelErrorPolicy
 from ..helpers import sanitize_sequence_name
@@ -143,7 +143,7 @@ class SequenceHandler:
         try:
             seq_info = _sequence_info(client, _stzd_sequence_name)
             user_metadata = _sequence_user_metadata(client, _stzd_sequence_name)
-            topic_infos = _topic_infos(
+            topics_info = _topics_info(
                 client, [t for s in seq_info.sessions for t in s.topics]
             )
         except fl.FlightUnauthorizedError as e:
@@ -158,7 +158,7 @@ class SequenceHandler:
         tstamps_ns_min = []
         tstamps_ns_max = []
         total_size_bytes = 0
-        for locator, topic_info in topic_infos:
+        for locator, topic_info in topics_info:
             if isinstance(topic_info, ResourceItemError):
                 logger.warning(
                     f"Topic '{locator}' left out of the statistics of sequence '{_stzd_sequence_name}': {topic_info.message}"
