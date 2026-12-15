@@ -48,7 +48,7 @@ Constructing `RosbagInjector(config)` resolves `ros_distro`/`custom_msgs` into a
 3. **Adaptive Streaming**: Iterates through the ROS bag records. For each message, it identifies the correct adapter, translates the ROS dictionary into a Mosaico object, and pushes it into an optimized write buffer.
 4. **Transaction Finalization**: Once the bag is exhausted, it flushes all remaining buffers and signals the server to commit the sequence.
 
-A record larger than the server's message-size limit cannot be sent, and is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only that record is dropped. With `Finalize` the topic is closed, so its unsent and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of oversized records and returns `InjectionStatus.PARTIAL`.
+A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its buffered and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `ros_injector` command then exits with code `1`.
 
 #### Configuring the Ingestion
 

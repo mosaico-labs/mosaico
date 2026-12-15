@@ -47,6 +47,8 @@ from ..base_injector import (
     InjectionConfigBase,
     InjectionStatus,
     _check_upload_status,
+    _status_of_upload,
+    _UploadTally,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -209,6 +211,9 @@ class LeRobotInjector:
         self._failed_episodes: List[int] = []
         """The indexes of the episodes that failed in the last `run()`."""
 
+        self._incomplete_episodes: List[int] = []
+        """The indexes of the episodes that lost records in the last `run()`."""
+
     @property
     def failed_episodes(self) -> List[int]:
         """
@@ -217,6 +222,17 @@ class LeRobotInjector:
         run where every episode was ingested.
         """
         return list(self._failed_episodes)
+
+    @property
+    def incomplete_episodes(self) -> List[int]:
+        """
+        The indexes of the episodes that were ingested but lost records in the last `run()`:
+        a write error was suppressed by the `Ignore` or `Finalize` topic error policy (see
+        `topics_on_error`), so some rows of the episode are missing. Their sequences are kept,
+        and they are not in `failed_episodes`. Empty before the first run, and after a run
+        where every episode was fully ingested.
+        """
+        return list(self._incomplete_episodes)
 
     def _open_or_get_loader(self, max_batch_size_bytes: int) -> LeRobotLoader:
         """Returns the loader of the dataset, created on the first call."""
@@ -358,7 +374,8 @@ class LeRobotInjector:
         applies its `on_error` policy (by default `Delete`: a partially uploaded episode is not
         kept), and then logged: the episode is reported as failed, without stopping the ingestion.
         Write errors suppressed by an `Ignore` or `Finalize` topic policy do not fail the episode
-        (see `_upload_batch`).
+        (see `_upload_batch`): once its sequence is closed, an episode that lost rows is logged
+        and added to `incomplete_episodes`, and its sequence is kept.
 
         Args:
             mclient (MosaicoClient): The connected Mosaico client.
@@ -394,6 +411,7 @@ class LeRobotInjector:
         )
 
         successful_ingestion = True
+        tally = _UploadTally()
         ui.start_episode(episode_loader.episode_index, episode_loader.n_rows)
 
         try:
@@ -407,10 +425,17 @@ class LeRobotInjector:
                             f"Could not read Mosaico topic '{msg.msco_topic_name}': {ex}"
                         ) from ex
 
-                    self._upload_batch(msg, seq_writer)
+                    self._upload_batch(msg, seq_writer, tally)
                     ui.advance_all_topics(msg.column_names, msg.n_rows)
 
             _check_upload_status(seq_writer.session_status, sequence_name)
+
+            # The sequence is closed: every writer is finalized and flushed
+            if (
+                _status_of_upload(tally.lost(), sequence_name, self._get_topic_on_error)
+                is InjectionStatus.PARTIAL
+            ):
+                self._incomplete_episodes.append(episode_loader.episode_index)
 
         except Exception as e:
             # A failed episode does not stop the ingestion: its sequence, if
@@ -433,6 +458,7 @@ class LeRobotInjector:
         self,
         lerobot_batch: LeRobotBatch,
         session_writer: AnySessionWriter,
+        tally: _UploadTally,
     ):
         """
         Uploads a batch of an episode to its topic, creating the topic on its first batch.
@@ -445,11 +471,16 @@ class LeRobotInjector:
         Args:
             lerobot_batch (LeRobotBatch): The batch to upload.
             session_writer (AnySessionWriter): The active session writer for the sequence.
+            tally (_UploadTally): Counts the rows handed over and written, by topic.
 
         Raises:
             RuntimeError: If the topic cannot be created.
             Exception: The write errors of a topic with the `Raise` policy, as they are.
         """
+        # Every row handed over to a topic is counted, written or not (e.g. skipped
+        # because the topic was closed)
+        tally.offer(lerobot_batch.msco_topic_name, lerobot_batch.n_rows)
+
         # Retrieve the writer from SequenceWriter local cache or create new one on server
         twriter = session_writer.get_topic_writer(lerobot_batch.msco_topic_name)
 
@@ -472,6 +503,8 @@ class LeRobotInjector:
                 raise RuntimeError(
                     f"Could not create Mosaico topic '{lerobot_batch.msco_topic_name}'."
                 )
+
+        tally.track(lerobot_batch.msco_topic_name, twriter)
 
         # --- Push ---
         if (
@@ -511,7 +544,9 @@ class LeRobotInjector:
 
         Returns:
             InjectionStatus: `COMPLETED` once every episode is ingested, `PARTIAL` if some of
-                them failed (see `failed_episodes`), `CANCELLED` if the user interrupted the
+                them failed (see `failed_episodes`) or lost rows to a suppressed write error
+                (see `incomplete_episodes`; also when no row at all was written but the
+                topics were created: the sequences are kept), `CANCELLED` if the user interrupted the
                 injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
 
         Raises:
@@ -523,6 +558,7 @@ class LeRobotInjector:
                 entry point).
         """
         self._failed_episodes = []
+        self._incomplete_episodes = []
 
         if self._cfg.dry_run:
             self._dry_run_report()
@@ -585,6 +621,8 @@ class LeRobotInjector:
                     f"All {n_episodes} episode(s) failed to be ingested "
                     "(see the errors above)."
                 )
+            return InjectionStatus.PARTIAL
+        if self._incomplete_episodes:
             return InjectionStatus.PARTIAL
         return InjectionStatus.COMPLETED
 

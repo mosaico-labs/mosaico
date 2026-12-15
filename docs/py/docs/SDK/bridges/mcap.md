@@ -75,7 +75,7 @@ The injector orchestrates the interaction between the **[`MCAPLoader`][mosaicola
 3. **Adaptive Streaming**: Iterates through the MCAP messages. For each message, it identifies the correct adapter, translates the decoded dictionary into a Mosaico object, and pushes it into an optimized write buffer. Each topic is created on its first message, together with its `_mcap_` metadata.
 4. **Transaction Finalization**: Once the file is exhausted, it flushes all remaining buffers and signals the server to commit the sequence.
 
-A record larger than the server's message-size limit cannot be sent, and is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only that record is dropped. With `Finalize` the topic is closed, so its unsent and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of oversized records and returns `InjectionStatus.PARTIAL`.
+A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its buffered and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `mcap_injector` command then exits with code `1`.
 
 #### Configuring the Ingestion
 
