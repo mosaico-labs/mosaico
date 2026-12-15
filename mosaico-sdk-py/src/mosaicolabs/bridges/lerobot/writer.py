@@ -10,6 +10,7 @@ sequences, with the types LeRobot writes them with (see
 
 import os
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, cast
 
@@ -64,12 +65,33 @@ _TMP_SUFFIX = ".tmp"
 _VIDEO_CODEC = "libsvtav1"
 """The codec of the videos when the feature `info` has none, LeRobot's default."""
 
+_VIDEO_PIX_FMT = "yuv420p"
+"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
+
 _VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
 """The encoders of the codecs stored in `video.codec`, which names the stream codec
 (LeRobot's `VIDEO_CODECS_ALIASES`)."""
 
-_VIDEO_PIX_FMT = "yuv420p"
-"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
+_DEPTH_VIDEO_CODEC = "hevc"
+"""The codec of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+
+_DEPTH_VIDEO_PIX_FMT = "gray12le"
+"""The pixel format of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+
+_DEPTH_VIDEO_EXTRA_OPTIONS = {"x265-params": "lossless=1"}
+"""The extra encoder options of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+
+_VIDEO_ENCODER_KEYS = {
+    "video.codec",
+    "video.pix_fmt",
+    "video.g",
+    "video.crf",
+    "video.preset",
+    "video.fast_decode",
+    "video.video_backend",
+    "video.extra_options",
+}
+"""The `info` keys LeRobot writes from the encoder (`VideoEncoderConfig`), not from the stream."""
 
 
 def _video_codec(feature: LeRobotFeature) -> str:
@@ -96,6 +118,51 @@ def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
     for key, value in (info.get("video.extra_options") or {}).items():
         options.setdefault(key, value)
     return {key: str(value) for key, value in options.items() if value is not None}
+
+
+def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
+    """
+    Returns whether PyAV opens the encoder of the video `feature` at `fps`, with the size,
+    codec, pixel format and options of its `info`.
+    """
+    info = feature.info or {}
+    codec = _video_codec(feature)
+    try:
+        ctx = cast(av.VideoCodecContext, av.CodecContext.create(codec, "w"))
+        ctx.width, ctx.height = info["video.width"], info["video.height"]
+        ctx.rate = Fraction(fps)
+        ctx.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+        ctx.options = _video_codec_options(codec, info)
+        ctx.open()
+    except (av.FFmpegError, ValueError):
+        return False
+    return True
+
+
+def _video_enc_fallback(feature: LeRobotFeature) -> LeRobotFeature:
+    """
+    Returns the video `feature` with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set
+    to the fallback encoding: the exported videos fall back to it when their own codec fails to
+    encode. The stream keys and the depth quantization keys are kept. Depth maps and other videos
+    have different fallbacks. Any other feature is returned unchanged.
+    """
+    if not feature.is_video() or feature.info is None:
+        return feature
+    info = {k: v for k, v in feature.info.items() if k not in _VIDEO_ENCODER_KEYS}
+    if feature.is_depth_map():
+        return replace(
+            feature,
+            info={
+                **info,
+                "video.codec": _DEPTH_VIDEO_CODEC,
+                "video.pix_fmt": _DEPTH_VIDEO_PIX_FMT,
+                "video.extra_options": _DEPTH_VIDEO_EXTRA_OPTIONS,
+            },
+        )
+    return replace(
+        feature,
+        info={**info, "video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT},
+    )
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -321,6 +388,7 @@ class _VideoEncoder:
             self._mux(self.stream.encode())
         finally:
             self.container.close()
+            del self.container
 
     def _mux(self, packets):
         self.container.mux(packets)
@@ -375,8 +443,19 @@ class LeRobotWriter:
         _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
         _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
 
+        # The videos whose encoder PyAV cannot open fall back to another one
+        info = replace(
+            info,
+            features=[
+                f
+                if not f.is_video() or _can_encode(f, info.fps)
+                else _video_enc_fallback(f)
+                for f in info.features
+            ],
+        )
         self._info = info
-        """The `info` of the exported dataset, giving the paths of its data and video files."""
+        """The `info` of the exported dataset, giving the paths of its data and video files, with
+        the fallback encoding of the videos whose encoder cannot be opened (see `_can_encode`)."""
         self._root = root
         """The root folder of the exported dataset."""
         self._features = [f for f in info.features if not f.is_video()]
@@ -404,8 +483,8 @@ class LeRobotWriter:
         }
         """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
         if any(_video_codec(f) == "libsvtav1" for f in info.features if f.is_video()):
+            # silences the encoder logs
             os.environ.setdefault("SVT_LOG", "1")
-        """Silences the encoder logs"""
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
         self._video_encoders: Dict[str, _VideoEncoder] = {}
@@ -663,6 +742,14 @@ class LeRobotWriter:
                 encoder.encode(decoded)
 
     # --- Public API --- #
+
+    @property
+    def info(self) -> LeRobotInfo:
+        """
+        The `info` of the dataset as written: the video features whose encoder PyAV cannot open
+        have the fallback encoding (see `_video_enc_fallback`).
+        """
+        return self._info
 
     @property
     def schema(self) -> pa.Schema:

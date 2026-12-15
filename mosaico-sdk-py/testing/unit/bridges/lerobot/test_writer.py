@@ -20,12 +20,14 @@ from mosaicolabs.bridges.lerobot.mosaico_loader import LeRobotEpisodeStreamer
 from mosaicolabs.bridges.lerobot.writer import (
     _TMP_SUFFIX,
     LeRobotWriter,
+    _can_encode,
     _next_file_index,
     _tmp_path,
     _to_image_column,
     _to_task_index_column,
     _to_timeseries_column,
     _video_codec_options,
+    _video_enc_fallback,
 )
 from mosaicolabs.bridges.protocols.lerobot import LeRobotSchemaConverter
 from mosaicolabs.models.sensors.image import ImageFormat
@@ -553,13 +555,20 @@ VIDEO_PATH = "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.m
 """The `video_path` template of LeRobot v3.0."""
 
 
+SIZE = {"video.width": 64, "video.height": 64}
+"""The size of the test videos in their `info`, as LeRobot writes it."""
+
+
 def _video_info(
     chunks_size: Optional[int] = None, video_files_size_in_mb: Optional[int] = None
 ) -> LeRobotInfo:
     """`_info`, with the video feature `VIDEO_KEY`."""
     return replace(
         _info(chunks_size),
-        features=[*FEATURES, LeRobotFeature(VIDEO_KEY, "video", (64, 64, 3))],
+        features=[
+            *FEATURES,
+            LeRobotFeature(VIDEO_KEY, "video", (64, 64, 3), info=SIZE),
+        ],
         video_path=VIDEO_PATH,
         video_files_size_in_mb=video_files_size_in_mb,
     )
@@ -665,6 +674,7 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
         "video",
         (64, 64, 1),
         info={
+            **SIZE,
             "is_depth_map": True,
             "video.codec": "hevc",
             "video.pix_fmt": "gray12le",
@@ -682,3 +692,35 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
         frames = [f.to_ndarray(format="gray12le") for f in container.decode(stream)]
     assert len(frames) == 30
     np.testing.assert_array_equal(frames[0], depth)
+
+
+@pytest.mark.parametrize("is_depth_map", [False, True])
+def test_video_enc_fallback_replaces_a_codec_that_cannot_be_opened(is_depth_map):
+    info = {
+        "video.width": 64,
+        "video.height": 48,
+        "video.codec": "not-a-codec",
+        "video.crf": 10,
+        "video.depth_min": 0.1,
+        "is_depth_map": is_depth_map,
+    }
+    video = LeRobotFeature(VIDEO_KEY, "video", (48, 64, 3), None, info)
+    fallback = _video_enc_fallback(video)
+
+    assert not _can_encode(video, fps=30)
+    assert _can_encode(fallback, fps=30)
+    # Only the encoder keys change
+    assert "video.crf" not in fallback.info
+    assert fallback.info["video.width"] == 64
+    assert fallback.info["video.depth_min"] == 0.1
+
+
+def test_writer_info_has_the_fallback_of_a_codec_that_cannot_be_opened():
+    video = LeRobotFeature(
+        VIDEO_KEY, "video", (64, 64, 3), None, {"video.codec": "not-a-codec"}
+    )
+    info = replace(_video_info(), features=[*FEATURES, video])
+
+    writer = LeRobotWriter(info, Path("unused"), TASKS)
+
+    assert writer.info.features[-1] == _video_enc_fallback(video)
