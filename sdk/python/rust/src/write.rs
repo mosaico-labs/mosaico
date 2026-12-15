@@ -375,6 +375,11 @@ impl TopicWriter {
         Ok(self.0.get()?.dropped_record_count())
     }
 
+    #[getter]
+    fn written_record_count(&self) -> PyResult<u64> {
+        Ok(self.0.get()?.written_record_count())
+    }
+
     fn push_batch(&self, py: Python<'_>, batch: &Bound<'_, PyAny>) -> PyResult<()> {
         let writer = self.0.get()?;
         let _entered = enter(self.2.id())?;

@@ -36,6 +36,8 @@ from ..base_injector import (
     InjectionConfigBase,
     InjectionStatus,
     _check_upload_status,
+    _status_of_upload,
+    _UploadTally,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -171,7 +173,11 @@ class ULogInjector:
         Injects the file (or only reports what would be injected, if `dry_run`).
 
         Returns:
-            InjectionStatus: `COMPLETED` if the file was injected, `CANCELLED` if the user
+            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if some rows
+                were not written (only possible with the `Ignore` topic error policy, which
+                drops the rows of a suppressed error, or `Finalize`, which also drops the
+                rest of the topic; a run that wrote nothing but created its topics is
+                `PARTIAL` too, and its sequence is kept), `CANCELLED` if the user
                 interrupted the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
 
         Raises:
@@ -219,12 +225,15 @@ class ULogInjector:
                         on_error=self._cfg.on_error,
                     )
 
+                    tally = _UploadTally()
                     with seq_writer:
                         logger.info("Starting upload...")
                         # With this console, the logs are printed above the progress bars
                         with Live(ui.progress, console=self._console):
                             for ulog_msg in loader:
-                                self._upload_topic(ulog_msg, loader, seq_writer, ui)
+                                self._upload_topic(
+                                    ulog_msg, loader, seq_writer, ui, tally
+                                )
 
                 _check_upload_status(seq_writer.status, self._cfg.sequence_name)
 
@@ -246,7 +255,10 @@ class ULogInjector:
             logger.exception(f"Fatal error during ingestion: '{e}'")
             raise
 
-        return InjectionStatus.COMPLETED
+        # The sequence is closed: every writer is finalized and flushed
+        return _status_of_upload(
+            tally.lost(), self._cfg.sequence_name, self._get_topic_on_error
+        )
 
     def _print_summary(self, original_size: int, remote_size: int):
         """
@@ -288,6 +300,7 @@ class ULogInjector:
         loader: ULogLoader,
         session_writer: AnySessionWriter,
         ui: ProgressManager,
+        tally: _UploadTally,
     ):
         """
         Creates the topic of `ulog_msg` and writes its rows, one `push_batch` per chunk.
@@ -303,9 +316,11 @@ class ULogInjector:
             loader (ULogLoader): The loader that yielded `ulog_msg`.
             session_writer (AnySessionWriter): The active session writer for the sequence.
             ui (ProgressManager): The progress manager for updating the UI.
+            tally (_UploadTally): Counts the rows of the topic handed over and written.
         """
         topic = ulog_msg.topic_name
         n_rows = loader.msg_count(topic)
+        tally.offer(topic, n_rows)
         adapter = loader.resolve_adapter(topic)
         ontology = adapter.ontology_data_type()
 
@@ -322,6 +337,7 @@ class ULogInjector:
             ontology_type=ontology,
             on_error=self._get_topic_on_error(topic),
         )
+        tally.track(topic, twriter)
 
         payload_schema = pa.schema(list(ontology.__msco_pyarrow_struct__))
         chunks = iter(ulog_msg.data)
@@ -423,6 +439,11 @@ def ulog_injector():
 
     if status is InjectionStatus.CANCELLED:
         sys.exit(130)
+
+    # Some records were not written (already logged): exit non-zero so calling scripts/CI
+    # can detect it
+    if status is InjectionStatus.PARTIAL:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

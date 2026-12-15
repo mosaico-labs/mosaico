@@ -10,6 +10,7 @@ from mosaicolabs_cli.commands import (
     profile,
     sequence,
     topic,
+    watchdog,
 )
 from mosaicolabs_cli.commands.extension import MosaicoRouter
 from mosaicolabs_cli.utils.env import MosaicoEnv
@@ -66,6 +67,11 @@ app.add_typer(
     extract.app,
     name="extract",
     help="Extract sequences from Mosaico as ROS bags or MCAP files.",
+)
+app.add_typer(
+    watchdog.app,
+    name="watchdog",
+    help="Watch a folder and inject its MCAP and ROS bag files into Mosaico.",
 )
 app.add_typer(
     examples.app,

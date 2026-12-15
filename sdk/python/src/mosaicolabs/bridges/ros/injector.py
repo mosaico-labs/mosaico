@@ -46,6 +46,7 @@ from ..base_injector import (
     InjectionStatus,
     _check_upload_status,
     _status_of_upload,
+    _UploadTally,
 )
 from ..helpers import _parse_json_arg
 from ..topic_status import to_color
@@ -243,7 +244,7 @@ class RosbagInjector:
         self._malformed_message_counts: Dict[str, int] = (
             dict()
         )  # Tracks malformed message counts per topic
-        self._dropped_record_counts: Dict[str, int] = {}
+        self._tally = _UploadTally()
         self._typestore: Typestore = get_typestore(self._cfg.ros_distro or Stores.EMPTY)
         self._loader: Optional[ROSLoader] = None
 
@@ -388,18 +389,20 @@ class RosbagInjector:
         without connecting to the server.
 
         Returns:
-            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if it was
-                injected but some records were too large to be sent (only possible with
-                the `Ignore` topic error policy, which drops them, or `Finalize`, which
-                also drops the rest of their topic), `CANCELLED` if the user interrupted
-                the injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
+            InjectionStatus: `COMPLETED` if the file was injected, `PARTIAL` if some
+                records were not written (only possible with the `Ignore` topic error
+                policy, which drops the record of a suppressed error, or `Finalize`, which
+                also drops the rest of the topic; a run that wrote nothing but created
+                its topics is `PARTIAL` too, and its sequence is kept), `CANCELLED` if the
+                user interrupted the injection (`KeyboardInterrupt`), `DRY_RUN` in
+                dry-run mode.
 
         Raises:
             Exception: Any fatal error encountered during connection, loading, or upload is
                 logged and then re-raised, so callers can detect failure (e.g. `try`/`except`
                 around `run()`, or a non-zero process exit code from the CLI entry point).
         """
-        self._dropped_record_counts = {}
+        self._tally = _UploadTally()
 
         if self._cfg.dry_run:
             self._dry_run_report()
@@ -480,7 +483,9 @@ class RosbagInjector:
             logger.exception(f"Fatal error during ingestion: '{e}'")
             raise
 
-        return _status_of_upload(self._dropped_record_counts, self._get_topic_on_error)
+        return _status_of_upload(
+            self._tally.lost(), self._cfg.sequence_name, self._get_topic_on_error
+        )
 
     def _print_summary(self, original_size: int, remote_size: int):
         """
@@ -604,6 +609,8 @@ class RosbagInjector:
             ui.advance_global()
             return
 
+        # Every record handed over to a topic is counted, written or not
+        self._tally.offer(ros_msg.topic)
         # Retrieve the writer from SequenceWriter local cache or create new one on server
         if session_writer.topic_writer_exists(ros_msg.topic):
             twriter = session_writer.topic_writer(ros_msg.topic)
@@ -636,6 +643,8 @@ class RosbagInjector:
                 on_error=self._get_topic_on_error(ros_msg.topic),
             )
 
+        self._tally.track(ros_msg.topic, twriter)
+
         # --- Adapt & Push ---
         if (
             twriter.is_active
@@ -643,10 +652,6 @@ class RosbagInjector:
             with twriter:
                 # Convert ROS dict -> Mosaico Object -> Arrow Batch
                 twriter.push(adapter.translate(ros_msg))
-            if twriter.dropped_record_count:
-                self._dropped_record_counts[ros_msg.topic] = (
-                    twriter.dropped_record_count
-                )
             if twriter.status == TopicWriterStatus.IgnoredLastError:
                 # If writing fails (e.g. network error, validation error), update UI
                 ui.update_status(ros_msg.topic, "Write Error (Ignored)", "yellow")
@@ -809,6 +814,11 @@ def ros_injector():
     # Interrupted by the user while uploading: same exit code as an interrupt outside `run()`
     if status is InjectionStatus.CANCELLED:
         sys.exit(130)
+
+    # Some records were not written (already logged): exit non-zero so calling scripts/CI
+    # can detect it
+    if status is InjectionStatus.PARTIAL:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

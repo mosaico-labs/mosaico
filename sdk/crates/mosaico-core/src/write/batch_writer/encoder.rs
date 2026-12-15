@@ -20,7 +20,7 @@ impl Encoder {
     pub(super) fn encode_all(
         &self,
         batches: Vec<RecordBatch>,
-    ) -> Result<(Vec<FlightData>, Dropped)> {
+    ) -> Result<(Vec<(FlightData, u64)>, Dropped)> {
         let batch = match <[RecordBatch; 1]>::try_from(batches) {
             Ok([batch]) => batch,
             Err(batches) => arrow_select::concat::concat_batches(&self.schema, &batches)
@@ -29,7 +29,7 @@ impl Encoder {
         self.encode(batch)
     }
 
-    fn encode(&self, batch: RecordBatch) -> Result<(Vec<FlightData>, Dropped)> {
+    fn encode(&self, batch: RecordBatch) -> Result<(Vec<(FlightData, u64)>, Dropped)> {
         let generator = IpcDataGenerator::default();
         let mut compression = CompressionContext::default();
         let mut pending = VecDeque::from([batch]);
@@ -42,7 +42,7 @@ impl Encoder {
             };
             let size = match plain {
                 Some(encoded) if encoded.size() <= self.limit => {
-                    out.push(encoded.into_flight());
+                    out.push((encoded.into_flight(), batch.num_rows() as u64));
                     continue;
                 }
                 Some(encoded) => encoded.size(),
@@ -59,8 +59,8 @@ impl Encoder {
                         .max()
                         .unwrap_or(0);
                     if size <= self.limit {
-                        out.extend(dictionaries.into_iter().map(FlightData::from));
-                        out.push(FlightData::from(data));
+                        out.extend(dictionaries.into_iter().map(|d| (FlightData::from(d), 0)));
+                        out.push((FlightData::from(data), batch.num_rows() as u64));
                         continue;
                     }
                     size
@@ -199,6 +199,7 @@ mod tests {
             assert_eq!(dropped.count, 2);
             assert!((5000..6000).contains(&dropped.largest), "{dropped:?}");
             assert_eq!(flights.len(), 2);
+            assert_eq!(flights.iter().map(|(_, rows)| rows).sum::<u64>(), 2);
         }
     }
 
@@ -226,8 +227,10 @@ mod tests {
         let pieces = split(batch, crate::comm::budget::target(limit));
         assert!(pieces.len() > 1);
         for (piece, _) in pieces {
+            let rows = piece.num_rows() as u64;
             let (flights, dropped) = encoder.encode_all(vec![piece]).unwrap();
             assert_eq!(flights.len(), 1);
+            assert_eq!(flights[0].1, rows);
             assert_eq!(dropped, Dropped::default());
         }
     }

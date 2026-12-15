@@ -82,7 +82,7 @@ impl Piece {
 }
 
 enum Frame {
-    Data(FlightData, Vec<Permits>),
+    Data(FlightData, Vec<Permits>, u64),
     End,
 }
 
@@ -139,7 +139,7 @@ impl BatchWriter {
                 limit,
             }),
             frames,
-            reporter,
+            reporter: reporter.clone(),
             interrupter: interrupter.clone(),
             reset_on_interrupt,
         };
@@ -161,6 +161,7 @@ impl BatchWriter {
                 pressure: Some(connection.write_budget().pressure()),
                 held: VecDeque::new(),
                 ended: ended.clone(),
+                reporter,
             },
         );
         let slot = failure.clone();
@@ -504,7 +505,7 @@ impl Encoding {
             .map_err(|e| Error::new(ErrorKind::Stream, "encoding task failed").with_source(e))??;
         let last = flights.len().saturating_sub(1);
         let mut permits = Some(permits);
-        for (index, flight) in flights.into_iter().enumerate() {
+        for (index, (flight, rows)) in flights.into_iter().enumerate() {
             if self.interrupter.interrupted() {
                 break;
             }
@@ -514,7 +515,7 @@ impl Encoding {
             };
             if self
                 .frames
-                .send(Frame::Data(flight, carried))
+                .send(Frame::Data(flight, carried, rows))
                 .await
                 .is_err()
             {
@@ -561,7 +562,7 @@ async fn encode_loop(
 ) -> Result<()> {
     if encoding
         .frames
-        .send(Frame::Data(header, Vec::new()))
+        .send(Frame::Data(header, Vec::new(), 0))
         .await
         .is_err()
     {
@@ -614,6 +615,7 @@ struct Outgoing {
     pressure: Option<watch::Receiver<u64>>,
     held: VecDeque<Vec<Permits>>,
     ended: Arc<AtomicBool>,
+    reporter: Arc<Reporter>,
 }
 
 enum Wait {
@@ -630,7 +632,8 @@ impl Outgoing {
             Err(mpsc::error::TryRecvError::Empty) => self.wait().await,
         };
         match frame {
-            Some(Frame::Data(data, permits)) => {
+            Some(Frame::Data(data, permits, rows)) => {
+                self.reporter.record_written(rows);
                 self.held.push_back(permits);
                 while self.held.len() > IN_FLIGHT {
                     self.held.pop_front();
@@ -794,7 +797,28 @@ mod tests {
             pressure,
             held: VecDeque::new(),
             ended: Arc::new(AtomicBool::new(false)),
+            reporter: Arc::new(Reporter::new(
+                "/t".to_owned(),
+                "run/t".to_owned(),
+                Connection::offline(1 << 20),
+            )),
         }
+    }
+
+    #[tokio::test]
+    async fn rows_counted_when_sent() {
+        let (frames, received) = mpsc::channel(8);
+        let mut outgoing = outgoing(received, None);
+        frames
+            .send(Frame::Data(FlightData::default(), Vec::new(), 3))
+            .await
+            .unwrap();
+        assert_eq!(outgoing.reporter.written(), 0);
+        outgoing.next().await.unwrap();
+        assert_eq!(outgoing.reporter.written(), 3);
+        frames.send(Frame::End).await.unwrap();
+        assert!(outgoing.next().await.is_none());
+        assert_eq!(outgoing.reporter.written(), 3);
     }
 
     #[tokio::test]
@@ -806,7 +830,7 @@ mod tests {
         for _ in 0..3 {
             let permits = vec![queue.acquire(10).await.unwrap()];
             frames
-                .send(Frame::Data(FlightData::default(), permits))
+                .send(Frame::Data(FlightData::default(), permits, 0))
                 .await
                 .unwrap();
         }
@@ -831,7 +855,7 @@ mod tests {
         let mut outgoing = outgoing(received, Some(budget.pressure()));
         let permits = vec![queue.acquire(10).await.unwrap()];
         frames
-            .send(Frame::Data(FlightData::default(), permits))
+            .send(Frame::Data(FlightData::default(), permits, 0))
             .await
             .unwrap();
         outgoing.next().await.unwrap();
@@ -884,7 +908,7 @@ mod tests {
         let pressure = Some(budget.pressure());
         let header = FlightData::default();
         let task = tokio::spawn(encode_loop(received, header, pending, encoding, pressure));
-        assert!(matches!(sent.recv().await, Some(Frame::Data(_, _))));
+        assert!(matches!(sent.recv().await, Some(Frame::Data(..))));
         let permit = queue.acquire(piece.cost()).await.unwrap();
         input.send(Input::Batch(piece.queued(permit))).unwrap();
         let held = tokio::time::timeout(Duration::from_millis(50), sent.recv()).await;
@@ -893,7 +917,7 @@ mod tests {
         let waiting = tokio::spawn(async move { budget.acquire(1, &other).await.is_some() });
         let frame = tokio::time::timeout(Duration::from_secs(1), sent.recv()).await;
         let frame = frame.unwrap();
-        assert!(matches!(&frame, Some(Frame::Data(_, permits)) if permits.len() == 1));
+        assert!(matches!(&frame, Some(Frame::Data(_, permits, _)) if permits.len() == 1));
         drop(frame);
         assert!(waiting.await.unwrap());
         drop(input);
@@ -909,7 +933,7 @@ mod tests {
         let mut outgoing = outgoing(received, None);
         let permits = vec![queue.acquire(10).await.unwrap()];
         frames
-            .send(Frame::Data(FlightData::default(), permits))
+            .send(Frame::Data(FlightData::default(), permits, 0))
             .await
             .unwrap();
         outgoing.next().await.unwrap();
@@ -1075,6 +1099,43 @@ mod tests {
             .await;
             assert!(matches!(pushed, Ok(Ok(()))), "push {i} stuck");
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn written_after_finish() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(draining_server(listener));
+        let connection = Connection::offline_at(1 << 20, port);
+        let reporter = Arc::new(Reporter::new(
+            "/t".to_owned(),
+            "run/t".to_owned(),
+            connection.clone(),
+        ));
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "timestamp_ns",
+            DataType::Int64,
+            false,
+        )]));
+        let mut writer = BatchWriter::open(
+            &connection,
+            reporter.clone(),
+            String::new(),
+            schema,
+            connection.scope().token(),
+            Interrupter::new(),
+            false,
+        );
+        for values in [vec![1, 2, 3], vec![4, 5]] {
+            let column: ArrayRef = Arc::new(Int64Array::from(values));
+            let batch = RecordBatch::try_from_iter([("timestamp_ns", column)]).unwrap();
+            writer.enqueue(batch, None, false, || {}).await.unwrap();
+        }
+        let finished = tokio::time::timeout(Duration::from_secs(5), writer.finish())
+            .await
+            .unwrap();
+        assert!(finished.is_ok(), "{finished:?}");
+        assert_eq!(reporter.written(), 5);
     }
 
     #[test]

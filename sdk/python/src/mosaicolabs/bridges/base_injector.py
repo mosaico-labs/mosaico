@@ -21,7 +21,7 @@ Typical usage (through a subclass):
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Dict, Optional, Union
+from typing import TYPE_CHECKING, Callable, Dict, Optional, Union
 
 from mosaicolabs.enum import (
     SerializationFormat,
@@ -30,6 +30,9 @@ from mosaicolabs.enum import (
     TopicLevelErrorPolicy,
 )
 from mosaicolabs.logging_config import get_logger
+
+if TYPE_CHECKING:
+    from mosaicolabs.handlers import TopicWriter
 
 logger = get_logger(__name__)
 
@@ -55,8 +58,11 @@ class InjectionStatus(Enum):
 
     PARTIAL = "partial"
     """Only part of the input was injected: some units (e.g. LeRobot episodes) failed and
-    were not written, or some records were too large to be sent. Such a record is
-    dropped, and with `TopicLevelErrorPolicy.Finalize` the rest of its topic too."""
+    were not written, or some records of a topic were not written (see
+    `TopicLevelErrorPolicy.Ignore` and `TopicLevelErrorPolicy.Finalize`, which suppress the
+    error of a record, and with `Finalize` close the topic at its first error). This
+    includes a run where no record at all was written but the topics were created: their
+    sequence is kept, so it is reported and not raised."""
 
     DRY_RUN = "dry_run"
     """`dry_run` was set: the file was only analysed and nothing was written to the server."""
@@ -80,35 +86,74 @@ def _check_upload_status(status: SessionStatus, sequence_name: str) -> None:
         )
 
 
+class _UploadTally:
+    """
+    Counts, per topic, the records an injector handed to its `TopicWriter` and compares
+    them with the records the writer put on the wire.
+
+    A record is lost when it was offered and never written, whatever the cause: a suppressed
+    error (`Ignore`, `Finalize`), a record still buffered when `Finalize` closed the topic,
+    a record skipped because the topic was already closed or could not be created. It is
+    the single accounting mechanism of every bridge injector.
+    """
+
+    def __init__(self) -> None:
+        self._offered: Dict[str, int] = {}
+        self._writers: Dict[str, "TopicWriter"] = {}
+
+    def offer(self, topic: str, count: int = 1) -> None:
+        """Counts `count` records handed over for `topic`, written or not."""
+        self._offered[topic] = self._offered.get(topic, 0) + count
+
+    def track(self, topic: str, writer: Optional["TopicWriter"]) -> None:
+        """Keeps the writer of `topic`, to read its written records in `lost()`."""
+        if writer is not None:
+            self._writers[topic] = writer
+
+    def lost(self) -> Dict[str, int]:
+        """
+        The records offered and not written, by topic (only the non-zero ones).
+
+        Read it after the sequence's `with` block has closed: only then every writer is
+        finalized and its buffer flushed. A topic that has no writer lost all its records.
+        """
+        lost = {}
+        for topic, offered in self._offered.items():
+            writer = self._writers.get(topic)
+            count = offered - (writer.written_record_count if writer else 0)
+            if count > 0:
+                lost[topic] = count
+        return lost
+
+
 def _status_of_upload(
-    dropped_record_counts: Dict[str, int],
+    lost_records: Dict[str, int],
+    sequence_name: str,
     get_topic_on_error: Callable[[str], TopicLevelErrorPolicy],
 ) -> InjectionStatus:
     """
     Reports the topics that lost records and returns the outcome of a finished upload.
 
     Args:
-        dropped_record_counts (Dict[str, int]): Number of records too large to be
-            sent, by topic.
+        lost_records (Dict[str, int]): Number of records not written, by topic (see
+            `_UploadTally.lost`).
+        sequence_name (str): The sequence the topics belong to.
         get_topic_on_error (Callable[[str], TopicLevelErrorPolicy]): Returns the error
             policy of a topic.
 
     Returns:
-        InjectionStatus: `PARTIAL` if any record was dropped, `COMPLETED` otherwise.
+        InjectionStatus: `PARTIAL` if any record was not written, `COMPLETED` otherwise.
     """
-    for topic, count in sorted(dropped_record_counts.items()):
+    for topic, count in sorted(lost_records.items()):
         message = (
-            f"Topic '{topic}' is incomplete: {count} record(s) were too large and "
-            "were dropped."
+            f"Topic '{topic}' of sequence '{sequence_name}' is incomplete: {count} "
+            "record(s) were not written (see the errors above)."
         )
         if get_topic_on_error(topic) is TopicLevelErrorPolicy.Finalize:
-            message += (
-                " The topic was closed at that point, so its unsent and later "
-                "records are missing too."
-            )
+            message += " The topic was closed at its first error."
         logger.error(message)
 
-    if dropped_record_counts:
+    if lost_records:
         return InjectionStatus.PARTIAL
     return InjectionStatus.COMPLETED
 

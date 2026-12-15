@@ -320,6 +320,29 @@ class TopicWriter:
         """
         return self._core.dropped_record_count
 
+    @property
+    def written_record_count(self) -> int:
+        """
+        The number of messages sent to the server so far, by
+        [`push()`][mosaicolabs.handlers.TopicWriter.push],
+        [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch] and
+        [`push_stream()`][mosaicolabs.handlers.TopicWriter.push_stream].
+
+        The messages are sent in the background, so a pushed message counts
+        only once it is sent, and the value is final once the topic is
+        finalized. A message that was rejected or dropped, or that the writer
+        still held when it was closed because of an error, never counts. The
+        value is kept after the writer is finalized, so comparing it with the
+        number of messages pushed tells how many were lost, whatever the cause
+        (see also
+        [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count],
+        which counts only the messages too large to be sent).
+
+        Returns:
+            int: The number of messages sent.
+        """
+        return self._core.written_record_count
+
     def push(self, message: Message) -> None:
         """
         Adds a message to the topic.

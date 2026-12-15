@@ -9,7 +9,9 @@ from typer.testing import CliRunner
 import mosaicolabs.bridges.lerobot as lerobot_bridge
 import mosaicolabs.bridges.mcap as mcap_bridge
 import mosaicolabs.bridges.ros as ros_bridge
+import mosaicolabs_cli.commands.watchdog as watchdog_cmd
 from mosaicolabs.bridges.base_injector import InjectionStatus
+from mosaicolabs.watchdog.watchdog import WatchdogConfig, WatchdogError, WatchdogMode
 from mosaicolabs_cli.main import app
 
 runner = CliRunner()
@@ -69,6 +71,7 @@ def fake(monkeypatch):
         (mcap_bridge, "MCAPSequenceExtractor"),
         (lerobot_bridge, "LeRobotInjector"),
         (lerobot_bridge, "LeRobotSequencesExtractor"),
+        (watchdog_cmd, "Watchdog"),
     ]:
         monkeypatch.setattr(module, name, _FakeRunner)
     return _FakeRunner
@@ -511,3 +514,102 @@ class TestLeRobotExtract:
         result = runner.invoke(app, ["extract", "lerobot", "my_seq"])
         assert result.exit_code == 1
         assert str(error) in result.output
+
+
+class TestWatchdogMonitor:
+    @pytest.fixture(autouse=True)
+    def no_logging_setup(self, monkeypatch):
+        # The real setup would leave the shared "mosaicolabs" logger configured for
+        # the tests that run after this one.
+        monkeypatch.setattr(watchdog_cmd, "setup_sdk_logging", lambda **kwargs: None)
+
+    def test_help(self, no_profile_env):
+        result = runner.invoke(app, ["watchdog", "monitor", "--help"])
+        assert result.exit_code == 0
+        assert "Usage" in result.output
+
+    def test_defaults(self, profile_env, fake, tmp_path):
+        result = runner.invoke(app, ["watchdog", "monitor", str(tmp_path)])
+        assert result.exit_code == 0, result.output
+
+        (cfg,) = fake.configs
+        assert isinstance(cfg, WatchdogConfig)
+        assert cfg.path_to_monitor == tmp_path
+        assert cfg.mode is WatchdogMode.SINGLEPASS
+        assert cfg.polling_interval_s == 5.0
+        assert cfg.glob_pattern is None
+        assert cfg.min_file_age_s == 30.0
+        assert cfg.on_error is WatchdogError.QUARANTINE
+        assert cfg.retry_number == 2
+        assert cfg.max_queue_size == 100
+        assert cfg.host == "bridge.test"
+        assert cfg.port == 1234
+        assert cfg.mosaico_api_key == "secret"
+        assert cfg.enable_tls is False
+        assert cfg.tls_cert_path is None
+        assert cfg.log_level == "INFO"
+
+    def test_options(self, profile_env, fake, tmp_path):
+        result = runner.invoke(
+            app,
+            [
+                "watchdog",
+                "monitor",
+                str(tmp_path),
+                "--mode",
+                "daemon",
+                "--polling-interval",
+                "1.5",
+                "--glob-pattern",
+                "run_*/*.mcap",
+                "--min-file-age",
+                "0",
+                "--on-error",
+                "retry",
+                "--retry-number",
+                "5",
+                "--max-queue-size",
+                "10",
+                "--log",
+                "debug",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+
+        (cfg,) = fake.configs
+        assert cfg.mode is WatchdogMode.DAEMON
+        assert cfg.polling_interval_s == 1.5
+        assert cfg.glob_pattern == "run_*/*.mcap"
+        assert cfg.min_file_age_s == 0.0
+        assert cfg.on_error is WatchdogError.RETRY
+        assert cfg.retry_number == 5
+        assert cfg.max_queue_size == 10
+        assert cfg.log_level == "DEBUG"
+
+    def test_without_profile_exits(self, no_profile_env, fake, tmp_path):
+        result = runner.invoke(app, ["watchdog", "monitor", str(tmp_path)])
+        assert result.exit_code == 1
+        assert fake.configs == []
+
+    def test_file_rejected(self, profile_env, fake, input_file):
+        result = runner.invoke(app, ["watchdog", "monitor", str(input_file)])
+        assert result.exit_code == 2
+        assert fake.configs == []
+
+    def test_invalid_mode(self, profile_env, fake, tmp_path):
+        result = runner.invoke(
+            app, ["watchdog", "monitor", str(tmp_path), "--mode", "forever"]
+        )
+        assert result.exit_code == 2
+        assert fake.configs == []
+
+    def test_error_exits_cleanly(self, profile_env, fake, tmp_path):
+        fake.outcome = RuntimeError("cannot read the state file")
+        result = runner.invoke(app, ["watchdog", "monitor", str(tmp_path)])
+        assert result.exit_code == 1
+        assert "cannot read the state file" in result.output
+
+    def test_interrupted(self, profile_env, fake, tmp_path):
+        fake.outcome = KeyboardInterrupt()
+        result = runner.invoke(app, ["watchdog", "monitor", str(tmp_path)])
+        assert result.exit_code == 130
