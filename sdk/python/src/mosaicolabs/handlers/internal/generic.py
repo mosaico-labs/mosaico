@@ -316,7 +316,7 @@ def _list(
             depths = c._memo.get(key)
             if depths is None:
                 depths = c._memo[key] = _null_depths(c._field(name), checks)
-            if any(_none_at(value, depth) for depth in depths):
+            if depths and any(_none_at(value, depth) for depth in depths):
                 raise _null(c, name, i)
         if kind is not None:
             return _members(value, kind, len(levels) - 1, c, name, i)
