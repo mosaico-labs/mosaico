@@ -1,5 +1,17 @@
 # cargo-deny configuration: https://embarkstudios.github.io/cargo-deny/
 
+# Security advisories from the RustSec database (https://rustsec.org/).
+# Only the Release workflow checks them, not the checks on pull requests.
+# The release fails when any crate in `Cargo.lock` has a known vulnerability.
+[advisories]
+# Unmaintained crates don't block a release: the weekly cargo-audit workflow reports them.
+unmaintained = "none"
+# Advisories to skip, so that the release can go ahead without a fix. The reason of each one
+# must say what has to happen before it can be removed from this list, for example a fixed
+# version of the crate:
+#   { id = "RUSTSEC-2024-0001", reason = "no fixed version of foo yet: remove once foo 1.2 is out and we update to it" },
+ignore = []
+
 # Rules for the dependency graph. Crates that appear in several versions are only reported.
 [bans]
 # Reject `*` version requirements, which accept any version of a crate.

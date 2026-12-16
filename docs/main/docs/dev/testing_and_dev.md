@@ -112,6 +112,19 @@ cargo deny --all-features --locked check bans licenses sources
 
 The internal crates are never published (`publish = false` in `[workspace.package]`), so `cargo deny` accepts their path dependencies without a version (`allow-wildcard-paths`). A new crate inherits it with `publish.workspace = true`.
 
+The release workflow runs the same check on the commit to release, together with the security advisories from the [RustSec advisory database](https://rustsec.org/). If any crate has a known vulnerability, the release stops before the tag. Unmaintained crates, instead, don't block it, since the `cargo-audit` workflow already reports them every week.
+
+Pull requests don't check the advisories. A new advisory concerns a crate that is already in `mosaicod/Cargo.lock`, so it would fail every pull request that changes the file, even one that doesn't touch that crate.
+
+To run the release check locally:
+
+```bash
+cd mosaicod
+cargo deny --all-features --locked check advisories bans licenses sources
+```
+
+If an advisory can't be fixed before the release, add its ID to `ignore` in the `[advisories]` section of `mosaicod/deny.toml`, with a reason that says what the fix is waiting for.
+
 Every crate also inherits Cargo's `unused_dependencies` lint, set to `deny` in the workspace `Cargo.toml`. A dependency that a crate declares but never uses fails the build: remove it, or move it to `[dev-dependencies]` if only tests use it.
 
 ### Security Advisories

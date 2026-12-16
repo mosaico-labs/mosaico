@@ -7,7 +7,13 @@ name: mosaicod
 # - When: on PRs that change a `Cargo.toml`, `Cargo.lock`, `deny.toml` or this file.
 #   Every dependency change, transitive updates included, shows up in one of these
 #   files, and dependencies change only through PRs, so no other run is needed.
-#   Security advisories are checked separately by cargo-audit.yml.
+#   The Release workflow (release.yml) also runs it on the commit to release.
+# - Security advisories: only the release run checks them, against the RustSec
+#   database, and fails if any crate has a known vulnerability. Unmaintained crates
+#   don't fail it. PRs skip advisories because one can be published at any time for a
+#   crate already in `Cargo.lock`, and it would then fail every PR that changes the
+#   file, even one that doesn't touch that crate. cargo-audit.yml also checks
+#   advisories every week.
 on:
   pull_request:
     branches: ["main"]
@@ -17,9 +23,16 @@ on:
       - "mosaicod/Cargo.lock"
       - "mosaicod/deny.toml"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      advisories:
+        description: "Also check the security advisories from the RustSec database"
+        type: boolean
+        default: false
 
+# `github.workflow` is the caller's name, so a release and a manual run don't cancel each other.
 concurrency:
-  group: cargo-deny-${{ github.ref }}
+  group: ${{ github.workflow }}-cargo-deny-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -34,10 +47,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check bans, licenses and sources
+      - name: Check ${{ inputs.advisories && 'advisories, ' || '' }}bans, licenses and sources
         uses: EmbarkStudios/cargo-deny-action@v2.1.5
         with:
           manifest-path: mosaicod/Cargo.toml
           arguments: --all-features --locked
-          command: check bans licenses sources
+          command: check ${{ inputs.advisories && 'advisories ' || '' }}bans licenses sources
           rust-version: "1.95"
