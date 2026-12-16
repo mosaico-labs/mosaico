@@ -274,7 +274,6 @@ mod tests {
 
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
-
     use futures::{StreamExt, TryStreamExt};
 
     use super::*;

@@ -1,9 +1,8 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-use crate::locator::topic_name;
-
 use super::filter::{Condition, Operand, Operator, Value};
+use crate::locator::topic_name;
 
 pub(crate) fn topic_names(condition: &mut Condition) {
     match (condition.op, &mut condition.operand) {

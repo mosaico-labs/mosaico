@@ -1,8 +1,7 @@
 use std::time::Instant;
 
-use crate::write::topic::FlushPolicy;
-
 use super::Queued;
+use crate::write::topic::FlushPolicy;
 
 const MAX_QUEUED: usize = 4096;
 
@@ -91,7 +90,6 @@ mod tests {
     use std::time::Duration;
 
     use arrow_array::{Int64Array, RecordBatch};
-
     use arrow_schema::{DataType, Field, Schema};
     use tokio::sync::Semaphore;
 

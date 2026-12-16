@@ -1,7 +1,6 @@
 use std::io::{self, IoSlice};
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
-
 use std::time::Duration;
 
 use hyper_util::client::legacy::connect::HttpConnector;
@@ -133,11 +132,10 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use http::Uri;
     use hyper_util::client::legacy::connect::dns::Name;
     use tokio::io::AsyncWriteExt;
     use tower::ServiceExt;
-
-    use http::Uri;
 
     use super::*;
 

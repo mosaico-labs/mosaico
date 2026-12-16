@@ -1,14 +1,15 @@
-use arrow_array::cast::AsArray;
-use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use std::ops::Range;
 
-use crate::error::{Error, Result};
+use arrow_array::cast::AsArray;
+use arrow_array::types::{ArrowPrimitiveType, Float64Type};
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BinaryViewArray, BooleanArray, FixedSizeListArray,
     GenericListArray, PrimitiveArray, StringArray, StringViewArray, StructArray,
 };
 use arrow_buffer::NullBuffer;
 use arrow_schema::DataType;
+
+use crate::error::{Error, Result};
 
 fn child_path(path: &str, name: &str) -> String {
     if path.is_empty() {
@@ -496,12 +497,12 @@ impl<C> OptionalStruct<C> {
 mod tests {
     use std::sync::Arc;
 
-    use crate::error::ErrorKind;
     use arrow_array::{Float64Array, Int64Array, ListArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field};
 
     use super::*;
+    use crate::error::ErrorKind;
 
     fn parent(columns: Vec<(&str, ArrayRef)>) -> StructArray {
         let (fields, arrays): (Vec<_>, Vec<_>) = columns
