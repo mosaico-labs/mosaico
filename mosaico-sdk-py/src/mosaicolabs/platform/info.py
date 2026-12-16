@@ -31,7 +31,7 @@ class ResourceItemError(Exception):
 
     Attributes:
         locator (str): The locator of the resource.
-        code (int): The `ItemError.Code` returned by the server, `CODE_UNSPECIFIED` when
+        code (int): The `BatchItemError.Code` returned by the server, `CODE_UNSPECIFIED` when
             the result could not be decoded.
         message (str): The reason.
     """
@@ -45,7 +45,7 @@ class ResourceItemError(Exception):
     @property
     def not_found(self) -> bool:
         """Whether the resource does not exist."""
-        return self.code == responses_pb2.ItemError.CODE_NOT_FOUND
+        return self.code == responses_pb2.BatchItemError.CODE_NOT_FOUND
 
 
 @dataclass(frozen=True)

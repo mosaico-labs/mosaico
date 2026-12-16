@@ -25,7 +25,7 @@ message SessionFinalize {
 }
 
 // Why a single item of a batch request has no result.
-message ItemError {
+message BatchItemError {
   enum Code {
     CODE_UNSPECIFIED = 0;
     // The resource does not exist.
@@ -54,7 +54,7 @@ message SequenceInfoItem {
   string locator = 1;
   oneof result {
     SequenceInfo info = 2;
-    ItemError error = 3;
+    BatchItemError error = 3;
   }
 }
 
@@ -85,7 +85,7 @@ message TopicInfoItem {
   string locator = 1;
   oneof result {
     TopicInfo info = 2;
-    ItemError error = 3;
+    BatchItemError error = 3;
   }
 }
 
@@ -100,7 +100,7 @@ message UserMetadataItem {
     // Arbitrary user-supplied JSON metadata, as raw UTF-8 text.
     // Empty bytes means no metadata was set.
     bytes user_metadata = 2;
-    ItemError error = 3;
+    BatchItemError error = 3;
   }
 }
 

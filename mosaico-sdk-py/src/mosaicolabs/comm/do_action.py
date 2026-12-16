@@ -326,7 +326,7 @@ def _decode_items(
         elif result != payload_field:
             value = ResourceItemError(
                 item.locator,
-                responses_pb2.ItemError.CODE_UNSPECIFIED,
+                responses_pb2.BatchItemError.CODE_UNSPECIFIED,
                 "the response item has no result",
             )
         else:
@@ -335,7 +335,7 @@ def _decode_items(
             except Exception as e:
                 value = ResourceItemError(
                     item.locator,
-                    responses_pb2.ItemError.CODE_UNSPECIFIED,
+                    responses_pb2.BatchItemError.CODE_UNSPECIFIED,
                     f"invalid response item: {e}",
                 )
         decoded.append((item.locator, value))

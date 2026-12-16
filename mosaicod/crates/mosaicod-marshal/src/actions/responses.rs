@@ -44,26 +44,26 @@ pub fn notification_list<L: Locator>(value: Vec<types::Notification<L>>) -> Noti
 // #######
 
 pub use mosaicod_proto::v1::responses::{
-    ItemError, SequenceInfo, SequenceInfoItem, SequenceInfoList, SessionInfo, TopicDataInfo,
-    TopicInfo, TopicInfoItem, TopicInfoList, UserMetadataItem, UserMetadataList, item_error,
+    BatchItemError, SequenceInfo, SequenceInfoItem, SequenceInfoList, SessionInfo, TopicDataInfo,
+    TopicInfo, TopicInfoItem, TopicInfoList, UserMetadataItem, UserMetadataList, batch_item_error,
     sequence_info_item, topic_info_item, user_metadata_item,
 };
 
 /// The result of one item of a batch request: its payload, or why there is none.
-pub type ItemResult<T> = Result<T, ItemError>;
+pub type BatchItemResult<T> = Result<T, BatchItemError>;
 
 /// Item error for a locator that matches no resource.
-pub fn item_not_found(locator: &str) -> ItemError {
-    ItemError {
-        code: item_error::Code::NotFound.into(),
+pub fn batch_item_not_found(locator: &str) -> BatchItemError {
+    BatchItemError {
+        code: batch_item_error::Code::NotFound.into(),
         message: core::Error::not_found(locator.to_owned()).to_string(),
     }
 }
 
 /// Item error for a locator that is malformed or locates a resource of another kind.
-pub fn item_invalid_argument(err: &core::Error) -> ItemError {
-    ItemError {
-        code: item_error::Code::InvalidArgument.into(),
+pub fn batch_item_invalid_argument(err: &core::Error) -> BatchItemError {
+    BatchItemError {
+        code: batch_item_error::Code::InvalidArgument.into(),
         message: err.to_string(),
     }
 }
@@ -86,7 +86,7 @@ fn sequence_info(value: types::SequenceInfo) -> SequenceInfo {
 
 /// Builds the `sequence_info` response from its items, in request order.
 pub fn sequence_info_list(
-    items: Vec<(String, ItemResult<types::SequenceInfo>)>,
+    items: Vec<(String, BatchItemResult<types::SequenceInfo>)>,
 ) -> SequenceInfoList {
     use sequence_info_item::Result as R;
 
@@ -131,7 +131,7 @@ fn topic_info(value: types::TopicInfo) -> TopicInfo {
 }
 
 /// Builds the `topic_info` response from its items, in request order.
-pub fn topic_info_list(items: Vec<(String, ItemResult<types::TopicInfo>)>) -> TopicInfoList {
+pub fn topic_info_list(items: Vec<(String, BatchItemResult<types::TopicInfo>)>) -> TopicInfoList {
     use topic_info_item::Result as R;
 
     TopicInfoList {
@@ -151,7 +151,7 @@ pub fn topic_info_list(items: Vec<(String, ItemResult<types::TopicInfo>)>) -> To
 /// Builds the `sequence_metadata` and `topic_metadata` responses from their items, in request
 /// order. An item is `Ok(None)` when the resource has no user metadata.
 pub fn user_metadata_list(
-    items: Vec<(String, ItemResult<Option<JsonMetadataBlob>>)>,
+    items: Vec<(String, BatchItemResult<Option<JsonMetadataBlob>>)>,
 ) -> Result<UserMetadataList, Error> {
     use user_metadata_item::Result as R;
 

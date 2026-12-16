@@ -8,18 +8,18 @@ from typing import ClassVar as _ClassVar, Iterable as _Iterable, Mapping as _Map
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
-class ItemError(_message.Message):
+class BatchItemError(_message.Message):
     __slots__ = ["code", "message"]
     class Code(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
         __slots__ = []
     CODE_FIELD_NUMBER: _ClassVar[int]
-    CODE_INVALID_ARGUMENT: ItemError.Code
-    CODE_NOT_FOUND: ItemError.Code
-    CODE_UNSPECIFIED: ItemError.Code
+    CODE_INVALID_ARGUMENT: BatchItemError.Code
+    CODE_NOT_FOUND: BatchItemError.Code
+    CODE_UNSPECIFIED: BatchItemError.Code
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
-    code: ItemError.Code
+    code: BatchItemError.Code
     message: str
-    def __init__(self, code: _Optional[_Union[ItemError.Code, str]] = ..., message: _Optional[str] = ...) -> None: ...
+    def __init__(self, code: _Optional[_Union[BatchItemError.Code, str]] = ..., message: _Optional[str] = ...) -> None: ...
 
 class NotificationItem(_message.Message):
     __slots__ = ["created_datetime", "msg", "name", "notification_type"]
@@ -92,10 +92,10 @@ class SequenceInfoItem(_message.Message):
     ERROR_FIELD_NUMBER: _ClassVar[int]
     INFO_FIELD_NUMBER: _ClassVar[int]
     LOCATOR_FIELD_NUMBER: _ClassVar[int]
-    error: ItemError
+    error: BatchItemError
     info: SequenceInfo
     locator: str
-    def __init__(self, locator: _Optional[str] = ..., info: _Optional[_Union[SequenceInfo, _Mapping]] = ..., error: _Optional[_Union[ItemError, _Mapping]] = ...) -> None: ...
+    def __init__(self, locator: _Optional[str] = ..., info: _Optional[_Union[SequenceInfo, _Mapping]] = ..., error: _Optional[_Union[BatchItemError, _Mapping]] = ...) -> None: ...
 
 class SequenceInfoList(_message.Message):
     __slots__ = ["items"]
@@ -190,10 +190,10 @@ class TopicInfoItem(_message.Message):
     ERROR_FIELD_NUMBER: _ClassVar[int]
     INFO_FIELD_NUMBER: _ClassVar[int]
     LOCATOR_FIELD_NUMBER: _ClassVar[int]
-    error: ItemError
+    error: BatchItemError
     info: TopicInfo
     locator: str
-    def __init__(self, locator: _Optional[str] = ..., info: _Optional[_Union[TopicInfo, _Mapping]] = ..., error: _Optional[_Union[ItemError, _Mapping]] = ...) -> None: ...
+    def __init__(self, locator: _Optional[str] = ..., info: _Optional[_Union[TopicInfo, _Mapping]] = ..., error: _Optional[_Union[BatchItemError, _Mapping]] = ...) -> None: ...
 
 class TopicInfoList(_message.Message):
     __slots__ = ["items"]
@@ -206,10 +206,10 @@ class UserMetadataItem(_message.Message):
     ERROR_FIELD_NUMBER: _ClassVar[int]
     LOCATOR_FIELD_NUMBER: _ClassVar[int]
     USER_METADATA_FIELD_NUMBER: _ClassVar[int]
-    error: ItemError
+    error: BatchItemError
     locator: str
     user_metadata: bytes
-    def __init__(self, locator: _Optional[str] = ..., user_metadata: _Optional[bytes] = ..., error: _Optional[_Union[ItemError, _Mapping]] = ...) -> None: ...
+    def __init__(self, locator: _Optional[str] = ..., user_metadata: _Optional[bytes] = ..., error: _Optional[_Union[BatchItemError, _Mapping]] = ...) -> None: ...
 
 class UserMetadataList(_message.Message):
     __slots__ = ["items"]

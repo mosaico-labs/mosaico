@@ -246,7 +246,10 @@ impl ActionResponse {
     }
 
     pub fn sequence_info(
-        items: Vec<(String, responses::ItemResult<core::types::SequenceInfo>)>,
+        items: Vec<(
+            String,
+            responses::BatchItemResult<core::types::SequenceInfo>,
+        )>,
     ) -> Self {
         Self::SequenceInfo(responses::sequence_info_list(items))
     }
@@ -255,7 +258,7 @@ impl ActionResponse {
     pub fn sequence_metadata(
         items: Vec<(
             String,
-            responses::ItemResult<Option<crate::JsonMetadataBlob>>,
+            responses::BatchItemResult<Option<crate::JsonMetadataBlob>>,
         )>,
     ) -> Result<Self, crate::Error> {
         Ok(Self::SequenceMetadata(responses::user_metadata_list(
@@ -287,7 +290,9 @@ impl ActionResponse {
         Self::TopicDelete(())
     }
 
-    pub fn topic_info(items: Vec<(String, responses::ItemResult<core::types::TopicInfo>)>) -> Self {
+    pub fn topic_info(
+        items: Vec<(String, responses::BatchItemResult<core::types::TopicInfo>)>,
+    ) -> Self {
         Self::TopicInfo(responses::topic_info_list(items))
     }
 
@@ -295,7 +300,7 @@ impl ActionResponse {
     pub fn topic_metadata(
         items: Vec<(
             String,
-            responses::ItemResult<Option<crate::JsonMetadataBlob>>,
+            responses::BatchItemResult<Option<crate::JsonMetadataBlob>>,
         )>,
     ) -> Result<Self, crate::Error> {
         Ok(Self::TopicMetadata(responses::user_metadata_list(items)?))

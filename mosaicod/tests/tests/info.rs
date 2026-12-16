@@ -2,7 +2,7 @@ use mosaicod_core::constants::MAX_BATCH_LOCATORS;
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_marshal::{self as marshal, responses};
-use responses::{item_error::Code, sequence_info_item, topic_info_item, user_metadata_item};
+use responses::{batch_item_error::Code, sequence_info_item, topic_info_item, user_metadata_item};
 use tests::{actions, common};
 
 const SEQUENCE: &str = "test_sequence";
@@ -43,7 +43,7 @@ async fn setup(client: &mut common::Client) -> (usize, String, String) {
     )
 }
 
-fn error_code(error: &responses::ItemError) -> Code {
+fn error_code(error: &responses::BatchItemError) -> Code {
     Code::try_from(error.code).unwrap()
 }
 

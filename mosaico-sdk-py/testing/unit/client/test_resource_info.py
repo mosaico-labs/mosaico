@@ -13,7 +13,7 @@ from mosaicolabs.comm.resource_info import (
 from mosaicolabs.platform.info import ResourceItemError, TopicInfo
 from mosaicolabs.proto.v1 import core_pb2, requests_pb2, responses_pb2
 
-NOT_FOUND = responses_pb2.ItemError.CODE_NOT_FOUND
+NOT_FOUND = responses_pb2.BatchItemError.CODE_NOT_FOUND
 
 
 class _FakeClient:
@@ -58,7 +58,9 @@ def test_batch_items_keep_request_order_and_errors():
                 responses_pb2.TopicInfoItem(locator="s/a", info=_topic_info()),
                 responses_pb2.TopicInfoItem(
                     locator="s/b",
-                    error=responses_pb2.ItemError(code=NOT_FOUND, message="missing"),
+                    error=responses_pb2.BatchItemError(
+                        code=NOT_FOUND, message="missing"
+                    ),
                 ),
             ]
         ).SerializeToString()
@@ -142,7 +144,9 @@ def test_single_read_raises_item_error():
             items=[
                 responses_pb2.SequenceInfoItem(
                     locator=locators[0],
-                    error=responses_pb2.ItemError(code=NOT_FOUND, message="missing"),
+                    error=responses_pb2.BatchItemError(
+                        code=NOT_FOUND, message="missing"
+                    ),
                 )
             ]
         ).SerializeToString()

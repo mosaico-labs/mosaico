@@ -4,7 +4,7 @@ use std::str::FromStr;
 
 use mosaicod_core::{self as core, error::PublicResult};
 use mosaicod_grpc_common as grpc_common;
-use mosaicod_marshal::responses::{self, ItemResult};
+use mosaicod_marshal::responses::{self, BatchItemResult};
 
 /// Looks up the resources located by `locators` and returns one item per locator, in the same
 /// order.
@@ -15,7 +15,7 @@ use mosaicod_marshal::responses::{self, ItemResult};
 pub(crate) async fn lookup<L, T, F>(
     locators: Vec<String>,
     lookup: F,
-) -> grpc_common::Result<Vec<(String, ItemResult<T>)>>
+) -> grpc_common::Result<Vec<(String, BatchItemResult<T>)>>
 where
     L: FromStr<Err = core::Error> + Clone,
     F: AsyncFnOnce(Vec<L>) -> PublicResult<Vec<Option<T>>>,
@@ -50,8 +50,8 @@ where
                 Ok(_) => found
                     .next()
                     .flatten()
-                    .ok_or_else(|| responses::item_not_found(&locator)),
-                Err(err) => Err(responses::item_invalid_argument(&err)),
+                    .ok_or_else(|| responses::batch_item_not_found(&locator)),
+                Err(err) => Err(responses::batch_item_invalid_argument(&err)),
             };
             (locator, item)
         })
