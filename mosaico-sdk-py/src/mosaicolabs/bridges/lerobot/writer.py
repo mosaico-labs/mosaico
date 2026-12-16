@@ -675,28 +675,27 @@ class LeRobotWriter:
             ValueError: If a camera has not as many rows as the slice, or no frame, or one
                 that cannot be decoded, at a row of the slice.
         """
-        for video_key, encoder in video_encoders.items():
+        # TODO: loop over `self._features` once it holds the video features too; addressed with
+        # the features refactor (see the TODO in `__init__`).
+        for feature in self._info.features:
+            if not feature.is_video():
+                continue
+
+            video_key = feature.key
+            encoder = video_encoders[video_key]
             images = batches[_dotted_name_to_topic_name(video_key)]
-            data = images.column(_IMAGE_DATA_FIELD).to_pylist()
-            formats = images.column(_IMAGE_FORMAT_FIELD).to_pylist()
-            if len(data) != len(timestamps_ns):
+            if images.num_rows != len(timestamps_ns):
                 raise ValueError(
-                    f"'{video_key}' has {len(data)} rows in a slice of {len(timestamps_ns)}."
+                    f"'{video_key}' has {images.num_rows} rows in a slice of {len(timestamps_ns)}."
                 )
 
-            for i, (image, fmt) in enumerate(zip(data, formats)):
-                if not image:  # b"": no frame
+            for i, row in enumerate(images.to_pylist()):
+                frame = cast(CompressedImage, CompressedImage._decode(**row)).to_image()
+                if frame is None:
                     raise ValueError(
-                        f"'{video_key}' has no frame at row {i} of the slice."
+                        f"'{video_key}' has no frame, or one that cannot be decoded, at row {i} of the slice."
                     )
-
-                decoded = CompressedImage(data=image, format=fmt).to_image()
-                if decoded is None:
-                    raise ValueError(
-                        f"'{video_key}' has a frame that cannot be decoded at row {i} of the slice."
-                    )
-
-                encoder.encode(decoded)
+                encoder.encode(frame)
 
     # --- Public API --- #
 
