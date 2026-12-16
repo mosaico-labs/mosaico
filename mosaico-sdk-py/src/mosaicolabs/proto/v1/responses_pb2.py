@@ -11,38 +11,63 @@ from google.protobuf import symbol_database as _symbol_database
 _sym_db = _symbol_database.Default()
 
 
+from mosaicolabs.proto.v1 import core_pb2 as mosaico_dot_v1_dot_core__pb2
 from mosaicolabs.proto.v1 import time_pb2 as mosaico_dot_v1_dot_time__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1amosaico/v1/responses.proto\x12\x14mosaico.v1.responses\x1a\x15mosaico/v1/time.proto\"\x1c\n\x0cResourceUuid\x12\x0c\n\x04uuid\x18\x01 \x01(\t\".\n\rSessionCreate\x12\x0c\n\x04uuid\x18\x01 \x01(\t\x12\x0f\n\x07locator\x18\x02 \x01(\t\"$\n\x0fSessionFinalize\x12\x11\n\tdiscarded\x18\x01 \x01(\x08\"b\n\x10NotificationItem\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x19\n\x11notification_type\x18\x02 \x01(\t\x12\x0b\n\x03msg\x18\x03 \x01(\t\x12\x18\n\x10\x63reated_datetime\x18\x04 \x01(\t\"Q\n\x10NotificationList\x12=\n\rnotifications\x18\x01 \x03(\x0b\x32&.mosaico.v1.responses.NotificationItem\"7\n\x0eQueryItemTopic\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12\x14\n\x0contology_tag\x18\x02 \x01(\t\"S\n\tQueryItem\x12\x10\n\x08sequence\x18\x01 \x01(\t\x12\x34\n\x06topics\x18\x02 \x03(\x0b\x32$.mosaico.v1.responses.QueryItemTopic\"7\n\x05Query\x12.\n\x05items\x18\x01 \x03(\x0b\x32\x1f.mosaico.v1.responses.QueryItem\"P\n\x15TopicFilterClusterize\x12+\n\x02ts\x18\x01 \x01(\x0b\x32\x1f.mosaico.v1.time.TimestampRange\x12\n\n\x02id\x18\x02 \x01(\x04\"F\n\nSemVerItem\x12\r\n\x05major\x18\x01 \x01(\x04\x12\r\n\x05minor\x18\x02 \x01(\x04\x12\r\n\x05patch\x18\x03 \x01(\x04\x12\x0b\n\x03pre\x18\x04 \x01(\t\"\x83\x01\n\x0cServerConfig\x12$\n\x1cgrpc_max_decode_message_size\x18\x01 \x01(\x04\x12$\n\x1cgrpc_max_encode_message_size\x18\x02 \x01(\x04\x12\'\n\x1fgrpc_target_encode_message_size\x18\x03 \x01(\x04\"\x83\x01\n\nServerInfo\x12\x0f\n\x07version\x18\x01 \x01(\t\x12\x30\n\x06semver\x18\x02 \x01(\x0b\x32 .mosaico.v1.responses.SemVerItem\x12\x32\n\x06\x63onfig\x18\x03 \x01(\x0b\x32\".mosaico.v1.responses.ServerConfigb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1amosaico/v1/responses.proto\x12\x14mosaico.v1.responses\x1a\x15mosaico/v1/core.proto\x1a\x15mosaico/v1/time.proto\"\x1c\n\x0cResourceUuid\x12\x0c\n\x04uuid\x18\x01 \x01(\t\".\n\rSessionCreate\x12\x0c\n\x04uuid\x18\x01 \x01(\t\x12\x0f\n\x07locator\x18\x02 \x01(\t\"$\n\x0fSessionFinalize\x12\x11\n\tdiscarded\x18\x01 \x01(\x08\"\xa7\x01\n\x0e\x42\x61tchItemError\x12\x37\n\x04\x63ode\x18\x01 \x01(\x0e\x32).mosaico.v1.responses.BatchItemError.Code\x12\x0f\n\x07message\x18\x02 \x01(\t\"K\n\x04\x43ode\x12\x14\n\x10\x43ODE_UNSPECIFIED\x10\x00\x12\x12\n\x0e\x43ODE_NOT_FOUND\x10\x01\x12\x19\n\x15\x43ODE_INVALID_ARGUMENT\x10\x02\"w\n\x0bSessionInfo\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12\x15\n\rcreated_at_ns\x18\x02 \x01(\x03\x12\x1c\n\x0f\x63ompleted_at_ns\x18\x03 \x01(\x03H\x00\x88\x01\x01\x12\x0e\n\x06topics\x18\x04 \x03(\tB\x12\n\x10_completed_at_ns\"Z\n\x0cSequenceInfo\x12\x15\n\rcreated_at_ns\x18\x01 \x01(\x03\x12\x33\n\x08sessions\x18\x02 \x03(\x0b\x32!.mosaico.v1.responses.SessionInfo\"\x98\x01\n\x10SequenceInfoItem\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12\x32\n\x04info\x18\x02 \x01(\x0b\x32\".mosaico.v1.responses.SequenceInfoH\x00\x12\x35\n\x05\x65rror\x18\x03 \x01(\x0b\x32$.mosaico.v1.responses.BatchItemErrorH\x00\x42\x08\n\x06result\"I\n\x10SequenceInfoList\x12\x35\n\x05items\x18\x01 \x03(\x0b\x32&.mosaico.v1.responses.SequenceInfoItem\"~\n\rTopicDataInfo\x12\x31\n\x08interval\x18\x01 \x01(\x0b\x32\x1f.mosaico.v1.time.TimestampRange\x12\x11\n\trow_count\x18\x02 \x01(\x04\x12\x12\n\nsize_bytes\x18\x03 \x01(\x04\x12\x13\n\x0b\x63hunk_count\x18\x04 \x01(\x04\"\xf2\x01\n\tTopicInfo\x12\x15\n\rcreated_at_ns\x18\x01 \x01(\x03\x12\x1c\n\x0f\x63ompleted_at_ns\x18\x02 \x01(\x03H\x00\x88\x01\x01\x12\x17\n\x0fsession_locator\x18\x03 \x01(\t\x12\x14\n\x0contology_tag\x18\x04 \x01(\t\x12\x35\n\x14serialization_format\x18\x05 \x01(\x0e\x32\x17.mosaico.v1.core.Format\x12\x36\n\tdata_info\x18\x06 \x01(\x0b\x32#.mosaico.v1.responses.TopicDataInfoB\x12\n\x10_completed_at_ns\"\x92\x01\n\rTopicInfoItem\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12/\n\x04info\x18\x02 \x01(\x0b\x32\x1f.mosaico.v1.responses.TopicInfoH\x00\x12\x35\n\x05\x65rror\x18\x03 \x01(\x0b\x32$.mosaico.v1.responses.BatchItemErrorH\x00\x42\x08\n\x06result\"C\n\rTopicInfoList\x12\x32\n\x05items\x18\x01 \x03(\x0b\x32#.mosaico.v1.responses.TopicInfoItem\"}\n\x10UserMetadataItem\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12\x17\n\ruser_metadata\x18\x02 \x01(\x0cH\x00\x12\x35\n\x05\x65rror\x18\x03 \x01(\x0b\x32$.mosaico.v1.responses.BatchItemErrorH\x00\x42\x08\n\x06result\"I\n\x10UserMetadataList\x12\x35\n\x05items\x18\x01 \x03(\x0b\x32&.mosaico.v1.responses.UserMetadataItem\"b\n\x10NotificationItem\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x19\n\x11notification_type\x18\x02 \x01(\t\x12\x0b\n\x03msg\x18\x03 \x01(\t\x12\x18\n\x10\x63reated_datetime\x18\x04 \x01(\t\"Q\n\x10NotificationList\x12=\n\rnotifications\x18\x01 \x03(\x0b\x32&.mosaico.v1.responses.NotificationItem\"7\n\x0eQueryItemTopic\x12\x0f\n\x07locator\x18\x01 \x01(\t\x12\x14\n\x0contology_tag\x18\x02 \x01(\t\"S\n\tQueryItem\x12\x10\n\x08sequence\x18\x01 \x01(\t\x12\x34\n\x06topics\x18\x02 \x03(\x0b\x32$.mosaico.v1.responses.QueryItemTopic\"7\n\x05Query\x12.\n\x05items\x18\x01 \x03(\x0b\x32\x1f.mosaico.v1.responses.QueryItem\"P\n\x15TopicFilterClusterize\x12+\n\x02ts\x18\x01 \x01(\x0b\x32\x1f.mosaico.v1.time.TimestampRange\x12\n\n\x02id\x18\x02 \x01(\x04\"F\n\nSemVerItem\x12\r\n\x05major\x18\x01 \x01(\x04\x12\r\n\x05minor\x18\x02 \x01(\x04\x12\r\n\x05patch\x18\x03 \x01(\x04\x12\x0b\n\x03pre\x18\x04 \x01(\t\"\x83\x01\n\x0cServerConfig\x12$\n\x1cgrpc_max_decode_message_size\x18\x01 \x01(\x04\x12$\n\x1cgrpc_max_encode_message_size\x18\x02 \x01(\x04\x12\'\n\x1fgrpc_target_encode_message_size\x18\x03 \x01(\x04\"\x83\x01\n\nServerInfo\x12\x0f\n\x07version\x18\x01 \x01(\t\x12\x30\n\x06semver\x18\x02 \x01(\x0b\x32 .mosaico.v1.responses.SemVerItem\x12\x32\n\x06\x63onfig\x18\x03 \x01(\x0b\x32\".mosaico.v1.responses.ServerConfigb\x06proto3')
 
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, globals())
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'mosaico.v1.responses_pb2', globals())
 if _descriptor._USE_C_DESCRIPTORS == False:
 
   DESCRIPTOR._options = None
-  _RESOURCEUUID._serialized_start=75
-  _RESOURCEUUID._serialized_end=103
-  _SESSIONCREATE._serialized_start=105
-  _SESSIONCREATE._serialized_end=151
-  _SESSIONFINALIZE._serialized_start=153
-  _SESSIONFINALIZE._serialized_end=189
-  _NOTIFICATIONITEM._serialized_start=191
-  _NOTIFICATIONITEM._serialized_end=289
-  _NOTIFICATIONLIST._serialized_start=291
-  _NOTIFICATIONLIST._serialized_end=372
-  _QUERYITEMTOPIC._serialized_start=374
-  _QUERYITEMTOPIC._serialized_end=429
-  _QUERYITEM._serialized_start=431
-  _QUERYITEM._serialized_end=514
-  _QUERY._serialized_start=516
-  _QUERY._serialized_end=571
-  _TOPICFILTERCLUSTERIZE._serialized_start=573
-  _TOPICFILTERCLUSTERIZE._serialized_end=653
-  _SEMVERITEM._serialized_start=655
-  _SEMVERITEM._serialized_end=725
-  _SERVERCONFIG._serialized_start=728
-  _SERVERCONFIG._serialized_end=859
-  _SERVERINFO._serialized_start=862
-  _SERVERINFO._serialized_end=993
+  _RESOURCEUUID._serialized_start=98
+  _RESOURCEUUID._serialized_end=126
+  _SESSIONCREATE._serialized_start=128
+  _SESSIONCREATE._serialized_end=174
+  _SESSIONFINALIZE._serialized_start=176
+  _SESSIONFINALIZE._serialized_end=212
+  _BATCHITEMERROR._serialized_start=215
+  _BATCHITEMERROR._serialized_end=382
+  _BATCHITEMERROR_CODE._serialized_start=307
+  _BATCHITEMERROR_CODE._serialized_end=382
+  _SESSIONINFO._serialized_start=384
+  _SESSIONINFO._serialized_end=503
+  _SEQUENCEINFO._serialized_start=505
+  _SEQUENCEINFO._serialized_end=595
+  _SEQUENCEINFOITEM._serialized_start=598
+  _SEQUENCEINFOITEM._serialized_end=750
+  _SEQUENCEINFOLIST._serialized_start=752
+  _SEQUENCEINFOLIST._serialized_end=825
+  _TOPICDATAINFO._serialized_start=827
+  _TOPICDATAINFO._serialized_end=953
+  _TOPICINFO._serialized_start=956
+  _TOPICINFO._serialized_end=1198
+  _TOPICINFOITEM._serialized_start=1201
+  _TOPICINFOITEM._serialized_end=1347
+  _TOPICINFOLIST._serialized_start=1349
+  _TOPICINFOLIST._serialized_end=1416
+  _USERMETADATAITEM._serialized_start=1418
+  _USERMETADATAITEM._serialized_end=1543
+  _USERMETADATALIST._serialized_start=1545
+  _USERMETADATALIST._serialized_end=1618
+  _NOTIFICATIONITEM._serialized_start=1620
+  _NOTIFICATIONITEM._serialized_end=1718
+  _NOTIFICATIONLIST._serialized_start=1720
+  _NOTIFICATIONLIST._serialized_end=1801
+  _QUERYITEMTOPIC._serialized_start=1803
+  _QUERYITEMTOPIC._serialized_end=1858
+  _QUERYITEM._serialized_start=1860
+  _QUERYITEM._serialized_end=1943
+  _QUERY._serialized_start=1945
+  _QUERY._serialized_end=2000
+  _TOPICFILTERCLUSTERIZE._serialized_start=2002
+  _TOPICFILTERCLUSTERIZE._serialized_end=2082
+  _SEMVERITEM._serialized_start=2084
+  _SEMVERITEM._serialized_end=2154
+  _SERVERCONFIG._serialized_start=2157
+  _SERVERCONFIG._serialized_end=2288
+  _SERVERINFO._serialized_start=2291
+  _SERVERINFO._serialized_end=2422
 # @@protoc_insertion_point(module_scope)

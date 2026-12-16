@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     prost_build::Config::new()
         // `Format` is also used by `mosaicod-marshal`'s on-disk JSON metadata
-        // format (see `metadata.rs`'s `JsonTopicOntologyMetadata`),
+        // format (see `metadata_file.rs`'s `JsonTopicOntologyMetadata`),
         // not just the binary do_action wire protocol: a plain hand-derived
         // serde impl is enough since it's a unit-variant-only enum.
         // `rename_all = "snake_case"` keeps the JSON representation ("default"/"ragged"/"image") unchanged.

@@ -18,10 +18,7 @@ from mosaicolabs.models.core.serializable import (
 )
 from mosaicolabs.models.core.unmodeled import SerializationFormat
 from mosaicolabs.platform._proto_time import to_proto as timestamp_range_to_proto
-from mosaicolabs.platform.app_metadata import (
-    TopicAppMetadata,
-    TopicAppMetadataError,
-)
+from mosaicolabs.platform.info import TopicEndpoint, TopicEndpointError
 from mosaicolabs.proto.v1 import flight_pb2
 
 from ..comm.connection import ConnectionContext
@@ -62,13 +59,13 @@ class TopicDataStreamer:
         connection: ConnectionContext,
         state: _TopicReadState,
         pyarrow_schema: pa.StructType,
-        app_metadata: TopicAppMetadata,
+        endpoint: TopicEndpoint,
     ):
         """
         Internal constructor for TopicDataStreamer.
 
         **Do not call this directly.** Internal library modules should use the
-        `TopicDataStreamer._connect()` or `TopicDataStreamer._connect_from_ticket()` factory methods instead.
+        `TopicDataStreamer._connect()` or `TopicDataStreamer._connect_from_endpoint()` factory methods instead.
 
         Example:
             ```python
@@ -100,7 +97,8 @@ class TopicDataStreamer:
             connection (ConnectionContext): The active FlightClient, bundled with the server config, used for remote operations.
             state (_TopicReadState): The internal state object managing the Arrow reader and peek buffers.
             pyarrow_schema (pa.StructType): The Arrow schema of the data ontology handled by this topic.
-            app_metadata (TopicAppMetadata): The app metadata for the topic.
+            endpoint (TopicEndpoint): The topic endpoint, with the encoding and the statistics
+                of the data to stream.
         """
         self._connection: ConnectionContext = connection
         """The FlightClient (and server config) used for remote operations."""
@@ -110,27 +108,25 @@ class TopicDataStreamer:
         """The Arrow Schema of the data ontology handled by the topic"""
 
         self._ontology_type: Type[Serializable] = resolve_ontology_class(
-            ontology_tag=app_metadata.ontology_tag,
+            ontology_tag=endpoint.ontology_tag,
             schema=pyarrow_schema,
             schema_fingerprint=_compute_schema_fingerprint(pyarrow_schema),
-            serialization_format=app_metadata.serialization_format,
+            serialization_format=endpoint.serialization_format,
         )
         """The ontology type of the data stored in this topic"""
-        self._app_metadata: TopicAppMetadata = app_metadata
-        """The app metadata of this topic"""
+        self._endpoint: TopicEndpoint = endpoint
+        """The topic endpoint, with the encoding and the statistics of the streamed data"""
         self._is_open: bool = True
         """Tag for assessing the internal streamer status"""
 
     @classmethod
-    def _connect_from_ticket(
+    def _connect_from_endpoint(
         cls,
         connection: ConnectionContext,
-        topic_name: str,
-        app_metadata: TopicAppMetadata,
-        ticket: fl.Ticket,
+        endpoint: TopicEndpoint,
     ) -> "TopicDataStreamer":
         """
-        Factory method to initialize a streamer using a pre-existing Flight Ticket.
+        Factory method to initialize a streamer from a topic endpoint of `get_flight_info`.
 
         This is the primary entry point for internal handlers that have already
         performed resource discovery via `get_flight_info`.
@@ -142,9 +138,8 @@ class TopicDataStreamer:
 
         Args:
             connection (ConnectionContext): An established PyArrow Flight connection, bundled with the server config.
-            topic_name (str): The name of the topic to read.
-            app_metadata (TopicAppMetadata): The app metadata for the topic.
-            ticket (fl.Ticket): The opaque authorization ticket representing the specific data stream.
+            endpoint (TopicEndpoint): The topic endpoint, carrying the ticket of the data stream
+                and its encoding.
 
         Returns:
             TopicDataStreamer: An initialized `TopicDataStreamer` ready for iteration.
@@ -155,7 +150,7 @@ class TopicDataStreamer:
         """
         # Initialize the Flight stream (DoGet)
         try:
-            reader = connection.flight_client.do_get(ticket)
+            reader = connection.flight_client.do_get(endpoint.ticket)
         except Exception as e:
             raise ConnectionError(
                 f"Server error (do_get) while asking for Topic data reader, '{e}'"
@@ -165,14 +160,14 @@ class TopicDataStreamer:
         pyarrow_schema = Message._extract_data_schema(reader.schema)
 
         rdstate = _TopicReadState(
-            topic_name=topic_name,
+            topic_name=endpoint.topic_name,
             reader=reader,
         )
         return cls(
             connection=connection,
             state=rdstate,
             pyarrow_schema=pyarrow_schema,
-            app_metadata=app_metadata,
+            endpoint=endpoint,
         )
 
     @classmethod
@@ -224,17 +219,14 @@ class TopicDataStreamer:
             )
         for ep in flight_info.endpoints:
             try:
-                topic_app_metadata = TopicAppMetadata._from_flight_endpoint(ep)
-                tname = topic_app_metadata.name
-            except TopicAppMetadataError as e:
+                endpoint = TopicEndpoint._from_flight_endpoint(ep)
+            except TopicEndpointError as e:
                 logger.error(f"Skipping invalid topic endpoint, err: '{e}'")
                 continue
-            if tname == topic_name:
-                return cls._connect_from_ticket(
+            if endpoint.topic_name == topic_name:
+                return cls._connect_from_endpoint(
                     connection=connection,
-                    topic_name=topic_name,
-                    ticket=ep.ticket,
-                    app_metadata=topic_app_metadata,
+                    endpoint=endpoint,
                 )
 
         raise ValueError("Unable to init TopicDataStreamer")
@@ -307,7 +299,7 @@ class TopicDataStreamer:
         Returns:
             SerializationFormat: The ontology `SerializationFormat`.
         """
-        return self._app_metadata.serialization_format
+        return self._endpoint.serialization_format
 
     @property
     def ontology_tag(self) -> str:
@@ -317,7 +309,7 @@ class TopicDataStreamer:
         Returns:
             str: The ontology tag.
         """
-        return self._app_metadata.ontology_tag
+        return self._endpoint.ontology_tag
 
     @property
     def msg_count(self) -> Optional[int]:
@@ -327,7 +319,7 @@ class TopicDataStreamer:
         Returns:
             Optional[int]: The number of messages. None if an error occurred during message count retrieval
         """
-        return self._app_metadata.total_row_count
+        return self._endpoint.row_count
 
     @property
     def timestamp_ns_min(self) -> Optional[int]:
@@ -337,7 +329,7 @@ class TopicDataStreamer:
         Returns:
             Optional[int]: The lowest timestamp (nanoseconds) in this stream. None if an error occurred during retrieval
         """
-        return self._app_metadata.timestamp_ns_min
+        return self._endpoint.timestamp_ns_min
 
     @property
     def timestamp_ns_max(self) -> Optional[int]:
@@ -347,7 +339,7 @@ class TopicDataStreamer:
         Returns:
             Optional[int]: The highest timestamp (nanoseconds) in this stream. None if an error occurred during retrieval
         """
-        return self._app_metadata.timestamp_ns_max
+        return self._endpoint.timestamp_ns_max
 
     def __iter__(self) -> "TopicDataStreamer":
         """Returns self as iterator."""

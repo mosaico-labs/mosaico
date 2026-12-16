@@ -12,6 +12,7 @@ mod do_get;
 mod do_put;
 mod health;
 mod hook;
+mod info;
 mod list_flights;
 mod ontology_query;
 mod query;

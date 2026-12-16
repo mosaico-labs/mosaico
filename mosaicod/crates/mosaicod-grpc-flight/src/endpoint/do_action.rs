@@ -51,6 +51,14 @@ pub async fn do_action(
         ActionRequest::SequenceDelete(data) => {
             sequence::delete(ctx, data.locator).await?.into_stream()
         }
+        ActionRequest::SequenceInfo(data) => sequence::info(ctx, requests::batch_locators(data)?)
+            .await?
+            .into_stream(),
+        ActionRequest::SequenceMetadata(data) => {
+            sequence::metadata(ctx, requests::batch_locators(data)?)
+                .await?
+                .into_stream()
+        }
         ActionRequest::SequenceNotificationCreate(data) => {
             sequence::notification_create(ctx, &data.locator, &data.notification_type, &data.msg)
                 .await?
@@ -97,6 +105,12 @@ pub async fn do_action(
             .into_stream()
         }
         ActionRequest::TopicDelete(data) => topic::delete(ctx, data.locator).await?.into_stream(),
+        ActionRequest::TopicInfo(data) => topic::info(ctx, requests::batch_locators(data)?)
+            .await?
+            .into_stream(),
+        ActionRequest::TopicMetadata(data) => topic::metadata(ctx, requests::batch_locators(data)?)
+            .await?
+            .into_stream(),
         ActionRequest::TopicNotificationCreate(data) => {
             topic::notification_create(ctx, &data.locator, &data.notification_type, &data.msg)
                 .await?
@@ -150,6 +164,10 @@ fn has_permissions(action: &ActionRequest, perm: &Permissions) -> bool {
         ActionRequest::SessionAbort(_) => perm.can_delete(),
 
         ActionRequest::Query(_) => perm.can_read(),
+        ActionRequest::SequenceInfo(_) => perm.can_read(),
+        ActionRequest::SequenceMetadata(_) => perm.can_read(),
+        ActionRequest::TopicInfo(_) => perm.can_read(),
+        ActionRequest::TopicMetadata(_) => perm.can_read(),
         ActionRequest::SequenceNotificationList(_) => perm.can_read(),
         ActionRequest::TopicNotificationList(_) => perm.can_read(),
         ActionRequest::TopicFilterClusterize(_) => perm.can_read(),

@@ -8,6 +8,8 @@ pub use mosaicod_proto::v1::core::Empty;
 pub use mosaicod_proto::v1::requests::NotificationCreate;
 /// Request used to locate a specific resource by name.
 pub use mosaicod_proto::v1::requests::ResourceLocator;
+/// Request used to locate several resources of the same kind by name.
+pub use mosaicod_proto::v1::requests::ResourceLocators;
 // ////////////////////////////////////////////////////////////////////////////
 // Sequence
 // ////////////////////////////////////////////////////////////////////////////
@@ -58,6 +60,37 @@ pub fn session_abort_target(
     }
 }
 
+/// Extracts the locators of a batch request, without duplicates and in request order.
+///
+/// Returns an error if there are no locators or more than [`MAX_BATCH_LOCATORS`].
+///
+/// [`MAX_BATCH_LOCATORS`]: mosaicod_core::constants::MAX_BATCH_LOCATORS
+pub fn batch_locators(value: ResourceLocators) -> Result<Vec<String>, crate::Error> {
+    use mosaicod_core::constants::MAX_BATCH_LOCATORS;
+
+    let mut seen = std::collections::HashSet::new();
+    let locators: Vec<String> = value
+        .locators
+        .into_iter()
+        .filter(|locator| seen.insert(locator.clone()))
+        .collect();
+
+    if locators.is_empty() {
+        return Err(crate::Error::DeserializationError(
+            "at least one locator is required".to_owned(),
+        ));
+    }
+
+    if locators.len() > MAX_BATCH_LOCATORS {
+        return Err(crate::Error::DeserializationError(format!(
+            "at most {MAX_BATCH_LOCATORS} locators are allowed, got {}",
+            locators.len()
+        )));
+    }
+
+    Ok(locators)
+}
+
 /// Converts `TopicClusterizeParams.ontology` into a [`query::OntologyFilter`], an
 /// absent filter is treated as an empty one.
 pub fn topic_clusterize_ontology(
@@ -106,6 +139,30 @@ mod tests {
             res,
             Ok(types::SessionAbortTarget::Locator(l)) if l.to_string() == "my_sequence:01M90B7CMT5198PRK29HF4SHS3"
         ));
+    }
+
+    fn locators(locators: &[&str]) -> ResourceLocators {
+        ResourceLocators {
+            locators: locators.iter().map(|l| (*l).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn batch_locators_removes_duplicates_keeping_order() {
+        let res = batch_locators(locators(&["b", "a", "b", "c", "a"])).unwrap();
+        assert_eq!(res, ["b", "a", "c"]);
+    }
+
+    #[test]
+    fn batch_locators_rejects_empty_and_oversized_batches() {
+        use mosaicod_core::constants::MAX_BATCH_LOCATORS;
+
+        assert!(batch_locators(locators(&[])).is_err());
+
+        let max: Vec<String> = (0..MAX_BATCH_LOCATORS).map(|i| i.to_string()).collect();
+        let too_many: Vec<String> = (0..=MAX_BATCH_LOCATORS).map(|i| i.to_string()).collect();
+        assert!(batch_locators(ResourceLocators { locators: max }).is_ok());
+        assert!(batch_locators(ResourceLocators { locators: too_many }).is_err());
     }
 
     #[test]

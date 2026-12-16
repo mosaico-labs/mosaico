@@ -24,6 +24,12 @@ class FlightAction(Enum):
     SEQUENCE_CREATE = "sequence_create"
     """Initiates the registration of a new sequence on the server."""
 
+    SEQUENCE_INFO = "sequence_info"
+    """Requests the description of one or more sequences: creation time and sessions."""
+
+    SEQUENCE_METADATA = "sequence_metadata"
+    """Requests the user metadata of one or more sequences."""
+
     SESSION_CREATE = "session_create"
     """Initiates the registration of a new session for an existing sequence on the server."""
 
@@ -48,6 +54,12 @@ class FlightAction(Enum):
     # --- Topics related ---
     TOPIC_CREATE = "topic_create"
     """Registers a new topic within an existing sequence context."""
+
+    TOPIC_INFO = "topic_info"
+    """Requests the description of one or more topics: ontology, format and data statistics."""
+
+    TOPIC_METADATA = "topic_metadata"
+    """Requests the user metadata of one or more topics."""
 
     TOPIC_NOTIFICATION_CREATE = "topic_notification_create"
     """Reports errors or status updates specific to an individual topic stream."""

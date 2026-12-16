@@ -14,6 +14,9 @@ pub const EPSILON: f64 = 1.0e-06;
 
 pub const MAX_BUFFERED_FUTURES: usize = 8;
 
+/// Maximum number of locators accepted by a single batch request (e.g. `sequence_info`).
+pub const MAX_BATCH_LOCATORS: usize = 1_000;
+
 /// Module containing several file extensions.
 pub mod ext {
     /// Json file extension.

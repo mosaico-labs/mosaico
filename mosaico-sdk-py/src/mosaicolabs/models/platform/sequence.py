@@ -10,9 +10,7 @@ from typing import Any, Dict, List
 
 from typing_extensions import Self
 
-from mosaicolabs.platform.app_metadata import (
-    SequenceAppMetadata,
-)
+from mosaicolabs.platform.info import SequenceInfo
 
 from .session import Session
 
@@ -173,29 +171,31 @@ class Sequence:
     """
 
     @classmethod
-    def _from_app_metadata(
+    def _from_info(
         cls,
         name: str,
         total_size_bytes: int,
-        app_metadata: SequenceAppMetadata,
+        info: SequenceInfo,
+        user_metadata: Dict[str, Any],
     ) -> Self:
         """
-        Factory method to create a Sequence view from platform resource information.
+        Factory method to create a Sequence view from its description returned by the server.
 
         Args:
-            name (str): The name of the platform resource.
+            name (str): The name of the sequence.
             total_size_bytes (int): The total size of the sequence in bytes.
-            app_metadata (SequenceAppMetadata): The metadata of the platform resource.
+            info (SequenceInfo): The description of the sequence.
+            user_metadata (Dict[str, Any]): The user metadata of the sequence.
 
         Returns:
             Self: A Sequence instance.
         """
         return cls(
-            user_metadata=app_metadata.user_metadata,
+            user_metadata=user_metadata,
             name=name,
             total_size_bytes=total_size_bytes,
-            created_timestamp=app_metadata.created_timestamp,
-            sessions=[Session._from_app_metadata(s) for s in app_metadata.sessions],
+            created_timestamp=info.created_timestamp,
+            sessions=[Session._from_info(s) for s in info.sessions],
         )
 
     # --- Properties ---

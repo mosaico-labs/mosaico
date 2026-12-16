@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM sequence_t WHERE locator_name = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence_id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "sequence_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sequence_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "sequence_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "locator_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "locator_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "user_metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "user_metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "path_in_store",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "path_in_store"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "creation_unix_tstamp",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "creation_unix_tstamp"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d966fafd1544debccd34c2afe963a8ae63733a3811e343a6030eeeab97c0a0be"
+}

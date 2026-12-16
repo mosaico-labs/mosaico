@@ -42,7 +42,7 @@ Every event is an [`Event`][mosaicolabs.hook.Event], with an `id`, and functions
 
 | Class | Fields |
 | --- | --- |
-| [`TopicUploaded`][mosaicolabs.hook.TopicUploaded] | `sequence_name`, `topic_name`, `session_locator`, `ontology_tag`, `user_metadata`, `created_timestamp` |
+| [`TopicUploaded`][mosaicolabs.hook.TopicUploaded] | `sequence_name`, `topic_name`, `session_locator`, `ontology_tag`, `created_timestamp` |
 | [`SessionUploaded`][mosaicolabs.hook.SessionUploaded] | `sequence_name`, `session_locator`, `topics`, `created_timestamp` |
 
 An event can go straight to the client, for example `client.topic_handler(e.sequence_name, e.topic_name)`.
