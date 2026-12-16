@@ -373,6 +373,7 @@ class _VideoEncoder:
             self.container.close()
 
     def _mux(self, packets):
+        """Writes encoded packets to the container and tracks frame count and size."""
         self.container.mux(packets)
         self.frames += len(packets)
         self.size_in_bytes += sum(p.size for p in packets)
@@ -440,6 +441,7 @@ class LeRobotWriter:
         the fallback encoding of the videos whose encoder cannot be opened (see `_can_encode`)."""
         self._root = root
         """The root folder of the exported dataset."""
+        # TODO: consider changing this. Why should `_features` not contain the `video` ones?
         self._features = [f for f in info.features if not f.is_video()]
         """The features stored in the data file: all but the videos."""
         self._tasks = tasks
@@ -505,15 +507,16 @@ class LeRobotWriter:
 
     def _close_video(self, video_key: str, save: bool) -> None:
         """Closes the current video file of `video_key`: an mp4 file cannot be read until its
-        encoder is flushed and its container closed."""
+        encoder is flushed and its container closed. If the flush or the container close fails
+        (codec error, full disk), the mp4 is unreadable and is deleted whatever `save` says."""
         # Removed first: an mp4 whose flush failed is unreadable, so a second `close` can't fix it
         encoder = self._video_encoders.pop(video_key)
+        ok = False
         try:
             encoder.close()
-        except BaseException:
-            _commit_tmp(self._video_path(video_key), save=False)
-            raise
-        _commit_tmp(self._video_path(video_key), save)
+            ok = True
+        finally:
+            _commit_tmp(self._video_path(video_key), save and ok)
 
     def _get_or_create_encoders(self, length: int) -> Dict[str, _VideoEncoder]:
         """
