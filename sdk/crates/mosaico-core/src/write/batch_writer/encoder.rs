@@ -173,7 +173,6 @@ mod tests {
         ArrayRef, BinaryViewArray, Float64Array, ListArray, StringViewArray, StructArray,
     };
     use arrow_buffer::OffsetBuffer;
-
     use arrow_schema::{DataType, Field};
 
     use super::*;

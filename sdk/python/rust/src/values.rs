@@ -3,8 +3,6 @@ use std::cell::Cell;
 use std::ffi::CStr;
 use std::sync::Arc;
 
-use crate::arrow::ffi::{RawBatch, import_schema};
-use crate::errors::{invalid, to_py};
 use arrow_array::builder::{
     BinaryBuilder, BooleanBuilder, Float16Builder, Float32Builder, Float64Builder, Int8Builder,
     Int16Builder, Int32Builder, Int64Builder, StringBuilder, UInt8Builder, UInt16Builder,
@@ -27,6 +25,9 @@ use pyo3::types::{
     PyBool, PyByteArray, PyBytes, PyDict, PyDictValues, PyFloat, PyFrozenSet, PyInt, PyList,
     PyMemoryView, PySet, PyString, PyTuple, PyType,
 };
+
+use crate::arrow::ffi::{RawBatch, import_schema};
+use crate::errors::{invalid, to_py};
 
 const TIMESTAMP_COLUMN: &str = "timestamp_ns";
 const BLOCK_MIN: usize = 32;

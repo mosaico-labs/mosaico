@@ -1,12 +1,11 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use crate::error::{Error, Result};
-
 use super::filter::{
     Aggregator, CatalogKey, Condition, Entry, Operand, Operator, Query, QueryExpression, Value,
 };
 use super::rewrite;
+use crate::error::{Error, Result};
 
 pub(crate) const MAX_PATTERN_BYTES: usize = 256;
 const MAX_METADATA_IN: usize = 50;

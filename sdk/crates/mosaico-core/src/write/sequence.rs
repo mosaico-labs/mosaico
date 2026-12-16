@@ -420,10 +420,11 @@ mod tests {
 
     #[tokio::test]
     async fn abort_skips_blocked_push() {
+        use std::time::Duration;
+
         use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
         use arrow_schema::{DataType, Field, Schema};
         use prost::Message as _;
-        use std::time::Duration;
 
         use crate::comm::proto;
         use crate::mock::Reply;

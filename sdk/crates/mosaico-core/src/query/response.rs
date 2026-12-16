@@ -6,18 +6,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message as _;
 
+use super::check::parse_field;
+use super::filter::{
+    CatalogKey, Condition, Entry, Query, QueryExpression, QuerySequence, QueryTopic,
+};
+use super::lower::cluster_filter;
 use crate::comm::action::ActionKind;
 use crate::comm::connection::Connection;
 use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
 use crate::read::topic::{INFO_CALLS, finalized};
 use crate::time::{Timestamp, TimestampRange};
-
-use super::check::parse_field;
-use super::filter::{
-    CatalogKey, Condition, Entry, Query, QueryExpression, QuerySequence, QueryTopic,
-};
-use super::lower::cluster_filter;
 
 const CLUSTER_CALLS: usize = 4;
 

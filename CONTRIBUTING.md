@@ -279,13 +279,15 @@ uv run --locked --only-group dev ruff check .
 **Rust SDK**, from `sdk/`:
 
 ```bash
-cargo fmt --check
+cargo +nightly fmt -- --check
 cargo clippy --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 ../scripts/tests --sdk-rust
 ```
 
-- Format with plain `cargo fmt`, never `cargo fmt --all`: `--all` also formats `mosaicod-proto`, a path dependency in `mosaicod/`
+- Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
+- Never add `--all`: it also formats `mosaicod-proto`, a path dependency in `mosaicod/`
+- `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 
 **Both components together**, from the repository root, when a change touches how the SDK and `mosaicod` talk to each other:
 

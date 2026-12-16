@@ -17,6 +17,11 @@ use prost::Message;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+pub use self::encoder::estimate;
+use self::encoder::{Encoder, split};
+use self::pending::Pending;
+pub(crate) use self::schema::{Conversion, plain_schema};
+use self::schema::{relabel, shape, shape_of, unmasked_nulls};
 use crate::comm::budget::{QUEUE_MESSAGES, WriteBudget, target};
 use crate::comm::connection::Connection;
 use crate::comm::proto;
@@ -24,12 +29,6 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::scope::Token;
 use crate::write::session::{Interrupter, interrupted_error};
 use crate::write::topic::{FlushPolicy, Reporter};
-
-pub use self::encoder::estimate;
-use self::encoder::{Encoder, split};
-use self::pending::Pending;
-pub(crate) use self::schema::{Conversion, plain_schema};
-use self::schema::{relabel, shape, shape_of, unmasked_nulls};
 
 const IN_FLIGHT: usize = 2;
 const _: () = assert!(QUEUE_MESSAGES >= IN_FLIGHT + 2);

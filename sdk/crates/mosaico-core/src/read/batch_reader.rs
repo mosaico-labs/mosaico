@@ -130,6 +130,8 @@ async fn forward_batches(
 
 #[cfg(test)]
 pub(crate) mod testing {
+    use std::sync::Arc;
+
     use arrow_array::RecordBatch;
     use arrow_flight::FlightData;
     use arrow_flight::decode::FlightDataDecoder;
@@ -137,8 +139,6 @@ pub(crate) mod testing {
     use arrow_flight::error::FlightError;
     use arrow_schema::SchemaRef;
     use futures::stream::{self, BoxStream, StreamExt};
-
-    use std::sync::Arc;
 
     use super::BatchReader;
     use crate::read::streamer::{ReadInfo, TopicBatchStreamer};

@@ -2,13 +2,12 @@ use std::collections::HashMap;
 
 use prost::Message as _;
 
-use crate::comm::proto;
-use crate::error::{Error, Result};
-use crate::time::{Timestamp, TimestampRange};
-
 use super::check::parse_field;
 use super::filter::{Aggregator, CatalogKey, Condition, Entry, Query, QueryExpression};
 use super::rewrite;
+use crate::comm::proto;
+use crate::error::{Error, Result};
+use crate::time::{Timestamp, TimestampRange};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {

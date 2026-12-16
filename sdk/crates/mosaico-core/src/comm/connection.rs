@@ -360,7 +360,7 @@ impl ServerInfo {
     /// [`TopicWriter`](crate::TopicWriter) splits larger batches, and drops a record that is
     /// larger than this limit on its own: [`TopicWriter::push`](crate::TopicWriter::push) and
     /// [`TopicWriter::push_row`](crate::TopicWriter::push_row) then fail with
-    /// [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument), while a record found
+    /// [`ErrorKind::InvalidArgument`], while a record found
     /// too large in the background, such as a row of
     /// [`TopicWriter::push_batch`](crate::TopicWriter::push_batch), is dropped without an error
     /// and reported in a notification of the topic. See
