@@ -1,7 +1,9 @@
+import weakref
+
 import pyarrow as pa
 import pytest
 
-from mosaicolabs import Message, SerializationFormat
+from mosaicolabs import IMU, Message, SerializationFormat, Vector3d
 from mosaicolabs.models.core.unmodeled import make_unmodeled_ontology_class
 
 
@@ -10,6 +12,18 @@ def test_message_not_serializable():
     data = int(0)
     with pytest.raises(ValueError, match="must be an ontology object"):
         Message(timestamp_ns=0, data=data)
+
+
+def test_proxies_checked_every_time():
+    class Plain:
+        pass
+
+    zero = Vector3d(x=0.0, y=0.0, z=0.0)
+    imu = IMU(acceleration=zero, angular_velocity=zero)
+    plain = Plain()
+    Message(timestamp_ns=0, data=weakref.proxy(imu))
+    with pytest.raises(ValueError, match="must be an ontology object"):
+        Message(timestamp_ns=0, data=weakref.proxy(plain))
 
 
 def test_model_with_colliding_fields():

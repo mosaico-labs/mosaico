@@ -31,7 +31,7 @@ from typing_extensions import deprecated
 
 from ...errors import InvalidArgumentError
 from ...logging_config import get_logger
-from .internal.helpers import _is_int64
+from .internal.helpers import _INT64_MAX, _INT64_MIN, _is_int64
 from .serializable import Serializable
 
 if TYPE_CHECKING:
@@ -210,19 +210,25 @@ class Message(Generic[T]):
                 field (`timestamp_ns`).
         """
         if _spec is None:
-            if not isinstance(data, Serializable):
+            checked = _ENVELOPE_CHECKED.get(type(data), _UNCHECKED)
+            if checked is _UNCHECKED and not isinstance(data, Serializable):
                 raise InvalidArgumentError(
                     f"message data must be an ontology object, not {type(data).__name__}"
                 )
-            if not _is_int64(timestamp_ns):
-                raise InvalidArgumentError(
-                    f"'timestamp_ns' must be an int64, got {timestamp_ns!r}"
-                )
-            timestamp_ns = operator.index(timestamp_ns)
+            if (
+                type(timestamp_ns) is not int
+                or not _INT64_MIN <= timestamp_ns <= _INT64_MAX
+            ):
+                if not _is_int64(timestamp_ns):
+                    raise InvalidArgumentError(
+                        f"'timestamp_ns' must be an int64, got {timestamp_ns!r}"
+                    )
+                timestamp_ns = operator.index(timestamp_ns)
             data_struct = data.__msco_pyarrow_struct__
-            if _ENVELOPE_CHECKED.get(type(data), _UNCHECKED) is not data_struct:
+            if checked is not data_struct:
                 Message._check_envelope_collision(data_struct)
-                _ENVELOPE_CHECKED[type(data)] = data_struct
+                if issubclass(type(data), Serializable):
+                    _ENVELOPE_CHECKED[type(data)] = data_struct
         self.timestamp_ns = timestamp_ns
         self.data = data
         self._spec = _spec

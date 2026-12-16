@@ -25,7 +25,12 @@ from mosaicolabs.handlers.internal.columns import (
 from mosaicolabs.handlers.internal.schema import encodes_by_fields
 from mosaicolabs.handlers.topic_reader import TopicBatchStreamer
 from mosaicolabs.logging_config import get_logger
-from mosaicolabs.models.core.internal.helpers import _is_int64, _optional_int64
+from mosaicolabs.models.core.internal.helpers import (
+    _INT64_MAX,
+    _INT64_MIN,
+    _is_int64,
+    _optional_int64,
+)
 from mosaicolabs.models.core.message import Message
 from mosaicolabs.models.core.serializable import Serializable
 from mosaicolabs.models.sensors import IMU, CompressedImage, Image
@@ -424,10 +429,11 @@ class TopicWriter:
                 f"message data is {type(data).__name__}, but topic '{self.name}' stores {self._ontology.__name__}"
             )
         timestamp = message.timestamp_ns
-        if not _is_int64(timestamp):
-            raise self._core.reject(
-                f"'timestamp_ns' must be an int64, got {timestamp!r}"
-            )
+        if type(timestamp) is not int or not _INT64_MIN <= timestamp <= _INT64_MAX:
+            if not _is_int64(timestamp):
+                raise self._core.reject(
+                    f"'timestamp_ns' must be an int64, got {timestamp!r}"
+                )
         if self._kind is not None:
             self._core.push(self._kind, timestamp, data)
             return
