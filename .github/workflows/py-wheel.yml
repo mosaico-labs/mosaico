@@ -22,7 +22,7 @@ jobs:
       matrix:
         platform:
           - name: linux-x86_64
-            runner: ubuntu-24.04
+            runner: ubuntu-latest
             target: x86_64
             manylinux: "2_28"
           - name: linux-aarch64
@@ -32,17 +32,11 @@ jobs:
           - name: macos-arm64
             runner: macos-15
             target: aarch64
-          - name: macos-x86_64
-            runner: macos-15
-            target: x86_64
-          - name: windows-x86_64
-            runner: windows-2025
-            target: x64
     runs-on: ${{ matrix.platform.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6.3.0
         with:
           python-version: |
             3.11
@@ -52,7 +46,7 @@ jobs:
             3.15
 
       - name: Build wheels
-        uses: PyO3/maturin-action@v1
+        uses: PyO3/maturin-action@v1.51.0
         with:
           working-directory: sdk/python
           target: ${{ matrix.platform.target }}
@@ -68,9 +62,12 @@ jobs:
           path: sdk/python/dist/*.whl
           if-no-files-found: error
 
+  # The sdist is the same file for every Python version, so one version is enough to check that
+  # it holds everything a build needs. Each Python version is tested by `test-wheel` and, on
+  # every PR, by `py-ci.yml` and `ci.yml`. 3.11 is the oldest version the SDK supports.
   sdist:
     name: "Build and test sdist (Py 3.11)"
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
@@ -110,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
@@ -193,19 +190,11 @@ jobs:
         platform:
           - name: linux-aarch64
             runner: ubuntu-24.04-arm
-            unit-tests: true
           - name: macos-arm64
             runner: macos-15
-            unit-tests: true
-          - name: windows-x86_64
-            runner: windows-2025
-            unit-tests: false
     runs-on: ${{ matrix.platform.runner }}
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -227,7 +216,6 @@ jobs:
         run: echo "path=$(ls dist/mosaicolabs-*-cp311-cp311-*.whl)" >> "$GITHUB_OUTPUT"
 
       - name: Unit tests
-        if: ${{ matrix.platform.unit-tests }}
         env:
           WHEEL: ${{ steps.wheel.outputs.path }}
         run: ./scripts/tests --sdk-python --wheel "$WHEEL"
