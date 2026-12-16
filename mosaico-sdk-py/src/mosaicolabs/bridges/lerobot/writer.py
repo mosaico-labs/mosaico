@@ -677,12 +677,12 @@ class LeRobotWriter:
             sampled (pa.Array): The `frame_index` of the sampled frames of the episode (see
                 `LeRobotEpisode.sampled_frame_indices`).
         """
-        is_sampled = pc.is_in(rows.column(_FRAME_INDEX_COLUMN), value_set=sampled)
+        frame_index = rows.column(_FRAME_INDEX_COLUMN)
+        is_sampled = pc.is_in(frame_index, value_set=sampled)
         rows = rows.filter(is_sampled)
         if rows.num_rows == 0:
             return
 
-        frame_index = rows.column(_FRAME_INDEX_COLUMN)
         columns: List[pa.Array] = []
         for feature in self._info.features:
             # TODO -> as feature refactor will be fixed
@@ -690,7 +690,7 @@ class LeRobotWriter:
                 columns.append(rows.column(feature.key))
             elif feature.is_video():
                 images = batches[_dotted_name_to_topic_name(feature.key)]
-                columns.append(_to_image_column(images.filter(is_sampled), frame_index))
+                columns.append(_to_image_column(images, frame_index).filter(is_sampled))
         samples = pa.RecordBatch.from_arrays(columns, schema=self._video_samples_schema)
 
         if self._samples_writer is None:

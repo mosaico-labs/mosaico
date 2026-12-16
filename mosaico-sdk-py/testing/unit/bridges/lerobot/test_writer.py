@@ -587,15 +587,16 @@ def _indexed_frame(frame_index: int) -> CompressedImage:
 def _video_streamers(
     lengths: List[int],
     video_frame: Callable[[int], CompressedImage] = _black_frame,
+    data_type: pa.DataType = pa.binary(),
 ) -> List[LeRobotEpisodeStreamer]:
     """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with a 64x64
-    frame per row, `video_frame(frame_index)`."""
+    frame per row, `video_frame(frame_index)`, its `data` as `data_type`."""
     streamers, start = [], 0
     for episode_index, length in enumerate(lengths):
         timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
-        frames = _camera_batch([video_frame(i) for i in range(length)]).append_column(
-            "timestamp_ns", timeseries.column("timestamp_ns")
-        )
+        frames = _camera_batch(
+            [video_frame(i) for i in range(length)], data_type
+        ).append_column("timestamp_ns", timeseries.column("timestamp_ns"))
         streamers.append(
             episode_streamer(
                 {
@@ -721,15 +722,19 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path, encoding):
     np.testing.assert_array_equal(frames[0], depth)
 
 
-def test_write_episode_writes_the_source_images_of_the_sampled_frames(tmp_path):
+@pytest.mark.parametrize("data_type", [pa.binary(), pa.binary_view()])
+def test_write_episode_writes_the_source_images_of_the_sampled_frames(
+    tmp_path, data_type
+):
     """With a `video_samples_path`, each sampled frame of each episode is written there once,
-    with the source image as ingested: the frames `compute_episode_stats` samples."""
+    with the source image as ingested: the frames `compute_episode_stats` samples. Mosaico
+    can stream the images as views (`binary_view`)."""
     lengths = [150, 30]
     video_samples_path = tmp_path / "samples.parquet"
     with LeRobotWriter(
         _video_info(), tmp_path, TASKS, video_samples_path=video_samples_path
     ) as writer:
-        for streamer in _video_streamers(lengths, _indexed_frame):
+        for streamer in _video_streamers(lengths, _indexed_frame, data_type):
             writer.write_episode(streamer, None)
 
     samples = pq.read_table(video_samples_path)
