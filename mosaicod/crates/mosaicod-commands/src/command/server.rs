@@ -143,9 +143,8 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         ))?
         .instance_id;
 
-    // The server holds the reporter until the function returns. Dropping it waits for a task
-    // on `rt` to send what is still queued, so it must drop before `rt`: locals drop in
-    // reverse order, and `server` is declared after `rt`.
+    // The server holds the reporter until the function returns, then dropping it sends what
+    // is still queued.
     #[cfg(feature = "usage-reporting")]
     if let Some(usage) = common::init_usage_reporting(&rt, &db, instance_id) {
         server.options.usage_reporting(usage);

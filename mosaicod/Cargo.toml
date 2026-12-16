@@ -31,6 +31,7 @@ mosaicod-hook = { path = "crates/mosaicod-hook" }
 mosaicod-instance-registry = { path = "crates/mosaicod-instance-registry" }
 mosaicod-log = { path = "crates/mosaicod-log", default-features = false }
 mosaicod-os = { path = "crates/mosaicod-os" }
+mosaicod-otlp = { path = "crates/mosaicod-otlp" }
 mosaicod-proto = { path = "crates/mosaicod-proto" }
 mosaicod-store = { path = "crates/mosaicod-store" }
 mosaicod-task = { path = "crates/mosaicod-task" }

@@ -2,18 +2,20 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use mosaicod_config::default;
+use mosaicod_otlp::OwnHeadersOnly;
 use opentelemetry::KeyValue;
 use opentelemetry::logs::{AnyValue, LogRecord, Logger, LoggerProvider, Severity};
 use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
 use opentelemetry_sdk::logs::{
-    BatchConfigBuilder, OTEL_BLRP_MAX_EXPORT_BATCH_SIZE_DEFAULT, OTEL_BLRP_MAX_QUEUE_SIZE_DEFAULT,
-    OTEL_BLRP_SCHEDULE_DELAY_DEFAULT, SdkLogger, SdkLoggerProvider,
+    BatchConfigBuilder, BatchLogProcessor, OTEL_BLRP_MAX_EXPORT_BATCH_SIZE_DEFAULT,
+    OTEL_BLRP_MAX_QUEUE_SIZE_DEFAULT, OTEL_BLRP_SCHEDULE_DELAY_DEFAULT, SdkLogger,
+    SdkLoggerProvider,
 };
-use opentelemetry_sdk::runtime;
+use reqwest::header::HeaderMap;
+use tracing::debug;
 
-use crate::{Config, Error, client};
+use crate::{Config, Error};
 
 /// How long exporting one batch may take, retries and connections included.
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,10 +37,9 @@ const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
 /// Sends usage events. Cheap to clone: clones share the same queue and exporter.
 ///
 /// Dropping the last clone emits the shutdown event, which records that this process is
-/// stopping gracefully, sends what is still queued, then stops the export task. It blocks
-/// until those exports end, at most 10 seconds for each batch of 512 records when the
-/// endpoint doesn't answer. Drop it before the runtime, or what is still queued is lost,
-/// and never from a current-thread runtime, which the wait would block forever.
+/// stopping gracefully, sends what is still queued, then stops the export thread. It blocks
+/// until those exports end, at most 5 seconds when the endpoint doesn't answer: what isn't
+/// sent by then is lost.
 #[derive(Clone)]
 pub struct UsageReporter {
     inner: Arc<Inner>,
@@ -52,28 +53,32 @@ struct Inner {
 }
 
 impl UsageReporter {
-    /// Starts the export task on `rt`.
+    /// Starts the export thread.
     ///
     /// # Errors
     ///
     /// Returns [`Error::HttpClient`] when the HTTP client can't be built, for example because
     /// none of the system's root certificates can be parsed, and [`Error::Exporter`] when
     /// the exporter can't be built.
-    pub fn new(rt: &tokio::runtime::Handle, config: Config) -> Result<Self, Error> {
+    pub fn new(config: Config) -> Result<Self, Error> {
         let installation_id = config
             .installation_id
             .map_or_else(|| UNKNOWN_INSTALLATION_ID.to_owned(), |id| id.to_string());
 
         // Values set here take precedence over the `OTEL_EXPORTER_OTLP_*` variables. Headers
-        // are the exception, which the client drops instead (see the `client` module).
+        // are the exception, which the client drops instead (see `OwnHeadersOnly`).
         let exporter = LogExporter::builder()
             .with_http()
             .with_endpoint(config.endpoint)
             .with_protocol(Protocol::HttpBinary)
             .with_timeout(EXPORT_TIMEOUT)
-            .with_http_client(client::OwnHeadersOnly::new(
+            .with_http_client(OwnHeadersOnly::new(
                 &default::user_agent(),
                 EXPORT_TIMEOUT,
+                HeaderMap::new(),
+                // Usage reporting must never get in the way of the server, so a failure is
+                // only worth a debug line.
+                |reason| debug!("usage report not delivered: {reason}"),
             )?)
             .build()?;
 
@@ -97,18 +102,11 @@ impl UsageReporter {
             .with_max_queue_size(OTEL_BLRP_MAX_QUEUE_SIZE_DEFAULT)
             .with_scheduled_delay(OTEL_BLRP_SCHEDULE_DELAY_DEFAULT)
             .with_max_export_batch_size(OTEL_BLRP_MAX_EXPORT_BATCH_SIZE_DEFAULT)
-            .with_max_export_timeout(EXPORT_TIMEOUT)
             .build();
 
-        let processor = {
-            // Building the processor spawns its export task with `tokio::spawn`, which only
-            // works on a thread that has entered a runtime: this one enters `rt` until the
-            // block ends.
-            let _guard = rt.enter();
-            BatchLogProcessor::builder(exporter, runtime::Tokio)
-                .with_batch_config(batch_config)
-                .build()
-        };
+        let processor = BatchLogProcessor::builder(exporter)
+            .with_batch_config(batch_config)
+            .build();
 
         let provider = SdkLoggerProvider::builder()
             .with_resource(resource)

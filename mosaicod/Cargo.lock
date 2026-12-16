@@ -3009,6 +3009,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaicod-otlp"
+version = "0.10.0"
+dependencies = [
+ "async-trait",
+ "httpmock",
+ "opentelemetry-http",
+ "reqwest",
+ "rustls",
+]
+
+[[package]]
 name = "mosaicod-proto"
 version = "0.10.0"
 dependencies = [
@@ -3098,19 +3109,16 @@ dependencies = [
 name = "mosaicod-usage"
 version = "0.10.0"
 dependencies = [
- "async-trait",
  "httpmock",
  "mosaicod-config",
  "mosaicod-core",
+ "mosaicod-otlp",
  "opentelemetry",
- "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry-proto",
  "opentelemetry_sdk",
  "prost",
  "reqwest",
- "rustls",
- "tokio",
  "tracing",
 ]
 
@@ -3351,8 +3359,6 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror",
- "tokio",
- "tokio-stream",
 ]
 
 [[package]]
@@ -3830,6 +3836,7 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

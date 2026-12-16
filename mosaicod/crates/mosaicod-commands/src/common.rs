@@ -90,8 +90,8 @@ pub fn check_store_connectivity(
 /// `instance_id` is this process's entry in the instance registry.
 ///
 /// Usage reporting never stops a command from starting: when it can't start, the command
-/// runs without it. Keep the returned reporter until the command ends, and drop it before
-/// `rt`: dropping it waits for what is still queued to be sent on `rt`.
+/// runs without it. Keep the returned reporter until the command ends: dropping it sends
+/// what is still queued.
 #[cfg(feature = "usage-reporting")]
 pub fn init_usage_reporting(
     rt: &tokio::runtime::Runtime,
@@ -109,15 +109,12 @@ pub fn init_usage_reporting(
         .block_on(db::installation_get_or_create(&mut db.connection()))
         .ok();
 
-    let reporter = usage::UsageReporter::new(
-        rt.handle(),
-        usage::Config {
-            endpoint: params.usage_reporting_endpoint.value.clone(),
-            edition: params.edition,
-            installation_id,
-            instance_id,
-        },
-    )
+    let reporter = usage::UsageReporter::new(usage::Config {
+        endpoint: params.usage_reporting_endpoint.value.clone(),
+        edition: params.edition,
+        installation_id,
+        instance_id,
+    })
     .ok()?;
 
     reporter.emit_identity_event();
