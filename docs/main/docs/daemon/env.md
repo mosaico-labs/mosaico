@@ -32,9 +32,11 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 ## Logging
 
-- <Link id="mosaicod-log-level" />`MOSAICOD_LOG_LEVEL`: Log verbosity level. One of `warning`, `info`, `debug`. Defaults to `warning`. Overridden by the `--log-level` CLI argument if set, and ignored if `RUST_LOG` is set.
+- <Link id="mosaicod-log-level" />`MOSAICOD_LOG_LEVEL`: Log verbosity level. One of `warning`, `info`, `debug`. Defaults to `warning`. Overridden by the `--log-level` CLI argument if set. [`RUST_LOG`](#rust-log) can show more logs, for example those of a dependency. A `RUST_LOG` level without a crate name never shows fewer mosaicod logs than this level.
 
 - <Link id="mosaicod-log-format" />`MOSAICOD_LOG_FORMAT`: Log output format. One of `json`, `pretty`, `plain`. Defaults to `pretty`. Overridden by the `--log-format` CLI argument if set.
+
+- <Link id="rust-log" />`RUST_LOG`: Shows more logs, for debugging. It takes a comma-separated list of levels, each one optionally preceded by a crate name, such as `RUST_LOG=mosaicod_store=trace,sqlx=debug`. It adds to the [`MOSAICOD_LOG_LEVEL`](#mosaicod-log-level) rather than replacing it. For example, with `MOSAICOD_LOG_LEVEL=info` and `RUST_LOG=sqlx=debug`, mosaicod keeps logging at `info` and the `debug` logs of the `sqlx` dependency are shown as well. When `RUST_LOG` names a mosaicod crate, that crate uses the level from `RUST_LOG`. With `RUST_LOG=mosaicod_store=trace`, the `mosaicod_store` crate logs at `trace` and the rest of mosaicod keeps logging at `info`. A level without a crate name, such as `RUST_LOG=debug`, is the level of all the dependencies. For mosaicod, that level is used only if it shows more logs than `MOSAICOD_LOG_LEVEL`. Otherwise, mosaicod keeps logging at `MOSAICOD_LOG_LEVEL`. With `MOSAICOD_LOG_LEVEL=info` and `RUST_LOG=debug`, both mosaicod and its dependencies log at `debug`, because `debug` shows more logs than `info`. With `MOSAICOD_LOG_LEVEL=info` and `RUST_LOG=off`, the dependencies log nothing, while mosaicod keeps logging at `info`. If the value of `RUST_LOG` is invalid, mosaicod ignores it and logs a warning.
 
 ## Usage reporting
 

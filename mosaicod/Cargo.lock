@@ -2964,6 +2964,7 @@ name = "mosaicod-log"
 version = "0.10.0"
 dependencies = [
  "clap",
+ "tracing",
  "tracing-subscriber",
 ]
 
