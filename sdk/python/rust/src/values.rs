@@ -194,13 +194,24 @@ fn is_model(value: &Bound<'_, PyAny>, models: Models) -> bool {
     })
 }
 
+pub(crate) fn model_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
+    if !is_model(value, base_model(value.py())) {
+        return None;
+    }
+    model_fields(value).ok()
+}
+
 fn model_fields<'py>(value: &Bound<'py, PyAny>) -> Result<Bound<'py, PyDict>, Problem> {
     let py = value.py();
-    value
-        .getattr(pyo3::intern!(py, "__dict__"))
-        .map_err(|e| Problem::failed(py, e))?
-        .cast_into::<PyDict>()
-        .map_err(|_| Problem::new(format!("{} has no field dict", type_name(value))))
+    unsafe {
+        Bound::from_owned_ptr_or_err(
+            py,
+            pyo3::ffi::PyObject_GenericGetDict(value.as_ptr(), std::ptr::null_mut()),
+        )
+    }
+    .map_err(|e| Problem::failed(py, e))?
+    .cast_into::<PyDict>()
+    .map_err(|_| Problem::new(format!("{} has no field dict", type_name(value))))
 }
 
 pub(crate) struct Problem {
