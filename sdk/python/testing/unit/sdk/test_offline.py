@@ -35,6 +35,7 @@ from mosaicolabs.handlers import topic_reader, topic_writer
 from mosaicolabs.handlers.helpers import _metadata_json
 from mosaicolabs.handlers.internal import arrow
 from mosaicolabs.handlers.internal.columns import columns
+from mosaicolabs.handlers.internal.generic import spec_for
 from mosaicolabs.handlers.internal.rows import validated
 from mosaicolabs.handlers.internal.schema import (
     SPECS,
@@ -1033,6 +1034,49 @@ def test_closed_elsewhere_closes() -> None:
     with pytest.raises(m.StreamClosedError):
         merged.next_timestamp()
     assert windows.closes == 1
+
+
+class _Windows(_FakeStream):
+    def __init__(self, window: object) -> None:
+        super().__init__()
+        self.window: Optional[object] = window
+
+    def next_window(self, seq: int, contended: bool = False) -> Optional[object]:
+        window, self.window = self.window, None
+        return window
+
+
+def _state(obj: object) -> Dict[str, Any]:
+    names = {s for k in type(obj).__mro__ for s in getattr(k, "__slots__", ())}
+    state = {s: getattr(obj, s, None) for s in names}
+    return {**state, "__class__": type(obj), "__dict__": getattr(obj, "__dict__", None)}
+
+
+def test_streamed_messages_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    tags = sorted(Serializable._list_registered())
+    ontologies = [
+        c
+        for c in map(Serializable._get_class_type, tags)
+        if c is not None and c.__module__.startswith("mosaicolabs.")
+    ]
+    assert len(ontologies) >= 59
+    for ontology in ontologies:
+        spec = spec_for(ontology)
+        batch = pa.RecordBatch.from_pylist([{"timestamp_ns": 5}], schema=spec.schema)
+        monkeypatch.setattr(arrow, "_import", lambda raw, schema, b=batch: b)
+        topic = topic_reader.TopicDataStreamer(
+            _FakeStream(), spec, batch.schema, batch.schema
+        )  # pyright: ignore[reportArgumentType]
+        reader = topic_reader._TopicReader(spec, batch.schema, batch.schema)
+        windows = _Windows(([(0, object(), [5])], [0]))
+        merged = SequenceDataStreamer(windows, [None], [reader])  # pyright: ignore[reportArgumentType]
+        for msg, cols in (
+            (next(topic), topic._cols),
+            (next(merged)[1], merged._cols[0]),
+        ):
+            expected = Message(5, spec.view(cols, 0), _spec=spec)
+            assert _state(msg.data) == _state(expected.data), ontology
+            assert {**_state(msg), "data": None} == {**_state(expected), "data": None}
 
 
 class _Exported(_FakeStream):

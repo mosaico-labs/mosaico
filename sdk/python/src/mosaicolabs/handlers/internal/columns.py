@@ -427,6 +427,8 @@ def _child(parent: Columns, name: str, row: int) -> Optional[Columns]:
 
 class _View:
     __slots__ = ()
+    _c: Columns
+    _i: int
     _FIELDS: ClassVar[Tuple[str, ...]] = ()
     _BINARY: ClassVar[FrozenSet[str]] = frozenset()
 

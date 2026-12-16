@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
 T = TypeVar("T", bound=Serializable)
 
+_new = object.__new__
+
 
 class TopicBatchStreamer:
     """
@@ -325,12 +327,20 @@ class TopicDataStreamer(Generic[T]):
             ServerError: If the server fails the read.
             StreamError: If a batch cannot be decoded.
         """
-        self._ensure_open()
+        if self._closed():
+            self.close()
+            raise StreamClosedError("stream closed")
         i = self._i
         if i >= self._n:
             self._load()
             i = 0
-        msg = Message(self._ts[i], self._view(self._cols, i), _spec=self._spec)
+        view = _new(self._view)
+        view._c = self._cols
+        view._i = i
+        msg = _new(Message)
+        msg.timestamp_ns = self._ts[i]
+        msg.data = view
+        msg._spec = self._spec
         self._i = i + 1
         return msg
 
