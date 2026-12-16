@@ -23,3 +23,6 @@ tracing = { workspace = true }
 [dev-dependencies]
 mosaicod-config = { workspace = true, features = ["testing"] }
 arrow-schema = { workspace = true }
+
+[lints]
+workspace = true
