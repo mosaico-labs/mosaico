@@ -517,6 +517,8 @@ class LeRobotWriter:
                 video_path = self._video_path(video_key)
                 video_path.parent.mkdir(parents=True, exist_ok=True)
                 container = av.open(str(_tmp_path(video_path)), "w", format="mp4")
+                # TODO: open the encoders of the video features at init, so this only handles
+                # the rollover; addressed with the features refactor (see the TODO in `__init__`).
                 feature = next(f for f in self._info.features if f.key == video_key)
                 self._video_encoders[video_key] = _VideoEncoder(
                     container, fps=self._info.fps, feature=feature
