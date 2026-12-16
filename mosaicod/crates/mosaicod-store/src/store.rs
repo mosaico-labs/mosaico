@@ -41,6 +41,22 @@ pub enum Error {
     UnsupportedLastModified(jiff::Error),
 }
 
+impl Error {
+    /// Whether checking the connectivity again later may succeed. Only wrong credentials
+    /// and missing permissions need a change of configuration.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::ConnectionTimeout(_) => true,
+            Self::ConnectivityCheckFailed(e) => !matches!(
+                e,
+                object_store::Error::PermissionDenied { .. }
+                    | object_store::Error::Unauthenticated { .. }
+            ),
+            _ => false,
+        }
+    }
+}
+
 impl mosaicod_core::error::PublicError for Error {
     fn error(&self) -> mosaicod_core::Error {
         use mosaicod_core::Error;

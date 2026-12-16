@@ -238,8 +238,9 @@ impl Server {
 }
 
 /// Formats `error` and each of its sources, separated by `: `. The top-level error often
-/// says only that something failed, while a source says why, such as a port already in use.
-fn with_sources(error: &dyn std::error::Error) -> String {
+/// says only that something failed, while a source says why, such as a port already in use
+/// or an unreachable host.
+pub fn with_sources(error: &dyn std::error::Error) -> String {
     std::iter::successors(Some(error), |e| e.source())
         .map(ToString::to_string)
         .collect::<Vec<_>>()

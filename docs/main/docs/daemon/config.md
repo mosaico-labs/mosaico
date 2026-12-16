@@ -49,6 +49,7 @@ port = 6726
 gzip_enabled = false
 api_key_enabled = false
 health_port = 0
+connect_timeout = 60
 shutdown_delay = 0
 max_connection_age = 0
 max_connection_age_grace = 0
@@ -115,6 +116,7 @@ The table below maps each config key to the [environment variable](env.md) it co
 | `server.gzip_enabled` | [`MOSAICOD_GZIP_ENABLED`](env.md#mosaicod-gzip-enabled) |
 | `server.api_key_enabled` | [`MOSAICOD_API_KEY_ENABLED`](env.md#mosaicod-api-key-enabled) |
 | `server.health_port` | [`MOSAICOD_HEALTH_PORT`](env.md#mosaicod-health-port) |
+| `server.connect_timeout` | [`MOSAICOD_CONNECT_TIMEOUT`](env.md#mosaicod-connect-timeout) |
 | `server.shutdown_delay` | [`MOSAICOD_SHUTDOWN_DELAY`](env.md#mosaicod-shutdown-delay) |
 | `server.max_connection_age` | [`MOSAICOD_MAX_CONNECTION_AGE`](env.md#mosaicod-max-connection-age) |
 | `server.max_connection_age_grace` | [`MOSAICOD_MAX_CONNECTION_AGE_GRACE`](env.md#mosaicod-max-connection-age-grace) |

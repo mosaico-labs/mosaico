@@ -35,6 +35,7 @@ pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
 pub const DEFAULT_TLS_ENABLED: bool = false;
 pub const DEFAULT_GZIP: bool = false;
 pub const DEFAULT_HEALTH_PORT: u16 = 0;
+pub const DEFAULT_CONNECT_TIMEOUT: u32 = 60;
 pub const DEFAULT_SHUTDOWN_DELAY: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: u32 = 0;
@@ -182,6 +183,10 @@ pub struct Params {
     /// TLS, for health checks that cannot use TLS. The main port serves the health
     /// service too. `0` disables it.
     pub health_port: Param<u16>,
+
+    /// Seconds during which the server retries to reach the object store and the database
+    /// at startup, before it gives up. `0` retries without a limit.
+    pub connect_timeout: Param<u32>,
 
     /// Seconds between a termination request and the start of the drain, while the
     /// health service already reports the server as not ready. `0` drains at once.
@@ -346,6 +351,7 @@ mod tests {
             tls_private_key_file: param(DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned()),
             gzip_enabled: param(DEFAULT_GZIP),
             health_port: param(DEFAULT_HEALTH_PORT),
+            connect_timeout: param(DEFAULT_CONNECT_TIMEOUT),
             shutdown_delay: param(DEFAULT_SHUTDOWN_DELAY),
             max_connection_age: param(DEFAULT_MAX_CONNECTION_AGE),
             max_connection_age_grace: param(DEFAULT_MAX_CONNECTION_AGE_GRACE),

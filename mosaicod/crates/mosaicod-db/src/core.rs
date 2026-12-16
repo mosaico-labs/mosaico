@@ -99,7 +99,16 @@ pub struct Database {
 }
 
 impl Database {
+    /// Connects to the database and runs the migrations.
     pub async fn try_new(config: &Config) -> Result<Self, Error> {
+        let database = Self::connect(config).await?;
+        database.migrate().await?;
+        Ok(database)
+    }
+
+    /// Connects to the database, without running the migrations. A failure that
+    /// [`Error::is_retryable`] accepts may go away by connecting again later.
+    pub async fn connect(config: &Config) -> Result<Self, Error> {
         debug!("creating database connection pool");
         let connect_options: sqlx::postgres::PgConnectOptions = config.db_url.as_str().parse()?;
         let connect_options = connect_options
@@ -111,10 +120,14 @@ impl Database {
             .connect_with(connect_options)
             .await?;
 
-        debug!("running migrations");
-        sqlx::migrate!().run(&pool).await?;
-
         Ok(Self { pool })
+    }
+
+    /// Runs the migrations that the database has not run yet.
+    pub async fn migrate(&self) -> Result<(), Error> {
+        debug!("running migrations");
+        sqlx::migrate!().run(&self.pool).await?;
+        Ok(())
     }
 
     /// Builds a transaction.
