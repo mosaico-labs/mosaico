@@ -482,7 +482,13 @@ class LeRobotWriter:
         return self._info.get_path_to_data(self._root, chunk_index, file_index)
 
     def _video_path(self, video_key: str) -> Path:
-        """Returns the path of the current video file of `video_key` (see `LeRobotInfo.get_path_to_video`)."""
+        """Returns the path of the current video file of `video_key` (see `LeRobotInfo.get_path_to_video`).
+
+        Raises:
+            ValueError: If `video_key` is not a video feature of the dataset.
+        """
+        if video_key not in self._video_index:
+            raise ValueError(f"'{video_key}' is not a video feature of the dataset.")
         chunk_index, file_index = self._video_index[video_key]
         return self._info.get_path_to_video(
             self._root, video_key, chunk_index, file_index
