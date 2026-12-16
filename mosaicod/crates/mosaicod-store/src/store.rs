@@ -355,10 +355,6 @@ impl Store {
     ///
     /// Returns an error if the directory at `path` cannot be created or cannot be used as a
     /// store.
-    ///
-    /// # Panics
-    ///
-    /// Does not panic in practice: the only `unwrap` parses `file://`, which is a valid URL.
     pub fn try_from_filesystem(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
         // Create the directory structure if not existing
         std::fs::create_dir_all(&path).map_err(|e| {
@@ -368,7 +364,8 @@ impl Store {
         let storage =
             Arc::new(LocalFileSystem::new_with_prefix(path.as_ref())?.with_automatic_cleanup(true));
 
-        let bucket_url = Url::parse("file://").unwrap();
+        let bucket_url =
+            Url::parse("file://").map_err(|_| Error::InvalidEndpoint("file://".to_owned()))?;
 
         // Create object store registry (for datafusion support)
         let registry = Arc::new(DefaultObjectStoreRegistry::default());
@@ -463,11 +460,11 @@ impl Store {
         })
     }
 
-    /// Returns the object store registry of this store, used by `DataFusion`.
+    /// Returns the object store registry to give to a `DataFusion` runtime.
     ///
-    /// The registry links the URL of the store, [`Store::url_schema`], to the client that
-    /// reads its objects. A `DataFusion` runtime built with this registry can then read the
-    /// files of the store through that URL.
+    /// The registry has one entry, which maps [`Store::url_schema`] (`file://` or
+    /// `s3://<bucket>`) to the client of the object store. A `DataFusion` runtime built with
+    /// this registry can then read the files saved in the object store through that URL.
     #[must_use]
     pub fn registry(&self) -> Arc<dyn ObjectStoreRegistry> {
         self.registry.clone()
