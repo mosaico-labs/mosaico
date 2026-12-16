@@ -38,7 +38,7 @@ const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
 ///
 /// Dropping the last clone emits the shutdown event, which records that this process is
 /// stopping gracefully, sends what is still queued, then stops the export thread. It blocks
-/// until those exports end, at most 5 seconds when the endpoint doesn't answer: what isn't
+/// until those exports end, at most 10 seconds when the endpoint doesn't answer: what isn't
 /// sent by then is lost.
 #[derive(Clone)]
 pub struct UsageReporter {
@@ -47,9 +47,11 @@ pub struct UsageReporter {
 
 /// What the clones of a [`UsageReporter`] share.
 struct Inner {
-    /// Holds the only references to the provider, which shuts down when the last one
-    /// drops.
+    /// Emits the records.
     logger: SdkLogger,
+
+    /// Shut down when the last clone drops, right after the shutdown event is emitted.
+    provider: SdkLoggerProvider,
 }
 
 impl UsageReporter {
@@ -116,6 +118,7 @@ impl UsageReporter {
         Ok(Self {
             inner: Arc::new(Inner {
                 logger: provider.logger(SCOPE),
+                provider,
             }),
         })
     }
@@ -145,6 +148,10 @@ impl Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         self.emit(SHUTDOWN_EVENT, []);
-        // `logger` drops next, and its provider sends the event with the rest of the queue.
+        // Sends the event with the rest of the queue. Dropping the provider would shut it
+        // down too, but with the SDK's default timeout.
+        if let Err(e) = self.provider.shutdown_with_timeout(EXPORT_TIMEOUT) {
+            debug!("usage reporting stopped without waiting for every report: {e}");
+        }
     }
 }
