@@ -147,10 +147,23 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
 
         dense_df = pd.DataFrame({self._timestamp_column: tstamp_grid})
 
-        # Process each topic column independently
-        for col in [c for c in X.columns if c != self._timestamp_column]:
-            # Standard sparse extraction: drop NaNs to get real measurement events
-            samples = X[[self._timestamp_column, col]].dropna()
+        # Process columns in the current chunk plus cached columns absent from it
+        topic_cols = [c for c in X.columns if c != self._timestamp_column]
+        missing_cached_cols = [c for c in self._last_values if c not in X.columns]
+
+        for col in topic_cols + missing_cached_cols:
+            if col in X.columns:
+                # Standard sparse extraction: drop NaNs to get real measurement events
+                samples = X[[self._timestamp_column, col]].dropna()
+            else:
+                samples = pd.DataFrame(
+                    {
+                        self._timestamp_column: pd.Series(
+                            dtype=X[self._timestamp_column].dtype
+                        ),
+                        col: pd.Series(dtype=object),
+                    }
+                )
 
             # Merge previous chunk's final state with current data
             s_ts, s_val = self._prepare_data(col, samples)
