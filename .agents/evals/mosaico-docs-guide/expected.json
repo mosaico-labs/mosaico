@@ -289,7 +289,7 @@
       },
       {
         "fact": "--profile or MOSAICO_PROFILE picks one, otherwise the default profile; the first profile added becomes the default",
-        "source": "docs/main/docs/cli/profiles.md:28, 191"
+        "source": "docs/main/docs/cli/profiles.md:28, 192"
       }
     ],
     "acceptable_citations": [
