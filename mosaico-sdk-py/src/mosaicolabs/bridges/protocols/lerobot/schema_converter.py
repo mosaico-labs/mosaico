@@ -53,6 +53,39 @@ class LeRobotSchemaConverter:
         )
 
     @classmethod
+    def to_video_samples_pyarrow(cls, features: List[LeRobotFeature]) -> pa.Schema:
+        """
+        Returns the schema of the file holding the source images of the frames sampled for
+        the stats of the videos (see `LeRobotWriter`): a column per feature, in the order of
+        the features, for `episode_index` and `frame_index`, typed as in the data files, and
+        for each video, as an image column.
+
+        Args:
+            features (List[LeRobotFeature]): The features of the dataset.
+
+        Returns:
+            pa.Schema: The schema of the video samples file.
+
+        Raises:
+            ValueError: If `episode_index` or `frame_index` has an unsupported `dtype` or
+                `shape`.
+        """
+        return pa.schema(
+            [
+                pa.field(
+                    feature.key,
+                    cls.IMAGE_ARROW_TYPE
+                    if feature.is_video()
+                    else cls._feature_to_lerobot_type(feature),
+                )
+                for feature in features
+                if feature.is_episode_index()
+                or feature.is_frame_index()
+                or feature.is_video()
+            ]
+        )
+
+    @classmethod
     def _feature_to_lerobot_type(cls, feature: LeRobotFeature) -> pa.DataType:
         """
         Returns the type of the data column of a feature, as LeRobot writes it (through the

@@ -27,12 +27,7 @@ from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
-from .metadata.feature import (
-    _EPISODE_INDEX_COLUMN,
-    _FRAME_INDEX_COLUMN,
-    _VIDEO_PIX_FMT,
-    _video_codec_options,
-)
+from .metadata.feature import _FRAME_INDEX_COLUMN, _VIDEO_PIX_FMT, _video_codec_options
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -399,6 +394,11 @@ class LeRobotWriter:
         """The number of rows written to the current data file."""
         self._video_samples_path = video_samples_path
         """Where the source images of the sampled video frames are written, or None."""
+        self._video_samples_schema = LeRobotSchemaConverter.to_video_samples_pyarrow(
+            info.features
+        )
+        # TODO -> info.features fixed in the refactor
+        """The schema of `_video_samples_path`."""
         self._samples_writer: Optional[pq.ParquetWriter] = None
         """The writer of `_video_samples_path`, once open."""
 
@@ -677,23 +677,25 @@ class LeRobotWriter:
             sampled (pa.Array): The `frame_index` of the sampled frames of the episode (see
                 `LeRobotEpisode.sampled_frame_indices`).
         """
-        frame_index = rows.column(_FRAME_INDEX_COLUMN)
-        images = [
-            _to_image_column(
-                batches[_dotted_name_to_topic_name(video_key)], frame_index
-            )
-            for video_key in self._video_index
-        ]
-        samples = pa.RecordBatch.from_arrays(
-            [rows.column(_EPISODE_INDEX_COLUMN), frame_index, *images],
-            names=[_EPISODE_INDEX_COLUMN, _FRAME_INDEX_COLUMN, *self._video_index],
-        ).filter(pc.is_in(frame_index, value_set=sampled))
-        if samples.num_rows == 0:
+        is_sampled = pc.is_in(rows.column(_FRAME_INDEX_COLUMN), value_set=sampled)
+        rows = rows.filter(is_sampled)
+        if rows.num_rows == 0:
             return
+
+        frame_index = rows.column(_FRAME_INDEX_COLUMN)
+        columns: List[pa.Array] = []
+        for feature in self._info.features:
+            # TODO -> as feature refactor will be fixed
+            if feature.is_episode_index() or feature.is_frame_index():
+                columns.append(rows.column(feature.key))
+            elif feature.is_video():
+                images = batches[_dotted_name_to_topic_name(feature.key)]
+                columns.append(_to_image_column(images.filter(is_sampled), frame_index))
+        samples = pa.RecordBatch.from_arrays(columns, schema=self._video_samples_schema)
 
         if self._samples_writer is None:
             self._samples_writer = pq.ParquetWriter(
-                self._video_samples_path, samples.schema
+                self._video_samples_path, self._video_samples_schema
             )
         self._samples_writer.write_batch(samples)
 
