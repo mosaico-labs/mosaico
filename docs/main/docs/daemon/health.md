@@ -5,6 +5,7 @@ description: "How mosaicod reports liveness and readiness through the gRPC healt
 ---
 
 `mosaicod` serves the [gRPC health checking protocol](https://github.com/grpc/grpc/blob/master/doc/health-checking.md) on the same port as the Arrow Flight service.
+With [`MOSAICOD_HEALTH_PORT`](env.md#mosaicod-health-port) set, it also serves the health service on that port, alone and always without TLS, for health checks that cannot use TLS.
 
 ## Service Names
 

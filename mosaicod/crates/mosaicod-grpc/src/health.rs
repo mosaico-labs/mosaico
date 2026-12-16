@@ -1,6 +1,8 @@
 //! The standard gRPC health checking protocol (`grpc.health.v1.Health`), served on the same
 //! port as the Flight service so that orchestrators can probe it natively (e.g. Kubernetes
-//! `grpc:` probes). The auth middleware lets its calls through without an API key.
+//! `grpc:` probes). The auth middleware lets its calls through without an API key. When a
+//! health port is set, the service is also served on that port, alone and always without
+//! TLS, for health checks that cannot use TLS.
 
 use tokio::{sync::watch, task::JoinHandle};
 use tonic_health::{

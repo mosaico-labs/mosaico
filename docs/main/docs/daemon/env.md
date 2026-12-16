@@ -52,6 +52,8 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-api-key-enabled" />`MOSAICOD_API_KEY_ENABLED`: Whether API key enforcement is enabled. See the `mosaicod api-key` command. Default is `false`.
 
+- <Link id="mosaicod-health-port" />`MOSAICOD_HEALTH_PORT`: A second port that serves only the gRPC health service, always without TLS. Use it when TLS is enabled and your health checks can't use TLS: they can't reach the main port, but they can reach this one. With TLS disabled you don't need it, because the main port also serves the health service. To enable it, set any free port other than the main one, for example `6727`, the port after the default main port `6726`. `0` disables it. Defaults to `0`.
+
 - <Link id="mosaicod-shutdown-delay" />`MOSAICOD_SHUTDOWN_DELAY`: Seconds between a termination signal and the start of the drain. During the delay, the health service already reports the server as not ready, so a load balancer can stop sending it new connections. A second signal stops the server at once. Defaults to `0`.
 
 - <Link id="mosaicod-max-connection-age" />`MOSAICOD_MAX_CONNECTION_AGE`: Maximum lifetime of a connection, in seconds. When it ends, the server closes the connection and the client reconnects, which lets a load balancer spread the clients across the instances again. The calls in progress finish first. `0` keeps connections open. Defaults to `0`.
