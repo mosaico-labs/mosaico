@@ -263,6 +263,7 @@ These are the checks CI runs. Run the ones for the components you changed before
 cargo +nightly fmt -- --check
 cargo clippy --all-targets -- -D warnings
 cargo clippy -p mosaicod-build --all-targets -- -D warnings -W clippy::pedantic
+cargo clippy -p mosaicod-grpc --all-targets --no-deps -- -D warnings -W clippy::pedantic
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 ../scripts/tests --mosaicod
 cargo deny --all-features --locked check bans licenses sources
