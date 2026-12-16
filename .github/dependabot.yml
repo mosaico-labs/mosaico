@@ -31,7 +31,7 @@ updates:
       - "sdk"
       - "rust"
     commit-message:
-      prefix: "chore(sdk-rs)"
+      prefix: "chore(deps)"
 
   - package-ecosystem: "uv"
     directory: "/sdk/python"
