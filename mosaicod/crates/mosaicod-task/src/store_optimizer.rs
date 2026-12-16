@@ -30,6 +30,7 @@
 
 use std::cmp::max;
 use std::sync::Arc;
+use std::time::Duration;
 
 use datafusion as df;
 use datafusion::execution::disk_manager::DiskManagerBuilder;
@@ -49,7 +50,7 @@ use mosaicod_store as store;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 
-const DEFAULT_TIME_INTERVAL: u32 = 86400;
+const DEFAULT_TIME_INTERVAL: Duration = Duration::from_secs(86400);
 
 // Default max size for merged files.
 pub const DEFAULT_MAX_OUTPUT_FILE_SIZE: usize = 256 * 1024 * 1024; // Bytes
@@ -78,7 +79,7 @@ struct AcquiredTopic {
 pub struct StoreOptimizer {
     db: db::Database,
     store: store::StoreRef,
-    time_interval: types::Duration,
+    time_interval: Duration,
     // Soft threshold to split the output files.
     // The value should stay between 128MB and 512MB for best performance with object store.
     max_file_size: usize,
@@ -91,7 +92,7 @@ impl StoreOptimizer {
         Self {
             db,
             store,
-            time_interval: types::Duration::seconds(DEFAULT_TIME_INTERVAL),
+            time_interval: DEFAULT_TIME_INTERVAL,
             max_file_size: DEFAULT_MAX_OUTPUT_FILE_SIZE,
             result: OptimizationResult::default(),
         }
@@ -102,7 +103,7 @@ impl StoreOptimizer {
         self.result = OptimizationResult::default();
     }
 
-    pub fn with_time_interval(mut self, time_interval: types::Duration) -> Self {
+    pub fn with_time_interval(mut self, time_interval: Duration) -> Self {
         self.time_interval = time_interval;
         self
     }
@@ -585,8 +586,7 @@ impl StoreOptimizer {
             }
 
             tokio::select! {
-                // Here we can call .unwrap() safely because duration is non-negative by construction.
-                _ = tokio::time::sleep(self.time_interval.unsigned_abs()) => {
+                _ = tokio::time::sleep(self.time_interval) => {
                 }
                 _ = shutdown_notifier.cancelled() => {
                     info!("Exiting store optimization background routine. Shutdown received.");

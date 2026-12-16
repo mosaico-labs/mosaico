@@ -1,9 +1,10 @@
 use std::num::NonZero;
 use std::thread;
+use std::time::Duration;
 
 use clap::Args;
 use mosaicod_config::default;
-use mosaicod_core::{self as core, error::PublicResult as Result, types};
+use mosaicod_core::{self as core, error::PublicResult as Result};
 use mosaicod_db as db;
 use mosaicod_task as task;
 use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
@@ -77,10 +78,10 @@ fn store_optimization(args: StoreOptimizer) -> Result<()> {
         }
     });
 
-    let time_interval = types::Duration::seconds(
+    let time_interval = Duration::from_secs(u64::from(
         args.time_interval
             .unwrap_or(params.store_optimizer_time_interval.value),
-    );
+    ));
     let max_chunk_size = args
         .max_chunk_size
         .unwrap_or(params.store_optimizer_max_chunk_size.value);
