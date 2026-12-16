@@ -580,7 +580,7 @@ def test_compute_episode_stats_rejects_samples_not_of_the_sampled_frames(
         pa.table(
             {
                 "episode_index": pa.array([0] * 2, pa.int64()),
-                "frame_index": pa.array(episode.sampled_frames[:2], pa.int64()),
+                "frame_index": pa.array(episode.sampled_frame_indices[:2], pa.int64()),
             }
         ),
         samples_path,

@@ -895,7 +895,7 @@ def compute_episode_stats(
     """
     Computes the stats of an episode from its rows in its data file: those of
     each timeseries over all its frames, and those of each image over the
-    sampled frames that have one (see `LeRobotEpisode.sampled_frames`). The stats
+    sampled frames that have one (see `LeRobotEpisode.sampled_frame_indices`). The stats
     of each video are computed from the source images of its sampled frames, in
     `video_samples_path`.
 
@@ -938,18 +938,18 @@ def compute_episode_stats(
         )
 
     is_sampled = is_considered_episode & ds.field(_FRAME_INDEX_COLUMN).isin(
-        episode.sampled_frames
+        episode.sampled_frame_indices
     )
 
     samples_file = None
     if video_samples_path is not None:
         samples_file = ds.dataset(video_samples_path, format="parquet")
         num_samples = samples_file.count_rows(filter=is_considered_episode)
-        if num_samples != len(episode.sampled_frames):
+        if num_samples != len(episode.sampled_frame_indices):
             raise RuntimeError(
                 f"Episode {episode.episode_index} has {num_samples} rows in the video "
                 f"samples file '{video_samples_path}', not its "
-                f"{len(episode.sampled_frames)} sampled frames: its stats cannot be computed."
+                f"{len(episode.sampled_frame_indices)} sampled frames: its stats cannot be computed."
             )
 
     stats: Dict[str, Dict[str, Any]] = {}

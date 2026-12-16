@@ -315,7 +315,7 @@ class LeRobotWriter:
     (see `_get_or_create_encoders`).
 
     With a `video_samples_path`, the source images of the frames sampled for the stats of the
-    videos (see `LeRobotEpisode.sampled_frames`) are also written there, for
+    videos (see `LeRobotEpisode.sampled_frame_indices`) are also written there, for
     `compute_episode_stats`. The file is closed with the writer, never deleted: its caller
     deletes it.
 
@@ -676,7 +676,7 @@ class LeRobotWriter:
                 `_to_lerobot_rb`).
             batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
             sampled (pa.Array): The `frame_index` of the sampled frames of the episode (see
-                `LeRobotEpisode.sampled_frames`).
+                `LeRobotEpisode.sampled_frame_indices`).
         """
         frame_index = rows.column(_FRAME_INDEX_COLUMN)
         images = [
@@ -750,7 +750,7 @@ class LeRobotWriter:
 
         file_writer = self._get_or_create_writer(episode.length)
         video_encoders = self._get_or_create_encoders(episode.length)
-        sampled = pa.array(episode.sampled_frames, pa.int64())
+        sampled = pa.array(episode.sampled_frame_indices, pa.int64())
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []

@@ -285,12 +285,12 @@ def test_episode_drop_features_removes_their_stats_and_videos():
 
 
 @pytest.mark.parametrize("length, num_samples", [(50, 50), (1000, 177), (20_000, 1681)])
-def test_episode_sampled_frames_as_lerobot(length, num_samples):
+def test_episode_sampled_frame_indices_as_lerobot(length, num_samples):
     """The numbers of samples of LeRobot's `estimate_num_samples`, evenly spaced from the
     first frame to the last."""
     episode = replace(LeRobotEpisode.from_row(_episode_row()), length=length)
 
-    sampled = episode.sampled_frames
+    sampled = episode.sampled_frame_indices
 
     assert len(sampled) == num_samples
     assert sampled[0] == 0 and sampled[-1] == length - 1

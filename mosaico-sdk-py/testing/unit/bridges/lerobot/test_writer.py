@@ -738,12 +738,12 @@ def test_write_episode_writes_the_source_images_of_the_sampled_frames(tmp_path):
             pa.compute.equal(samples["episode_index"], episode_index)
         )
         frame_index = episode["frame_index"].to_pylist()
-        assert frame_index == _episode(0, 0, length).sampled_frames
+        assert frame_index == _episode(0, 0, length).sampled_frame_indices
         assert pa.compute.struct_field(episode[VIDEO_KEY], "bytes").to_pylist() == [
             _indexed_frame(i).data for i in frame_index
         ]
     assert samples.num_rows == sum(
-        len(_episode(0, 0, n).sampled_frames) for n in lengths
+        len(_episode(0, 0, n).sampled_frame_indices) for n in lengths
     )
 
 

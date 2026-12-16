@@ -209,7 +209,7 @@ class LeRobotEpisode:
         return row
 
     @property
-    def sampled_frames(self) -> List[int]:
+    def sampled_frame_indices(self) -> List[int]:
         """
         The frames whose images go into the stats of the episode, as LeRobot picks them:
         evenly spaced from the first frame to the last. All the frames of an episode shorter
