@@ -8,7 +8,7 @@ Two workflows are involved. `release.yml` tests `main`, tags it with a signed
 tag and bumps the version. The push of that tag starts `publish.yml`, which
 builds every artifact and publishes them only if all of them were built: the
 container image on GHCR, the Python SDK on PyPI, the docs online and the GitHub
-release.
+release. The Rust SDK is tested with the rest, but not published.
 
 Both workflows run as a dry run when `release.yml` is started with `dry_run`
 ticked. Every job runs on the commit to release, but nothing is pushed or
@@ -44,7 +44,7 @@ flowchart TD
         mosaicodCi["mosaicod-ci.yml<br/>static analysis,<br/>unit tests"]
         pyCi["py-ci.yml<br/>static analysis,<br/>unit tests"]
         sdkRsCi["sdk-rs-ci.yml<br/>static analysis,<br/>unit tests"]
-        ci["ci.yml<br/>full-stack tests"]
+        ci["ci.yml<br/>full-stack tests,<br/>Python and Rust SDK"]
     end
 
     subgraph tb["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tag-and-bump"]
@@ -113,7 +113,7 @@ only from `main`, so a run started from another branch skips every job.
 2. **Tests.** The checks that run on pull requests also run on the commit to
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
    of the Python SDK (`py-ci.yml`) and of the Rust SDK (`sdk-rs-ci.yml`), and
-   the full-stack tests (`ci.yml`).
+   the full-stack tests of both SDKs (`ci.yml`).
    If any of them fails, nothing is tagged.
 3. **tag-and-bump** signs the tag `v0.N.0` on the tested commit and checks the
    signature against the public release key. Then it bumps the version to
@@ -145,7 +145,7 @@ flowchart TD
 
     subgraph build["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 1: build"]
         binaries["binaries<br/>amd64, arm64<br/>tar.gz + sha256"]
-        pythonSdk["python-sdk<br/>wheels per Python version<br/>and sdist,<br/>tested on Py 3.11-3.15"]
+        pythonSdk["python-sdk (py-wheel.yml)<br/>wheels per Python version<br/>and sdist,<br/>tested on Py 3.11-3.15"]
         docsMain["docs-main<br/>Docusaurus"]
         docsPy["docs-py<br/>MkDocs"]
         container["container<br/>amd64, arm64,<br/>pushed by digest<br/>(only built in dry run)"]
@@ -210,16 +210,14 @@ A run can also be started again from the tag with `workflow_dispatch`.
    - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and for
      arm64 on macOS, as tarballs with their checksums;
    - `python-sdk`: the wheels and the sdist, built once by `py-wheel.yml`.
-     There is one wheel per platform (Linux x86_64 and aarch64, macOS x86_64
-     and arm64, Windows x86_64) and Python version (3.11 to 3.15). The Linux
-     x86_64 wheels run the unit, full-stack and CLI smoke tests, each on its
-     Python version, the Linux aarch64 and macOS arm64 wheels for Python 3.11
-     run the unit tests, and the Windows one a smoke test, so the files that
-     get published are the files that were tested. The macOS x86_64 wheels
-     are built but not tested. The sdist is tested by building a wheel from
-     it, as pip does on a platform with no wheel, and running the unit tests
-     on it. It carries the protobuf schemas through the `sdk/python/proto`
-     link to `proto/`;
+     There is one wheel per platform (Linux x86_64 and aarch64, macOS arm64)
+     and Python version (3.11 to 3.15). The Linux x86_64 wheels run the unit,
+     full-stack and CLI smoke tests, each on its Python version, and the Linux
+     aarch64 and macOS arm64 wheels for Python 3.11 run the unit tests, so the
+     files that get published are the files that were tested. The sdist is
+     tested by building a wheel from it, as pip does on a platform with no
+     wheel, and running the unit tests on it. It carries the protobuf schemas
+     through the `sdk/python/proto` link to `proto/`;
    - `docs-main` and `docs-py`: the Docusaurus docs and the MkDocs docs of the
      Python SDK;
    - `container`: one image per platform, pushed to GHCR by digest only.

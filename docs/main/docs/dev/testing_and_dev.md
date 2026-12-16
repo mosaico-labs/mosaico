@@ -189,13 +189,13 @@ The Rust crates of the SDK (`mosaico-core`, `mosaico-ontology`) and the PyO3 bin
 
 ```bash
 cd sdk # From the repository root
-cargo fmt --check
+cargo +nightly fmt -- --check
 cargo clippy --all-targets -- -D warnings
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 cargo test
 ```
 
-Use plain `cargo fmt`, never `cargo fmt --all`: `--all` also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`.
+These are the same checks as for `mosaicod`. Format with `cargo +nightly fmt`, because `rustfmt.toml` groups the imports with an option that stable rustfmt ignores. Never add `--all`: it also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`. `cargo doc` fails on any warning, private items included.
 
 The end-to-end tests are ignored by default, because they need a running `mosaicod` on `localhost`. Pass its port in `MOSAICO_PORT` to run them too. They write test sequences to that instance, so use a disposable one, such as the [development environment](#development-environment), which listens on port 6276 without API keys or TLS:
 
@@ -227,6 +227,8 @@ uv build --wheel sdk/python
 If `sdk/python/dist/` holds more than one wheel, pass the path of the one to test instead of the pattern.
 
 A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15), and runs the unit and full-stack tests this way on the Linux x86_64 wheels of every release, each on its Python version.
+
+The release workflow also builds the sdist, and tests it by building a wheel from it on Python 3.11, the oldest version the SDK supports. One version is enough: the sdist is the same file for every Python version, and the test checks that it holds everything a build needs. Each Python version is tested by the release wheels above and, on every PR, by the unit and full-stack tests on Python 3.11 to 3.15.
 
 ## Development Environment
 

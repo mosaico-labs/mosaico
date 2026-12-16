@@ -4,7 +4,7 @@ Python SDK and CLI. Read the root `AGENTS.md` first. This file adds what is spec
 
 ## Commands
 
-Run from `sdk/python/` and always keep `--locked`. The setup, with the required Python, uv and Rust versions, is in "Python SDK setup" in `CONTRIBUTING.md`, and the checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in the same file. CI tests Python 3.11 to 3.14.
+Run from `sdk/python/` and always keep `--locked`. The setup, with the required Python, uv and Rust versions, is in "Python SDK setup" in `CONTRIBUTING.md`, and the checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in the same file. CI tests Python 3.11 to 3.15.
 
 The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. To run only the unit tests, which need no daemon, use `uv run --locked pytest testing -k unit`.
 
