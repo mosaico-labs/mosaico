@@ -27,7 +27,6 @@ from mosaicolabs.bridges.lerobot.writer import (
     _to_task_index_column,
     _to_timeseries_column,
     _video_codec_options,
-    _video_enc_fallback,
     _VideoEncoder,
 )
 from mosaicolabs.bridges.protocols.lerobot import LeRobotSchemaConverter
@@ -722,7 +721,7 @@ def test_video_enc_fallback_replaces_a_codec_that_cannot_be_opened(is_depth_map)
         "is_depth_map": is_depth_map,
     }
     video = LeRobotFeature(VIDEO_KEY, "video", (48, 64, 3), None, info)
-    fallback = _video_enc_fallback(video)
+    fallback = video.video_enc_fallback()
 
     assert not _can_encode(video, fps=30)
     assert _can_encode(fallback, fps=30)
@@ -740,7 +739,7 @@ def test_writer_info_has_the_fallback_of_a_codec_that_cannot_be_opened():
 
     writer = LeRobotWriter(info, Path("unused"), TASKS)
 
-    assert writer.info.features[-1] == _video_enc_fallback(video)
+    assert writer.info.features[-1] == video.video_enc_fallback()
 
 
 def test_writer_info_has_the_depth_fallback_of_a_depth_map_without_pix_fmt():

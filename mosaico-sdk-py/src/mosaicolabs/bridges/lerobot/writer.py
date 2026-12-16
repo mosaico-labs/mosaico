@@ -28,7 +28,7 @@ from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
-from .metadata.feature import _VIDEO_CODEC
+from .metadata.feature import _VIDEO_PIX_FMT
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -62,28 +62,6 @@ _BYTES_PER_MB = 1024**2
 
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
-
-_VIDEO_PIX_FMT = "yuv420p"
-"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
-
-_DEPTH_VIDEO_ENCODING = {
-    "video.codec": "hevc",
-    "video.pix_fmt": "gray12le",
-    "video.extra_options": {"x265-params": "lossless=1"},
-}
-"""The encoding of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
-
-_VIDEO_ENCODER_KEYS = {
-    "video.codec",
-    "video.pix_fmt",
-    "video.g",
-    "video.crf",
-    "video.preset",
-    "video.fast_decode",
-    "video.video_backend",
-    "video.extra_options",
-}
-"""The `info` keys LeRobot writes from the encoder (`VideoEncoderConfig`), not from the stream."""
 
 
 def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
@@ -128,24 +106,6 @@ def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
     except (av.FFmpegError, ValueError, KeyError):
         return False
     return True
-
-
-def _video_enc_fallback(feature: LeRobotFeature) -> LeRobotFeature:
-    """
-    Returns the video `feature` with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set
-    to the fallback encoding: the exported videos fall back to it when their own codec fails to
-    encode. The stream keys and the depth quantization keys are kept. Depth maps and other videos
-    have different fallbacks.
-    """
-    if feature.info is None:
-        return feature
-    info = {k: v for k, v in feature.info.items() if k not in _VIDEO_ENCODER_KEYS}
-    fallback = (
-        _DEPTH_VIDEO_ENCODING
-        if feature.is_depth_map()
-        else {"video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT}
-    )
-    return replace(feature, info={**info, **fallback})
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -432,7 +392,7 @@ class LeRobotWriter:
             features=[
                 f
                 if not f.is_video() or _can_encode(f, info.fps)
-                else _video_enc_fallback(f)
+                else f.video_enc_fallback()
                 for f in info.features
             ],
         )
@@ -742,7 +702,7 @@ class LeRobotWriter:
     def info(self) -> LeRobotInfo:
         """
         The `info` of the dataset as written: the video features whose encoder PyAV cannot open
-        have the fallback encoding (see `_video_enc_fallback`).
+        have the fallback encoding (see `LeRobotFeature.video_enc_fallback`).
         """
         return self._info
 

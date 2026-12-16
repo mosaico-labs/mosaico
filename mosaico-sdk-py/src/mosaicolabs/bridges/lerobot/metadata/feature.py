@@ -2,7 +2,7 @@
 The features of a LeRobot dataset: the entries of the `features` dict of `meta/info.json`.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Optional, Tuple
 
 _TIMESTAMP_COLUMN_NAME = "timestamp"
@@ -20,6 +20,28 @@ _VIDEO_CODEC = "libsvtav1"
 _VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
 """The encoders of the codecs stored in `video.codec`, which names the stream codec
 (LeRobot's `VIDEO_CODECS_ALIASES`)."""
+
+_VIDEO_PIX_FMT = "yuv420p"
+"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
+
+_DEPTH_VIDEO_ENCODING = {
+    "video.codec": "hevc",
+    "video.pix_fmt": "gray12le",
+    "video.extra_options": {"x265-params": "lossless=1"},
+}
+"""The encoding of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+
+_VIDEO_ENCODER_KEYS = {
+    "video.codec",
+    "video.pix_fmt",
+    "video.g",
+    "video.crf",
+    "video.preset",
+    "video.fast_decode",
+    "video.video_backend",
+    "video.extra_options",
+}
+"""The `info` keys LeRobot writes from the encoder (`VideoEncoderConfig`), not from the stream."""
 
 _MAX_ARRAY_DIMENSIONS = 5
 """The maximum number of dimensions of a feature value."""
@@ -138,6 +160,23 @@ class LeRobotFeature:
         """The encoder of the video, from the `video.codec` of its `info`."""
         codec = (self.info or {}).get("video.codec", _VIDEO_CODEC)
         return _VIDEO_CODEC_ALIASES.get(codec, codec)
+
+    def video_enc_fallback(self) -> "LeRobotFeature":
+        """
+        Returns the video feature with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set
+        to the fallback encoding: the exported videos fall back to it when their own codec fails to
+        encode. The stream keys and the depth quantization keys are kept. Depth maps and other videos
+        have different fallbacks.
+        """
+        if self.info is None:
+            return self
+        info = {k: v for k, v in self.info.items() if k not in _VIDEO_ENCODER_KEYS}
+        fallback = (
+            _DEPTH_VIDEO_ENCODING
+            if self.is_depth_map()
+            else {"video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT}
+        )
+        return replace(self, info={**info, **fallback})
 
     def is_timestamp(self) -> bool:
         """Whether the feature is the `timestamp` column (seconds since the episode start)."""
