@@ -23,7 +23,6 @@ pub(crate) fn report(
     when: impl FnOnce(When) -> When,
     emit: impl FnOnce(UsageReporter),
 ) -> ExportLogsServiceRequest {
-    let rt = tokio::runtime::Runtime::new().unwrap();
     let endpoint = MockServer::start();
 
     let body = Arc::new(Mutex::new(Vec::new()));
@@ -36,15 +35,12 @@ pub(crate) fn report(
         });
     });
 
-    let reporter = UsageReporter::new(
-        rt.handle(),
-        Config {
-            endpoint: endpoint.url("/v1/logs").parse().unwrap(),
-            edition: EDITION,
-            installation_id,
-            instance_id,
-        },
-    )
+    let reporter = UsageReporter::new(Config {
+        endpoint: endpoint.url("/v1/logs").parse().unwrap(),
+        edition: EDITION,
+        installation_id,
+        instance_id,
+    })
     .unwrap();
     // Returns once the export has ended, since dropping the reporter waits for it.
     emit(reporter);

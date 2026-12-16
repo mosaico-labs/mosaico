@@ -30,7 +30,7 @@ fn otel_variables_never_reach_the_usage_endpoint() {
         std::env::set_var("OTEL_BLRP_MAX_QUEUE_SIZE", "0");
     }
 
-    // The runtime and the endpoint start only now, so that none of their threads runs while
+    // The endpoint and the reporter start only now, so that none of their threads runs while
     // the environment changes. Reaching the endpoint at all shows the endpoint variables
     // were ignored.
     let body = common::report(

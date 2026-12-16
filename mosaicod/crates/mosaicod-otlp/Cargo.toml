@@ -1,0 +1,20 @@
+[package]
+name = "mosaicod-otlp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "mosaicod_otlp"
+
+[dependencies]
+async-trait = { workspace = true }
+opentelemetry-http = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
+rustls = { workspace = true }
+
+[dev-dependencies]
+httpmock = { workspace = true }
