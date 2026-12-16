@@ -14,6 +14,12 @@ _TASK_INDEX_COLUMN = "task_index"
 _DEFAULT_TOLERANCE_S = 1e-4
 """The LeRobot default (`LeRobotDataset(tolerance_s=1e-4)`), for timestamps and video frames."""
 
+_VIDEO_CODEC = "libsvtav1"
+"""The codec of the videos when the feature `info` has none, LeRobot's default."""
+
+_VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
+"""The encoders of the codecs stored in `video.codec`, which names the stream codec
+(LeRobot's `VIDEO_CODECS_ALIASES`)."""
 
 _MAX_ARRAY_DIMENSIONS = 5
 """The maximum number of dimensions of a feature value."""
@@ -127,6 +133,11 @@ class LeRobotFeature:
         """
         info = self.info or {}
         return bool(info.get("is_depth_map") or info.get("video.is_depth_map"))
+
+    def video_codec(self) -> str:
+        """The encoder of the video, from the `video.codec` of its `info`."""
+        codec = (self.info or {}).get("video.codec", _VIDEO_CODEC)
+        return _VIDEO_CODEC_ALIASES.get(codec, codec)
 
     def is_timestamp(self) -> bool:
         """Whether the feature is the `timestamp` column (seconds since the episode start)."""

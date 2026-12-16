@@ -28,6 +28,7 @@ from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
+from .metadata.feature import _VIDEO_CODEC
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -62,15 +63,8 @@ _BYTES_PER_MB = 1024**2
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
 
-_VIDEO_CODEC = "libsvtav1"
-"""The codec of the videos when the feature `info` has none, LeRobot's default."""
-
 _VIDEO_PIX_FMT = "yuv420p"
 """The pixel format of the videos when the feature `info` has none, LeRobot's default."""
-
-_VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
-"""The encoders of the codecs stored in `video.codec`, which names the stream codec
-(LeRobot's `VIDEO_CODECS_ALIASES`)."""
 
 _DEPTH_VIDEO_ENCODING = {
     "video.codec": "hevc",
@@ -90,12 +84,6 @@ _VIDEO_ENCODER_KEYS = {
     "video.extra_options",
 }
 """The `info` keys LeRobot writes from the encoder (`VideoEncoderConfig`), not from the stream."""
-
-
-def _video_codec(feature: LeRobotFeature) -> str:
-    """Returns the encoder of the video `feature`, from the `video.codec` of its `info`."""
-    codec = (feature.info or {}).get("video.codec", _VIDEO_CODEC)
-    return _VIDEO_CODEC_ALIASES.get(codec, codec)
 
 
 def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
@@ -125,7 +113,7 @@ def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
     be encoded: the default one, `yuv420p`, cannot hold its values.
     """
     info = feature.info or {}
-    codec = _video_codec(feature)
+    codec = feature.video_codec()
     try:
         ctx = cast(av.VideoCodecContext, av.CodecContext.create(codec, "w"))
         ctx.width, ctx.height = info["video.width"], info["video.height"]
@@ -331,7 +319,7 @@ class _VideoEncoder:
         self, container: av.container.OutputContainer, fps: int, feature: LeRobotFeature
     ):
         info = feature.info or {}
-        codec = _video_codec(feature)
+        codec = feature.video_codec()
         self.container = container
         self.stream = cast(
             av.VideoStream,
@@ -476,7 +464,7 @@ class LeRobotWriter:
             f.key: (0, 0) for f in info.features if f.is_video()
         }
         """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
-        if any(_video_codec(f) == "libsvtav1" for f in info.features if f.is_video()):
+        if any(f.video_codec() == "libsvtav1" for f in info.features if f.is_video()):
             # silences the encoder logs
             os.environ.setdefault("SVT_LOG", "1")
         self._file_writer: Optional[pq.ParquetWriter] = None
