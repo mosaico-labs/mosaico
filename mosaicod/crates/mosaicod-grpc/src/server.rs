@@ -187,9 +187,9 @@ impl Server {
     ///
     /// # Errors
     ///
-    /// Returns an error if the hook dispatcher cannot be started. A failure of the gRPC server
-    /// itself, such as an unusable TLS certificate or an address that cannot be bound, is logged
-    /// and stops the server, but is not returned.
+    /// Returns an error if the hook dispatcher cannot be started.
+    ///
+    /// Errors from [`serve`] are not returned: they are logged, and the server stops.
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,
@@ -291,8 +291,12 @@ impl Drain {
 ///
 /// # Errors
 ///
-/// Returns an error if the flight service cannot be created, if the TLS certificate or private
-/// key cannot be loaded, if the address cannot be bound, or if the server fails while serving.
+/// Returns an error if:
+///
+/// - the flight service cannot be created
+/// - the TLS certificate or private key cannot be loaded
+/// - the gRPC port or the health port cannot be bound
+/// - the gRPC server or the health service fails while serving
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
