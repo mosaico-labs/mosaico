@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from mosaicolabs.handlers.topic_handler import TopicHandler
     from mosaicolabs.handlers.topic_reader import _TopicReader
 
+_new = object.__new__
+
 
 class SequenceDataStreamer:
     """
@@ -94,6 +96,7 @@ class SequenceDataStreamer:
         self._rows = [0 for _ in readers]
         self._order: List[int] = []
         self._pos = 0
+        self._end = 0
         self._seen = 0
         self._contended = False
         self._usages = [Usage() for _ in readers]
@@ -166,16 +169,22 @@ class SequenceDataStreamer:
             ServerError: If the server fails the read.
             StreamError: If a batch cannot be decoded.
         """
-        self._ensure_open()
+        if self._closed():
+            self.close()
+            raise StreamClosedError("stream closed")
         pos = self._pos
-        if pos >= len(self._order):
+        if pos >= self._end:
             self._load()
             pos = 0
         k = self._order[pos]
         i = self._rows[k]
-        msg = Message(
-            self._ts[k][i], self._views[k](self._cols[k], i), _spec=self._specs[k]
-        )
+        view = _new(self._views[k])
+        view._c = self._cols[k]
+        view._i = i
+        msg = _new(Message)
+        msg.timestamp_ns = self._ts[k][i]
+        msg.data = view
+        msg._spec = self._specs[k]
         self._pos = pos + 1
         self._rows[k] = i + 1
         return self._handlers[k], msg
@@ -195,7 +204,7 @@ class SequenceDataStreamer:
             StreamError: If a batch cannot be decoded.
         """
         self._ensure_open()
-        if self._pos >= len(self._order):
+        if self._pos >= self._end:
             try:
                 self._load()
             except StopIteration:
@@ -245,7 +254,7 @@ class SequenceDataStreamer:
     def _drop(self) -> None:
         k = len(self._readers)
         self._ts, self._cols, self._rows = [[] for _ in range(k)], [None] * k, [0] * k
-        self._order, self._pos = [], 0
+        self._order, self._pos, self._end = [], 0, 0
 
     def _load(self) -> None:
         seq = self._seen + 1
@@ -262,7 +271,7 @@ class SequenceDataStreamer:
         updates, order = loaded
         for k, ts, cols in updates:
             self._ts[k], self._cols[k], self._rows[k] = ts, cols, 0
-        self._order, self._pos, self._seen = order, 0, seq
+        self._order, self._pos, self._end, self._seen = order, 0, len(order), seq
 
     def _build(
         self, window: Tuple[List[Tuple[int, _core.RawBatch, List[int]]], List[int]]

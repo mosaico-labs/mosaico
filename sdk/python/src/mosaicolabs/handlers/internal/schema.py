@@ -32,7 +32,7 @@ from mosaicolabs.models.core.serializable import Serializable
 from mosaicolabs.models.sensors import IMU, CompressedImage, Image
 
 if TYPE_CHECKING:
-    from mosaicolabs.handlers.internal.columns import Columns
+    from mosaicolabs.handlers.internal.columns import _View
 
 
 def check_ontology(ontology: object) -> Type[Serializable]:
@@ -164,13 +164,13 @@ class OntologySpec:
     tag: str
     schema: pa.Schema
     optional: FrozenSet[str]
-    view: Callable[[Columns, int], Any]
+    view: Type[_View]
     build: Callable[[Any], Serializable]
 
 
 def _spec(
     ontology: Type[Serializable],
-    view: Callable[[Columns, int], Any],
+    view: Type[_View],
     build: Callable[[Any], Serializable],
 ) -> OntologySpec:
     tag = ontology.__ontology_tag__
