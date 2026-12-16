@@ -87,7 +87,8 @@ impl OwnHeadersOnly {
         // Forward the status and the headers: the exporter reads `Retry-After` from them to
         // back off when throttled.
         let headers = std::mem::take(response.headers_mut());
-        let mut forwarded = Response::new(response.bytes()?);
+        let body = response.bytes().inspect_err(|e| (self.on_failure)(e))?;
+        let mut forwarded = Response::new(body);
         *forwarded.status_mut() = status;
         *forwarded.headers_mut() = headers;
         Ok(forwarded)
