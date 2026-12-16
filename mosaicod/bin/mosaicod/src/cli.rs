@@ -38,6 +38,9 @@ pub enum Commands {
 
     #[command(subcommand)]
     Hook(command::Hook),
+
+    #[command(subcommand)]
+    Notification(command::Notification),
 }
 
 impl Execute for Commands {
@@ -47,6 +50,7 @@ impl Execute for Commands {
             Self::Utility(cmd) => cmd.execute(ctx),
             Self::ApiKey(cmd) => cmd.execute(ctx),
             Self::Hook(cmd) => cmd.execute(ctx),
+            Self::Notification(cmd) => cmd.execute(ctx),
         }
     }
 }
@@ -204,6 +208,36 @@ mod tests {
 
         let cli = parse(&["hook", "remove", "1"]);
         assert!(matches!(cli.cmd, Commands::Hook(command::Hook::Rm { .. })));
+    }
+
+    #[test]
+    fn notification_ls_and_alias() {
+        let cli = parse(&["notification", "ls", "seq1"]);
+        assert!(matches!(
+            cli.cmd,
+            Commands::Notification(command::Notification::Ls { locator }) if locator == "seq1"
+        ));
+
+        let cli = parse(&["notification", "list", "seq1/topic"]);
+        assert!(matches!(
+            cli.cmd,
+            Commands::Notification(command::Notification::Ls { locator }) if locator == "seq1/topic"
+        ));
+    }
+
+    #[test]
+    fn notification_purge_parses_locator() {
+        let cli = parse(&["notification", "purge", "seq1/topic"]);
+        assert!(matches!(
+            cli.cmd,
+            Commands::Notification(command::Notification::Purge { locator }) if locator == "seq1/topic"
+        ));
+    }
+
+    #[test]
+    fn notification_requires_locator() {
+        assert!(Cli::try_parse_from(["mosaicod", "notification", "ls"]).is_err());
+        assert!(Cli::try_parse_from(["mosaicod", "notification", "purge"]).is_err());
     }
 
     #[test]
