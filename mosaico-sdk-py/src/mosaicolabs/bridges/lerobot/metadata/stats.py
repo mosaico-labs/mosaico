@@ -560,21 +560,22 @@ def _compute_image_stats(
 
     Raises:
         ValueError: If the images are not all alike (see `_check_pixels`), or `dequantize`
-            is given and the pixels are not unsigned integers of at most 16 bits.
+            is given and the pixels are not `uint16`.
     """
     batches = iter(read_pixels())
     first = next(batches, None)
     if first is None:
         return None
 
+    if dequantize is not None and first.dtype != np.uint16:
+        raise ValueError(
+            f"The images hold pixels of {first.dtype}, not the 16-bit codes of a depth-map "
+            "video."
+        )
+
     first_pass = itertools.chain([first], batches)
     if _is_counted(first.dtype):
         stats = _image_stats_from_counts(first_pass, first, dequantize)
-    elif dequantize is not None:
-        raise ValueError(
-            f"The images hold pixels of {first.dtype}, not the quantized codes of a "
-            "depth-map video."
-        )
     else:
         stats = _image_stats_in_two_passes(first_pass, read_pixels, first)
 

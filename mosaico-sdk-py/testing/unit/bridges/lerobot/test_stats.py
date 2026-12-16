@@ -389,6 +389,8 @@ def test_from_images_of_depth_maps(info):
     [
         # LeRobot's log quantizer: the lowest and highest codes are depth_min and depth_max
         ({}, (0, 4095), {"min": 10.0, "max": 10000.0, "mean": 5005.0}),
+        # As LeRobot, codes above 4095 are clipped to depth_max
+        ({}, (4095, 65535), {"min": 10000.0, "max": 10000.0, "mean": 10000.0}),
         (
             {
                 "video.depth_min": 0.0,
@@ -414,6 +416,18 @@ def test_from_images_of_a_depth_map_video_are_in_its_depth_unit(info, codes, exp
     assert stats is not None
     for name, value in expected.items():
         np.testing.assert_allclose(getattr(stats, name).ravel(), [value], rtol=1e-6)
+
+
+def test_from_images_of_a_depth_map_video_rejects_pixels_not_codes():
+    feature = LeRobotFeature.from_dict(
+        CAMERA_COLUMN_NAMES[0],
+        {"dtype": "video", "shape": [4, 4, 1], "info": {"is_depth_map": True}},
+    )
+
+    image = _depth_map(100, np.uint8)
+
+    with pytest.raises(ValueError, match="not the 16-bit codes"):
+        LeRobotStats.from_images(feature, _ImageReader(_images(image)), count=1)
 
 
 def test_from_images_of_float_depth_maps_in_two_passes():
