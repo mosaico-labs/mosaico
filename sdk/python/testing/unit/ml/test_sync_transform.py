@@ -216,3 +216,59 @@ def test_transform_preserves_carried_ndarray_when_next_chunk_is_all_nan():
     np.testing.assert_array_equal(
         out2["joints"].iloc[0], np.array([7.0, 8.0, 9.0, 10.0, 11.0, 12.0])
     )
+
+
+def test_transform_holds_missing_column_across_chunks():
+    """Regression test for #1507: cached topics absent from later chunks still hold."""
+    chunks = [
+        pd.DataFrame(
+            {
+                "timestamp_ns": [0, 500_000_000],
+                "/robot": [0.0, 0.5],
+                "/gripper": ["open", None],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "timestamp_ns": [1_000_000_000, 1_500_000_000],
+                "/robot": [1.0, 1.5],
+            }
+        ),
+    ]
+
+    sync_chunked = SyncTransformer(target_fps=2, policy=SyncHold())
+    chunked_out = pd.concat(
+        [sync_chunked.transform(c) for c in chunks], ignore_index=True
+    )
+
+    sync_single = SyncTransformer(target_fps=2, policy=SyncHold())
+    unchunked_out = sync_single.transform(pd.concat(chunks, ignore_index=True))
+
+    pd.testing.assert_frame_equal(chunked_out, unchunked_out)
+
+
+def test_transform_holds_missing_ndarray_column_across_chunks():
+    """Regression test for #1507 + #1506: missing array topic holds full array."""
+    chunk0 = pd.DataFrame(
+        {
+            "timestamp_ns": [0, 500_000_000],
+            "/robot": [0.0, 0.5],
+            "/joints": [np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0])],
+        }
+    )
+    chunk1 = pd.DataFrame(
+        {
+            "timestamp_ns": [1_000_000_000, 1_500_000_000],
+            "/robot": [1.0, 1.5],
+        }
+    )
+
+    sync = SyncTransformer(target_fps=2, policy=SyncHold())
+    _ = sync.transform(chunk0)
+    out1 = sync.transform(chunk1)
+
+    expected = np.array([4.0, 5.0, 6.0])
+    assert "/joints" in out1.columns
+    for val in out1["/joints"]:
+        assert isinstance(val, np.ndarray)
+        np.testing.assert_array_equal(val, expected)
