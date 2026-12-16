@@ -126,7 +126,7 @@ fn push_value<T: Encode>(
     value: PyResult<T>,
 ) -> PyResult<()> {
     match value {
-        Ok(value) => run_now(py, writer.push(timestamp_ns, &value)),
+        Ok(value) => run_now(py, || writer.push(timestamp_ns, &value)),
         Err(error) if !error.is_instance_of::<PyException>(py) => Err(error),
         Err(error) => {
             let message = error
@@ -396,7 +396,7 @@ impl TopicWriter {
         let writer = self.0.get()?;
         let _entered = enter(self.2.id())?;
         let row = self.import(row)?;
-        run_now(py, async {
+        run_now(py, || async {
             match row.and_then(Imported::owned) {
                 Ok(row) => writer.push_row(row).await,
                 Err(message) => Err(writer.reject(Error::invalid_argument(message)).await),
@@ -441,7 +441,7 @@ impl TopicWriter {
         };
         let mut values = take_row();
         let result = match stager.stage(row, &mut values) {
-            Ok(()) => run_now(py, writer.push_values(timestamp_ns, &values)).map(|()| true),
+            Ok(()) => run_now(py, || writer.push_values(timestamp_ns, &values)).map(|()| true),
             Err(problem) if problem.is_indirect() => Ok(false),
             Err(problem) => reject_problem(py, writer, problem).map(|()| true),
         };

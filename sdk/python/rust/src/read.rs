@@ -377,7 +377,7 @@ impl BatchStream {
         };
         let next = match self.busy.ahead() {
             true => wait(py, read),
-            false => wait_now(py, read),
+            false => wait_now(py, || read),
         }?
         .ok_or_else(|| {
             StreamClosedError::new_err(
@@ -513,7 +513,7 @@ impl WindowStream {
         };
         let next = match self.busy.ahead() {
             true => run(py, read),
-            false => run_now(py, read),
+            false => run_now(py, || read),
         }?;
         let Some(window) = next else {
             return Ok(None);
