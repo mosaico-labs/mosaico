@@ -235,13 +235,13 @@ where
     wait(py, future)?.map_err(to_py)
 }
 
-pub(crate) fn wait_now<F>(py: Python<'_>, future: F) -> PyResult<F::Output>
+pub(crate) fn wait_now<F>(py: Python<'_>, make: impl FnOnce() -> F) -> PyResult<F::Output>
 where
     F: Future + Send,
     F::Output: Send,
 {
     let runtime = runtime().map_err(MosaicoError::new_err)?;
-    let mut future = pin!(future);
+    let mut future = pin!(make());
     let polled = {
         let _context = runtime.enter();
         future
@@ -254,12 +254,12 @@ where
     }
 }
 
-pub(crate) fn run_now<F, T>(py: Python<'_>, future: F) -> PyResult<T>
+pub(crate) fn run_now<F, T>(py: Python<'_>, make: impl FnOnce() -> F) -> PyResult<T>
 where
     F: Future<Output = mosaico_core::Result<T>> + Send,
     T: Send,
 {
-    wait_now(py, future)?.map_err(to_py)
+    wait_now(py, make)?.map_err(to_py)
 }
 
 pub(crate) struct ProcessBound<T> {
