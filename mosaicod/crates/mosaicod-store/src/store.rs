@@ -248,9 +248,10 @@ impl Builder {
     ///
     /// # Errors
     ///
-    /// Returns an error if the bucket, the endpoint, the region or the credentials are not
-    /// valid, if only one of the access key and the secret key is set, or if the store cannot
-    /// be created.
+    /// Returns an error if:
+    /// - the bucket, the endpoint, the region, the access key or the secret key is not valid;
+    /// - only one of the access key and the secret key is set;
+    /// - the store cannot be created.
     pub fn build(self) -> Result<Store, Error> {
         if !is_valid_bucket_name(&self.bucket) {
             return Err(Error::InvalidBucket(self.bucket));
@@ -354,10 +355,10 @@ impl Store {
     ///
     /// Returns an error if the directory at `path` cannot be created or cannot be used as a
     /// store.
-    #[expect(
-        clippy::missing_panics_doc,
-        reason = "`file://` is a valid URL, so parsing it cannot fail"
-    )]
+    ///
+    /// # Panics
+    ///
+    /// Does not panic in practice: the only `unwrap` parses `file://`, which is a valid URL.
     pub fn try_from_filesystem(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
         // Create the directory structure if not existing
         std::fs::create_dir_all(&path).map_err(|e| {
@@ -462,7 +463,11 @@ impl Store {
         })
     }
 
-    /// Returns the registry that lets `DataFusion` read from this store.
+    /// Returns the object store registry of this store, used by `DataFusion`.
+    ///
+    /// The registry links the URL of the store, [`Store::url_schema`], to the client that
+    /// reads its objects. A `DataFusion` runtime built with this registry can then read the
+    /// files of the store through that URL.
     #[must_use]
     pub fn registry(&self) -> Arc<dyn ObjectStoreRegistry> {
         self.registry.clone()
@@ -474,7 +479,9 @@ impl Store {
         &self.target
     }
 
-    /// Reads the whole object at `path`.
+    /// Reads the object at `path`.
+    ///
+    /// Returns the content of the object.
     ///
     /// # Errors
     ///
@@ -544,7 +551,9 @@ impl Store {
         Ok(locations)
     }
 
-    /// Returns the folders located directly under the given `path`.
+    /// Lists the folders located directly under the given `path`.
+    ///
+    /// Returns the path of each folder.
     ///
     /// # Errors
     ///
@@ -565,7 +574,9 @@ impl Store {
         Ok(subfolders)
     }
 
-    /// Returns whether an object exists at `path`.
+    /// Checks whether an object exists at `path`.
+    ///
+    /// Returns `true` if the object exists, and `false` otherwise.
     ///
     /// # Errors
     ///
@@ -578,8 +589,10 @@ impl Store {
         }
     }
 
-    /// Returns the size and the last modification time of the object at `path`, or `None`
-    /// if it does not exist.
+    /// Reads the metadata of the object at `path`.
+    ///
+    /// Returns the size and the last modification time of the object, or `None` if it does
+    /// not exist.
     ///
     /// # Errors
     ///
