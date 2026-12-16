@@ -251,6 +251,7 @@ mod tests {
     };
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_create(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -277,6 +278,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_create_with_non_existent_sequence(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
@@ -343,6 +345,7 @@ mod tests {
     }
 
     #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_delete_if_finalized_and_empty(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
         let mut cx = database.connection();

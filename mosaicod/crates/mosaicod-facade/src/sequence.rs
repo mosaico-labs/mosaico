@@ -304,6 +304,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_sequence_create_and_delete(
         pool: sqlx::Pool<db::DatabaseType>,
     ) -> sqlx::Result<()> {
@@ -371,6 +372,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_notify_and_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -444,6 +446,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_not_found(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let seq_locator = "ghost_sequence".parse().unwrap();
@@ -458,6 +461,7 @@ mod tests {
     /// An open session blocks the delete even without topics: deleting the sequence must not
     /// remove an upload in progress.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_fails_with_open_session(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
@@ -487,6 +491,7 @@ mod tests {
 
     /// A finalized session blocks the delete until its topics are deleted, which removes it too.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_fails_with_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
@@ -533,6 +538,7 @@ mod tests {
 
     /// The notifications of a sequence do not block its delete and are removed with it.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_removes_notifications(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool.clone());
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
@@ -555,6 +561,7 @@ mod tests {
     /// A session created concurrently with the delete either blocks it, or fails because the
     /// sequence is gone: the delete never succeeds while leaving a session behind.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_concurrent_session_create(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();

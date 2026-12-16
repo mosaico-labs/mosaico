@@ -804,6 +804,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -868,6 +869,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_notify_for_non_existent_topic(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -889,6 +891,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_notify_and_notify_purge(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -1002,6 +1005,7 @@ mod tests {
     /// A topic whose upload has started (path_in_store set) but has no chunks yet must report an
     /// empty time window instead of failing, both for topic and sequence ranged info requests.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_info_ranged_without_chunks(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
 
@@ -1175,6 +1179,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_stores_range_of_written_data(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
@@ -1188,6 +1193,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_without_chunks_stores_unbounded_range(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
@@ -1202,6 +1208,7 @@ mod tests {
     /// Regression test for #1103: the store listing missed the newest chunk file, and the
     /// range computed from the store covered only the older chunks.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_range_covers_chunk_missing_in_store(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {
@@ -1221,6 +1228,7 @@ mod tests {
     /// Aborting the session while a topic is being uploaded deletes the topic: the writer
     /// fails when it finalizes.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_fails_after_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
@@ -1260,6 +1268,7 @@ mod tests {
     /// Finalization does not read the store: a topic whose data files can not be read is
     /// finalized with the range of its recorded chunks, not with an unbounded range.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_does_not_read_store(pool: sqlx::Pool<db::DatabaseType>) {
         let (context, store) = test_context_with_store(pool);
         let (locator, uuid, mut writer) = create_topic_writer(&context).await;
@@ -1337,6 +1346,7 @@ mod tests {
 
     /// Deleting the last topic of a finalized session removes the session too.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_last_topic_removes_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let (session_id, topics) = create_session_with_topics(&context, &["a", "b"], true).await;
@@ -1354,6 +1364,7 @@ mod tests {
 
     /// Deleting the last topic of an open session keeps the session: topics can still be added.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_last_topic_keeps_open_session(pool: sqlx::Pool<db::DatabaseType>) {
         let context = test_context(pool);
         let (session_id, topics) = create_session_with_topics(&context, &["a"], false).await;
@@ -1366,6 +1377,7 @@ mod tests {
 
     /// Two concurrent deletes of the last two topics of a finalized session leave no session.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_concurrent_last_topics_remove_finalized_session(
         pool: sqlx::Pool<db::DatabaseType>,
     ) {

@@ -66,6 +66,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 ## Tests
 
 - Unit tests: `#[cfg(test)] mod tests` at the bottom of the source file. Use `#[sqlx::test(migrator = "...::testing::MIGRATOR")]` when a database is needed, `#[tokio::test]` otherwise.
+- The weekly `miri` workflow runs the unit tests under Miri. A test that cannot run under Miri gets `#[cfg_attr(miri, ignore = "...")]` with the reason: every `#[sqlx::test]`, because sqlx calls `getpwuid_r`, which Miri does not emulate, and every test that executes code compiled from C, such as aws-lc through the HTTP client.
 - Integration tests: `tests/tests/*.rs`, using the helpers in `tests/src/` (`common::ServerBuilder`, `ClientBuilder`, `actions`).
 - Test helpers in library crates sit behind `#[cfg(any(test, feature = "testing"))]`.
 - Config is a process-wide `OnceLock`: in tests use `mosaicod_config::testing::load()`.

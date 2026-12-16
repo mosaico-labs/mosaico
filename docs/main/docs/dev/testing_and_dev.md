@@ -132,6 +132,30 @@ cargo audit
 
 If an advisory can't be fixed yet, add its ID to `ignore` in `mosaicod/.cargo/audit.toml`, with a comment that says what the fix is waiting for.
 
+### Undefined Behaviour
+
+The `miri` workflow runs the unit tests of *mosaicod* under [Miri](https://github.com/rust-lang/miri) every Thursday at 01:00 UTC. While the tests are running, Miri finds undefined behaviour in our `unsafe` code and in the Rust code of our dependencies. The workflow can also be started manually.
+
+Every run writes its report in the description of the issue titled `Miri Execution Report`, whether the tests pass or fail. The first run opens the issue, and a run reopens it if the issue was closed. The report lists the test targets that failed and shows only the end of the log, because an issue description holds at most 65,536 characters. It links to the full log, which is kept for 14 days as an artifact of the run.
+
+Two kinds of tests cannot run under Miri, so they are ignored under Miri with a short reason:
+
+- Miri interprets the Rust code, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. For example, Miri cannot execute the HTTP client, since it calls aws-lc, which is written in C. Miri has an experimental `-Zmiri-native-lib` flag that calls a C library directly, but Miri does not check that code.
+- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So no `#[sqlx::test]` can run under Miri.
+
+```rust
+#[sqlx::test(migrator = "db::testing::MIGRATOR")]
+#[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+```
+
+To run the same check locally:
+
+```bash
+rustup +nightly component add miri rust-src
+cd mosaicod
+MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --no-fail-fast
+```
+
 ## Developing the Python SDK
 
 Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
