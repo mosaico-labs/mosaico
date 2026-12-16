@@ -33,7 +33,6 @@ from .metadata.feature import (
     _VIDEO_PIX_FMT,
     _video_codec_options,
 )
-from .metadata.stats import _IMAGE_BYTES_FIELD
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -669,7 +668,7 @@ class LeRobotWriter:
         """
         Writes the source images of the sampled frames of one slice to `_video_samples_path`:
         a row per sampled frame, with its `episode_index`, its `frame_index` and, per camera,
-        its image as `{bytes}`, as `compute_episode_stats` reads images.
+        its image as an image column (see `_to_image_column`).
 
         Args:
             rows (pa.RecordBatch): The rows of the slice in the data file (see
@@ -680,13 +679,8 @@ class LeRobotWriter:
         """
         frame_index = rows.column(_FRAME_INDEX_COLUMN)
         images = [
-            pa.StructArray.from_arrays(
-                [
-                    batches[_dotted_name_to_topic_name(video_key)]
-                    .column(_IMAGE_DATA_FIELD)
-                    .cast(pa.binary())
-                ],
-                names=[_IMAGE_BYTES_FIELD],
+            _to_image_column(
+                batches[_dotted_name_to_topic_name(video_key)], frame_index
             )
             for video_key in self._video_index
         ]
