@@ -258,7 +258,8 @@ where
                     "{dependency} not reachable, retrying in {CONNECT_RETRY_INTERVAL:?}: {reason}"
                 );
                 last_error = Some(reason);
-                tokio::time::sleep(CONNECT_RETRY_INTERVAL).await;
+                let next = Instant::now() + CONNECT_RETRY_INTERVAL;
+                tokio::time::sleep_until(deadline.map_or(next, |d| d.min(next)).into()).await;
             }
             Err(e) => return Err(e.into()),
         }
