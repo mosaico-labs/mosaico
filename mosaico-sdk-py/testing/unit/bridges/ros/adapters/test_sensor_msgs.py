@@ -506,6 +506,38 @@ class TestIMUAdapter:
 
         assert_imu(ms_msg.get_data(IMU), imu_w_cov_rosmsg.data_field)
 
+    @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
+    @pytest.mark.parametrize(
+        "accel_flag, gyro_flag", [(-1.0, 0.0), (0.0, -1.0), (-1.0, -1.0)]
+    )
+    def test_roundtrip_unavailable_measurements(
+        self,
+        imu_rosmsg: ROSMessage,
+        typestore: Typestore,
+        accel_flag: float,
+        gyro_flag: float,
+    ):
+        imu_rosmsg.data_field["linear_acceleration_covariance"][0] = accel_flag
+        imu_rosmsg.data_field["angular_velocity_covariance"][0] = gyro_flag
+
+        restored = IMUAdapter.to_ros(IMUAdapter.translate(imu_rosmsg), typestore)
+
+        assert (
+            restored.linear_acceleration_covariance.tolist() == [accel_flag] + [0.0] * 8
+        )
+        assert restored.angular_velocity_covariance.tolist() == [gyro_flag] + [0.0] * 8
+
+    def test_unavailable_measurement_ignores_covariance_tail(
+        self, imu_rosmsg: ROSMessage
+    ):
+        imu_rosmsg.data_field["linear_acceleration_covariance"] = [-1.0] + [
+            math.nan
+        ] * 8
+
+        imu = IMUAdapter.translate(imu_rosmsg).get_data(IMU)
+
+        assert imu.acceleration.covariance == [-1.0] + [0.0] * 8
+
     def test_translate_raise_missing_required_key(self, imu_w_cov_rosmsg: ROSMessage):
         data = imu_w_cov_rosmsg.data_field
         data.pop("angular_velocity")

@@ -670,6 +670,11 @@ class IMUAdapter(ROSAdapterBase[IMU]):
     """
     Adapter for translating ROS Imu messages to Mosaico `IMU`.
 
+    For angular velocity and linear acceleration, a leading `-1` in the ROS
+    covariance array marks the measurement as unavailable. The adapter keeps
+    this flag and zeros the eight unused entries. An all-zero array means the
+    covariance is unknown.
+
     **Supported ROS Types:**
 
     - [`sensor_msgs/msg/Imu`](https://docs.ros2.org/foxy/api/sensor_msgs/msg/Imu.html)
@@ -771,16 +776,14 @@ class IMUAdapter(ROSAdapterBase[IMU]):
         if orientation and _is_valid_covariance(ros_orientation_cov):
             orientation.covariance = ros_orientation_cov
 
-        # Optional Field Conversions (Covariance)
-        ros_acc_cov = ros_data.get("linear_acceleration_covariance")
-        if _is_valid_covariance(ros_acc_cov):
-            # ROS covariance is a 9-element array (row-major 3x3).
-            # Vector9d is assumed to take these 9 elements directly.
-            accel.covariance = ros_acc_cov
-
-        ros_ang_vel_cov = ros_data.get("angular_velocity_covariance")
-        if _is_valid_covariance(ros_ang_vel_cov):
-            angular_vel.covariance = ros_ang_vel_cov
+        for vector, covariance in (
+            (accel, ros_data.get("linear_acceleration_covariance")),
+            (angular_vel, ros_data.get("angular_velocity_covariance")),
+        ):
+            if covariance and covariance[0] == -1:
+                vector.covariance = [-1.0] + [0.0] * 8
+            elif _is_valid_covariance(covariance):
+                vector.covariance = covariance
 
         ms_header = (
             HeaderAdapter.from_dict(ros_data["header"])
