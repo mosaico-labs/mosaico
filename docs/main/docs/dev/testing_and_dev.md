@@ -217,18 +217,18 @@ The test suite can be executed with:
 
 Use `--help` to see available options.
 
-By default, the Python SDK tests run against the sources. To test a built wheel instead, pass its path with `--wheel`, so the tests import the SDK as users install it:
+By default, the Python SDK tests run against the sources. To test a built wheel instead, pass `--wheel` with the wheel or the folder that holds it, so the tests import the SDK as users install it:
 
 ```bash
 uv build --wheel sdk/python
-./scripts/tests --sdk-python --wheel sdk/python/dist/mosaicolabs-*.whl
+./scripts/tests --sdk-python --wheel sdk/python/dist
 ```
 
-If `sdk/python/dist/` holds more than one wheel, pass the path of the one to test instead of the pattern.
+With a folder, the script tests its wheel for the Python version that uv runs the tests with, and stops if the folder holds none or more than one. The tests install the dependencies of the wheel at the versions in `uv.lock`, as the tests on the sources do, so the two runs differ only in how the SDK is built.
 
-A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15), and runs the unit and full-stack tests this way on the Linux x86_64 wheels of every release, each on its Python version.
+A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15). It runs the unit tests this way on every wheel, on its platform and Python version, and the full-stack tests on the Linux x86_64 wheels. For the full-stack tests it builds `mosaicod` once and passes it with `--mosaicod-bin`, which runs the tests with a `mosaicod` that is already built instead of building one. The unit tests include `testing/unit/test_package.py`, which checks that the installed console scripts are the ones in `pyproject.toml` and starts each of them with `--help`, so a new console script needs no test of its own. Before the release is published, the workflow also checks that it holds exactly one wheel per platform and Python version and the sdist, all with the version of the release, and that their metadata is valid for PyPI.
 
-The release workflow also builds the sdist, and tests it by building a wheel from it on Python 3.11, the oldest version the SDK supports. One version is enough: the sdist is the same file for every Python version, and the test checks that it holds everything a build needs. Each Python version is tested by the release wheels above and, on every PR, by the unit and full-stack tests on Python 3.11 to 3.15.
+The sdist is tested by building a wheel from it on Python 3.11, the oldest version the SDK supports, and running the unit tests on that wheel: on every PR, and in the release workflow on the sdist that it publishes. To run the same check locally, build with `uv build sdk/python`, which builds the sdist and then a wheel from it as pip does on a platform with no wheel, instead of `uv build --wheel sdk/python` in the commands above. One version is enough: the sdist is the same file for every Python version, and the test checks that it holds everything a build needs. Each Python version is tested by the release wheels above and, on every PR, by the unit and full-stack tests on Python 3.11 to 3.15.
 
 ## Development Environment
 

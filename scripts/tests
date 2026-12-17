@@ -135,7 +135,9 @@ Options:
     --full-stack-all            Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
     --full-stack-rust           Run the Rust SDK end-to-end tests (requires Docker + mosaicod build)
     --all                       Run all tests (default)
-    --wheel <path>              Run the Python SDK tests against this wheel instead of the sources
+    --wheel <path>              Run the Python SDK tests against this wheel instead of the sources. With a folder,
+                                against its wheel for the Python version that uv runs the tests with
+    --mosaicod-bin <path>       Run the full-stack tests with this mosaicod binary instead of building it
     --help                      Show this help message
 EOF
 }
@@ -186,9 +188,14 @@ run_sdk_rust_tests() {
     fi
 }
 
+# Build mosaicod, unless --mosaicod-bin gives one. Either way the tests then run mosaicod from its
+# folder, where it reads its .env file.
 build_mosaicod() {
-    title "mosaicod build" "." "${BLUE}"
     cd "${MOSAICOD_PATH}"
+    if [ "${BUILD_MOSAICOD}" = false ]; then
+        return
+    fi
+    title "mosaicod build" "." "${BLUE}"
     if $VERBOSE; then
         cargo build --jobs 6 --bin mosaicod
     else
@@ -200,7 +207,7 @@ build_mosaicod() {
 start_mosaicod() {
     title "mosaicod startup" "." "${BLUE}"
     cd "${MOSAICOD_PATH}"
-    ./target/debug/mosaicod server --port 6276 > "${MOSAICOD_OUTPUT}" 2>&1 &
+    "${MOSAICOD_BIN}" server --port 6276 > "${MOSAICOD_OUTPUT}" 2>&1 &
     MOSAICOD_PID=$!
     echo "Starting mosaicod as background service (pid ${MOSAICOD_PID})"
     echo "mosaicod logs can be found in ${DIM}${MOSAICOD_OUTPUT}${RESET}"
@@ -215,6 +222,20 @@ start_mosaicod() {
     fi
 }
 
+# Replace the folder in WHEEL with its wheel for the Python version that uv runs the tests with
+select_wheel() {
+    local tag
+    tag=$(cd "${PYTHON_SDK_PATH}" && uv run --isolated --no-project python -I -c \
+        'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')
+    local wheels=("${WHEEL}"/mosaicolabs-*-"${tag}"-"${tag}"-*.whl)
+    if [ "${#wheels[@]}" -ne 1 ] || [ ! -f "${wheels[0]}" ]; then
+        echo "${RED}Expected one ${tag} wheel in ${WHEEL}, found:${RESET}"
+        ls "${WHEEL}"
+        exit 1
+    fi
+    WHEEL="${wheels[0]}"
+}
+
 # Run pytest on the Python SDK tests, with the given pytest arguments
 run_sdk_pytest() {
     cd "${PYTHON_SDK_PATH}"
@@ -222,11 +243,20 @@ run_sdk_pytest() {
         # Against the sources
         uv run --locked pytest ./testing "$@"
     else
-        # Against the wheel, installed in an isolated environment. MOSAICO_TEST_WHEEL makes
-        # conftest.py check that the SDK is imported from the wheel.
-        MOSAICO_TEST_WHEEL=1 uv run --isolated --no-project \
-            --with "${WHEEL}" --with pytest \
-            pytest ./testing "$@"
+        # Against the wheel, installed in an isolated environment with the dependency versions of
+        # uv.lock, like the sources. MOSAICO_TEST_WHEEL makes conftest.py check that the SDK is
+        # imported from the wheel.
+        (
+            requirements=$(mktemp -d)
+            trap 'rm -rf "${requirements}"' EXIT
+            uv export --locked --no-emit-project --no-hashes --quiet \
+                --output-file "${requirements}/constraints.txt"
+            printf -- '-c %s\n%s\npytest\n' "${requirements}/constraints.txt" "${WHEEL}" \
+                > "${requirements}/requirements.txt"
+            MOSAICO_TEST_WHEEL=1 uv run --isolated --no-project \
+                --with-requirements "${requirements}/requirements.txt" \
+                pytest ./testing "$@"
+        )
     fi
 }
 
@@ -307,10 +337,10 @@ run_full_stack_tests() {
     build_mosaicod
 
     if $GENERATE_API_KEY; then
-        MOSAICO_API_KEY_READ=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p read)
-        MOSAICO_API_KEY_WRITE=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p write)
-        MOSAICO_API_KEY_DELETE=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p delete)
-        MOSAICO_API_KEY_MANAGE=$(RUST_LOG="" ${MOSAICOD_PATH}/target/debug/mosaicod api-key create -p "read|write|delete")
+        MOSAICO_API_KEY_READ=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p read)
+        MOSAICO_API_KEY_WRITE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p write)
+        MOSAICO_API_KEY_DELETE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p delete)
+        MOSAICO_API_KEY_MANAGE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p "read|write|delete")
         PYTEST_OPTS="--api-key-read ${MOSAICO_API_KEY_READ} --api-key-write ${MOSAICO_API_KEY_WRITE} --api-key-delete ${MOSAICO_API_KEY_DELETE} --api-key-manage ${MOSAICO_API_KEY_MANAGE}"
     fi
 
@@ -321,7 +351,7 @@ run_full_stack_tests() {
     title "running full-stack tests" "." "${BLUE}"
     # The hook tests register their hooks with the mosaicod CLI.
     run_sdk_pytest -k "${PYTEST_OPTS_K}" ${PYTEST_OPTS} \
-        --mosaicod-bin "${MOSAICOD_PATH}/target/debug/mosaicod"
+        --mosaicod-bin "${MOSAICOD_BIN}"
 }
 
 run_full_stack_rust_tests() {
@@ -348,6 +378,8 @@ run_full_stack_rust_tests() {
 
 VERBOSE=false
 WHEEL=""  # Path of the wheel to test (--wheel), empty to test the sources
+MOSAICOD_BIN="${MOSAICOD_PATH}/target/debug/mosaicod"  # mosaicod of the full-stack tests
+BUILD_MOSAICOD=true  # false when --mosaicod-bin gives a mosaicod that is already built
 REDIRECT_TO_NULL="2>/dev/null"
 
 # Main
@@ -426,11 +458,20 @@ main() {
                 shift
                 ;;
             --wheel)
-                if [ ! -f "${2:-}" ]; then
-                    echo "${RED}--wheel needs the path of an existing wheel${RESET}"
+                if [ ! -f "${2:-}" ] && [ ! -d "${2:-}" ]; then
+                    echo "${RED}--wheel needs the path of an existing wheel or folder${RESET}"
                     exit 1
                 fi
                 WHEEL=$(readlink -f "$2")
+                shift 2
+                ;;
+            --mosaicod-bin)
+                if [ ! -f "${2:-}" ] || [ ! -x "${2:-}" ]; then
+                    echo "${RED}--mosaicod-bin needs the path of an executable mosaicod${RESET}"
+                    exit 1
+                fi
+                MOSAICOD_BIN=$(readlink -f "$2")
+                BUILD_MOSAICOD=false
                 shift 2
                 ;;
             --help|-h)
@@ -450,6 +491,10 @@ main() {
         run_all=true
     fi
 
+    if [ -d "${WHEEL}" ]; then
+        select_wheel
+    fi
+
     title "test runner" "#" "${GREEN}"
 
     # Print configuration
@@ -459,6 +504,12 @@ main() {
     echo " * SQLX_OFFLINE               ${DIM}${SQLX_OFFLINE}${RESET}"
     echo " * MOSAICOD_STORE_ENDPOINT    ${DIM}${MOSAICOD_STORE_ENDPOINT}${RESET}"
     echo " * MOSAICOD_STORE_BUCKET      ${DIM}${MOSAICOD_STORE_BUCKET}${RESET}"
+    if [ -n "${WHEEL}" ]; then
+        echo " * WHEEL                      ${DIM}${WHEEL}${RESET}"
+    fi
+    if [ "${BUILD_MOSAICOD}" = false ]; then
+        echo " * MOSAICOD_BIN               ${DIM}${MOSAICOD_BIN}${RESET}"
+    fi
 
     # Run selected tests
     if [ "$run_all" = true ]; then

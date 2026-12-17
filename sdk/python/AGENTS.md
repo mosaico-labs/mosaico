@@ -28,6 +28,7 @@ The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. T
 - `rust/`: the PyO3 binding, built by maturin into the native module `mosaicolabs._core`.
 - `../crates/`: the Rust crates the binding uses (`mosaico-core`, `mosaico-ontology`). `../Cargo.toml` is the Cargo workspace of both crates and the binding. Every public item of the crates needs a `///` doc comment: they set `#![warn(missing_docs)]`, so CI's `cargo clippy -- -D warnings` fails on a missing one.
 - `proto/`: a symlink to the repository's `proto/`, which `pyproject.toml` includes in the sdist so that it can build. Keep it a link, not a copy.
+- `LICENSE`: a symlink to the repository's `LICENSE`, which maturin puts in the wheels and the sdist. Keep it a link, not a copy.
 - `testing/`: unit and integration tests (`unit/`, `integration/`). **Never** add tests under `src/`.
   - `unit/sdk/proto/`: generated protobuf code, used only by the fake server of the offline tests. Don't edit it, see the root `AGENTS.md`.
 - `benchmarks/`: pytest-benchmark benchmarks of the SDK against a running daemon. The read benchmarks write the sequences they need once and leave them on the server, under names starting with `benchmark_`.
@@ -85,7 +86,6 @@ def connect(cls, host: str, port: int) -> "MosaicoClient":
 - Don't remove or reorder the side-effect imports in `src/mosaicolabs/__init__.py` (`models.futures`, marked `!!DO NOT REMOVE!!`, and `bridges.ros.data_ontology`, marked `# isort: skip`). They register ontology types.
 - Two `Serializable` classes with the same name or `__ontology_tag__` raise `ValueError` at import. Give test ontologies unique names.
 - Bridges keep their metadata under a single reserved key (`_mcap_`, `_ros_`, `_lerobot_`, ...).
-- A new or renamed console script in `[project.scripts]` must be added to the smoke tests in `.github/workflows/py-ci.yml`.
 
 ## Public API and docs
 

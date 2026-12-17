@@ -211,13 +211,19 @@ A run can also be started again from the tag with `workflow_dispatch`.
      arm64 on macOS, as tarballs with their checksums;
    - `python-sdk`: the wheels and the sdist, built once by `py-wheel.yml`.
      There is one wheel per platform (Linux x86_64 and aarch64, macOS arm64)
-     and Python version (3.11 to 3.15). The Linux x86_64 wheels run the unit,
-     full-stack and CLI smoke tests, each on its Python version, and the Linux
-     aarch64 and macOS arm64 wheels for Python 3.11 run the unit tests, so the
-     files that get published are the files that were tested. The sdist is
-     tested by building a wheel from it, as pip does on a platform with no
-     wheel, and running the unit tests on it. It carries the protobuf schemas
-     through the `sdk/python/proto` link to `proto/`;
+     and Python version (3.11 to 3.15). Every wheel runs the unit tests on its
+     platform and Python version, and the Linux x86_64 wheels also run the
+     full-stack tests, so the files that get published are the files that were
+     tested. The tests install the dependencies at the versions in `uv.lock`,
+     as the tests on the sources do, so a dry run and the release test the
+     same thing. The unit tests also start every console script of the wheel.
+     The sdist is tested by building a wheel from it, as pip does on a
+     platform with no wheel, and running the unit tests on it. It carries the
+     protobuf schemas through the `sdk/python/proto` link to `proto/`, and the
+     wheels and the sdist carry the license through the `sdk/python/LICENSE`
+     link to `LICENSE`. Last, the workflow checks that there is exactly one
+     wheel per platform and Python version and the sdist, all with the version
+     of the release, and that their metadata is valid for PyPI;
    - `docs-main` and `docs-py`: the Docusaurus docs and the MkDocs docs of the
      Python SDK;
    - `container`: one image per platform, pushed to GHCR by digest only.
