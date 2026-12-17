@@ -5,6 +5,11 @@ By submitting this Pull Request, I declare that:
 - I have read and understood the `CONTRIBUTING.md` file
 -->
 
+### Checklist
+
+- [ ] I, a human, have reviewed this PR and I understand every change in it
+- [ ] An LLM was involved in the authoring of this PR
+
 ### Rationale for this change
 
 <!-- Why is this change needed? What problem does it solve? Link the related Issue, if any. -->
