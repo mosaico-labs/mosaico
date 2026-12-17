@@ -8,8 +8,8 @@ use mosaico_core::{
 };
 use mosaico_ontology::{Imu, Vector3d};
 
-const SAMPLES: i64 = 1_000;
-const PERIOD_NS: i64 = 10_000_000;
+const SAMPLES: i32 = 1_000;
+const PERIOD_NS: i32 = 10_000_000;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -42,14 +42,15 @@ async fn run() -> Result<(), Box<dyn Error>> {
             .topic_create_for::<Imu>("/imu", None, TopicLevelErrorPolicy::Raise)
             .await?;
         for i in 0..SAMPLES {
-            let seconds = (i * PERIOD_NS) as f64 / 1e9;
+            let elapsed_ns = i64::from(i) * i64::from(PERIOD_NS);
+            let seconds = f64::from(i) * f64::from(PERIOD_NS) / 1e9;
             let sample = Imu {
                 header: None,
                 acceleration: Vector3d::new(0.0, 0.0, 9.81 + (2.0 * seconds).sin()),
                 angular_velocity: Vector3d::new(0.0, 0.0, 0.1),
                 orientation: None,
             };
-            imu.push(start + i * PERIOD_NS, &sample).await?;
+            imu.push(start + elapsed_ns, &sample).await?;
         }
         Ok(())
     }

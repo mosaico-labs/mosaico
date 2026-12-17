@@ -185,7 +185,10 @@ async fn empty_query() {
             .unwrap()
             .is_empty()
     );
-    assert!(mock.calls().is_empty());
+    assert_eq!(
+        mock.calls(),
+        [] as [(std::string::String, std::vec::Vec<u8>); 0]
+    );
     connection.close();
     let closed = QueryResponse::run(&connection, &Query::new())
         .await
@@ -268,7 +271,10 @@ async fn server_errors() {
     let (connection, mock) = serve(|_, _| Reply::Bodies(vec![standard()])).await;
     let error = QueryResponse::run(&connection, &invalid).await.unwrap_err();
     assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-    assert!(mock.calls().is_empty());
+    assert_eq!(
+        mock.calls(),
+        [] as [(std::string::String, std::vec::Vec<u8>); 0]
+    );
 }
 
 #[test]
@@ -886,26 +892,44 @@ async fn response_equality() {
     let again = QueryResponse::run(&connection, &data_query())
         .await
         .unwrap();
-    assert!(first == again);
-    assert!(topic(&first, "run_a", "/imu") == topic(&again, "run_a", "/imu"));
-    assert!(topic(&first, "run_a", "/imu") != topic(&first, "run_b", "/imu"));
+    assert_eq!(first, again);
+    assert_eq!(
+        topic(&first, "run_a", "/imu"),
+        topic(&again, "run_a", "/imu")
+    );
+    assert_ne!(
+        topic(&first, "run_a", "/imu"),
+        topic(&first, "run_b", "/imu")
+    );
     let other_query = Query::new().append(
         QueryOntologyCatalog::new()
             .with_expression(QueryableField::new("IMU.acceleration.z").lt(0.0)),
     );
     let other = QueryResponse::run(&connection, &other_query).await.unwrap();
-    assert!(topic(&first, "run_a", "/imu") != topic(&other, "run_a", "/imu"));
-    assert!(first != other);
+    assert_ne!(
+        topic(&first, "run_a", "/imu"),
+        topic(&other, "run_a", "/imu")
+    );
+    assert_ne!(first, other);
     let images = Query::new().append(
         QueryOntologyCatalog::new()
             .with_expression(QueryableField::new("IMU.acceleration.z").lt(0.0))
             .with_expression(QueryableField::new("Image.width").neq(640)),
     );
     let images = QueryResponse::run(&connection, &images).await.unwrap();
-    assert!(topic(&first, "run_b", "/cam/left") == topic(&images, "run_b", "/cam/left"));
-    assert!(topic(&first, "run_b", "/imu") != topic(&images, "run_b", "/imu"));
+    assert_eq!(
+        topic(&first, "run_b", "/cam/left"),
+        topic(&images, "run_b", "/cam/left")
+    );
+    assert_ne!(
+        topic(&first, "run_b", "/imu"),
+        topic(&images, "run_b", "/imu")
+    );
     let (elsewhere, _mock) = serve(reply).await;
     let remote = QueryResponse::run(&elsewhere, &data_query()).await.unwrap();
-    assert!(topic(&first, "run_a", "/imu") != topic(&remote, "run_a", "/imu"));
-    assert!(first != remote);
+    assert_ne!(
+        topic(&first, "run_a", "/imu"),
+        topic(&remote, "run_a", "/imu")
+    );
+    assert_ne!(first, remote);
 }

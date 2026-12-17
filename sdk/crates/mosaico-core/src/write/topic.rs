@@ -116,18 +116,21 @@ pub struct FlushPolicy {
 
 impl FlushPolicy {
     /// Returns this policy with a limit of `bytes` bytes.
+    #[must_use]
     pub fn max_bytes(mut self, bytes: usize) -> Self {
         self.max_bytes = Some(bytes);
         self
     }
 
     /// Returns this policy with a limit of `rows` rows.
+    #[must_use]
     pub fn max_rows(mut self, rows: usize) -> Self {
         self.max_rows = Some(rows);
         self
     }
 
     /// Returns this policy with an age limit of `age`.
+    #[must_use]
     pub fn max_age(mut self, age: Duration) -> Self {
         self.max_age = Some(age);
         self
@@ -225,11 +228,13 @@ impl TopicWriter {
 
     /// Returns the name of the topic, in the normalized form of [`crate::topic_name`], such as
     /// `/imu`.
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.topic.reporter.name
     }
 
     /// Returns the ontology tag the topic was created with.
+    #[must_use]
     pub fn ontology_tag(&self) -> &str {
         &self.topic.ontology_tag
     }
@@ -241,6 +246,7 @@ impl TopicWriter {
     /// [`crate::Interrupter`]) it stays `true` while every push fails with
     /// [`crate::ErrorKind::Closed`], and after the client is closed or the session dropped it
     /// turns `false` only when a later call on the writer fails.
+    #[must_use]
     pub fn is_active(&self) -> bool {
         !matches!(
             self.status(),
@@ -252,6 +258,7 @@ impl TopicWriter {
     /// message size limit, by a push or in the background, see [`TopicWriter`].
     ///
     /// The count is kept after the topic is finalized.
+    #[must_use]
     pub fn dropped_record_count(&self) -> u64 {
         self.topic.reporter.status.dropped()
     }
@@ -263,17 +270,20 @@ impl TopicWriter {
     /// or that the writer still held when it closed with an error, never counts. The count is
     /// kept after the topic is finalized, so comparing it with the records pushed tells how
     /// many were lost, whatever the cause.
+    #[must_use]
     pub fn written_record_count(&self) -> u64 {
         self.topic.reporter.written()
     }
 
     /// Returns the current status of the writer.
+    #[must_use]
     pub fn status(&self) -> TopicWriterStatus {
         self.topic.reporter.status.lock().status
     }
 
     /// Returns the message of the error behind the current status, or `None` while the status
     /// is [`TopicWriterStatus::Active`] or [`TopicWriterStatus::Finalized`].
+    #[must_use]
     pub fn last_error(&self) -> Option<String> {
         self.topic.reporter.status.lock().last_error.clone()
     }
@@ -928,7 +938,7 @@ impl TopicState {
         let batch = slot.writer.convert(batch, conversion).await?;
         slot.writer
             .enqueue(batch, None, false, || {
-                self.last_timestamp.store(last, Ordering::Relaxed)
+                self.last_timestamp.store(last, Ordering::Relaxed);
             })
             .await
     }
@@ -1248,7 +1258,7 @@ impl TopicState {
             &connection,
             reporter.clone(),
             String::new(),
-            schema,
+            &schema,
             connection.scope().token(),
             crate::write::session::Interrupter::new(),
             false,
@@ -1285,12 +1295,12 @@ mod tests {
             DataType::Int64,
             false,
         )]));
-        writer_on(Connection::offline(1 << 20), schema, "Empty", on_error)
+        writer_on(&Connection::offline(1 << 20), &schema, "Empty", on_error)
     }
 
     fn writer_on(
-        connection: Connection,
-        schema: Arc<Schema>,
+        connection: &Connection,
+        schema: &Schema,
         tag: &str,
         on_error: TopicLevelErrorPolicy,
     ) -> TopicWriter {
@@ -1300,7 +1310,7 @@ mod tests {
             connection.clone(),
         ));
         let writer = BatchWriter::open(
-            &connection,
+            connection,
             reporter.clone(),
             String::new(),
             schema,
@@ -1781,9 +1791,9 @@ mod tests {
             Ok(())
         }
 
-        fn view(_: &(), _: usize) {}
+        fn view((): &(), _: usize) {}
 
-        fn from_view(_: &()) -> Result<Self> {
+        fn from_view((): &()) -> Result<Self> {
             Ok(Self(None))
         }
     }
@@ -1820,7 +1830,12 @@ mod tests {
             Field::new(TIMESTAMP_COLUMN, DataType::Int64, false),
             Field::new("value", DataType::Int64, false),
         ]));
-        let writer = writer_on(connection, schema, "Reading", TopicLevelErrorPolicy::Raise);
+        let writer = writer_on(
+            &connection,
+            &schema,
+            "Reading",
+            TopicLevelErrorPolicy::Raise,
+        );
         writer
             .set_flush_policy(FlushPolicy::default().max_rows(1))
             .await

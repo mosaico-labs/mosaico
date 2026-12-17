@@ -432,10 +432,10 @@ impl TopicHandler {
         let mut infos = topic_infos(&self.connection, std::slice::from_ref(&locator)).await?;
         let info = take(&mut infos, &locator)
             .map_err(|e| e.or_not_found(|| format!("topic '{locator}' not found")))?;
-        self.learned(info)
+        self.learned(&info)
     }
 
-    pub(crate) fn learned(&self, info: proto::responses::TopicInfo) -> Result<Option<u64>> {
+    pub(crate) fn learned(&self, info: &proto::responses::TopicInfo) -> Result<Option<u64>> {
         if info.completed_at_ns.is_none() {
             return Ok(None);
         }
@@ -964,7 +964,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let _server = tokio::spawn(async move {
             let _socket = listener.accept().await;
-            std::future::pending::<()>().await
+            std::future::pending::<()>().await;
         });
         let connection = Connection::offline_at(1 << 20, port);
         let topic = TopicHandler::offline(

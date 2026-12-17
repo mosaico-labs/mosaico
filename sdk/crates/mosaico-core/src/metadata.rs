@@ -88,6 +88,7 @@ impl<'de> Deserialize<'de> for UserMetadata {
 
 impl UserMetadata {
     /// Creates empty metadata, whose JSON text is `{}`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -176,26 +177,31 @@ impl UserMetadata {
     /// Returns the value of a top-level key, or `None` when the key is absent.
     ///
     /// The key is not a path: read nested values through the returned [`Value`].
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.map.get(key)
     }
 
     /// Returns the number of top-level keys.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.map.len()
     }
 
     /// Returns `true` when the metadata has no keys.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
 
     /// Returns the JSON object as a map.
+    #[must_use]
     pub fn as_map(&self) -> &Map<String, Value> {
         &self.map
     }
 
     /// Returns the JSON object as a map, consuming the metadata.
+    #[must_use]
     pub fn into_map(self) -> Map<String, Value> {
         self.map
     }
@@ -218,6 +224,7 @@ impl UserMetadata {
     /// the original text and whose key was not replaced or removed since is written with its
     /// original text, unchanged down to its spacing, so integers too large for 64 bits keep
     /// their exact digits. The other values are written compactly from their [`Value`].
+    #[must_use]
     pub fn to_json(&self) -> String {
         if let Some(text) = &self.text {
             return text.clone();

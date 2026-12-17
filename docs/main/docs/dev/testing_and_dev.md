@@ -195,7 +195,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 cargo test
 ```
 
-These are the same checks as for `mosaicod`. Format with `cargo +nightly fmt`, because `rustfmt.toml` groups the imports with an option that stable rustfmt ignores. Never add `--all`: it also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`. `cargo doc` fails on any warning, private items included.
+These are the same checks as for `mosaicod`, except that clippy's pedantic lints apply to every crate of the SDK, while `mosaicod` applies them to one crate only. `sdk/Cargo.toml` turns them on and lists the lints the SDK allows, so don't add `-W clippy::pedantic` to the command: it would turn the allowed lints back on. Format with `cargo +nightly fmt`, because `rustfmt.toml` groups the imports with an option that stable rustfmt ignores. Never add `--all`: it also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`. `cargo doc` fails on any warning, private items included.
 
 The end-to-end tests are ignored by default, because they need a running `mosaicod` on `localhost`. Pass its port in `MOSAICO_PORT` to run them too. They write test sequences to that instance, so use a disposable one, such as the [development environment](#development-environment), which listens on port 6276 without API keys or TLS:
 

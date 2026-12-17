@@ -70,30 +70,47 @@ pub struct ImuView<'a> {
 
 impl<'a> ImuView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns the linear acceleration, in m/s².
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the acceleration is
+    /// null in this row.
     pub fn acceleration(&self) -> Result<Vector3dView<'a>> {
         let columns = self.columns.acceleration.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
     /// Returns the angular velocity, in rad/s.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the angular velocity is
+    /// null in this row.
     pub fn angular_velocity(&self) -> Result<Vector3dView<'a>> {
         let columns = self.columns.angular_velocity.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
     /// Returns the estimated orientation, or `None` if the row has none.
+    #[must_use]
     pub fn orientation(&self) -> Option<QuaternionView<'a>> {
         let columns = self.columns.orientation.get(self.row)?;
         Some(QuaternionView::new(columns, self.row))
     }
 
     /// Copies the row into an owned [`Imu`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Imu> {
         Ok(Imu {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -180,14 +197,14 @@ impl Encode for Imu {
     }
 
     fn size(&self) -> usize {
-        header_size(&self.header)
+        header_size(self.header.as_ref())
             + self.acceleration.size()
             + self.angular_velocity.size()
             + self.orientation.as_ref().map_or(0, Quaternion::size)
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)?;
+        check_header(self.header.as_ref())?;
         at("acceleration", self.acceleration.check())?;
         at("angular_velocity", self.angular_velocity.check())?;
         self.orientation

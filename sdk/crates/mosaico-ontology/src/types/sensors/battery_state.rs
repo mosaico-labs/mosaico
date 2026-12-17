@@ -96,87 +96,148 @@ pub struct BatteryStateView<'a> {
 
 impl<'a> BatteryStateView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns the battery voltage, in V.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the voltage is null in
+    /// this row.
     pub fn voltage(&self) -> Result<f32> {
         self.columns.voltage.get(self.row)
     }
 
     /// Returns the battery temperature, in °C, if reported.
+    #[must_use]
     pub fn temperature(&self) -> Option<f32> {
         self.columns.temperature.get(self.row)
     }
 
     /// Returns the current, in A, if reported.
+    #[must_use]
     pub fn current(&self) -> Option<f32> {
         self.columns.current.get(self.row)
     }
 
     /// Returns the charge, in Ah, if reported.
+    #[must_use]
     pub fn charge(&self) -> Option<f32> {
         self.columns.charge.get(self.row)
     }
 
     /// Returns the capacity when last full, in Ah, if reported.
+    #[must_use]
     pub fn capacity(&self) -> Option<f32> {
         self.columns.capacity.get(self.row)
     }
 
     /// Returns the capacity the battery was designed for, in Ah, if reported.
+    #[must_use]
     pub fn design_capacity(&self) -> Option<f32> {
         self.columns.design_capacity.get(self.row)
     }
 
     /// Returns the state of charge.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the state of charge is
+    /// null in this row.
     pub fn percentage(&self) -> Result<f32> {
         self.columns.percentage.get(self.row)
     }
 
     /// Returns the charging status code.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the charging status is
+    /// null in this row.
     pub fn power_supply_status(&self) -> Result<u8> {
         self.columns.power_supply_status.get(self.row)
     }
 
     /// Returns the battery health code.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the health code is null
+    /// in this row.
     pub fn power_supply_health(&self) -> Result<u8> {
         self.columns.power_supply_health.get(self.row)
     }
 
     /// Returns the battery chemistry code.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the chemistry code is
+    /// null in this row.
     pub fn power_supply_technology(&self) -> Result<u8> {
         self.columns.power_supply_technology.get(self.row)
     }
 
     /// Returns whether the battery is present.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the presence is null in
+    /// this row.
     pub fn present(&self) -> Result<bool> {
         self.columns.present.get(self.row)
     }
 
     /// Returns where the battery is, such as the name of its slot.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the location is null in
+    /// this row.
     pub fn location(&self) -> Result<&'a str> {
         self.columns.location.get(self.row)
     }
 
     /// Returns the serial number of the battery.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the serial number is
+    /// null in this row.
     pub fn serial_number(&self) -> Result<&'a str> {
         self.columns.serial_number.get(self.row)
     }
 
     /// Returns the voltage of each cell, in V, if reported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of cell
+    /// voltages holds a null item.
     pub fn cell_voltage(&self) -> Result<Option<&'a [f32]>> {
         self.columns.cell_voltage.get(self.row)
     }
 
     /// Returns the temperature of each cell, in °C, if reported.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of cell
+    /// temperatures holds a null item.
     pub fn cell_temperature(&self) -> Result<Option<&'a [f32]>> {
         self.columns.cell_temperature.get(self.row)
     }
 
     /// Copies the row into an owned [`BatteryState`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<BatteryState> {
         Ok(BatteryState {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -347,7 +408,7 @@ impl Encode for BatteryState {
             self.design_capacity,
         ];
         let list = |values: &Option<Vec<f32>>| values.as_ref().map_or(0, |v| 4 + 4 * v.len());
-        header_size(&self.header)
+        header_size(self.header.as_ref())
             + 12
             + 4 * options.iter().flatten().count()
             + self.location.len()
@@ -357,6 +418,6 @@ impl Encode for BatteryState {
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }

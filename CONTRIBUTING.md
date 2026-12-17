@@ -287,6 +287,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 
 - Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
 - Never add `--all`: it also formats `mosaicod-proto`, a path dependency in `mosaicod/`
+- Don't add `-W clippy::pedantic`: `sdk/Cargo.toml` already turns on the pedantic lints, and the flag would turn the lints it allows back on
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 
 **Both components together**, from the repository root, when a change touches how the SDK and `mosaicod` talk to each other:

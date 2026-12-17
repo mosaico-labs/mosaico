@@ -308,7 +308,7 @@ impl<S, T: Clone> Delivered<S, T> {
             }
         };
         self.count = seq;
-        self.last = next.clone();
+        self.last.clone_from(&next);
         Ok(next)
     }
 }
@@ -364,7 +364,7 @@ impl BatchStream {
             self.release()?;
             return Err(StreamClosedError::new_err("stream closed"));
         }
-        let _entered = enter(self as *const Self as usize)?;
+        let _entered = enter(std::ptr::from_ref::<Self>(self) as usize)?;
         let inner = self.inner.get()?;
         let read = async {
             let mut state = inner.lock().await;
@@ -375,9 +375,10 @@ impl BatchStream {
                     .await,
             )
         };
-        let next = match self.busy.ahead() {
-            true => wait(py, read),
-            false => wait_now(py, || read),
+        let next = if self.busy.ahead() {
+            wait(py, read)
+        } else {
+            wait_now(py, || read)
         }?
         .ok_or_else(|| {
             StreamClosedError::new_err(
@@ -415,7 +416,7 @@ impl BatchStream {
             self.release()?;
             return Err(StreamClosedError::new_err("stream closed"));
         }
-        let _entered = enter(self as *const Self as usize)?;
+        let _entered = enter(std::ptr::from_ref::<Self>(self) as usize)?;
         let inner = self.inner.get()?;
         let taken = wait(py, async {
             let mut inner = inner.lock().await;
@@ -502,7 +503,7 @@ impl WindowStream {
             self.close()?;
             return Err(StreamClosedError::new_err("stream closed"));
         }
-        let _entered = enter(self as *const Self as usize)?;
+        let _entered = enter(std::ptr::from_ref::<Self>(self) as usize)?;
         let inner = self.inner.get()?;
         let read = async {
             inner
@@ -511,9 +512,10 @@ impl WindowStream {
                 .next(seq, async |feed| feed.next(contended).await)
                 .await
         };
-        let next = match self.busy.ahead() {
-            true => run(py, read),
-            false => run_now(py, || read),
+        let next = if self.busy.ahead() {
+            run(py, read)
+        } else {
+            run_now(py, || read)
         }?;
         let Some(window) = next else {
             return Ok(None);
@@ -537,7 +539,7 @@ impl WindowStream {
         let Some(handles) = self.handles.here() else {
             return Ok(());
         };
-        handles.iter().for_each(|h| h.close());
+        handles.iter().for_each(mosaico_core::CloseHandle::close);
         if let Ok(mut inner) = self.inner.get()?.try_lock() {
             inner.source.close();
             inner.last = None;

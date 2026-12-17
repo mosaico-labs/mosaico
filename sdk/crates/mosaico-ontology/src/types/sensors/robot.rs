@@ -60,32 +60,58 @@ pub struct RobotJointView<'a> {
 
 impl<'a> RobotJointView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns an iterator over the names of the joints.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of names is
+    /// null in this row or holds a null item.
     pub fn names(&self) -> Result<impl ExactSizeIterator<Item = &'a str> + Clone + 'a> {
         self.columns.names.get(self.row)
     }
 
     /// Returns the position of each joint, in rad or m.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of positions
+    /// is null in this row or holds a null item.
     pub fn positions(&self) -> Result<&'a [f64]> {
         self.columns.positions.get(self.row)
     }
 
     /// Returns the velocity of each joint, in rad/s or m/s.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of velocities
+    /// is null in this row or holds a null item.
     pub fn velocities(&self) -> Result<&'a [f64]> {
         self.columns.velocities.get(self.row)
     }
 
     /// Returns the effort applied to each joint, in N·m or N.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of efforts is
+    /// null in this row or holds a null item.
     pub fn efforts(&self) -> Result<&'a [f64]> {
         self.columns.efforts.get(self.row)
     }
 
     /// Copies the row into an owned [`RobotJoint`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<RobotJoint> {
         Ok(RobotJoint {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -176,13 +202,13 @@ impl Encode for RobotJoint {
     }
 
     fn size(&self) -> usize {
-        header_size(&self.header)
+        header_size(self.header.as_ref())
             + 16
             + self.names.iter().map(|n| n.len() + 4).sum::<usize>()
             + 8 * (self.positions.len() + self.velocities.len() + self.efforts.len())
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }

@@ -1,3 +1,8 @@
+#![allow(
+    clippy::needless_pass_by_value,
+    reason = "PyO3 hands over the arguments of Python functions as owned values, and the error helpers are passed to map_err"
+)]
+
 mod ahead;
 mod arrow;
 mod client;

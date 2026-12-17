@@ -199,6 +199,7 @@ impl ConnectOptions {
     }
 
     /// Sets whether to connect with TLS: see the [`tls`](field@Self::tls) field.
+    #[must_use]
     pub fn tls(mut self, tls: bool) -> Self {
         self.tls = tls;
         self
@@ -210,6 +211,7 @@ impl ConnectOptions {
     /// The bytes are not checked here: [`MosaicoClient::connect`](crate::MosaicoClient::connect)
     /// refuses them with [`ErrorKind::InvalidArgument`] when they hold a malformed PEM block or
     /// no valid PEM certificate, such as a certificate in DER format.
+    #[must_use]
     pub fn tls_cert(mut self, pem: Vec<u8>) -> Self {
         self.tls_cert = Some(pem);
         self
@@ -217,12 +219,14 @@ impl ConnectOptions {
 
     /// Sets the API key sent with every request: see the [`api_key`](field@Self::api_key)
     /// field.
+    #[must_use]
     pub fn api_key(mut self, key: impl Into<String>) -> Self {
         self.api_key = Some(key.into());
         self
     }
 
     /// Sets the compression of the data exchanged with the server.
+    #[must_use]
     pub fn compression(mut self, compression: Compression) -> Self {
         self.compression = compression;
         self
@@ -230,6 +234,7 @@ impl ConnectOptions {
 
     /// Sets how long [`MosaicoClient::connect`](crate::MosaicoClient::connect) waits for the
     /// server: see the [`connect_timeout`](field@Self::connect_timeout) field.
+    #[must_use]
     pub fn connect_timeout(mut self, timeout: Duration) -> Self {
         self.connect_timeout = timeout;
         self
@@ -237,6 +242,7 @@ impl ConnectOptions {
 
     /// Sets the HTTP/2 window of each read stream, in bytes, instead of letting the client
     /// choose it: see the [`read_window_size`](field@Self::read_window_size) field.
+    #[must_use]
     pub fn read_window_size(mut self, bytes: u32) -> Self {
         self.read_window_size = Some(bytes);
         self
@@ -244,6 +250,7 @@ impl ConnectOptions {
 
     /// Sets the largest number of long-lived streams on one connection: see the
     /// [`max_streams_per_connection`](field@Self::max_streams_per_connection) field.
+    #[must_use]
     pub fn max_streams_per_connection(mut self, streams: u32) -> Self {
         self.max_streams_per_connection = Some(streams);
         self
@@ -365,6 +372,7 @@ impl ServerInfo {
     /// [`TopicWriter::push_batch`](crate::TopicWriter::push_batch), is dropped without an error
     /// and reported in a notification of the topic. See
     /// [Records too large](crate::TopicWriter#records-too-large).
+    #[must_use]
     pub fn max_batch_size_bytes(&self) -> u64 {
         let limit = self.config.grpc_max_decode_message_size;
         limit - limit.div_ceil(10)
@@ -705,9 +713,15 @@ impl Connection {
         Ok(())
     }
 
-    async fn call<T>(&self, call: impl Future<Output = Result<T>>) -> Result<T> {
-        self.ensure_open()?;
-        self.scope.token().run(call, "client").await
+    fn call<'a, T: 'a>(
+        &'a self,
+        call: impl Future<Output = Result<T>> + 'a,
+    ) -> impl Future<Output = Result<T>> + 'a {
+        let call = Box::pin(call);
+        async move {
+            self.ensure_open()?;
+            self.scope.token().run(call, "client").await
+        }
     }
 
     pub(crate) async fn get_flight_info(&self, descriptor: FlightDescriptor) -> Result<FlightInfo> {
@@ -841,8 +855,8 @@ impl Readers {
         let deadline = Instant::now().checked_add(self.probe_timeout)?;
         let mut best: Option<Duration> = None;
         for _ in 0..RTT_PROBES {
+            let probe = Box::pin(read_info(&self.channel, &self.api_key, self.compression));
             let started = Instant::now();
-            let probe = read_info(&self.channel, &self.api_key, self.compression);
             match tokio::time::timeout_at(deadline, probe).await {
                 Ok(Ok(_)) => {
                     let rtt = started.elapsed();
@@ -1191,9 +1205,10 @@ fn pem_problem(error: &pem::Error) -> String {
 }
 
 fn tls_cert_error(problem: &str, der: bool) -> Error {
-    let convert = match der {
-        true => "; convert a DER file with openssl x509 -inform der -in <file> -out <file>.pem",
-        false => "",
+    let convert = if der {
+        "; convert a DER file with openssl x509 -inform der -in <file> -out <file>.pem"
+    } else {
+        ""
     };
     Error::new(
         ErrorKind::InvalidArgument,
@@ -1413,9 +1428,9 @@ mod tests {
         copy.readers(12).await;
         assert_eq!(connection.reader_windows().len(), 3);
         connection.close();
-        assert!(copy.reader_windows().is_empty());
+        assert_eq!(copy.reader_windows(), [] as [u32; 0]);
         copy.readers(4).await;
-        assert!(copy.reader_windows().is_empty());
+        assert_eq!(copy.reader_windows(), [] as [u32; 0]);
     }
 
     #[tokio::test]
@@ -1438,7 +1453,7 @@ mod tests {
     async fn high_rtt_main_connection() {
         let connection = Connection::offline(1 << 20).with_min_window(16 << 20);
         connection.readers(8).await;
-        assert!(connection.reader_windows().is_empty());
+        assert_eq!(connection.reader_windows(), [] as [u32; 0]);
     }
 
     #[tokio::test]
@@ -1494,7 +1509,7 @@ mod tests {
         assert!(connection.readers.min_window.get().is_none());
         let full = Connection::offline(1 << 20).with_fixed_window(STREAM_WINDOW);
         full.readers(4).await;
-        assert!(full.reader_windows().is_empty());
+        assert_eq!(full.reader_windows(), [] as [u32; 0]);
     }
 
     #[test]
@@ -1760,7 +1775,7 @@ w0q5gGzzVe5CzCmcayPndWuqf/pRvxTkus2X18G+
             .unwrap()
             .to_vec();
         let key = "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n";
-        let cut: String = CA_PEM.lines().take(5).map(|l| format!("{l}\n")).collect();
+        let cut: String = CA_PEM.lines().take(5).flat_map(|l| [l, "\n"]).collect();
         let not_x509 = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
         let unended = "-----BEGIN CERTIFICATE-----\nMIIB\n-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n";
         let cases = [

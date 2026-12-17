@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    reason = "the tests build sample values from small loop counters"
+)]
+
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -198,7 +203,7 @@ async fn read_back() {
     assert_eq!(missing.err().map(|e| e.kind()), Some(ErrorKind::NotFound));
     assert_eq!(empty.timestamp_ns_min(), None);
     assert!(empty_schema.fields().is_empty());
-    assert!(empty_batches.is_empty());
+    assert_eq!(empty_batches, [] as [arrow_array::RecordBatch; 0]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

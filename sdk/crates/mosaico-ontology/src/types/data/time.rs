@@ -35,12 +35,13 @@ pub struct Time {
 
 impl Time {
     pub(crate) fn check(&self) -> Result<()> {
-        match self.nanoseconds < 1_000_000_000 {
-            true => Ok(()),
-            false => Err(Error::invalid_argument(format!(
+        if self.nanoseconds < 1_000_000_000 {
+            Ok(())
+        } else {
+            Err(Error::invalid_argument(format!(
                 "field 'nanoseconds' must be in [0, 1e9), got {}",
                 self.nanoseconds
-            ))),
+            )))
         }
     }
 }
@@ -83,16 +84,31 @@ impl<'a> TimeView<'a> {
     }
 
     /// Returns the whole seconds.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the seconds are null in
+    /// this row.
     pub fn seconds(&self) -> Result<i32> {
         self.columns.seconds.get(self.row)
     }
 
     /// Returns the nanoseconds within the current second.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the nanoseconds are
+    /// null in this row.
     pub fn nanoseconds(&self) -> Result<u32> {
         self.columns.nanoseconds.get(self.row)
     }
 
     /// Copies the time into an owned [`Time`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the seconds or the
+    /// nanoseconds are null in this row.
     pub fn to_model(&self) -> Result<Time> {
         Ok(Time {
             seconds: self.seconds()?,

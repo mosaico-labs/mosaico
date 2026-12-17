@@ -18,6 +18,11 @@ impl Time {
     /// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument)
     /// if `seconds` is not finite or does not fit in the `i32` seconds of [`Time`], which
     /// span 1901-12-13 to 2038-01-19 when counted from the Unix epoch.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the seconds are checked to fit an i32 first, and the nanoseconds are below one billion"
+    )]
     pub fn from_float(seconds: f64) -> Result<Self> {
         if !seconds.is_finite() {
             return Err(Error::invalid_argument(format!(
@@ -94,11 +99,13 @@ impl Time {
     ///
     /// An `f64` cannot hold every nanosecond of a present-day time, so the result may lose
     /// sub-microsecond precision.
+    #[must_use]
     pub fn to_float(&self) -> f64 {
         f64::from(self.seconds) + f64::from(self.nanoseconds) * 1e-9
     }
 
     /// Returns the time as a number of milliseconds, rounded down.
+    #[must_use]
     pub fn to_milliseconds(&self) -> i64 {
         i64::from(self.seconds) * 1_000 + i64::from(self.nanoseconds / 1_000_000)
     }
@@ -108,6 +115,7 @@ impl Time {
     /// For a time counted from the Unix epoch this is the value of a
     /// [`mosaico_core::Timestamp`], so it can be passed as the timestamp of
     /// [`TopicWriter::push`](mosaico_core::TopicWriter::push).
+    #[must_use]
     pub fn to_nanoseconds(&self) -> i64 {
         i64::from(self.seconds) * 1_000_000_000 + i64::from(self.nanoseconds)
     }
@@ -121,9 +129,10 @@ impl Time {
     pub fn to_datetime(&self) -> Result<SystemTime> {
         let nanoseconds = self.to_nanoseconds();
         let offset = Duration::from_nanos(nanoseconds.unsigned_abs());
-        match nanoseconds >= 0 {
-            true => UNIX_EPOCH.checked_add(offset),
-            false => UNIX_EPOCH.checked_sub(offset),
+        if nanoseconds >= 0 {
+            UNIX_EPOCH.checked_add(offset)
+        } else {
+            UNIX_EPOCH.checked_sub(offset)
         }
         .ok_or_else(|| {
             Error::invalid_argument(format!(
@@ -133,6 +142,10 @@ impl Time {
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "rem_euclid leaves a value below one billion, which fits a u32"
+)]
 fn split(nanoseconds: i128) -> Result<Time> {
     Ok(Time {
         seconds: in_range(nanoseconds.div_euclid(NANOS))?,

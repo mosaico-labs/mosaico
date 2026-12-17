@@ -13,7 +13,7 @@ use arrow_array::types::{
     UInt16Type, UInt32Type, UInt64Type,
 };
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, StructArray};
-use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
+use arrow_buffer::{ArrowNativeType, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{ArrowError, DataType, FieldRef, Fields};
 
 use crate::error::{Error, Result};
@@ -103,10 +103,12 @@ impl Row {
         self.values[at] = value;
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.values.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
@@ -295,7 +297,7 @@ fn fits<T: TryFrom<V>, V: Copy + std::fmt::Display>(value: V, width: usize, kind
 }
 
 fn data_len(offsets: &[i32]) -> usize {
-    (offsets[offsets.len() - 1] - offsets[0]) as usize
+    (offsets[offsets.len() - 1] - offsets[0]).as_usize()
 }
 
 impl Slot {
@@ -333,9 +335,13 @@ impl Col {
         match self {
             Col::Bool(_) | Col::I8(_) | Col::U8(_) => 1,
             Col::I16(_) | Col::U16(_) | Col::F16(_) => 2,
-            Col::I32(_) | Col::U32(_) | Col::F32(_) => 4,
+            Col::I32(_)
+            | Col::U32(_)
+            | Col::F32(_)
+            | Col::Utf8(_)
+            | Col::Binary(_)
+            | Col::List(_) => 4,
             Col::I64(_) | Col::U64(_) | Col::F64(_) => 8,
-            Col::Utf8(_) | Col::Binary(_) | Col::List(_) => 4,
             Col::Struct(s) => s
                 .slots
                 .iter()
@@ -350,14 +356,14 @@ impl Col {
             (Col::I8(_), RowValue::Int(v)) => fits::<i8, _>(*v, 1, "int8"),
             (Col::I16(_), RowValue::Int(v)) => fits::<i16, _>(*v, 2, "int16"),
             (Col::I32(_), RowValue::Int(v)) => fits::<i32, _>(*v, 4, "int32"),
-            (Col::I64(_), RowValue::Int(_)) => Ok(8),
+            (Col::I64(_), RowValue::Int(_))
+            | (Col::U64(_), RowValue::UInt(_))
+            | (Col::F64(_), RowValue::Float(_)) => Ok(8),
             (Col::U8(_), RowValue::UInt(v)) => fits::<u8, _>(*v, 1, "uint8"),
             (Col::U16(_), RowValue::UInt(v)) => fits::<u16, _>(*v, 2, "uint16"),
             (Col::U32(_), RowValue::UInt(v)) => fits::<u32, _>(*v, 4, "uint32"),
-            (Col::U64(_), RowValue::UInt(_)) => Ok(8),
             (Col::F16(_), RowValue::Float(_)) => Ok(2),
             (Col::F32(_), RowValue::Float(_)) => Ok(4),
-            (Col::F64(_), RowValue::Float(_)) => Ok(8),
             (Col::Utf8(_), RowValue::Str(range)) => row
                 .text
                 .get(range.clone())
@@ -418,14 +424,18 @@ impl Col {
 
     fn items_size(&self, items: &ArrayRef) -> Option<usize> {
         let width = match (self, items.data_type()) {
-            (Col::Bool(_), DataType::Boolean) => 1,
-            (Col::I8(_), DataType::Int8) | (Col::U8(_), DataType::UInt8) => 1,
-            (Col::I16(_), DataType::Int16) | (Col::U16(_), DataType::UInt16) => 2,
-            (Col::F16(_), DataType::Float16) => 2,
-            (Col::I32(_), DataType::Int32) | (Col::U32(_), DataType::UInt32) => 4,
-            (Col::F32(_), DataType::Float32) => 4,
-            (Col::I64(_), DataType::Int64) | (Col::U64(_), DataType::UInt64) => 8,
-            (Col::F64(_), DataType::Float64) => 8,
+            (Col::Bool(_), DataType::Boolean)
+            | (Col::I8(_), DataType::Int8)
+            | (Col::U8(_), DataType::UInt8) => 1,
+            (Col::I16(_), DataType::Int16)
+            | (Col::U16(_), DataType::UInt16)
+            | (Col::F16(_), DataType::Float16) => 2,
+            (Col::I32(_), DataType::Int32)
+            | (Col::U32(_), DataType::UInt32)
+            | (Col::F32(_), DataType::Float32) => 4,
+            (Col::I64(_), DataType::Int64)
+            | (Col::U64(_), DataType::UInt64)
+            | (Col::F64(_), DataType::Float64) => 8,
             (Col::Utf8(_), DataType::Utf8) => {
                 return Some(data_len(items.as_string::<i32>().value_offsets()) + 4 * items.len());
             }
@@ -510,6 +520,10 @@ impl Col {
         }
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "check has verified that every integer fits its column, and a float is narrowed to float32 on purpose"
+    )]
     fn append(&mut self, it: &mut Iter<'_, RowValue>, row: &Row) {
         let Some(value) = it.next() else {
             return;

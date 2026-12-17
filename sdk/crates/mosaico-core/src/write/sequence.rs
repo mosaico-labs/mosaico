@@ -203,7 +203,7 @@ impl SequenceWriter {
             connection,
             reporter.clone(),
             created.uuid,
-            schema,
+            &schema,
             self.session.token(),
             self.session.interrupter().clone(),
             self.session.deletes_on_error(),

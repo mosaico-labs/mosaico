@@ -203,7 +203,7 @@ mod tests {
         let mut io = BufferedWrites::new(Recorder::default());
         io.write_all(b"ping").await.unwrap();
         io.flush().await.unwrap();
-        assert!(io.inner.data.is_empty());
+        assert_eq!(io.inner.data, [] as [u8; 0]);
         io.flush().await.unwrap();
         assert_eq!(io.inner.data, b"ping");
     }
@@ -215,7 +215,7 @@ mod tests {
         let written = Pin::new(&mut io).poll_write(&mut cx, b"client hello");
         assert!(matches!(written, Poll::Ready(Ok(12))));
         assert!(Pin::new(&mut io).poll_flush(&mut cx).is_ready());
-        assert!(io.inner.data.is_empty());
+        assert_eq!(io.inner.data, [] as [u8; 0]);
         let mut space = [0u8; 16];
         let mut buf = ReadBuf::new(&mut space);
         assert!(Pin::new(&mut io).poll_read(&mut cx, &mut buf).is_pending());

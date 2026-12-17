@@ -91,6 +91,10 @@ impl Compound<'_> {
         value.serialize(&mut *self.checker)
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "it is the body of the serde end methods, which return a Result"
+    )]
     fn finish(self) -> Result<(), Found> {
         self.checker.path.truncate(self.end);
         Ok(())

@@ -23,3 +23,6 @@ png = ["dep:png", "dep:rayon"]
 [dev-dependencies]
 arrow-ipc.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

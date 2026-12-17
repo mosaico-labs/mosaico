@@ -10,6 +10,7 @@ use crate::error::{Error, ErrorKind, Result};
 /// It does not check the name: an empty name becomes `/`. A new topic needs a valid name: after
 /// its leading `/`, the normalized name must begin with an ASCII letter or digit and hold only
 /// ASCII letters, digits, `-`, `_` and `/`.
+#[must_use]
 pub fn topic_name(raw: &str) -> String {
     let parts: Vec<&str> = raw
         .split('/')

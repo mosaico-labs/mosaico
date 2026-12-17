@@ -100,6 +100,15 @@
 //!   read, where the Python class gives a time range that includes both ends.
 
 #![warn(missing_docs)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss,
+        reason = "the tests build sample values from small loop counters"
+    )
+)]
 
 mod client;
 mod comm;

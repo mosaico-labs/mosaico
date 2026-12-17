@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 
 use arrow_array::cast::AsArray;
 use arrow_array::{Array, OffsetSizeTrait, RecordBatch};
+use arrow_buffer::ArrowNativeType;
+use arrow_data::ByteView;
 use arrow_flight::FlightData;
 use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
 use arrow_schema::{DataType, SchemaRef};
@@ -36,9 +38,10 @@ impl Encoder {
         let mut out = Vec::new();
         let mut dropped = Dropped::default();
         while let Some(batch) = pending.pop_front() {
-            let plain = match self.compressed {
-                true => None,
-                false => ipc::encode(&batch),
+            let plain = if self.compressed {
+                None
+            } else {
+                ipc::encode(&batch)
             };
             let size = match plain {
                 Some(encoded) if encoded.size() <= self.limit => {
@@ -103,6 +106,7 @@ pub(super) fn split(batch: RecordBatch, target: usize) -> Vec<(RecordBatch, usiz
 }
 
 #[doc(hidden)]
+#[must_use]
 pub fn estimate(batch: &RecordBatch) -> usize {
     batch
         .columns()
@@ -128,8 +132,8 @@ fn slice_bytes(array: &dyn Array) -> usize {
         DataType::Map(_, _) => {
             let map = array.as_map();
             let offsets = map.value_offsets();
-            let first = offsets[0] as usize;
-            let last = offsets[offsets.len() - 1] as usize;
+            let first = offsets[0].as_usize();
+            let last = offsets[offsets.len() - 1].as_usize();
             nulls
                 + std::mem::size_of_val(offsets)
                 + slice_bytes(&map.entries().slice(first, last - first))
@@ -150,7 +154,7 @@ fn view_bytes(array: &dyn Array, views: &[u128]) -> usize {
     views
         .iter()
         .enumerate()
-        .map(|(i, view)| match *view as u32 as usize {
+        .map(|(i, view)| match ByteView::from(*view).length as usize {
             length if length > 12 && array.is_valid(i) => 16 + length,
             _ => 16,
         })

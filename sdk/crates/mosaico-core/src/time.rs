@@ -23,11 +23,13 @@ impl Timestamp {
     pub const MAX: Self = Self(i64::MAX);
 
     /// Creates a timestamp from nanoseconds since the Unix epoch.
+    #[must_use]
     pub const fn from_ns(ns: i64) -> Self {
         Self(ns)
     }
 
     /// Returns the nanoseconds since the Unix epoch.
+    #[must_use]
     pub const fn as_ns(self) -> i64 {
         self.0
     }
@@ -56,7 +58,7 @@ impl Timestamp {
         };
         let nanos = match fraction {
             Some(f) if (1..=9).contains(&f.len()) => {
-                digits::<i64>(f, f.len())? * 10_i64.pow(9 - f.len() as u32)
+                digits::<i64>(f, f.len())? * 10_i64.pow(u32::try_from(9 - f.len()).ok()?)
             }
             Some(_) => return None,
             None => 0,
@@ -193,21 +195,25 @@ impl TimestampRange {
     /// Creates a range from an optional start, included, and an optional end, excluded.
     ///
     /// The bounds are not checked here: see the type for when they are.
+    #[must_use]
     pub const fn new(start: Option<Timestamp>, end: Option<Timestamp>) -> Self {
         Self { start, end }
     }
 
     /// Returns the start of the range, included, or `None` when the range has no start.
+    #[must_use]
     pub const fn start(&self) -> Option<Timestamp> {
         self.start
     }
 
     /// Returns the end of the range, excluded, or `None` when the range has no end.
+    #[must_use]
     pub const fn end(&self) -> Option<Timestamp> {
         self.end
     }
 
     /// Returns `true` when the range has neither a start nor an end.
+    #[must_use]
     pub const fn is_all(&self) -> bool {
         self.start.is_none() && self.end.is_none()
     }

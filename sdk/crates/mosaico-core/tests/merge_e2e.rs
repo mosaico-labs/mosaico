@@ -158,15 +158,14 @@ async fn collect(stream: &mut SequenceDataStreamer) -> Result<Vec<(String, i64, 
     let mut rows = Vec::new();
     while let Some(row) = stream.next().await? {
         let name = row.topic().name().to_owned();
-        let value = match row.view::<Value>()? {
-            Some(v) => v,
-            None => {
-                assert_eq!(row.topic().ontology_tag(), "Other");
-                row.batch()
-                    .column(1)
-                    .as_primitive::<Int64Type>()
-                    .value(row.row())
-            }
+        let value = if let Some(v) = row.view::<Value>()? {
+            v
+        } else {
+            assert_eq!(row.topic().ontology_tag(), "Other");
+            row.batch()
+                .column(1)
+                .as_primitive::<Int64Type>()
+                .value(row.row())
         };
         rows.push((name, row.timestamp_ns.as_ns(), value));
     }

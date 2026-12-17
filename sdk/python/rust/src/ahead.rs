@@ -83,7 +83,7 @@ impl Joinable for RecordBatch {
         mosaico_core::estimate(self)
     }
 
-    fn join(_: &mut (), items: Vec<Self>) -> Result<Self> {
+    fn join((): &mut (), items: Vec<Self>) -> Result<Self> {
         concat_batches(items)
     }
 }
@@ -183,22 +183,21 @@ impl Joinable for Merged {
         for window in items {
             order.extend(window.order);
             for part in window.parts {
-                match topics.iter_mut().find(|(topic, ..)| *topic == part.topic) {
-                    Some((_, batches, timestamps)) => {
-                        batches.push(part.batch);
-                        timestamps.push(part.timestamps);
+                if let Some((_, batches, timestamps)) =
+                    topics.iter_mut().find(|(topic, ..)| *topic == part.topic)
+                {
+                    batches.push(part.batch);
+                    timestamps.push(part.timestamps);
+                } else {
+                    let mut batches = Vec::new();
+                    let mut timestamps = Vec::new();
+                    if let Some(tail) = shown.tail(part.topic) {
+                        batches.push(tail.batch);
+                        timestamps.push(tail.timestamps);
                     }
-                    None => {
-                        let mut batches = Vec::new();
-                        let mut timestamps = Vec::new();
-                        if let Some(tail) = shown.tail(part.topic) {
-                            batches.push(tail.batch);
-                            timestamps.push(tail.timestamps);
-                        }
-                        batches.push(part.batch);
-                        timestamps.push(part.timestamps);
-                        topics.push((part.topic, batches, timestamps));
-                    }
+                    batches.push(part.batch);
+                    timestamps.push(part.timestamps);
+                    topics.push((part.topic, batches, timestamps));
                 }
             }
         }

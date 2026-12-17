@@ -129,9 +129,10 @@ fn valid_subscript(content: &str) -> bool {
     let Some(first) = parser.expr() else {
         return false;
     };
-    let last = match parser.eat(Token::To) {
-        true => parser.expr(),
-        false => Some(first),
+    let last = if parser.eat(Token::To) {
+        parser.expr()
+    } else {
+        Some(first)
     };
     let in_range = |bound: Option<f64>| {
         bound.is_none_or(|value| {
@@ -238,6 +239,10 @@ struct Subscript<'a> {
     at: usize,
 }
 
+#[allow(
+    clippy::option_option,
+    reason = "the outer None marks a syntax error and the inner None a value that depends on `last`"
+)]
 impl Subscript<'_> {
     fn eat(&mut self, token: Token) -> bool {
         let found = self.tokens.get(self.at) == Some(&token);
@@ -296,7 +301,7 @@ type Fault = Cow<'static, str>;
 const WRONG_TYPE: Option<Fault> = Some(Cow::Borrowed("wrong type"));
 const UNSUPPORTED: Option<Fault> = Some(Cow::Borrowed("unsupported operation"));
 
-fn op_error(field: &str, reason: Fault) -> Error {
+fn op_error(field: &str, reason: &str) -> Error {
     Error::invalid_argument(format!("operation error :: field `{field}` has {reason}"))
 }
 
@@ -458,7 +463,7 @@ fn server_fault(condition: &Condition, scope: Scope) -> Option<Fault> {
 fn operation_fault(condition: &Condition, kind: Kind, scope: Scope) -> Option<Fault> {
     let one = match &condition.operand {
         Operand::One(value) => Some(value),
-        _ => None,
+        Operand::None => None,
     };
     match condition.op {
         Operator::Ex | Operator::Nex => None,
@@ -538,7 +543,7 @@ fn aggregator_fault(
     let value = match condition.op {
         Operator::Eq | Operator::Neq => match &condition.operand {
             Operand::One(value) => Some(value.clone()),
-            _ => None,
+            Operand::None => None,
         },
         _ => first_element(&condition.operand),
     };
@@ -559,7 +564,7 @@ fn aggregator_fault(
 fn expression(expression: &QueryExpression) -> Result<()> {
     let field = expression.field.as_str();
     if let Some(reason) = condition_fault(&expression.condition, Kind::Any, Scope::Ontology) {
-        return Err(op_error(field, reason));
+        return Err(op_error(field, &reason));
     }
     let path = parse_field(field)
         .map_err(|reason| Error::invalid_argument(format!("bad field `{field}`: {reason}")))?;
@@ -615,7 +620,7 @@ fn catalog(scope: &str, entries: &[(CatalogKey, Entry)]) -> Result<()> {
         match entry {
             Entry::Condition(condition) => {
                 if let Some(reason) = condition_fault(condition, kind, pattern) {
-                    return Err(op_error(&label(scope, key), reason));
+                    return Err(op_error(&label(scope, key), &reason));
                 }
             }
             Entry::Created(range) => {

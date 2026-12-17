@@ -149,7 +149,7 @@ impl MergeReader {
             head.row += 1;
             match head.timestamps.as_ref() {
                 Some(t) if head.row < t.len() => {
-                    self.queue.push(Reverse((t.value(head.row), topic)))
+                    self.queue.push(Reverse((t.value(head.row), topic)));
                 }
                 _ => break,
             }
@@ -206,6 +206,10 @@ impl MergeReader {
         Ok(())
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a read has at most MAX_TOPICS topics, so every topic index fits a u16"
+    )]
     async fn load(&mut self, topic: usize) -> Result<()> {
         loop {
             let mut notice = pin!(scope::close_notice());
@@ -478,13 +482,24 @@ mod tests {
             topic(&[&[1]], Tail::Hang).await,
             topic(&[&[2]], Tail::Hang).await,
         ];
-        let topics: Vec<_> = streams.iter().map(|s| s.close_handle()).collect();
+        let topics: Vec<_> = streams
+            .iter()
+            .map(super::super::streamer::TopicBatchStreamer::close_handle)
+            .collect();
         let reader = MergeReader::new(streams, WINDOW_ROWS).unwrap();
         let handles = reader.close_handles();
         assert_eq!(handles.len(), 3);
         handles[0].close();
-        assert!(topics.iter().all(|t| t.is_closed()));
-        assert!(handles.iter().all(|h| h.is_closed()));
+        assert!(
+            topics
+                .iter()
+                .all(super::super::streamer::CloseHandle::is_closed)
+        );
+        assert!(
+            handles
+                .iter()
+                .all(super::super::streamer::CloseHandle::is_closed)
+        );
     }
 
     #[tokio::test]

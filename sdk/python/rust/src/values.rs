@@ -359,6 +359,10 @@ fn block(
     Ok(array(value, kind, flatten))
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "every integer is checked against the range of its column first, and a float is narrowed to float32 on purpose"
+)]
 fn items<'py>(
     values: impl Iterator<Item = Bound<'py, PyAny>>,
     len: usize,
@@ -601,7 +605,7 @@ fn stage_pairs(
     let py = value.py();
     let items = value
         .try_iter()
-        .and_then(|items| items.collect::<PyResult<Vec<_>>>())
+        .and_then(std::iter::Iterator::collect::<PyResult<Vec<_>>>)
         .map_err(|e| Problem::failed(py, e))?;
     let mut bytes = None;
     for item in &items {
@@ -650,6 +654,10 @@ fn pair<'py>(item: &Bound<'py, PyAny>) -> Result<Pair<'py>, Problem> {
 }
 
 impl Member {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "int_in has checked the integer against the range of its column, which fits an i64"
+    )]
     fn stage(&self, value: &Bound<'_, PyAny>, models: Models, out: &mut Row) -> Staged {
         if value.is_none() {
             if !self.nullable {
@@ -806,10 +814,15 @@ fn small_int(value: &Bound<'_, PyAny>) -> Option<i128> {
         return None;
     }
     let mut overflow = 0;
-    let n = unsafe { pyo3::ffi::PyLong_AsLongLongAndOverflow(value.as_ptr(), &mut overflow) };
+    let n = unsafe { pyo3::ffi::PyLong_AsLongLongAndOverflow(value.as_ptr(), &raw mut overflow) };
     (overflow == 0).then_some(n.into())
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "int_in has checked that the integer is between 0 and max"
+)]
 fn uint_in(value: &Bound<'_, PyAny>, name: &str, max: u64) -> Result<u64, Problem> {
     if value.is_exact_instance_of::<PyInt>() {
         let n = unsafe { pyo3::ffi::PyLong_AsUnsignedLongLong(value.as_ptr()) };
@@ -896,6 +909,10 @@ fn other_float(value: &Bound<'_, PyAny>, width: Width) -> Result<f64, Problem> {
     )))
 }
 
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "the check above keeps the integer within those a float holds exactly"
+)]
 fn int_float(value: &Bound<'_, PyAny>, width: Width) -> Result<f64, Problem> {
     let n = match small_int(value) {
         Some(n) => n,
@@ -1024,7 +1041,7 @@ pub(crate) fn encode_rows(
             rows.len()
         )));
     }
-    let mut encoder = RowEncoder::new(schema).map_err(to_py)?;
+    let mut encoder = RowEncoder::new(&schema).map_err(to_py)?;
     let mut values = take_row();
     let staged = rows
         .iter()

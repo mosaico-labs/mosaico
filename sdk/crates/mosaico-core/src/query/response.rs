@@ -105,17 +105,20 @@ pub struct ClusterOptions {
 
 impl ClusterOptions {
     /// Creates options that give every topic a gap of `0`.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the gap, in nanoseconds, of the topics whose ontology tag has no gap of its own.
+    #[must_use]
     pub fn clustering_dt_ns(mut self, dt_ns: u64) -> Self {
         self.clustering_dt_ns = dt_ns;
         self
     }
 
     /// Sets the gap, in nanoseconds, of the topics with the ontology tag `ontology_tag`.
+    #[must_use]
     pub fn clustering_dt_ns_for(mut self, ontology_tag: impl Into<String>, dt_ns: u64) -> Self {
         self.clustering_map.insert(ontology_tag.into(), dt_ns);
         self
@@ -154,23 +157,27 @@ pub struct IntersectOptions {
 
 impl IntersectOptions {
     /// Creates options with a tolerance of `0` and a gap of `0` for every topic.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Sets the tolerance, in nanoseconds, between the clusters of different topics.
+    #[must_use]
     pub fn intersect_dt_ns(mut self, dt_ns: u64) -> Self {
         self.intersect_dt_ns = dt_ns;
         self
     }
 
     /// Sets the gap, in nanoseconds, of the topics whose ontology tag has no gap of its own.
+    #[must_use]
     pub fn clustering_dt_ns(mut self, dt_ns: u64) -> Self {
         self.clustering_dt_ns = dt_ns;
         self
     }
 
     /// Sets the gap, in nanoseconds, of the topics with the ontology tag `ontology_tag`.
+    #[must_use]
     pub fn clustering_dt_ns_for(mut self, ontology_tag: impl Into<String>, dt_ns: u64) -> Self {
         self.clustering_map.insert(ontology_tag.into(), dt_ns);
         self
@@ -247,16 +254,19 @@ impl QueryResponse {
     }
 
     /// Returns the matching sequences, sorted by name.
+    #[must_use]
     pub fn items(&self) -> &[QueryResponseItem] {
         &self.items
     }
 
     /// Returns the number of matching sequences.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     /// Returns `true` when no sequence matched the query.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -374,11 +384,13 @@ impl QueryResponseItem {
     }
 
     /// Returns the name of the sequence.
+    #[must_use]
     pub fn sequence_name(&self) -> &str {
         &self.sequence_name
     }
 
     /// Returns the topics of the sequence that matched the query, sorted by name.
+    #[must_use]
     pub fn topics(&self) -> &[QueryResponseItemTopic] {
         &self.topics
     }
@@ -679,7 +691,7 @@ impl fmt::Debug for QueryResponseItemTopic {
         f.debug_struct("QueryResponseItemTopic")
             .field("locator", &self.locator)
             .field("ontology_tag", &self.ontology_tag)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

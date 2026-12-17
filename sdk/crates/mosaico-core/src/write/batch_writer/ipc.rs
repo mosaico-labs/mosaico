@@ -1,5 +1,5 @@
 use arrow_array::{OffsetSizeTrait, RecordBatch};
-use arrow_buffer::Buffer;
+use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::{ArrayData, BufferSpec, layout};
 use arrow_flight::FlightData;
 use arrow_ipc::{FieldNode, MessageBuilder, MessageHeader, MetadataVersion, RecordBatchBuilder};
@@ -53,6 +53,10 @@ struct Layout {
     offset: usize,
 }
 
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "the IPC format stores lengths, offsets and counts as i64, and in-memory sizes never exceed i64::MAX"
+)]
 impl Layout {
     fn push(&mut self, buffer: Buffer) {
         let len = buffer.len();
@@ -97,7 +101,7 @@ impl Layout {
             DataType::List(_) | DataType::Map(_, _) => return self.list::<i32>(data),
             DataType::LargeList(_) => return self.list::<i64>(data),
             DataType::FixedSizeList(_, size) => {
-                let size = *size as usize;
+                let size = size.as_usize();
                 let child = data.child_data()[0].slice(data.offset() * size, data.len() * size);
                 return self.array(&child, child.len(), child.null_count());
             }
@@ -129,9 +133,10 @@ impl Layout {
     }
 
     fn list<O: OffsetSizeTrait>(&mut self, data: &ArrayData) -> Option<()> {
-        let (offsets, first, len) = match data.is_empty() {
-            true => (Buffer::from_vec(vec![O::usize_as(0)]), 0, 0),
-            false => rebase::<O>(data),
+        let (offsets, first, len) = if data.is_empty() {
+            (Buffer::from_vec(vec![O::usize_as(0)]), 0, 0)
+        } else {
+            rebase::<O>(data)
         };
         self.push(offsets);
         let child = data.child_data()[0].slice(first, len);
@@ -142,9 +147,10 @@ impl Layout {
         let mut fbb = FlatBufferBuilder::new();
         let spans = fbb.create_vector(&self.spans);
         let nodes = fbb.create_vector(&self.nodes);
-        let variadic = match self.variadic.is_empty() {
-            true => None,
-            false => Some(fbb.create_vector(&self.variadic)),
+        let variadic = if self.variadic.is_empty() {
+            None
+        } else {
+            Some(fbb.create_vector(&self.variadic))
         };
         let root = {
             let mut batch = RecordBatchBuilder::new(&mut fbb);
@@ -195,15 +201,18 @@ fn fixed_width(data: &ArrayData) -> Buffer {
         _ => 0,
     };
     let len = data.len() * width;
-    match data.offset() != 0 || len < buffer.len() {
-        true => {
-            let start = data.offset() * width;
-            buffer.slice_with_length(start, len.min(buffer.len() - start))
-        }
-        false => buffer.clone(),
+    if data.offset() != 0 || len < buffer.len() {
+        let start = data.offset() * width;
+        buffer.slice_with_length(start, len.min(buffer.len() - start))
+    } else {
+        buffer.clone()
     }
 }
 
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "the number of buffers of an array never exceeds i64::MAX"
+)]
 fn variadic_counts(counts: &mut Vec<i64>, data: &ArrayData) {
     match data.data_type() {
         DataType::BinaryView | DataType::Utf8View => counts.push(data.buffers().len() as i64 - 1),

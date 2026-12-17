@@ -10,6 +10,10 @@ license = "Apache-2.0"
 edition = "2024"
 rust-version = "1.95"
 
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+similar_names = "allow"
+
 [workspace.dependencies]
 arrow-array = "58"
 arrow-schema = "58"

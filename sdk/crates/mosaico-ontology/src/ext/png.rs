@@ -340,16 +340,16 @@ fn as_pillow(data: Vec<u8>, info: &png::OutputInfo) -> Vec<u8> {
     }
 }
 
-fn unpack(data: &[u8], info: &png::OutputInfo, scale: usize) -> Vec<u8> {
+fn unpack(data: &[u8], info: &png::OutputInfo, scale: u8) -> Vec<u8> {
     let depth = info.bit_depth as usize;
-    let mask = (1usize << depth) - 1;
+    let mask = (1u8 << depth) - 1;
     let width = info.width as usize;
     let mut out = Vec::with_capacity(width * info.height as usize);
     for row in data.chunks(info.line_size).take(info.height as usize) {
         for x in 0..width {
             let bit = x * depth;
-            let value = (row[bit / 8] as usize >> (8 - depth - bit % 8)) & mask;
-            out.push((value * scale) as u8);
+            let value = (row[bit / 8] >> (8 - depth - bit % 8)) & mask;
+            out.push(value * scale);
         }
     }
     out
@@ -460,9 +460,10 @@ pub fn decode_png_batches(batches: &[RecordBatch]) -> Result<Vec<RecordBatch>> {
             local.push(row - offset);
             values.push(value);
         }
-        out.push(match local.is_empty() && plain(batch)? {
-            true => batch.clone(),
-            false => replace_rows(batch, data, formats, &local, &values, "raw")?,
+        out.push(if local.is_empty() && plain(batch)? {
+            batch.clone()
+        } else {
+            replace_rows(batch, data, formats, &local, &values, "raw")?
         });
         offset = end;
     }
@@ -482,15 +483,12 @@ fn replace_rows(
     let mut new_data = Vec::with_capacity(rows);
     let mut new_formats = Vec::with_capacity(rows);
     for row in 0..rows {
-        match changed.next_if(|&(changed_row, _)| changed_row == row) {
-            Some((_, value)) => {
-                new_data.push(Some(value.as_slice()));
-                new_formats.push(Some(format));
-            }
-            None => {
-                new_data.push(data[row]);
-                new_formats.push(formats[row]);
-            }
+        if let Some((_, value)) = changed.next_if(|&(changed_row, _)| changed_row == row) {
+            new_data.push(Some(value.as_slice()));
+            new_formats.push(Some(format));
+        } else {
+            new_data.push(data[row]);
+            new_formats.push(formats[row]);
         }
     }
     let message = if format == "png" { ENCODED } else { DECODED };
@@ -556,10 +554,12 @@ fn int32_values(column: &ArrayRef) -> Result<Vec<Option<i32>>> {
     }
 }
 
+#[allow(clippy::needless_pass_by_value, reason = "it is passed to map_err")]
 fn failed(e: EncodingError) -> Error {
     Error::invalid_argument(format!("png encoding failed: {e}"))
 }
 
+#[allow(clippy::needless_pass_by_value, reason = "it is passed to map_err")]
 fn decode_failed(e: DecodingError) -> Error {
     Error::invalid_argument(format!("png decoding failed: {e}"))
 }

@@ -42,11 +42,13 @@ impl SequenceCursor {
     }
 
     /// Returns the bytes of the cursor.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
     /// Returns the bytes of the cursor, consuming it.
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.0.into_vec()
     }
@@ -203,7 +205,13 @@ fn raw_field(mut message: &[u8], field: u32) -> Option<&[u8]> {
             found = Some(value);
             message = rest;
         } else {
-            encoding::skip_field(wire_type, tag, &mut message, Default::default()).ok()?;
+            encoding::skip_field(
+                wire_type,
+                tag,
+                &mut message,
+                encoding::DecodeContext::default(),
+            )
+            .ok()?;
         }
     }
     found

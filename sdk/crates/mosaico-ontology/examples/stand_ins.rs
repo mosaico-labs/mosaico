@@ -1,6 +1,8 @@
 #[path = "../tests/stand_ins/mod.rs"]
 mod stand_ins;
 
+use std::fmt::Write;
+
 use arrow_ipc::writer::StreamWriter;
 use mosaico_core::{ConnectOptions, Encode, MosaicoClient, SessionLevelErrorPolicy, record_schema};
 use mosaico_ontology::{
@@ -12,7 +14,10 @@ fn schema_line<T: Encode>() -> String {
     let bytes = StreamWriter::try_new(Vec::new(), &schema)
         .and_then(StreamWriter::into_inner)
         .unwrap();
-    let hexed: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hexed = bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    });
     format!("{} {hexed}", T::TAG)
 }
 
