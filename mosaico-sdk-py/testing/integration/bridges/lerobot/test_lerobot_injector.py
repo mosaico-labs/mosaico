@@ -10,6 +10,7 @@ from testing.unit.bridges.lerobot.config import (
     CAMERA_COLUMN_NAMES,
     EPISODE_LENGTHS,
     STATE_COLUMN_NAME,
+    add_episode_columns,
     lengthen_first_episode,
 )
 
@@ -141,5 +142,30 @@ def test_lerobot_injection_drops_the_filtered_columns_from_the_metadata(
         # The accepted columns are still described
         assert STATE_COLUMN_NAME in block["info"]["features"]
         assert STATE_COLUMN_NAME in block["episode"]["stats"]
+
+    _delete_sequences(mosaico_client)
+
+
+def test_lerobot_injection_stores_the_extra_episode_columns(
+    mosaico_client, default_lerobot_injector_config, lerobot_dataset_factory
+):
+    """Tests that the columns of `meta/episodes` that LeRobot does not define are stored in the
+    `_lerobot_` metadata of the sequence of their episode"""
+    root = lerobot_dataset_factory()
+    extra = {"success": [True, False, True], "operator": ["ana", "bob", "ana"]}
+    add_episode_columns(root, extra)
+
+    status = LeRobotInjector(
+        replace(default_lerobot_injector_config, file_path=root)
+    ).run()
+
+    assert status is InjectionStatus.COMPLETED
+    for episode_index, sequence_name in enumerate(_sequence_names()):
+        sequence_handler = mosaico_client.sequence_handler(sequence_name)
+        assert sequence_handler is not None
+        block = LeRobotSchemaMetadata.restore(sequence_handler.user_metadata)
+        assert block["episode"]["extra"] == {
+            column: values[episode_index] for column, values in extra.items()
+        }
 
     _delete_sequences(mosaico_client)

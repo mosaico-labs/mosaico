@@ -26,7 +26,11 @@ from mosaicolabs.bridges.lerobot.sequences_extractor import (
     LeRobotSequencesExtractor,
 )
 from mosaicolabs.comm import MosaicoClient
-from testing.unit.bridges.lerobot.config import ACTION_COLUMN_NAME, EPISODE_LENGTHS
+from testing.unit.bridges.lerobot.config import (
+    ACTION_COLUMN_NAME,
+    EPISODE_LENGTHS,
+    add_episode_columns,
+)
 
 SEQUENCE_PREFIX = "lerobot_extraction"
 
@@ -237,6 +241,53 @@ def test_extraction_of_a_filtered_ingestion_recreates_the_filtered_dataset(
     exported = pq.read_table(saving_path / EXPORTED_DATA_FILE)
     assert ACTION_COLUMN_NAME not in exported.column_names
     assert exported.equals(_original_data(lerobot_dataset, exported.schema))
+
+
+def test_extraction_merges_the_extra_columns_of_two_datasets(
+    host,
+    port,
+    api_key_manage,
+    with_tls,
+    tls_cert_path,
+    tmp_path,
+    lerobot_dataset_factory,
+):
+    """Tests that exporting the sequences of two datasets keeps the extra `meta/episodes`
+    columns of both: a column of only one dataset is empty in the episodes of the other, and a
+    value of another type than in the previous episodes is dropped"""
+    first = lerobot_dataset_factory(name="first")
+    add_episode_columns(first, {"operator": [1, 2, 3], "success": [True, False, True]})
+    second = lerobot_dataset_factory(name="second")
+    add_episode_columns(
+        second, {"operator": ["ana", "bob", "ana"], "license": ["cc-by"] * 3}
+    )
+    connection = (host, port, api_key_manage, with_tls, tls_cert_path)
+    first_ingestion = _ingested_sequences(
+        f"{SEQUENCE_PREFIX}_first", None, *connection, first
+    )
+    second_ingestion = _ingested_sequences(
+        f"{SEQUENCE_PREFIX}_second", None, *connection, second
+    )
+    try:
+        config = LeRobotExtractorConfig(
+            saving_path=tmp_path / "export",
+            sequence_names=next(first_ingestion) + next(second_ingestion),
+            host=host,
+            port=port,
+            mosaico_api_key=api_key_manage,
+            tls_cert_path=tls_cert_path,
+            enable_tls=with_tls,
+        )
+
+        assert LeRobotSequencesExtractor(config).run() is ExtractionStatus.COMPLETED
+        meta = LeRobotDatasetMeta.load(config.saving_path / config.dataset_name)
+        assert [e.extra for e in meta.episodes_map.values()] == [
+            {"operator": operator, "success": success, "license": None}
+            for operator, success in [(1, True), (2, False), (3, True)]
+        ] + [{"operator": None, "success": None, "license": "cc-by"}] * 3
+    finally:
+        next(first_ingestion, None)
+        next(second_ingestion, None)
 
 
 def test_extraction_drops_the_missing_sequences(extractor_config):

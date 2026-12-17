@@ -465,6 +465,17 @@ def lengthen_first_episode(root: Path) -> None:
     )
 
 
+def add_episode_columns(root: Path, columns: Dict[str, List[Any]]) -> None:
+    """Adds columns to the rows of `meta/episodes`, with one value per episode, in episode
+    order."""
+    for path in sorted((root / "meta" / "episodes").rglob("*.parquet")):
+        table = pq.read_table(path)
+        indexes = table.column("episode_index").to_pylist()
+        for name, values in columns.items():
+            table = table.append_column(name, pa.array([values[i] for i in indexes]))
+        pq.write_table(table, path)
+
+
 def shift_video(root: Path, episode_index: int, from_shift: int, to_shift: int) -> None:
     """Shifts the `from_timestamp` and `to_timestamp` of the video of an episode in
     `meta/episodes` by a number of frames, so that its frames differ from its rows."""
