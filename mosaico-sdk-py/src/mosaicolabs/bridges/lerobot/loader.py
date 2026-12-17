@@ -18,7 +18,7 @@ from ..helpers import (
 from ..loader_base import BaseLoader
 from ..topic_status import TopicStatus
 from .lerobot_batch import LeRobotBatch
-from .metadata import LeRobotDatasetMeta, LeRobotEpisode
+from .metadata import LeRobotDatasetMeta, LeRobotEpisode, LeRobotFeature
 from .reader import _TASK_INDEX_COLUMN, LeRobotReader
 
 # Set the hierarchical logger
@@ -202,6 +202,20 @@ class LeRobotLoader(BaseLoader):
         """The number of episodes of the dataset (`total_episodes` in `meta/info.json`)."""
         meta = self._resolve_metadata()
         return meta.n_episodes
+
+    @property
+    def fps(self) -> int:
+        """The dataset frame rate (`fps` in `meta/info.json`)."""
+        return self._resolve_metadata().fps
+
+    @property
+    def features(self) -> Dict[str, LeRobotFeature]:
+        """
+        The features of `meta/info.json` after the column filter, keyed by name: the ones the
+        per-episode quality checks read.
+        """
+        metadata = self._resolve_columns()._meta
+        return {feature.key: feature for feature in metadata.features}
 
     def msco_topic_name(self, column_name: str) -> Optional[str]:
         """

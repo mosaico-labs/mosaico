@@ -10,7 +10,9 @@ JSON. The namespace therefore stores:
 - `episode` (the `length`, `tasks` and `stats` of the `meta/episodes` row of the episode; its
   indexes are not stored, as they are set again on export) with its `stats` nested on `.`
   (`observation.state` -> `observation` / `state`) and their non-finite floats replaced by
-  `None`, so that the sequences can be queried by the statistics of their episode.
+  `None`, so that the sequences can be queried by the statistics of their episode;
+- `quality` (the version of the quality checks, the thresholds they ran with, and the checks that
+  ran and the flags they found, see `quality.py`).
 
 `meta/stats.json` is not stored: on export, it is computed from the statistics of the exported
 episodes. `LeRobotSchemaMetadata.restore` reverses these transformations.
@@ -43,7 +45,8 @@ class LeRobotSchemaMetadata(BaseSchemaMetadata):
 
     It holds, on each sequence created by the LeRobot bridge (one per episode), the content of
     `meta/info.json` (`info`), the `length`, `tasks` and `stats` of the `meta/episodes` row of
-    the episode (`episode`) and the name of the dataset folder (`source_file`). The topics carry no `_lerobot_` metadata.
+    the episode (`episode`), the name of the dataset folder (`source_file`) and the result of the
+    quality checks (`quality`). The topics carry no `_lerobot_` metadata.
 
     Every field set on this namespace is made server-compatible on the fly (see the module
     docstring), and the resulting keys are validated, so that an invalid key is reported before
