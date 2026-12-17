@@ -1,10 +1,14 @@
 //! [`DefaultConfig`], the [`ConfigSource`] of mosaicod's own parameters.
 
 use mosaicod_core::error;
+use url::{Url, form_urlencoded};
 
 use super::*;
 use crate::builder::{ConfigSource, Env};
 use crate::param::Param;
+
+/// Query parameters kept in the database URL: the TLS settings.
+const DB_URL_QUERY_KEYS: &[&str] = &["sslmode", "sslrootcert", "sslcert", "sslkey"];
 
 /// Source of mosaicod's own parameters: the `[server]`, `[database]`, ... sections of
 /// `config.toml` and the `MOSAICOD_*` env vars. Builds [`Params`].
@@ -69,6 +73,18 @@ fn build_params(
             .default_parallelism
             .or_else(|| std::thread::available_parallelism().ok()),
     )?;
+
+    let mut db_url: Param<String> = if skip_db_config {
+        Param::optional(
+            "MOSAICOD_DB_URL",
+            env,
+            cfg.database.url.clone(),
+            String::new(),
+        )?
+    } else {
+        Param::required("MOSAICOD_DB_URL", env, cfg.database.url.clone())?
+    };
+    db_url.value = clean_db_url(&db_url.value);
 
     let usage_reporting_enabled = Param::optional(
         "MOSAICOD_USAGE_REPORTING_ENABLED",
@@ -220,16 +236,7 @@ fn build_params(
         )?,
 
         // database
-        db_url: if skip_db_config {
-            Param::optional(
-                "MOSAICOD_DB_URL",
-                env,
-                cfg.database.url.clone(),
-                String::new(),
-            )?
-        } else {
-            Param::required("MOSAICOD_DB_URL", env, cfg.database.url.clone())?
-        },
+        db_url,
         // Some databases do not require to specify a user for the connection.
         db_user: Param::optional(
             "MOSAICOD_DB_USER",
@@ -330,6 +337,27 @@ fn build_params(
     params.validate()?;
 
     Ok(params)
+}
+
+/// `raw` without its user, its password and every query parameter not in
+/// [`DB_URL_QUERY_KEYS`], so that the URL can be printed and logged. Returns `raw` unchanged if
+/// it isn't a valid URL.
+fn clean_db_url(raw: &str) -> String {
+    let Ok(mut url) = Url::parse(raw) else {
+        return raw.to_owned();
+    };
+    let query = form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(
+            url.query_pairs()
+                .filter(|(key, _)| DB_URL_QUERY_KEYS.contains(&key.as_ref())),
+        )
+        .finish();
+
+    // Both only fail for URLs without a host, which can't hold a user or password.
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query((!query.is_empty()).then_some(&query));
+    url.into()
 }
 
 #[cfg(test)]
@@ -530,5 +558,25 @@ mod tests {
         let p = params_from(ConfigFile::default());
 
         assert!(p.usage_reporting_enabled.value);
+    }
+
+    #[test]
+    fn db_url_keeps_only_tls_parameters() {
+        let p = params_from(ConfigFile {
+            database: DatabaseConfig {
+                url: Some(
+                    "postgresql://user:secret@host:5432/db?password=secret&sslmode=verify-full\
+                     &application_name=mosaicod&sslrootcert=/ca.pem"
+                        .to_owned(),
+                ),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+
+        assert_eq!(
+            p.db_url.value,
+            "postgresql://host:5432/db?sslmode=verify-full&sslrootcert=%2Fca.pem"
+        );
     }
 }
