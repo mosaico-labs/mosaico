@@ -188,7 +188,6 @@ impl Server {
     /// # Errors
     ///
     /// Returns an error if the hook dispatcher cannot be started.
-    ///
     /// Errors from [`serve`] are not returned: they are logged, and the server stops.
     pub fn start_and_wait<F>(
         &mut self,
@@ -297,6 +296,7 @@ impl Drain {
 /// - the TLS certificate or private key cannot be loaded
 /// - the gRPC port or the health port cannot be bound
 /// - the gRPC server or the health service fails while serving
+#[allow(clippy::too_many_lines)]
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
