@@ -14,7 +14,7 @@ from .helpers import (
 )
 
 
-def test_app_metadata_in_data_sequence(
+def test_timestamps_of_data_sequence(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,
@@ -31,7 +31,7 @@ def test_app_metadata_in_data_sequence(
 
 
 @pytest.mark.parametrize("sequence", QUERY_SEQUENCES_MOCKUP.keys())
-def test_app_metadata_in_dataless_sequence(
+def test_timestamps_of_dataless_sequence(
     mosaico_client: MosaicoClient,
     inject_mockup_sequences,  # Ensure the data are available on the data platform
     sequence: str,
@@ -64,7 +64,7 @@ def test_topic_name_in_endpoint_from_topic_handler(
     assert thandler.sequence_name == UPLOADED_SEQUENCE_NAME
 
 
-def test_topic_names_in_endpoints_from_sequence_handler(
+def test_topic_names_in_endpoints_from_sequence(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
 ):
@@ -81,7 +81,7 @@ def test_topic_names_in_endpoints_from_sequence_handler(
 
 
 @pytest.mark.parametrize("topic", topic_list)
-def test_topics_app_metadata_timestamps(
+def test_topic_endpoint_timestamps(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,
@@ -108,7 +108,7 @@ def test_topics_app_metadata_timestamps(
 
 
 @pytest.mark.parametrize("topic", topic_list)
-def test_topic_streamer_app_metadata_timestamps(
+def test_topic_endpoint_timestamps_in_time_window(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
     synthetic_sequence_data_stream: SequenceDataStream,

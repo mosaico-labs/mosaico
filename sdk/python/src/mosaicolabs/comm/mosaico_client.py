@@ -445,8 +445,8 @@ class MosaicoClient:
         Opens a [`SequenceHandler`][mosaicolabs.handlers.SequenceHandler] for a
         sequence.
 
-        One request reads the metadata of the sequence and of all its topics.
-        The handler keeps them as they are at this call.
+        Reads the metadata of the sequence, then the metadata of all its
+        topics. The handler keeps them as they are at this call.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -496,8 +496,8 @@ class MosaicoClient:
         """
         Opens a [`TopicHandler`][mosaicolabs.handlers.TopicHandler] for a topic.
 
-        One request reads the metadata of the topic. The handler keeps them as
-        they are at this call.
+        Two requests, sent together, read the metadata of the topic. The handler
+        keeps them as they are at this call.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -885,8 +885,8 @@ class MosaicoClient:
         """
         Checks if a sequence exists on the server.
 
-        One request, whose answer is not decoded: a sequence whose metadata
-        cannot be read still exists.
+        One request, which checks only that the sequence exists: a sequence
+        whose metadata cannot be read still exists.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -896,10 +896,11 @@ class MosaicoClient:
             sequence_name (str): The name of the sequence.
 
         Returns:
-            bool: True if the sequence exists, False if it does not or the name
-                is invalid.
+            bool: True if the sequence exists, False if it does not.
 
         Raises:
+            InvalidArgumentError: If the name holds a `/` other than at its ends,
+                checked before any request, or if the server finds it invalid.
             StreamClosedError: If the client is closed.
         """
         return self._core.sequence_exists(sequence_name)
@@ -908,7 +909,8 @@ class MosaicoClient:
         """
         Checks if a topic exists on the server.
 
-        One request, whose answer is not decoded.
+        One request, which checks only that the topic exists: a topic whose
+        metadata cannot be read still exists.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -919,10 +921,12 @@ class MosaicoClient:
             topic_name (str): The name of the topic.
 
         Returns:
-            bool: True if the topic exists, False if it does not or a name is
-                invalid.
+            bool: True if the topic exists, False if it does not.
 
         Raises:
+            InvalidArgumentError: If the sequence name holds a `/` other than at
+                its ends, checked before any request, or if the server finds a name
+                invalid.
             StreamClosedError: If the client is closed.
         """
         return self._core.topic_exists(sequence_name, topic_name)

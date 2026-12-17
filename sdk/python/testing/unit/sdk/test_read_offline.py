@@ -7,7 +7,7 @@ import pytest
 import mosaicolabs as m
 from mosaicolabs import IMU, Vector3d
 
-from .fake_flight import FakeServer, topic_meta
+from .fake_flight import FakeServer
 
 
 @pytest.fixture
@@ -26,12 +26,8 @@ def client(server: FakeServer) -> Iterator[m.MosaicoClient]:
 def test_unreadable_topic_skipped(
     client: m.MosaicoClient, server: FakeServer, caplog: pytest.LogCaptureFixture
 ) -> None:
-    server.sequences["seq"] = [
-        topic_meta("seq/b"),
-        b"\xff\xff",
-        topic_meta("seq/bin", b"\xff"),
-        topic_meta("seq/a"),
-    ]
+    server.sequences["seq"] = {"/b": b"", "/gone": b"", "/bin": b"\xff", "/a": b""}
+    server.missing.add("seq/gone")
     with caplog.at_level(logging.ERROR, logger="mosaicolabs.handlers.sequence_handler"):
         handler = client.sequence_handler("seq")
     assert handler.topics == ["/a", "/b"]
@@ -41,8 +37,10 @@ def test_unreadable_topic_skipped(
         if r.name == "mosaicolabs.handlers.sequence_handler"
     ]
     assert len(skipped) == 2 and all(
-        r.startswith("Skipping invalid topic endpoint, err: ") for r in skipped
+        r.startswith("Skipping a topic whose metadata cannot be read: ")
+        for r in skipped
     )
+    assert "topic 'seq/gone' not found" in skipped[0]
     assert "topic 'seq/bin': user metadata is not UTF-8" in skipped[1]
     with pytest.raises(m.ServerError, match="user metadata is not UTF-8"):
         handler.topic_handler("/bin", ontology_type=IMU)
@@ -63,7 +61,7 @@ def test_unreadable_topic_skipped(
 
 
 def test_default_ontology_type(client: m.MosaicoClient, server: FakeServer) -> None:
-    server.sequences["seq"] = [topic_meta("seq/imu")]
+    server.sequences["seq"] = {"/imu": b""}
     for handler in (
         client.topic_handler("seq", "/imu"),
         client.sequence_handler("seq").topic_handler("/imu"),

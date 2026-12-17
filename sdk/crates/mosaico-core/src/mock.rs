@@ -20,6 +20,13 @@ use crate::comm::connection::Connection;
 use crate::comm::proto;
 use crate::ontology::TIMESTAMP_COLUMN;
 
+const LOOKUPS: [&str; 4] = [
+    "sequence_info",
+    "sequence_metadata",
+    "topic_info",
+    "topic_metadata",
+];
+
 type BoxStream<T> = Pin<Box<dyn Stream<Item = std::result::Result<T, Status>> + Send + 'static>>;
 
 #[derive(Clone)]
@@ -36,6 +43,7 @@ type InfoResponder = Box<dyn Fn(&[u8]) -> std::result::Result<FlightInfo, Status
 
 pub(crate) struct Mock {
     calls: Mutex<Vec<(String, Vec<u8>)>>,
+    lookups: Mutex<Vec<(String, Vec<String>)>>,
     active: AtomicUsize,
     pub(crate) peak: AtomicUsize,
     respond: Responder,
@@ -53,6 +61,10 @@ impl Mock {
 
     pub(crate) fn actions(&self) -> Vec<String> {
         self.calls().into_iter().map(|(action, _)| action).collect()
+    }
+
+    pub(crate) fn lookups(&self) -> Vec<(String, Vec<String>)> {
+        self.lookups.lock().unwrap().clone()
     }
 
     pub(crate) fn infos(&self) -> usize {
@@ -178,10 +190,17 @@ impl FlightService for Service {
     ) -> std::result::Result<Response<Self::DoActionStream>, Status> {
         let action = request.into_inner();
         let mock = self.0.clone();
-        mock.calls
-            .lock()
-            .unwrap()
-            .push((action.r#type.clone(), action.body.to_vec()));
+        if LOOKUPS.contains(&action.r#type.as_str()) {
+            mock.lookups
+                .lock()
+                .unwrap()
+                .push((action.r#type.clone(), locators(&action.body)));
+        } else {
+            mock.calls
+                .lock()
+                .unwrap()
+                .push((action.r#type.clone(), action.body.to_vec()));
+        }
         let stream: BoxStream<arrow_flight::Result> =
             match (mock.respond)(&action.r#type, &action.body) {
                 Reply::Bodies(bodies) => Box::pin(futures::stream::iter(results(bodies))),
@@ -228,15 +247,31 @@ pub(crate) async fn serve_stalled(
     (connection, mock)
 }
 
-pub(crate) async fn serve_info(
+pub(crate) async fn serve_topics(
+    topic: impl Fn(&str) -> Option<proto::responses::TopicInfo> + Send + Sync + 'static,
     info: impl Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync + 'static,
 ) -> (Connection, Arc<Mock>) {
     let (port, mock) = spawn(
-        Box::new(|_, _| Reply::Refuse(Status::unimplemented("do_action"))),
+        Box::new(move |action, body| match action {
+            "topic_info" => topic_infos(body, &topic),
+            "topic_metadata" => user_metadata(body, |locator| topic(locator).map(|_| Vec::new())),
+            _ => Reply::Refuse(Status::unimplemented(action.to_owned())),
+        }),
         Some(Box::new(info)),
     )
     .await;
     (Connection::offline_at(1 << 20, port), mock)
+}
+
+pub(crate) async fn serve_stored(
+    completed_at_ns: Option<i64>,
+    rows: u64,
+) -> (Connection, Arc<Mock>) {
+    serve_topics(
+        move |_| Some(stored(completed_at_ns, rows)),
+        move |cmd| Ok(flight_info(cmd, rows)),
+    )
+    .await
 }
 
 pub(crate) async fn spawn_mock(
@@ -245,18 +280,12 @@ pub(crate) async fn spawn_mock(
     spawn(Box::new(respond), None).await
 }
 
-pub(crate) async fn spawn_mock_info(
-    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
-    info: impl Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync + 'static,
-) -> (u16, Arc<Mock>) {
-    spawn(Box::new(respond), Some(Box::new(info))).await
-}
-
 async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Mock>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let mock = Arc::new(Mock {
         calls: Mutex::default(),
+        lookups: Mutex::default(),
         active: AtomicUsize::new(0),
         peak: AtomicUsize::new(0),
         respond,
@@ -292,30 +321,124 @@ pub(crate) fn info_body() -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub(crate) fn topic_info(locator: &str, completed_at_ns: Option<i64>, rows: u64) -> FlightInfo {
-    let meta = proto::flight::TopicAppMetadata {
+pub(crate) fn locators(body: &[u8]) -> Vec<String> {
+    proto::requests::ResourceLocators::decode(body)
+        .unwrap()
+        .locators
+}
+
+pub(crate) fn stored(completed_at_ns: Option<i64>, rows: u64) -> proto::responses::TopicInfo {
+    proto::responses::TopicInfo {
         created_at_ns: 1,
         completed_at_ns,
-        locked: completed_at_ns.is_some(),
-        locator: locator.to_owned(),
+        session_locator: String::new(),
         ontology_tag: "IMU".to_owned(),
         serialization_format: proto::core::Format::Default as i32,
-        user_metadata: Vec::new(),
-        data_info: Some(proto::flight::TopicAppMetadataDataInfo {
-            interval: Some(proto::time::TimestampRange {
-                start_ns: Some(1),
-                end_ns: Some(rows as i64),
-            }),
-            total_row_count: rows,
-            total_bytes: 1024,
-            total_chunks_count: 1,
+        data_info: Some(proto::responses::TopicDataInfo {
+            interval: Some(interval(rows)),
+            row_count: rows,
+            size_bytes: 1024,
+            chunk_count: 1,
         }),
-        time_window_info: None,
-        session_locator: String::new(),
+    }
+}
+
+pub(crate) fn not_found(locator: &str) -> proto::responses::BatchItemError {
+    proto::responses::BatchItemError {
+        code: proto::responses::batch_item_error::Code::NotFound.into(),
+        message: format!("{locator} not found"),
+    }
+}
+
+pub(crate) fn topic_infos(
+    body: &[u8],
+    topic: impl Fn(&str) -> Option<proto::responses::TopicInfo>,
+) -> Reply {
+    use proto::responses::topic_info_item::Result as Item;
+    let items = locators(body)
+        .into_iter()
+        .map(|locator| {
+            let result = match topic(&locator) {
+                Some(info) => Item::Info(info),
+                None => Item::Error(not_found(&locator)),
+            };
+            proto::responses::TopicInfoItem {
+                locator,
+                result: Some(result),
+            }
+        })
+        .collect();
+    Reply::Bodies(vec![
+        proto::responses::TopicInfoList { items }.encode_to_vec(),
+    ])
+}
+
+pub(crate) fn sequence_infos(
+    body: &[u8],
+    sequence: impl Fn(&str) -> Option<proto::responses::SequenceInfo>,
+) -> Reply {
+    use proto::responses::sequence_info_item::Result as Item;
+    let items = locators(body)
+        .into_iter()
+        .map(|locator| {
+            let result = match sequence(&locator) {
+                Some(info) => Item::Info(info),
+                None => Item::Error(not_found(&locator)),
+            };
+            proto::responses::SequenceInfoItem {
+                locator,
+                result: Some(result),
+            }
+        })
+        .collect();
+    Reply::Bodies(vec![
+        proto::responses::SequenceInfoList { items }.encode_to_vec(),
+    ])
+}
+
+pub(crate) fn user_metadata(body: &[u8], metadata: impl Fn(&str) -> Option<Vec<u8>>) -> Reply {
+    use proto::responses::user_metadata_item::Result as Item;
+    let items = locators(body)
+        .into_iter()
+        .map(|locator| {
+            let result = match metadata(&locator) {
+                Some(bytes) => Item::UserMetadata(bytes),
+                None => Item::Error(not_found(&locator)),
+            };
+            proto::responses::UserMetadataItem {
+                locator,
+                result: Some(result),
+            }
+        })
+        .collect();
+    Reply::Bodies(vec![
+        proto::responses::UserMetadataList { items }.encode_to_vec(),
+    ])
+}
+
+pub(crate) fn endpoint(locator: &str, rows: u64) -> FlightEndpoint {
+    let meta = proto::flight::TopicEndpointAppMetadata {
+        locator: locator.to_owned(),
+        time_window: Some(proto::flight::TopicTimeWindow {
+            interval: Some(interval(rows)),
+            row_count: rows,
+        }),
+        ontology_tag: "IMU".to_owned(),
+        serialization_format: proto::core::Format::Default as i32,
     };
-    FlightInfo::new().with_endpoint(
-        FlightEndpoint::new()
-            .with_ticket(Ticket::new(locator.to_owned()))
-            .with_app_metadata(meta.encode_to_vec()),
-    )
+    FlightEndpoint::new()
+        .with_ticket(Ticket::new(locator.to_owned()))
+        .with_app_metadata(meta.encode_to_vec())
+}
+
+pub(crate) fn flight_info(cmd: &[u8], rows: u64) -> FlightInfo {
+    let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
+    FlightInfo::new().with_endpoint(endpoint(&cmd.locator, rows))
+}
+
+fn interval(rows: u64) -> proto::time::TimestampRange {
+    proto::time::TimestampRange {
+        start_ns: Some(1),
+        end_ns: Some(rows as i64),
+    }
 }

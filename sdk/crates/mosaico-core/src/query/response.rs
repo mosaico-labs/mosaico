@@ -15,7 +15,7 @@ use crate::comm::action::ActionKind;
 use crate::comm::connection::Connection;
 use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
-use crate::read::topic::{INFO_CALLS, finalized};
+use crate::read::info::{take, topic_infos};
 use crate::time::{Timestamp, TimestampRange};
 
 const CLUSTER_CALLS: usize = 4;
@@ -696,35 +696,38 @@ async fn clusters(
 
 async fn ensure_finalized(topics: &[&QueryResponseItemTopic]) -> Result<()> {
     let mut seen = BTreeSet::new();
-    let checks: Vec<_> = topics
-        .iter()
-        .filter(|topic| seen.insert(topic.locator.as_str()))
-        .map(|topic| check_finalized(topic))
-        .collect();
-    stream::iter(checks)
-        .buffered(INFO_CALLS)
-        .try_collect()
-        .await
-}
-
-async fn check_finalized(topic: &QueryResponseItemTopic) -> Result<()> {
-    if topic.finalized.load(Ordering::Relaxed) {
-        return Ok(());
+    let mut groups: Vec<Vec<&QueryResponseItemTopic>> = Vec::new();
+    for topic in topics.iter().copied().filter(|topic| {
+        !topic.finalized.load(Ordering::Relaxed) && seen.insert(topic.locator.as_str())
+    }) {
+        match groups
+            .iter_mut()
+            .find(|group| group[0].connection.same_client(&topic.connection))
+        {
+            Some(group) => group.push(topic),
+            None => groups.push(vec![topic]),
+        }
     }
-    let locator = &topic.locator;
-    let done = finalized(&topic.connection, locator)
-        .await
-        .map_err(|error| match error.kind() {
-            ErrorKind::NotFound => error,
-            _ => error.in_topic(locator),
-        })?;
-    if done {
-        topic.finalized.store(true, Ordering::Relaxed);
-        return Ok(());
+    for group in groups {
+        let locators: Vec<String> = group.iter().map(|topic| topic.locator.clone()).collect();
+        let mut infos = topic_infos(&group[0].connection, &locators).await?;
+        for topic in group {
+            let locator = &topic.locator;
+            let info = take(&mut infos, locator).map_err(|error| match error.kind() {
+                ErrorKind::NotFound => {
+                    error.or_not_found(|| format!("topic '{locator}' not found"))
+                }
+                _ => error.in_topic(locator),
+            })?;
+            if info.completed_at_ns.is_none() {
+                return Err(Error::invalid_argument(format!(
+                    "topic '{locator}' is still being written: it can be clusterized once finalized"
+                )));
+            }
+            topic.finalized.store(true, Ordering::Relaxed);
+        }
     }
-    Err(Error::invalid_argument(format!(
-        "topic '{locator}' is still being written: it can be clusterized once finalized"
-    )))
+    Ok(())
 }
 
 /// Calls [`QueryResponseItemTopic::clusterize`] on each of `topics`, over its whole time span,

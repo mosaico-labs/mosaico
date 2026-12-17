@@ -1,5 +1,6 @@
 import pytest
 
+from mosaicolabs import InvalidArgumentError
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.models.core.serializable import _compute_schema_fingerprint
 from testing.integration.config import (
@@ -67,6 +68,13 @@ def test_sequence_does_not_exist(
     """Test that the sent and reconstructed sequence metadata are the same as original ones"""
     # Sequence must not exist
     assert not mosaico_client.sequence_exists("non_existent_sequence")
+
+
+def test_sequence_exists_invalid_name(
+    mosaico_client: MosaicoClient,
+):
+    with pytest.raises(InvalidArgumentError):
+        mosaico_client.sequence_exists(f"{UPLOADED_SEQUENCE_NAME}/topic")
 
 
 @pytest.mark.parametrize("topic_name", topic_list)

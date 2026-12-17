@@ -4,18 +4,18 @@ use std::time::Duration;
 use tonic::Status;
 
 use super::*;
-use crate::mock::{Mock, Reply, info_body, spawn_mock, spawn_mock_info, topic_info};
+use crate::mock::{Mock, Reply, info_body, spawn_mock, stored, topic_infos};
 use crate::query::{Operator, QueryOntologyCatalog, QuerySequence, QueryableField};
 
 async fn serve_writing(
     respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
     writing: &'static [&'static str],
 ) -> (Connection, Arc<Mock>) {
-    let (port, mock) = spawn_mock_info(respond, move |cmd| {
-        let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
-        assert!(cmd.timestamp_range.is_none());
-        let completed = (!writing.contains(&cmd.locator.as_str())).then_some(5);
-        Ok(topic_info(&cmd.locator, completed, 7))
+    let (port, mock) = spawn_mock(move |action, body| match action {
+        "topic_info" => topic_infos(body, |locator| {
+            Some(stored((!writing.contains(&locator)).then_some(5), 7))
+        }),
+        _ => respond(action, body),
     })
     .await;
     (Connection::offline_at(1 << 20, port), mock)
@@ -325,7 +325,7 @@ async fn cluster_payload() {
     imu.clusterize(0, ..).await.unwrap();
     let (_, body) = mock.calls().pop().unwrap();
     assert!(params(&body).timestamp_range.is_none());
-    assert_eq!(mock.infos(), 1);
+    assert_eq!(mock.lookups().len(), 1);
     let camera = topic(&response, "run_b", "/cam/left");
     camera.clusterize(0, ..).await.unwrap();
     let (_, body) = mock.calls().pop().unwrap();
