@@ -361,7 +361,6 @@ class LeRobotWriter:
         `LeRobotFeature.can_open_video_encoder`)."""
         self._root = root
         """The root folder of the exported dataset."""
-        # TODO: consider changing this. Why should `_features` not contain the `video` ones?
         self._features = [f for f in info.features if not f.is_video()]
         """The features stored in the data file: all but the videos."""
         self._tasks = tasks
@@ -474,8 +473,6 @@ class LeRobotWriter:
                 video_path = self._video_path(video_key)
                 video_path.parent.mkdir(parents=True, exist_ok=True)
                 container = av.open(str(_tmp_path(video_path)), "w", format="mp4")
-                # TODO: open the encoders of the video features at init, so this only handles
-                # the rollover; addressed with the features refactor (see the TODO in `__init__`).
                 feature = next(f for f in self._info.features if f.key == video_key)
                 self._video_encoders[video_key] = _VideoEncoder(
                     container, fps=self._info.fps, feature=feature
@@ -632,8 +629,6 @@ class LeRobotWriter:
             ValueError: If a camera has not as many rows as the slice, or no frame, or one
                 that cannot be decoded, at a row of the slice.
         """
-        # TODO: loop over `self._features` once it holds the video features too; addressed with
-        # the features refactor (see the TODO in `__init__`).
         for feature in self._info.features:
             if not feature.is_video():
                 continue
