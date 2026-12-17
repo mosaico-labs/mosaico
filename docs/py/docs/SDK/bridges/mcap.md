@@ -46,7 +46,7 @@ Supporting a new encoding only requires a new `MCAPMsgDecoderBase` subclass deco
 
 #### Protobuf Decoder (`MCAPProtobufMsgDecoder`)
 
-[`MCAPProtobufMsgDecoder`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder] handles `protobuf` channels. In `register_schema()` it loads the `FileDescriptorSet` embedded in the channel's schema into a private `DescriptorPool`, so messages are decoded without any generated Python class. Each message is then converted through the protobuf JSON mapping, keeping `google.protobuf.Any` fields as their raw `type_url` and `value` bytes instead of unpacking them.
+[`MCAPProtobufMsgDecoder`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder] handles `protobuf` channels. In `register_schema()` it loads the `FileDescriptorSet` embedded in the channel's schema into a private `DescriptorPool`, so messages are decoded without any generated Python class. Each message is then converted through the protobuf JSON mapping, keeping `google.protobuf.Any` fields as their raw `type_url` and `value` bytes instead of unpacking them. Wrapper types, such as `google.protobuf.DoubleValue`, are stored as a `{"value": ...}` struct, as their schema declares, instead of as the bare value, both as fields and as the message type of a channel.
 
 The JSON mapping does not always produce what the Arrow schema of the topic expects, so the decoder fixes the resulting `dict` through two classes:
 

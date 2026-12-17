@@ -6,6 +6,10 @@ from google.protobuf import (
     any_pb2,
     descriptor_pb2,
     descriptor_pool,
+    empty_pb2,
+    struct_pb2,
+    timestamp_pb2,
+    wrappers_pb2,
 )
 from google.protobuf.message_factory import GetMessageClass
 from mcap.reader import DecodedMessageTuple
@@ -38,6 +42,20 @@ from ...config import (
     make_variant_mcap,
 )
 from ...utils.generated.duration_pb2 import Entity, Scene
+from ...utils.generated.well_known_types_pb2 import (
+    BoolValueHolder,
+    BytesValueHolder,
+    DoubleValueHolder,
+    EmptyHolder,
+    FloatValueHolder,
+    Int32ValueHolder,
+    Int64ValueHolder,
+    NullValueHolder,
+    StringValueHolder,
+    TimestampHolder,
+    UInt32ValueHolder,
+    UInt64ValueHolder,
+)
 
 
 def _decode(msg, msgtype: str) -> dict:
@@ -357,3 +375,132 @@ def test_decoded_duration_message_builds_arrow_array():
     array = pa.array([result], type=arrow_type)
 
     assert array.to_pylist()[0]["entities"][0]["lifetime"] == {"seconds": 0, "nanos": 1}
+
+
+WELL_KNOWN_TYPE_CASES = [
+    (
+        "Timestamp",
+        TimestampHolder(data=timestamp_pb2.Timestamp(seconds=1_700_000_000, nanos=500)),
+        {"seconds": 1_700_000_000, "nanos": 500},
+    ),
+    (
+        "DoubleValue",
+        DoubleValueHolder(data=wrappers_pb2.DoubleValue(value=1.5)),
+        {"value": 1.5},
+    ),
+    (
+        "FloatValue",
+        FloatValueHolder(data=wrappers_pb2.FloatValue(value=1.5)),
+        {"value": 1.5},
+    ),
+    (
+        "Int64Value",
+        Int64ValueHolder(data=wrappers_pb2.Int64Value(value=-(2**60))),
+        {"value": -(2**60)},
+    ),
+    (
+        "UInt64Value",
+        UInt64ValueHolder(data=wrappers_pb2.UInt64Value(value=2**63)),
+        {"value": 2**63},
+    ),
+    (
+        "Int32Value",
+        Int32ValueHolder(data=wrappers_pb2.Int32Value(value=-7)),
+        {"value": -7},
+    ),
+    (
+        "UInt32Value",
+        UInt32ValueHolder(data=wrappers_pb2.UInt32Value(value=7)),
+        {"value": 7},
+    ),
+    (
+        "BoolValue",
+        BoolValueHolder(data=wrappers_pb2.BoolValue(value=True)),
+        {"value": True},
+    ),
+    (
+        "StringValue",
+        StringValueHolder(data=wrappers_pb2.StringValue(value="imu_link")),
+        {"value": "imu_link"},
+    ),
+    (
+        "BytesValue",
+        BytesValueHolder(data=wrappers_pb2.BytesValue(value=b"\x00\xff")),
+        {"value": b"\x00\xff"},
+    ),
+    ("NullValue", NullValueHolder(data=struct_pb2.NULL_VALUE), 0),
+    ("Empty", EmptyHolder(data=empty_pb2.Empty()), {}),
+]
+
+
+@pytest.mark.parametrize(
+    ("msg", "expected"),
+    [pytest.param(msg, data, id=name) for name, msg, data in WELL_KNOWN_TYPE_CASES],
+)
+def test_well_known_type_builds_arrow_array(msg, expected):
+    """A message holding a `google.protobuf` well-known type decodes to a dict that fits the
+    Arrow struct the schema converter derives, i.e. what the topic writer later feeds to
+    pyarrow, with the value kept in its protobuf field shape."""
+    msgtype = msg.DESCRIPTOR.full_name
+    result = _decode(msg, msgtype)
+    arrow_type = ProtobufSchemaConverter.convert_protobuf(
+        build_file_descriptor_set(type(msg)).SerializeToString(), msgtype
+    )
+
+    array = pa.array([result], type=arrow_type)
+
+    assert array.to_pylist()[0] == {"data": expected}
+
+
+@pytest.mark.parametrize(
+    "msg", [pytest.param(msg, id=name) for name, msg, _ in WELL_KNOWN_TYPE_CASES]
+)
+def test_well_known_type_round_trips_byte_identical(msg):
+    """Rebuilding a message holding a `google.protobuf` well-known type from its decoded dict,
+    as `UnmodeledAdapter.to_mcap()` does, serializes back to the original bytes."""
+    result = _decode(msg, msg.DESCRIPTOR.full_name)
+
+    assert type(msg)(**result).SerializeToString() == msg.SerializeToString()
+
+
+WRAPPER_CHANNEL_CASES = [
+    ("DoubleValue", wrappers_pb2.DoubleValue(value=1.5), {"value": 1.5}),
+    ("FloatValue", wrappers_pb2.FloatValue(value=1.5), {"value": 1.5}),
+    ("Int64Value", wrappers_pb2.Int64Value(value=-(2**60)), {"value": -(2**60)}),
+    ("UInt64Value", wrappers_pb2.UInt64Value(value=2**63), {"value": 2**63}),
+    ("Int32Value", wrappers_pb2.Int32Value(value=-7), {"value": -7}),
+    ("UInt32Value", wrappers_pb2.UInt32Value(value=7), {"value": 7}),
+    ("BoolValue", wrappers_pb2.BoolValue(value=True), {"value": True}),
+    ("StringValue", wrappers_pb2.StringValue(value="imu_link"), {"value": "imu_link"}),
+    ("BytesValue", wrappers_pb2.BytesValue(value=b"\x00\xff"), {"value": b"\x00\xff"}),
+]
+
+
+@pytest.mark.parametrize(
+    ("msg", "expected"),
+    [pytest.param(msg, data, id=name) for name, msg, data in WRAPPER_CHANNEL_CASES],
+)
+def test_wrapper_type_channel_builds_arrow_array(msg, expected):
+    """A channel whose message type is itself a wrapper type, such as
+    `google.protobuf.DoubleValue`, decodes to a dict that fits the Arrow struct the schema
+    converter derives, with the scalar kept under `value`."""
+    msgtype = msg.DESCRIPTOR.full_name
+    result = _decode(msg, msgtype)
+    arrow_type = ProtobufSchemaConverter.convert_protobuf(
+        build_file_descriptor_set(type(msg)).SerializeToString(), msgtype
+    )
+
+    array = pa.array([result], type=arrow_type)
+
+    assert array.to_pylist()[0] == expected
+
+
+@pytest.mark.parametrize(
+    "msg", [pytest.param(msg, id=name) for name, msg, _ in WRAPPER_CHANNEL_CASES]
+)
+def test_wrapper_type_channel_round_trips_byte_identical(msg):
+    """Rebuilding a message of a channel whose type is itself a wrapper type from its decoded
+    dict, as `UnmodeledAdapter.to_mcap()` does, serializes back to the original bytes."""
+    result = _decode(msg, msg.DESCRIPTOR.full_name)
+
+    assert type(msg)(**result).SerializeToString() == msg.SerializeToString()
