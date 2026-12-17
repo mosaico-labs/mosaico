@@ -113,6 +113,7 @@ mod tests {
     /// The headers that the exporter adds, such as those of `OTEL_EXPORTER_OTLP_HEADERS`,
     /// are dropped, and the given ones are sent instead.
     #[test]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     fn sends_only_the_body_headers_and_its_own() {
         let endpoint = MockServer::start();
         let export = endpoint.mock(|when, then| {
