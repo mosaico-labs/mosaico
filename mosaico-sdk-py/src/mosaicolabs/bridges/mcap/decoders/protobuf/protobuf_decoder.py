@@ -17,15 +17,26 @@ from .rules_matcher import ProtobufRulesMatcher
 
 
 # NOTE: temporary solution. `MscoPrinter` subclasses protobuf's private `_Printer`
-# (the class behind `MessageToDict`) only to keep `google.protobuf.Any` as its original bytes
-# instead of unpacking it. A home-made `MessageToDict` will be implemented to replace it.
+# (the class behind `MessageToDict`) only to change how it prints `google.protobuf.Any` and the
+# wrapper types. A home-made `MessageToDict` will be implemented to replace it.
 class MscoPrinter(_Printer):
-    """`MessageToDict` printer that keeps `google.protobuf.Any` as its own raw fields instead of
-    unpacking it: `value` stays the packed message's original wire bytes, so the packed type
-    (usually not even part of the channel's schema) never needs resolving."""
+    """`MessageToDict` printer that keeps `google.protobuf.Any` and the wrapper types (such as
+    `google.protobuf.DoubleValue`) in the shape their protobuf schema declares:
+
+    - `Any` keeps its own raw fields instead of being unpacked: `value` stays the packed
+      message's original wire bytes, so the packed type (usually not even part of the channel's
+      schema) never needs resolving.
+    - A wrapper type is printed as `{"value": ...}` instead of its bare scalar."""
 
     def _AnyMessageToJsonObject(self, message):
         return {"type_url": message.type_url, "value": message.value}
+
+    def _WrapperMessageToJsonObject(self, message):
+        """Prints a wrapper type as `{"value": ...}`, wherever it appears, including as the
+        channel's own message type, which no field rule of `ProtobufRulesMatcher` can reach.
+        """
+        field = message.DESCRIPTOR.fields_by_name["value"]
+        return {"value": self._FieldToJsonObject(field, message.value)}
 
 
 @register_decoder

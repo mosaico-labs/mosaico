@@ -46,7 +46,7 @@ Supporting a new encoding only requires a new `MCAPMsgDecoderBase` subclass deco
 
 #### Protobuf Decoder (`MCAPProtobufMsgDecoder`)
 
-[`MCAPProtobufMsgDecoder`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder] handles `protobuf` channels. In `register_schema()` it loads the `FileDescriptorSet` embedded in the channel's schema into a private `DescriptorPool`, so messages are decoded without any generated Python class. Each message is then converted through the protobuf JSON mapping, keeping `google.protobuf.Any` fields as their raw `type_url` and `value` bytes instead of unpacking them.
+[`MCAPProtobufMsgDecoder`][mosaicolabs.bridges.mcap.decoders.MCAPProtobufMsgDecoder] handles `protobuf` channels. In `register_schema()` it loads the `FileDescriptorSet` embedded in the channel's schema into a private `DescriptorPool`, so messages are decoded without any generated Python class. Each message is then converted through the protobuf JSON mapping, keeping `google.protobuf.Any` fields as their raw `type_url` and `value` bytes instead of unpacking them. Wrapper types, such as `google.protobuf.DoubleValue`, are stored as a `{"value": ...}` struct, as their schema declares, instead of as the bare value, both as fields and as the message type of a channel.
 
 The JSON mapping does not always produce what the Arrow schema of the topic expects, so the decoder fixes the resulting `dict` through two classes:
 
@@ -456,6 +456,7 @@ The MCAP Bridge has been validated against the **[Labelbox robotics datasets](ht
 * **Message sequence counter**: the per-message MCAP `sequence` counter is not restored on extraction, and messages are written with `sequence` set to `0`.
 * **`google.protobuf.Any`**: these fields are stored as their raw `type_url` and `value` bytes, without unpacking the packed message.
 * **Integer map keys**: protobuf `map` fields can have [integer or string keys](https://protobuf.dev/programming-guides/proto3/#maps), but the protobuf JSON mapping (`MessageToDict`) turns every map key into a string, and the [Protobuf Decoder](#protobuf-decoder-mcapprotobufmsgdecoder) does not post-process map keys. For a map with integer keys, the decoded keys therefore do not match the integer key type of the PyArrow schema, and the ingestion of that channel fails.
+* **`google.protobuf.Struct`, `Value` and `ListValue`**: these well-known types are not supported. They can contain each other to any depth, so their content cannot be mapped to a fixed PyArrow schema. Leave such channels out with the channel filter, e.g. `channels=["*", "!my_channel"]`, or `--channels "*" --channels "!my_channel"` on the CLI.
 * **Point cloud extraction**: reconstructing an MCAP file from a Mosaico sequence is slow for topics holding point clouds.
 
 
