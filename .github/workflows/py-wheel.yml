@@ -212,29 +212,31 @@ jobs:
 
       # One wheel per platform and Python version and the sdist, and nothing else, all with the
       # version of the SDK. The Publish release workflow checks that it is the version of the tag.
-      - name: Check files
+      # The platform tags are manylinux 2_28, as set in the `wheels` matrix, and macOS 11.0, the
+      # first macOS on arm64.
+      - name: Read SDK version
+        id: version
         run: |
           VERSION=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)
-          ls -1 dist
-          if [ ! -f "dist/mosaicolabs-$VERSION.tar.gz" ]; then
-            echo "::error::No sdist of version $VERSION."
-            exit 1
-          fi
-          EXPECTED=1
-          for PY in 311 312 313 314 315; do
-            for PLATFORM in "manylinux_*_x86_64" "manylinux_*_aarch64" "macosx_*_arm64"; do
-              if ! compgen -G "dist/mosaicolabs-$VERSION-cp$PY-cp$PY-$PLATFORM.whl" > /dev/null; then
-                echo "::error::No wheel of version $VERSION for cp$PY on $PLATFORM."
-                exit 1
-              fi
-              EXPECTED=$((EXPECTED + 1))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: List expected files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "mosaicolabs-$VERSION.tar.gz"
+            for PY in 311 312 313 314 315; do
+              for PLATFORM in manylinux_2_28_x86_64 manylinux_2_28_aarch64 macosx_11_0_arm64; do
+                echo "mosaicolabs-$VERSION-cp$PY-cp$PY-$PLATFORM.whl"
+              done
             done
-          done
-          FOUND=$(ls dist | wc -l)
-          if [ "$FOUND" -ne "$EXPECTED" ]; then
-            echo "::error::Expected $EXPECTED files, found $FOUND."
-            exit 1
-          fi
+          } | sort > expected.txt
+
+      - name: Check files
+        run: |
+          ls dist | sort | tee built.txt
+          diff -u expected.txt built.txt
 
       # PyPI checks the metadata only on upload, which a dry run skips.
       - name: Check metadata
