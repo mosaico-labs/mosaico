@@ -57,7 +57,8 @@ A sequence is **dropped** with a warning, and the export goes on without it, if:
 * its `_lerobot_` metadata is missing or malformed (e.g. a sequence not ingested by the LeRobot Bridge);
 * it is missing a topic its episode is rebuilt from: `/timeseries`, or the topic of an image feature of its `info`;
 * it was already given earlier in the list;
-* its `info` is not compatible with the reference one: the features differ (key, `dtype`, `shape` or `names`), or the `fps` or the `robot_type` differ.
+* its `info` is not compatible with the reference one: the features differ (key, `dtype`, `shape` or `names`), or the `fps` or the `robot_type` differ;
+* one of its episode `extra` columns has the name of a column that LeRobot defines, such as `length` (possible only if its metadata was edited after the ingestion).
 
 Sequences ingested from different datasets can therefore be exported together, as long as they record the same features at the same frame rate with the same robot. The video features are dropped from every `info` before the comparison, with a warning.
 
@@ -228,7 +229,8 @@ For example, exporting the sequences `sharpie_episode_000003` (episode `tasks`: 
 
 Every sequence created by the bridge carries a reserved `_lerobot_` block, encapsulated by `LeRobotSchemaMetadata`. Topics carry no `_lerobot_` metadata. The block holds:
 
-* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`, and `extra`: the other columns of that row, such as columns added by the user, keyed by column name. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
+* `episode`: the `length`, `tasks` and `stats` of the episode, from its row in `meta/episodes`. Its indexes (episode index, data file location) are not stored. `stats` only covers the ingested features: the features excluded by `column_names`, `timestamp`, `index`, `frame_index`, `episode_index` and `task_index` are left out.
+* `episode.extra`: every other column of the episode row. A LeRobot dataset describes each episode with one row of the `meta/episodes` files, and LeRobot defines some of its columns: `episode_index`, `tasks`, `length`, where the episode is in the data and video files (`dataset_from_index`, `dataset_to_index` and the columns starting with `data/`, `videos/` or `meta/episodes/`), and its statistics (the columns starting with `stats/`). Any other column, such as a `success` flag or an `operator` name added by whoever recorded the dataset, is stored in `extra` under its column name, with its value unchanged, except in the cases listed below.
 * `info`: the content of `meta/info.json`, without the columns excluded by `column_names`.
 * `source_file`: the name of the dataset folder.
 
@@ -247,7 +249,7 @@ On export, `LeRobotSchemaMetadata.restore` reverses these transformations, and t
 
 * `info` becomes the new `info.json`. Its totals (`total_episodes`, `total_frames`, `total_tasks`) and its `splits` (a single `train` split over every episode) are computed for the exported episodes, and the video features are left out.
 * `episode.tasks` gives the tasks of each exported episode.
-* `episode.extra` is written back as columns of `meta/episodes`. When the exported episodes have different extra columns, every column is kept, and an episode that does not have one gets `null` in it.
+* `episode.extra` is written back as columns of `meta/episodes`. When the exported episodes have different extra columns, every column is kept, and an episode that does not have one gets `null` in it. A value that cannot be stored in the same column as the values of the previous episodes, such as text in a column of numbers, is replaced by `null`, with a warning.
 * `episode.stats` is not reused, because it describes the source dataset. The statistics of each exported episode are computed from the data file written, as LeRobot computes them (images are decoded and downsampled), and `meta/stats.json` is combined from them. They can therefore differ slightly from those of the source dataset.
 
 !!! tip "Querying these keys"
