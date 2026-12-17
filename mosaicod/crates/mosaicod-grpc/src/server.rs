@@ -199,6 +199,11 @@ impl Server {
             let hooks = hook::Dispatcher::spawn(server_db.clone(), shutdown.token())?;
 
             let heartbeat = InstanceHeartbeat::new(server_db.clone(), instance_id);
+            #[cfg(feature = "usage-reporting")]
+            let heartbeat = match opts.usage.clone() {
+                Some(usage) => heartbeat.on_heartbeat(move || usage.emit_heartbeat_event()),
+                None => heartbeat,
+            };
             let db_reachable = heartbeat.db_reachable();
             let handle_heartbeat = rt.spawn(heartbeat.run(shutdown.token()));
 

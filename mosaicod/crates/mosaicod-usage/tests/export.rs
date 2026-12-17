@@ -4,6 +4,7 @@ mod common;
 
 use mosaicod_config::default;
 use mosaicod_core::types;
+use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
@@ -77,12 +78,34 @@ fn only_dropping_the_last_clone_sends_the_shutdown_event() {
         },
     );
 
-    let event_names: Vec<_> = body
-        .resource_logs
+    assert_eq!(
+        event_names(&body),
+        ["mosaicod.identity", "mosaicod.shutdown"]
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+fn heartbeat_reaches_the_endpoint() {
+    let body = common::report(
+        None,
+        7,
+        |when| when,
+        |reporter| reporter.emit_heartbeat_event(),
+    );
+
+    assert_eq!(
+        event_names(&body),
+        ["mosaicod.heartbeat", "mosaicod.shutdown"]
+    );
+}
+
+/// The event names of every record in `body`, in the order they were sent.
+fn event_names(body: &ExportLogsServiceRequest) -> Vec<&str> {
+    body.resource_logs
         .iter()
         .flat_map(|resource_logs| &resource_logs.scope_logs)
         .flat_map(|scope_logs| &scope_logs.log_records)
         .map(|record| record.event_name.as_str())
-        .collect();
-    assert_eq!(event_names, ["mosaicod.identity", "mosaicod.shutdown"]);
+        .collect()
 }

@@ -2954,6 +2954,7 @@ dependencies = [
  "jiff",
  "mosaicod-core",
  "mosaicod-db",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
