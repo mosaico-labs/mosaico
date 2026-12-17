@@ -32,7 +32,7 @@ class Sequence:
         instance.
 
     ### Querying with **Query Builders**
-    Querying Sequence specific attributes (like `name`) can be made using the
+    Querying sequences by their attributes (like `name`) can be made using the
     [QuerySequence()][mosaicolabs.query.builders.QuerySequence] query builder.
 
     Example:

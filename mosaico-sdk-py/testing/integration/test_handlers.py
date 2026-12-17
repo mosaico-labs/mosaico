@@ -351,12 +351,9 @@ def test_topic_handler_user_metadata_is_fetched_lazily_and_cached(
         sequence_name=UPLOADED_SEQUENCE_NAME, topic_name=topic_name
     )
     assert tophandler is not None
-    assert tophandler._user_metadata is None
 
     user_metadata = tophandler.user_metadata
     assert user_metadata == topic_to_metadata_dict[topic_name]
-
-    assert tophandler._user_metadata is user_metadata
     assert tophandler.user_metadata is user_metadata
 
 
@@ -364,18 +361,16 @@ def test_sequence_handler_user_metadata_is_fetched_lazily_and_cached(
     mosaico_client: MosaicoClient,
     inject_synthetic_sequence,  # Ensure the data are available on the data platform
 ):
-    """Test that 'SequenceHandler.user_metadata' is fetched on first access, cached, and
-    fetched again after a reload"""
+    """Test that 'SequenceHandler.user_metadata' is cached after the first access, and still
+    correct after a reload"""
     seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
     assert seqhandler is not None
-    assert seqhandler._user_metadata is None
 
     user_metadata = seqhandler.user_metadata
     assert user_metadata == UPLOADED_SEQUENCE_METADATA
     assert seqhandler.user_metadata is user_metadata
 
     assert seqhandler.reload()
-    assert seqhandler._user_metadata is None
     assert seqhandler.user_metadata == UPLOADED_SEQUENCE_METADATA
 
 

@@ -249,7 +249,8 @@ class SequenceHandler:
             Dict[str, Any]: The user-defined metadata dictionary.
 
         Raises:
-            Exception: If the server cannot return the metadata, e.g. the sequence has been deleted.
+            ResourceItemError: If the server cannot return the metadata, e.g. the sequence has
+                been deleted.
 
         ### Querying with **Query Builders**
         Querying sequences by their user metadata can be made using the

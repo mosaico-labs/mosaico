@@ -172,7 +172,8 @@ class TopicHandler:
             Dict[str, Any]: The user-defined metadata dictionary.
 
         Raises:
-            Exception: If the server cannot return the metadata, e.g. the topic has been deleted.
+            ResourceItemError: If the server cannot return the metadata, e.g. the topic has
+                been deleted.
 
         ### Querying with **Query Builders**
         Querying topics by their user metadata can be made using the
