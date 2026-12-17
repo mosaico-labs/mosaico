@@ -37,6 +37,25 @@ pub enum Error {
     QueryError(mosaicod_query::Error),
 }
 
+impl Error {
+    /// Whether connecting to the database again later may succeed.
+    ///
+    /// Returns `true` for a failure of the database backend, such as an unreachable server,
+    /// unless it needs a change of configuration: wrong credentials, a missing database, an
+    /// invalid configuration or a TLS failure. Returns `false` for every other error.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::BackendError(sqlx::Error::Configuration(_) | sqlx::Error::Tls(_)) => false,
+            // SQLSTATE classes 28 (invalid authorization) and 3D (missing database).
+            Self::BackendError(sqlx::Error::Database(e)) => !e
+                .code()
+                .is_some_and(|code| code.starts_with("28") || code.starts_with("3D")),
+            Self::BackendError(_) => true,
+            _ => false,
+        }
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

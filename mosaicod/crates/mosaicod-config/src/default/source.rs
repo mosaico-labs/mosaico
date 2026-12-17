@@ -174,6 +174,12 @@ fn build_params(
             cfg.server.health_port,
             DEFAULT_HEALTH_PORT,
         )?,
+        connect_timeout: Param::optional(
+            "MOSAICOD_CONNECT_TIMEOUT",
+            env,
+            cfg.server.connect_timeout,
+            DEFAULT_CONNECT_TIMEOUT,
+        )?,
         shutdown_delay: Param::optional(
             "MOSAICOD_SHUTDOWN_DELAY",
             env,
@@ -397,6 +403,7 @@ mod tests {
                 default_parallelism: NonZero::new(3),
                 max_concurrent_writes: NonZero::new(7),
                 health_port: Some(6727),
+                connect_timeout: Some(0),
                 shutdown_delay: Some(5),
                 max_connection_age: Some(600),
                 max_connection_age_grace: Some(300),
@@ -463,6 +470,7 @@ mod tests {
         assert_eq!(p.port.value.get(), 1234);
         assert!(p.gzip_enabled.value);
         assert_eq!(p.health_port.value, 6727);
+        assert_eq!(p.connect_timeout.value, 0);
         assert_eq!(p.shutdown_delay.value, 5);
         assert_eq!(p.max_connection_age.value, 600);
         assert_eq!(p.max_connection_age_grace.value, 300);

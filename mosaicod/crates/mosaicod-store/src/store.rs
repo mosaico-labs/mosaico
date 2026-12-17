@@ -2,18 +2,31 @@
 //! with S3-compatible object storage services providing
 //! essential CRUD (Create, Read, Update, Delete) methods for byte-level data access.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use async_trait::async_trait;
 use datafusion::execution::object_store::{DefaultObjectStoreRegistry, ObjectStoreRegistry};
 use futures::stream::{StreamExt, TryStreamExt};
 use mosaicod_core::constants;
+use mosaicod_core::error::with_sources;
 use mosaicod_core::traits;
 use object_store::{
-    ObjectStore, ObjectStoreExt, PutPayload, aws::AmazonS3Builder, local::LocalFileSystem,
+    BackoffConfig, ClientOptions, ObjectStore, ObjectStoreExt, PutPayload, RetryConfig,
+    aws::AmazonS3Builder,
+    client::{
+        HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService,
+        ReqwestConnector,
+    },
+    local::LocalFileSystem,
 };
 use thiserror::Error;
 use tracing::trace;
 use url::Url;
+
+/// Longest wait between two requests of the connectivity check while the object store
+/// answers with an error that may go away, such as `503 Service Unavailable`.
+const CONNECTIVITY_CHECK_MAX_BACKOFF: Duration = Duration::from_secs(1);
 
 #[derive(Error, Debug)]
 pub enum Error {
@@ -33,12 +46,37 @@ pub enum Error {
     InvalidEndpoint(String),
     #[error("unable to create directory `{0}`: {1}")]
     DirCreationFailed(String, std::io::Error),
-    #[error("connection to storage backend timed out after {0:?}")]
-    ConnectionTimeout(std::time::Duration),
+    #[error("connection to storage backend timed out after {timeout:?}{}", failure_suffix(.last_failure))]
+    ConnectionTimeout {
+        timeout: Duration,
+        /// Why the last request of the check failed, such as a refused connection or a
+        /// `503 Service Unavailable` answer. `None` when no request failed.
+        last_failure: Option<String>,
+    },
     #[error("connectivity check failed: {0}")]
     ConnectivityCheckFailed(object_store::Error),
     #[error("unsupported last modification time: {0}")]
     UnsupportedLastModified(jiff::Error),
+}
+
+impl Error {
+    /// Whether checking the connectivity again later may succeed.
+    ///
+    /// Returns `true` when the check timed out or its request got no answer, such as an
+    /// unreachable endpoint. Returns `false` when the object store answered with an error,
+    /// such as for wrong credentials or a missing bucket, and for every other error.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            Self::ConnectionTimeout { .. } => true,
+            Self::ConnectivityCheckFailed(e) => {
+                // `object_store` reports every failed list request on S3 as `Generic`,
+                // so only the error chain tells a failed request from an error answer.
+                std::iter::successors(std::error::Error::source(e), |e| e.source())
+                    .any(|e| e.is::<HttpError>())
+            }
+            _ => false,
+        }
+    }
 }
 
 impl mosaicod_core::error::PublicError for Error {
@@ -69,10 +107,14 @@ impl mosaicod_core::error::PublicError for Error {
                 "object store local directory".to_owned(),
                 self.to_string(),
             ),
-            Self::ConnectionTimeout(timeout) => Error::invalid_configuration(
+            Self::ConnectionTimeout {
+                timeout,
+                last_failure,
+            } => Error::invalid_configuration(
                 "object store connection".to_owned(),
                 format!(
-                    "timed out after {timeout:?}: check that the endpoint is reachable and, when no access/secret keys are set, that instance credentials (e.g. IMDS) are available."
+                    "timed out after {timeout:?}{}: check that the endpoint is reachable and, when no access/secret keys are set, that instance credentials (e.g. IMDS) are available.",
+                    failure_suffix(last_failure)
                 ),
             ),
             Self::ConnectivityCheckFailed(err) => {
@@ -281,6 +323,14 @@ pub struct Store {
 
     driver: Arc<dyn ObjectStore>,
     registry: Arc<dyn ObjectStoreRegistry>,
+
+    /// The client used by [`Store::check_connectivity`]. It retries an error that may go
+    /// away, such as `503 Service Unavailable`, until the timeout of the check expires,
+    /// while `driver` gives up after a few retries.
+    check_driver: Arc<dyn ObjectStore>,
+
+    /// The last failed request of `check_driver`, reported when the check times out.
+    check_failure: LastFailure,
 }
 
 pub type StoreRef = Arc<Store>;
@@ -308,6 +358,8 @@ impl Store {
             target: Target::Filesystem(path.as_ref().to_owned()),
             driver: storage.clone(),
             registry,
+            check_driver: storage,
+            check_failure: LastFailure::default(),
         })
     }
 
@@ -351,6 +403,24 @@ impl Store {
             s3_builder = s3_builder.with_region(region);
         }
 
+        // The timeout of `check_connectivity` bounds the retries, not the retry
+        // configuration.
+        let check_retry = RetryConfig {
+            backoff: BackoffConfig {
+                max_backoff: CONNECTIVITY_CHECK_MAX_BACKOFF,
+                ..Default::default()
+            },
+            max_retries: usize::MAX,
+            retry_timeout: Duration::MAX,
+        };
+        let check_failure = LastFailure::default();
+        let check_storage = Arc::new(
+            s3_builder
+                .clone()
+                .with_retry(check_retry)
+                .with_http_connector(RecordingConnector(check_failure.clone()))
+                .build()?,
+        );
         let storage = Arc::new(s3_builder.build()?);
 
         // Create object store registry (for datafusion support)
@@ -362,6 +432,8 @@ impl Store {
             target: Target::S3Compatible(endpoint),
             driver: storage.clone(),
             registry: registry.clone(),
+            check_driver: check_storage,
+            check_failure,
         })
     }
 
@@ -495,12 +567,22 @@ impl Store {
     /// Checks store connectivity and authorization by executing a probe listing against the root.
     ///
     /// This validates that credentials (or IAM instance roles) are valid, the bucket exists,
-    /// and that the daemon is authorized to access it. Fails fast if the operation exceeds `timeout`.
-    pub async fn check_connectivity(&self, timeout: std::time::Duration) -> Result<(), Error> {
-        let mut list_stream = self.driver.list(None);
+    /// and that the daemon is authorized to access it.
+    ///
+    /// While the object store is unreachable or answers with an error that may go away, such
+    /// as `503 Service Unavailable`, the check keeps trying until `timeout` expires, then
+    /// returns [`Error::ConnectionTimeout`] with the reason of the last failed request. Any
+    /// other error answer, such as for wrong credentials or a missing bucket, is returned at
+    /// once.
+    pub async fn check_connectivity(&self, timeout: Duration) -> Result<(), Error> {
+        self.check_failure.take();
+        let mut list_stream = self.check_driver.list(None);
         tokio::time::timeout(timeout, list_stream.next())
             .await
-            .map_err(|_| Error::ConnectionTimeout(timeout))?
+            .map_err(|_| Error::ConnectionTimeout {
+                timeout,
+                last_failure: self.check_failure.take(),
+            })?
             .transpose()
             .map_err(Error::ConnectivityCheckFailed)?;
         Ok(())
@@ -601,11 +683,96 @@ pub mod testing {
     }
 }
 
+/// Formats `last_failure` to end the message of [`Error::ConnectionTimeout`].
+fn failure_suffix(last_failure: &Option<String>) -> String {
+    last_failure
+        .as_ref()
+        .map(|failure| format!(", last failure: {failure}"))
+        .unwrap_or_default()
+}
+
+/// The reason of the last failed request sent through a [`RecordingConnector`].
+#[derive(Debug, Default, Clone)]
+struct LastFailure(Arc<Mutex<Option<String>>>);
+
+impl LastFailure {
+    fn set(&self, failure: String) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(failure);
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+/// HTTP connector that records in a [`LastFailure`] why each failed request failed.
+///
+/// When the connectivity check times out, the retries of `object_store` have hidden why its
+/// requests failed, so the check reports the last failure recorded here.
+#[derive(Debug)]
+struct RecordingConnector(LastFailure);
+
+impl HttpConnector for RecordingConnector {
+    fn connect(&self, options: &ClientOptions) -> object_store::Result<HttpClient> {
+        Ok(HttpClient::new(RecordingService {
+            client: ReqwestConnector::default().connect(options)?,
+            last_failure: self.0.clone(),
+        }))
+    }
+}
+
+#[derive(Debug)]
+struct RecordingService {
+    client: HttpClient,
+    last_failure: LastFailure,
+}
+
+#[async_trait]
+impl HttpService for RecordingService {
+    async fn call(&self, request: HttpRequest) -> Result<HttpResponse, HttpError> {
+        let result = self.client.execute(request).await;
+        match &result {
+            Ok(response) if !response.status().is_success() => {
+                self.last_failure.set(response.status().to_string());
+            }
+            Err(e) => self.last_failure.set(with_sources(e)),
+            Ok(_) => {}
+        }
+        result
+    }
+}
+
 #[cfg(test)]
 mod test {
     use mosaicod_core::{traits::AsyncWriteToPath, types};
+    use object_store::client::HttpErrorKind;
 
     use super::*;
+
+    #[test]
+    fn only_requests_without_answer_are_retried() {
+        let failed_request = object_store::Error::Generic {
+            store: "S3",
+            source: Box::new(HttpError::new(
+                HttpErrorKind::Connect,
+                std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
+            )),
+        };
+        let error_answer = object_store::Error::Generic {
+            store: "S3",
+            source: "403 Forbidden".into(),
+        };
+
+        assert!(
+            Error::ConnectionTimeout {
+                timeout: Duration::from_secs(1),
+                last_failure: None,
+            }
+            .is_retryable()
+        );
+        assert!(Error::ConnectivityCheckFailed(failed_request).is_retryable());
+        assert!(!Error::ConnectivityCheckFailed(error_answer).is_retryable());
+    }
 
     /// Checks that filesystem store works, writing and reading data to `/tmp`` directory
     ///
@@ -655,7 +822,103 @@ mod test {
         let res = store
             .check_connectivity(std::time::Duration::from_millis(50))
             .await;
-        assert!(matches!(res, Err(Error::ConnectionTimeout(_))));
+        assert!(matches!(res, Err(Error::ConnectionTimeout { .. })));
+    }
+
+    /// Starts an HTTP server that answers the first `failures` requests with `failure`,
+    /// then every other one with an empty bucket listing. Returns its endpoint.
+    fn serve(failure: &'static str, failures: usize) -> url::Url {
+        use std::io::{Read, Write};
+
+        const EMPTY_LISTING: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+            <ListBucketResult><Name>my-bucket</Name><Prefix></Prefix><KeyCount>0</KeyCount>\
+            <MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated></ListBucketResult>";
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for (served, stream) in listener.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let response = if served < failures {
+                    format!("HTTP/1.1 {failure}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\n\
+                         Content-Length: {}\r\nConnection: close\r\n\r\n{EMPTY_LISTING}",
+                        EMPTY_LISTING.len()
+                    )
+                };
+                let _ = stream.write_all(response.as_bytes());
+            }
+        });
+        format!("http://127.0.0.1:{port}").parse().unwrap()
+    }
+
+    fn s3_store(endpoint: url::Url) -> Store {
+        Builder::new(endpoint, "my-bucket".to_owned())
+            .with_credentials("access-key".to_owned(), "secret".to_owned())
+            .build()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+    async fn check_connectivity_waits_for_a_store_that_is_starting() {
+        // More failures than the 10 retries of the default retry configuration.
+        let store = s3_store(serve("503 Service Unavailable", 12));
+
+        let res = store.check_connectivity(Duration::from_secs(30)).await;
+        assert!(res.is_ok(), "{res:?}");
+    }
+
+    #[tokio::test]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+    async fn check_connectivity_times_out_on_a_store_that_stays_unavailable() {
+        let store = s3_store(serve("503 Service Unavailable", usize::MAX));
+
+        let res = store.check_connectivity(Duration::from_secs(1)).await;
+        assert!(
+            matches!(
+                &res,
+                Err(Error::ConnectionTimeout { last_failure: Some(failure), .. })
+                    if failure == "503 Service Unavailable"
+            ),
+            "{res:?}"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+    async fn check_connectivity_times_out_with_the_reason_of_a_refused_connection() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let store = s3_store(format!("http://127.0.0.1:{port}").parse().unwrap());
+
+        let res = store.check_connectivity(Duration::from_secs(1)).await;
+        assert!(
+            matches!(
+                &res,
+                Err(Error::ConnectionTimeout { last_failure: Some(failure), .. })
+                    if failure.to_lowercase().contains("connection refused")
+            ),
+            "{res:?}"
+        );
+    }
+
+    #[tokio::test]
+    #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+    async fn check_connectivity_stops_at_once_on_an_error_answer() {
+        let store = s3_store(serve("403 Forbidden", usize::MAX));
+
+        let res = store.check_connectivity(Duration::from_secs(30)).await;
+        assert!(
+            matches!(&res, Err(e @ Error::ConnectivityCheckFailed(_)) if !e.is_retryable()),
+            "{res:?}"
+        );
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
 pub const DEFAULT_TLS_ENABLED: bool = false;
 pub const DEFAULT_GZIP: bool = false;
 pub const DEFAULT_HEALTH_PORT: u16 = 0;
+pub const DEFAULT_CONNECT_TIMEOUT: u32 = 60;
 pub const DEFAULT_SHUTDOWN_DELAY: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE: u32 = 0;
 pub const DEFAULT_MAX_CONNECTION_AGE_GRACE: u32 = 0;
@@ -184,6 +185,12 @@ pub struct Params {
     /// service too. `0` disables it.
     pub health_port: Param<u16>,
 
+    /// How long, in seconds, the server waits at startup for the object store and the
+    /// database to become reachable. This time covers both of them together. If one of
+    /// them is still unreachable when the time runs out, the server exits with an error.
+    /// `0` waits without a limit.
+    pub connect_timeout: Param<u32>,
+
     /// Seconds between a termination request and the start of the drain, while the
     /// health service already reports the server as not ready. `0` drains at once.
     pub shutdown_delay: Param<u32>,
@@ -227,7 +234,9 @@ pub struct Params {
 
     pub store_access_key: Param<String>,
 
-    /// Store connection timeout, in seconds.
+    /// How long, in seconds, a single attempt to reach the object store at startup may
+    /// last. When an attempt runs out of time, the server tries again until
+    /// `connect_timeout` runs out.
     ///
     /// Defaults to 5 seconds.
     pub store_connection_timeout: Param<NonZero<u32>>,
@@ -347,6 +356,7 @@ mod tests {
             tls_private_key_file: param(DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned()),
             gzip_enabled: param(DEFAULT_GZIP),
             health_port: param(DEFAULT_HEALTH_PORT),
+            connect_timeout: param(DEFAULT_CONNECT_TIMEOUT),
             shutdown_delay: param(DEFAULT_SHUTDOWN_DELAY),
             max_connection_age: param(DEFAULT_MAX_CONNECTION_AGE),
             max_connection_age_grace: param(DEFAULT_MAX_CONNECTION_AGE_GRACE),

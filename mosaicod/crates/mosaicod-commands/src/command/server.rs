@@ -9,7 +9,9 @@ use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_grpc as grpc;
 use mosaicod_os::local_hostname;
+use mosaicod_store as store;
 use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
+use tokio::time::Instant;
 use tracing::{debug, info, warn};
 
 use crate::{Context, Execute, common, print};
@@ -40,6 +42,11 @@ impl Execute for Server {
     }
 }
 
+/// How long the server waits, after a failed attempt at startup to reach the object
+/// store or the database, before it tries again. The wait is cut short when
+/// `MOSAICOD_CONNECT_TIMEOUT` expires.
+const CONNECT_RETRY_INTERVAL: Duration = Duration::from_secs(5);
+
 /// Start mosaicod server.
 ///
 /// If `json_log` is enabled logs will be formatted in JSON format and startup info
@@ -50,7 +57,6 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
 
     info!("startup store");
     let store = common::init_store()?;
-    common::check_store_connectivity(&rt, &store)?;
     let store_display_name = print::store_display_name(&store);
 
     let params = default::params();
@@ -67,8 +73,7 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         max_connections: params.max_db_connections.value.get(),
     };
 
-    info!("startup database connection");
-    let db = common::init_db(&rt, &db_config)?;
+    let (store, db) = rt.block_on(connect(store, &db_config))?;
 
     let host = args.host.unwrap_or(params.host.value);
     let port = args.port.unwrap_or(params.port.value).get();
@@ -177,4 +182,99 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
     }
 
     result
+}
+
+/// Reaches the object store and connects to the database, then runs the migrations.
+///
+/// A failure that may go away, such as an unreachable endpoint, is retried after
+/// [`CONNECT_RETRY_INTERVAL`]. The store and the database share one deadline,
+/// `MOSAICOD_CONNECT_TIMEOUT`, so the time spent on the store shortens the wait for the
+/// database. Any other failure, such as wrong credentials, a missing bucket or a failed
+/// migration, stops the startup at once.
+async fn connect(
+    store: store::StoreRef,
+    config: &db::Config,
+) -> Result<(store::StoreRef, db::Database)> {
+    let params = default::params();
+    let timeout = Duration::from_secs(params.store_connection_timeout.value.get().into());
+    let limit = Duration::from_secs(params.connect_timeout.value.into());
+    let deadline = (!limit.is_zero()).then(|| Instant::now() + limit);
+
+    retry(
+        "object store",
+        deadline,
+        store::Error::is_retryable,
+        async || store.check_connectivity(timeout).await,
+    )
+    .await?;
+
+    info!("startup database connection");
+    let db = retry("database", deadline, db::Error::is_retryable, async || {
+        // Probe the database for immediate failure
+        db::Database::probe(config).await?;
+        db::Database::connect(config).await
+    })
+    .await?;
+
+    db.migrate().await?;
+
+    Ok((store, db))
+}
+
+/// Calls `attempt` until it succeeds, and returns its value.
+///
+/// After a failure that `is_retryable` accepts, waits [`CONNECT_RETRY_INTERVAL`] and calls
+/// `attempt` again. Any other failure is returned at once. When `deadline` passes, even in
+/// the middle of an attempt, returns an error that names `dependency`. Without a
+/// `deadline`, it keeps trying for as long as it takes.
+async fn retry<T, E>(
+    dependency: &str,
+    deadline: Option<Instant>,
+    is_retryable: fn(&E) -> bool,
+    mut attempt: impl AsyncFnMut() -> std::result::Result<T, E>,
+) -> Result<T>
+where
+    E: std::error::Error + Into<core::error::BoxPublicError>,
+{
+    let mut last_error = None;
+
+    let attempts = async {
+        loop {
+            match attempt().await {
+                Ok(value) => return Ok(value),
+                Err(e) if is_retryable(&e) => {
+                    let reason = core::error::with_sources(&e);
+                    warn!(
+                        "{dependency} not reachable, retrying in {CONNECT_RETRY_INTERVAL:?}: {reason}"
+                    );
+                    last_error = Some(reason);
+                    tokio::time::sleep(CONNECT_RETRY_INTERVAL).await;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    };
+
+    match deadline {
+        Some(deadline) => match tokio::time::timeout_at(deadline, attempts).await {
+            Ok(result) => result,
+            Err(_) => Err(timed_out(dependency, last_error)),
+        },
+        None => attempts.await,
+    }
+}
+
+/// Builds the error returned when `dependency` is still not reachable once
+/// `MOSAICOD_CONNECT_TIMEOUT` expires.
+///
+/// The message ends with the reason: `last_error`, which describes why the last attempt
+/// failed. `last_error` is `None` when time ran out before the first attempt finished.
+fn timed_out(dependency: &str, last_error: Option<String>) -> core::error::BoxPublicError {
+    let limit = Duration::from_secs(default::params().connect_timeout.value.into());
+    let reason =
+        last_error.unwrap_or_else(|| "the first attempt did not finish in time".to_owned());
+    core::Error::internal(Some(format!(
+        "{dependency} not reachable within MOSAICOD_CONNECT_TIMEOUT ({limit:?}): {reason}"
+    )))
+    .to_public_error()
 }
