@@ -42,9 +42,10 @@ flowchart TD
 
     subgraph tests["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tests"]
         mosaicodCi["mosaicod-ci.yml<br/>static analysis,<br/>unit tests"]
-        pyCi["py-ci.yml<br/>static analysis,<br/>unit tests"]
+        pyCi["py-ci.yml<br/>static analysis,<br/>unit tests,<br/>sdist test"]
         sdkRsCi["sdk-rs-ci.yml<br/>static analysis,<br/>unit tests"]
         ci["ci.yml<br/>full-stack tests,<br/>Python and Rust SDK"]
+        cargoDeny["cargo-deny.yml<br/>mosaicod dependencies,<br/>security advisories"]
     end
 
     subgraph tb["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tag-and-bump"]
@@ -96,7 +97,7 @@ flowchart TD
 
     class trigger start
     class onMain,sameVersion,releaseVersion,tagExists,allPass,signed,dryRun check
-    class mosaicodCi,pyCi,sdkRsCi,ci,sign,bump,push step
+    class mosaicodCi,pyCi,sdkRsCi,ci,cargoDeny,sign,bump,push step
     class publish done
     class failMismatch,failVersion,failExists,failTests,failSign fail
     class skipped,summary skip
@@ -112,8 +113,11 @@ only from `main`, so a run started from another branch skips every job.
    exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
-   of the Python SDK (`py-ci.yml`) and of the Rust SDK (`sdk-rs-ci.yml`), and
-   the full-stack tests of both SDKs (`ci.yml`).
+   of the Python SDK (`py-ci.yml`) and of the Rust SDK (`sdk-rs-ci.yml`), the
+   full-stack tests of both SDKs (`ci.yml`) and the dependency checks of
+   `mosaicod` (`cargo-deny.yml`). Unlike on pull requests, the dependency
+   checks also look up the security advisories, so they fail on any crate
+   with a known vulnerability.
    If any of them fails, nothing is tagged.
 3. **tag-and-bump** signs the tag `v0.N.0` on the tested commit and checks the
    signature against the public release key. Then it bumps the version to
@@ -144,8 +148,8 @@ flowchart TD
     end
 
     subgraph build["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 1: build"]
-        binaries["binaries<br/>amd64, arm64<br/>tar.gz + sha256"]
-        pythonSdk["python-sdk (py-wheel.yml)<br/>wheels per Python version<br/>and sdist,<br/>tested on Py 3.11-3.15"]
+        binaries["binaries<br/>Linux amd64, arm64,<br/>macOS arm64<br/>tar.gz + sha256"]
+        pythonSdk["python-sdk (py-wheel.yml)<br/>wheels per platform and<br/>Python version, and sdist,<br/>tested on Py 3.11-3.15"]
         docsMain["docs-main<br/>Docusaurus"]
         docsPy["docs-py<br/>MkDocs"]
         container["container<br/>amd64, arm64,<br/>pushed by digest<br/>(only built in dry run)"]
