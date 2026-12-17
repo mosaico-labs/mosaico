@@ -551,10 +551,7 @@ pub async fn topic_info_single(
                 data_info: types::TopicDataInfo {
                     total_chunks: data_info.chunk_count,
                     total_bytes: data_info.size_bytes,
-                    timestamp_range: data_info
-                        .interval
-                        .map(marshal::timestamp_range_from_proto)
-                        .unwrap_or(types::TimestampRange::unbounded()),
+                    timestamp_range: data_info.interval.map(marshal::timestamp_range_from_proto),
                     total_row_count: data_info.row_count,
                 },
             })

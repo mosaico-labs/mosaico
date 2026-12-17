@@ -227,9 +227,9 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 
     assert_eq!(topic_info.data_info.total_chunks, 1);
     assert_eq!(topic_info.data_info.total_bytes, 893);
-    let ts_range: types::TimestampRange = topic_info.data_info.timestamp_range;
-    assert_eq!(ts_range.start.as_i64(), 10000);
-    assert_eq!(ts_range.end.as_i64(), 10030);
+    let ts_range: types::TimestampRange = topic_info.data_info.timestamp_range.unwrap();
+    assert_eq!(ts_range.start, Some(10000.into()));
+    assert_eq!(ts_range.end, Some(10030.into()));
 
     server.shutdown().await;
 }
@@ -292,9 +292,9 @@ async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType
 
     // But the time-window-scoped info must reflect only the requested window (a single row).
     assert_eq!(time_window_info.row_count, 1);
-    let interval = time_window_info.timestamp_range;
-    assert_eq!(interval.start.as_i64(), 10015);
-    assert_eq!(interval.end.as_i64(), 10015);
+    let interval = time_window_info.timestamp_range.unwrap();
+    assert_eq!(interval.start, Some(10015.into()));
+    assert_eq!(interval.end, Some(10015.into()));
 
     server.shutdown().await;
 }
@@ -363,8 +363,14 @@ async fn test_sequence_flight_info_endpoint_per_topic(pool: sqlx::Pool<db::Datab
 
     let (time_window_info, ticket) = endpoints.remove(topic_a).unwrap();
     assert_eq!(time_window_info.row_count, 3);
-    assert_eq!(time_window_info.timestamp_range.start.as_i64(), 10010);
-    assert_eq!(time_window_info.timestamp_range.end.as_i64(), 10020);
+    assert_eq!(
+        time_window_info.timestamp_range.unwrap().start,
+        Some(10010.into())
+    );
+    assert_eq!(
+        time_window_info.timestamp_range.unwrap().end,
+        Some(10020.into())
+    );
     let batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
         .unwrap();
@@ -372,7 +378,7 @@ async fn test_sequence_flight_info_endpoint_per_topic(pool: sqlx::Pool<db::Datab
 
     let (time_window_info, ticket) = endpoints.remove(topic_b).unwrap();
     assert_eq!(time_window_info.row_count, 0);
-    assert!(time_window_info.timestamp_range.is_unbounded());
+    assert!(time_window_info.timestamp_range.is_none());
     let batches = actions::do_get_with_ticket(&mut client, ticket)
         .await
         .unwrap();

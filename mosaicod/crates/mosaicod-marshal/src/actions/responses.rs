@@ -106,11 +106,7 @@ pub fn sequence_info_list(
 
 fn topic_data_info(value: types::TopicDataInfo) -> TopicDataInfo {
     TopicDataInfo {
-        interval: if value.timestamp_range.is_unbounded() {
-            None
-        } else {
-            Some(crate::timestamp_range_to_proto(value.timestamp_range))
-        },
+        interval: value.timestamp_range.map(crate::timestamp_range_to_proto),
         row_count: value.total_row_count,
         size_bytes: value.total_bytes,
         chunk_count: value.total_chunks,

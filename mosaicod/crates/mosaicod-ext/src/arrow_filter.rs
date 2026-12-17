@@ -132,7 +132,7 @@ where
                 (Some(curr), Some(prev)) => {
                     debug_assert!(t >= prev);
                     if t.abs_diff(prev) <= clustering_dt_ns {
-                        curr.timestamp_range.end = t.into();
+                        curr.timestamp_range.end = Some(t.into());
                     } else {
                         out.send(Ok(*curr))
                             .await
@@ -597,7 +597,7 @@ mod tests {
         for (i, c) in (0u32..).zip(clusters.iter()) {
             assert_eq!(c.id, i as u64);
             assert_eq!(c.timestamp_range.start, c.timestamp_range.end);
-            assert_eq!(c.timestamp_range.start.as_i64(), (i * 1_000) as i64);
+            assert_eq!(c.timestamp_range.start, Some(((i * 1_000) as i64).into()));
         }
     }
 
