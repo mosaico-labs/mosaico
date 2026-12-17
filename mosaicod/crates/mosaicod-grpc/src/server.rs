@@ -348,7 +348,7 @@ pub async fn serve(
 
     let tls_enabled = opts.tls.is_some();
 
-    if opts.health_port.is_none() && opts.tls.is_some() {
+    if opts.health_port.is_none() && tls_enabled {
         warn!(
             "TLS is enabled and no health port is set, so health checks that cannot use \
              TLS cannot reach the health service"
