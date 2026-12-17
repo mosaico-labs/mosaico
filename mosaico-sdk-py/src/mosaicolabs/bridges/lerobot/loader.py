@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import (
     Any,
@@ -10,6 +11,7 @@ from typing import (
     Union,
 )
 
+from mosaicolabs.handlers.helpers import _validate_metadata_keys
 from mosaicolabs.logging_config import get_logger
 
 from ..helpers import (
@@ -327,8 +329,25 @@ class LeRobotEpisodeLoader:
 
     @property
     def extra(self) -> Dict[str, Any]:
-        """The columns of the episode row in `meta/episodes` that LeRobot does not define."""
-        return self.episode_metadata.extra
+        """
+        The columns of the episode row in `meta/episodes` that LeRobot does not define, that can
+        be stored as sequence metadata. A column is skipped with a warning if the Mosaico server
+        rejects its name or a key of its value, or if its value cannot be stored as JSON, such
+        as a timestamp or bytes.
+        """
+        storable: Dict[str, Any] = {}
+        for column, value in self.episode_metadata.extra.items():
+            try:
+                _validate_metadata_keys({column: value})
+                json.dumps(value)
+            except (TypeError, ValueError) as e:
+                logger.warning(
+                    f"Column '{column}' of episode {self.episode_index} in 'meta/episodes' "
+                    f"is not stored and will not be exported: {e}"
+                )
+                continue
+            storable[column] = value
+        return storable
 
     @property
     def n_rows(self) -> int:
