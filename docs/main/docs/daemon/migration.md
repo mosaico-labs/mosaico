@@ -189,6 +189,30 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 
 This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
 
+### Database TLS settings
+
+Before starting `mosaicod` 0.10, move TLS settings from `MOSAICOD_DB_URL` or `database.url` to the dedicated [environment variables](env.md#dbms) or the [database TLS section](config.md#schema) of your configuration file.
+
+:::warning
+`mosaicod` silently removes all URL query parameters. If you leave `sslmode=verify-full` in the URL, you can lose certificate and hostname verification. Without an explicit mode, the driver uses `PGSSLMODE` or defaults to `prefer`, which permits unencrypted connections.
+:::
+
+```diff
+- MOSAICOD_DB_URL="postgresql://localhost:5432/mosaico?sslmode=verify-full&sslrootcert=/path/to/ca.pem&sslcert=/path/to/client.pem&sslkey=/path/to/client.key"
++ MOSAICOD_DB_URL=postgresql://localhost:5432/mosaico
++ MOSAICOD_DB_TLS_MODE=verify-full
++ MOSAICOD_DB_TLS_ROOT_CERT_FILE=/path/to/ca.pem
++ MOSAICOD_DB_TLS_CERT_FILE=/path/to/client.pem
++ MOSAICOD_DB_TLS_PRIVATE_KEY_FILE=/path/to/client.key
+```
+
+| Old URL query parameter | Environment variable | Config file key |
+| :--- | :--- | :--- |
+| `sslmode` | `MOSAICOD_DB_TLS_MODE` | `database.tls.mode` |
+| `sslrootcert` | `MOSAICOD_DB_TLS_ROOT_CERT_FILE` | `database.tls.root_certificate_file` |
+| `sslcert` | `MOSAICOD_DB_TLS_CERT_FILE` | `database.tls.certificate_file` |
+| `sslkey` | `MOSAICOD_DB_TLS_PRIVATE_KEY_FILE` | `database.tls.private_key_file` |
+
 ### API keys
 
 `mosaicod` 0.10 no longer stores the secret part of API keys. It keeps only a hash of it, which can't be used to authenticate. On the first startup a migration replaces the secret of every existing key with its hash, so existing valid keys keep working and clients don't need any change.

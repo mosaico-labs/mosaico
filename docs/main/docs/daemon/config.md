@@ -72,6 +72,12 @@ user = "postgres"
 password_file = "/run/secrets/mosaicod_db_password"
 max_connections = 10
 
+[database.tls]
+mode = "prefer"
+root_certificate_file = "/path/to/ca.pem"
+certificate_file = "/path/to/client.pem"
+private_key_file = "/path/to/client.key"
+
 [store]
 endpoint = "https://s3.example.com"
 bucket = "mosaico"
@@ -132,6 +138,10 @@ The table below maps each config key to the [environment variable](env.md) it co
 | `database.user` | [`MOSAICOD_DB_USER`](env.md#mosaicod-db-user) |
 | `database.password_file` | [`MOSAICOD_DB_PASSWORD_FILE`](env.md#mosaicod-db-password) |
 | `database.max_connections` | [`MOSAICOD_MAX_DB_CONNECTIONS`](env.md#mosaicod-max-db-connections) |
+| `database.tls.mode` | [`MOSAICOD_DB_TLS_MODE`](env.md#mosaicod-db-tls-mode) |
+| `database.tls.root_certificate_file` | [`MOSAICOD_DB_TLS_ROOT_CERT_FILE`](env.md#mosaicod-db-tls-root-cert-file) |
+| `database.tls.certificate_file` | [`MOSAICOD_DB_TLS_CERT_FILE`](env.md#mosaicod-db-tls-cert-file) |
+| `database.tls.private_key_file` | [`MOSAICOD_DB_TLS_PRIVATE_KEY_FILE`](env.md#mosaicod-db-tls-private-key-file) |
 | `store.endpoint` | [`MOSAICOD_STORE_ENDPOINT`](env.md#mosaicod-store-endpoint) |
 | `store.bucket` | [`MOSAICOD_STORE_BUCKET`](env.md#mosaicod-store-bucket) |
 | `store.region` | [`MOSAICOD_STORE_REGION`](env.md#mosaicod-store-region) |

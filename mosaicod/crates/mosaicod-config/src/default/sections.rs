@@ -12,6 +12,7 @@
 use std::net::IpAddr;
 use std::num::NonZero;
 
+use mosaicod_core::types;
 use mosaicod_log as log;
 use serde::Deserialize;
 use url::Url;
@@ -74,6 +75,17 @@ pub struct DatabaseConfig {
     /// literal secret values are env/CLI only, never read from this file.
     pub password_file: Option<String>,
     pub max_connections: Option<NonZero<u32>>,
+    pub tls: DatabaseTlsConfig,
+}
+
+#[derive(Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct DatabaseTlsConfig {
+    #[serde(deserialize_with = "deserialize_from_str")]
+    pub mode: Option<types::DbTlsMode>,
+    pub root_certificate_file: Option<String>,
+    pub certificate_file: Option<String>,
+    pub private_key_file: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
@@ -247,6 +259,12 @@ mod tests {
             url = "postgresql://localhost:5432/mosaico"
             max_connections = 25
 
+            [database.tls]
+            mode = "verify-full"
+            root_certificate_file = "/tmp/ca.pem"
+            certificate_file = "/tmp/client.pem"
+            private_key_file = "/tmp/client.key"
+
             [logging]
             level = "debug"
             format = "json"
@@ -279,6 +297,19 @@ mod tests {
             Some("postgresql://localhost:5432/mosaico".to_owned())
         );
         assert_eq!(cfg.database.max_connections, NonZero::new(25));
+        assert_eq!(cfg.database.tls.mode, Some(types::DbTlsMode::VerifyFull));
+        assert_eq!(
+            cfg.database.tls.root_certificate_file,
+            Some("/tmp/ca.pem".to_owned())
+        );
+        assert_eq!(
+            cfg.database.tls.certificate_file,
+            Some("/tmp/client.pem".to_owned())
+        );
+        assert_eq!(
+            cfg.database.tls.private_key_file,
+            Some("/tmp/client.key".to_owned())
+        );
         assert_eq!(cfg.logging.level, Some(log::Level::Debug));
         assert_eq!(cfg.logging.format, Some(log::Format::Json));
         assert_eq!(cfg.usage_reporting.enabled, Some(false));
@@ -345,6 +376,19 @@ mod tests {
         let path = write_temp_file(
             "mosaicod_test_load_bad_log_level.toml",
             "[logging]\nlevel = \"bogus\"\n",
+        );
+
+        let result = load_config_file(&path);
+        let _ = std::fs::remove_file(&path);
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn load_config_file_errors_on_invalid_database_tls_mode() {
+        let path = write_temp_file(
+            "mosaicod_test_load_bad_db_tls_mode.toml",
+            "[database.tls]\nmode = \"bogus\"\n",
         );
 
         let result = load_config_file(&path);
