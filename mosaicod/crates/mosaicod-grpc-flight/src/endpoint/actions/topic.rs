@@ -5,11 +5,14 @@ use datafusion::physical_plan::{EmptyRecordBatchStream, SendableRecordBatchStrea
 use futures::StreamExt;
 use mosaicod_core::{
     self as core,
-    types::{self, MetadataBlob, TopicLocator},
+    types::{
+        self, MetadataBlob, TopicLocator,
+        authorization::{AuthResource, Endpoint},
+    },
 };
 use mosaicod_ext as ext;
 use mosaicod_facade::{self as facade};
-use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal::{self as marshal, ActionResponse, requests};
 use mosaicod_query as query;
 use tokio::sync::mpsc;
@@ -23,13 +26,18 @@ const MAX_BUFFER_CHANNEL_SIZE: usize = 128;
 /// Returns the info of a batch of topics.
 pub async fn info(
     ctx: &facade::Context,
+    auth: &AuthContext,
     locators: Vec<String>,
 ) -> grpc_common::Result<ActionResponse> {
     trace!("requested info of {} topics", locators.len());
 
-    let items = super::batch::lookup(locators, async |locators: Vec<TopicLocator>| {
-        facade::topic::info_batch(ctx, &locators).await
-    })
+    let items = super::batch::lookup(
+        locators,
+        |locator: &TopicLocator| {
+            auth.decide_resource(Endpoint::TopicInfo, AuthResource::Topic(locator))
+        },
+        async |locators: Vec<TopicLocator>| facade::topic::info_batch(ctx, &locators).await,
+    )
     .await?;
 
     Ok(ActionResponse::topic_info(items))
@@ -38,13 +46,20 @@ pub async fn info(
 /// Returns the user metadata of a batch of topics.
 pub async fn metadata(
     ctx: &facade::Context,
+    auth: &AuthContext,
     locators: Vec<String>,
 ) -> grpc_common::Result<ActionResponse> {
     trace!("requested metadata of {} topics", locators.len());
 
-    let items = super::batch::lookup(locators, async |locators: Vec<TopicLocator>| {
-        facade::topic::user_metadata_batch(ctx, &locators).await
-    })
+    let items = super::batch::lookup(
+        locators,
+        |locator: &TopicLocator| {
+            auth.decide_resource(Endpoint::TopicMetadata, AuthResource::Topic(locator))
+        },
+        async |locators: Vec<TopicLocator>| {
+            facade::topic::user_metadata_batch(ctx, &locators).await
+        },
+    )
     .await?;
 
     Ok(ActionResponse::topic_metadata(items)?)
@@ -53,13 +68,19 @@ pub async fn metadata(
 /// Creates a new topic with the given name and metadata.
 pub async fn create(
     ctx: &facade::Context,
+    auth: &AuthContext,
     name: String,
     session_uuid: String,
-    serialization_format: types::Format,
+    serialization_format: i32,
     ontology_tag: String,
     user_metadata: &[u8],
 ) -> grpc_common::Result<ActionResponse> {
     info!("requested resource {} creation", name);
+
+    let topic_locator = name.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(Endpoint::TopicCreate, AuthResource::Topic(&topic_locator))?;
+
+    let serialization_format = marshal::try_format_from_i32(serialization_format)?;
 
     // Empty `user_metadata` means no metadata was provided, not malformed JSON.
     let user_mdata = if user_metadata.is_empty() {
@@ -72,7 +93,6 @@ pub async fn create(
         .parse()
         .map_err(|_| core::Error::bad_uuid(session_uuid))?;
 
-    let topic_locator = name.parse::<types::TopicLocator>()?;
     let topic_uuid = facade::topic::try_create(
         ctx,
         &topic_locator,
@@ -92,10 +112,15 @@ pub async fn create(
 }
 
 /// Deletes a topic (it doesn't matter if it's still open or archived).
-pub async fn delete(ctx: &facade::Context, locator: String) -> grpc_common::Result<ActionResponse> {
+pub async fn delete(
+    ctx: &facade::Context,
+    auth: &AuthContext,
+    locator: String,
+) -> grpc_common::Result<ActionResponse> {
     warn!("requested deletion of resource `{}`", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(Endpoint::TopicDelete, AuthResource::Topic(&topic_locator))?;
     facade::topic::delete(ctx, &topic_locator, types::allow_data_loss()).await?;
 
     warn!("resource {} deleted", topic_locator);
@@ -106,6 +131,7 @@ pub async fn delete(ctx: &facade::Context, locator: String) -> grpc_common::Resu
 /// Creates a notification for a topic.
 pub async fn notification_create(
     ctx: &facade::Context,
+    auth: &AuthContext,
     locator: &str,
     notification_type: &str,
     msg: &str,
@@ -113,6 +139,10 @@ pub async fn notification_create(
     info!("notification for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(
+        Endpoint::TopicNotificationCreate,
+        AuthResource::Topic(&topic_locator),
+    )?;
 
     let notification_type = notification_type
         .parse()
@@ -126,11 +156,16 @@ pub async fn notification_create(
 /// Lists all notifications for a topic.
 pub async fn notification_list(
     ctx: &facade::Context,
+    auth: &AuthContext,
     locator: String,
 ) -> grpc_common::Result<ActionResponse> {
     info!("notification list for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(
+        Endpoint::TopicNotificationList,
+        AuthResource::Topic(&topic_locator),
+    )?;
     let notifications = facade::topic::notification_list(ctx, &topic_locator).await?;
 
     Ok(ActionResponse::topic_notification_list(notifications))
@@ -139,11 +174,16 @@ pub async fn notification_list(
 /// Purges all notifications for a topic.
 pub async fn notification_purge(
     ctx: &facade::Context,
+    auth: &AuthContext,
     locator: String,
 ) -> grpc_common::Result<ActionResponse> {
     warn!("notification purge for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(
+        Endpoint::TopicNotificationPurge,
+        AuthResource::Topic(&topic_locator),
+    )?;
     facade::topic::notification_purge(ctx, &topic_locator).await?;
 
     Ok(ActionResponse::topic_notification_purge())
@@ -199,19 +239,26 @@ type ClusteringResult =
 
 pub async fn filter_clusterize(
     ctx: &facade::Context,
-    locator: String,
-    clustering_dt_ns: u64,
-    ontology_filter: query::OntologyFilter,
-    timestamp_range: Option<types::TimestampRange>,
+    auth: &AuthContext,
+    params: requests::TopicClusterizeParams,
 ) -> grpc_common::Result<DoActionStream> {
-    info!("filter clusterize for {}", locator);
+    info!("filter clusterize for {}", params.locator);
 
+    let topic_locator = params.locator.parse::<types::TopicLocator>()?;
+    auth.authorize_resource(
+        Endpoint::TopicFilterClusterize,
+        AuthResource::Topic(&topic_locator),
+    )?;
+
+    let ontology_filter = requests::topic_clusterize_ontology(&params)?;
     let rx = spawn_cluster_stream(
         ctx,
-        locator,
-        clustering_dt_ns,
+        topic_locator,
+        params.clustering_dt_ns,
         ontology_filter,
-        timestamp_range,
+        params
+            .timestamp_range
+            .map(marshal::timestamp_range_from_proto),
     )
     .await?;
 
@@ -228,7 +275,7 @@ pub async fn filter_clusterize(
 /// receiver end of the cluster channel.
 async fn spawn_cluster_stream(
     ctx: &facade::Context,
-    locator: String,
+    topic_locator: TopicLocator,
     clustering_dt_ns: u64,
     ontology_filter: query::OntologyFilter,
     timestamp_range: Option<types::TimestampRange>,
@@ -255,7 +302,6 @@ async fn spawn_cluster_stream(
     };
 
     // Setup query
-    let topic_locator = locator.parse::<types::TopicLocator>()?;
     let timestamp_column = core::constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP.to_owned();
 
     // RecordBatch stream filtered by timestamp if any and ontology
@@ -298,6 +344,7 @@ where
 
 pub async fn filter_intersect(
     ctx: &facade::Context,
+    auth: &AuthContext,
     topics: Vec<requests::TopicClusterizeParams>,
     intersect_dt_ns: u64,
 ) -> grpc_common::Result<DoActionStream> {
@@ -318,6 +365,10 @@ pub async fn filter_intersect(
         })
         .collect::<Result<Vec<_>, _>>()?;
 
+    for locator in &locators {
+        auth.authorize_resource(Endpoint::TopicFilterIntersect, AuthResource::Topic(locator))?;
+    }
+
     // All topics must belong to the same sequence.
     let first_seq = &locators[0].sequence;
     for loc in &locators[1..] {
@@ -331,11 +382,11 @@ pub async fn filter_intersect(
 
     // One clustering task per topic
     let mut receivers = Vec::with_capacity(topics.len());
-    for tfc in topics {
+    for (tfc, topic_locator) in topics.into_iter().zip(locators) {
         let ontology = requests::topic_clusterize_ontology(&tfc)?;
         let rx = spawn_cluster_stream(
             ctx,
-            tfc.locator,
+            topic_locator,
             tfc.clustering_dt_ns,
             ontology,
             tfc.timestamp_range.map(marshal::timestamp_range_from_proto),

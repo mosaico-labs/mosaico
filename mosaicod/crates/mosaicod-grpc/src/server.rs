@@ -5,14 +5,13 @@ use std::time::Duration;
 
 use http::{Request, Response};
 use mosaicod_config::default;
-use mosaicod_core::{
-    error::{PublicResult as Result, with_sources},
-    types::auth::Permissions,
-};
+use mosaicod_core::error::{PublicResult as Result, with_sources};
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_grpc_common as grpc_common;
-use mosaicod_grpc_common::middleware::AuthMiddleware;
+use mosaicod_grpc_common::{
+    AuthLayer, AuthMiddleware, AuthenticatorFactory, PassthroughAuthenticator,
+};
 use mosaicod_grpc_flight as grpc_flight;
 use mosaicod_hook as hook;
 use mosaicod_instance_registry::InstanceHeartbeat;
@@ -53,7 +52,7 @@ pub struct TlsConfig {
     pub private_key_file: std::path::PathBuf,
 }
 
-/// The gRPC services behind the API key check.
+/// The gRPC services behind the authentication.
 pub type Services = AuthMiddleware<Routes>;
 
 /// A tower layer that another crate adds around the gRPC services with [`Options::layer`].
@@ -69,8 +68,9 @@ pub struct Options {
     /// If this option is `Some` the server will try to enable TLS.
     tls: Option<TlsConfig>,
 
-    /// If this option is true the server will require API keys for every operation.
-    enable_api_key_management: bool,
+    /// Authenticates the requests. If `None`, requests aren't authenticated and every
+    /// request is allowed to do everything.
+    authenticator: Option<AuthenticatorFactory>,
 
     /// Enable gzip encoding in gRPC.
     gzip: bool,
@@ -79,7 +79,7 @@ pub struct Options {
     #[cfg(feature = "usage-reporting")]
     usage: Option<usage::UsageReporter>,
 
-    /// Added around the gRPC services, outside the API key check.
+    /// Added around the gRPC services, outside the authentication.
     layer: Option<Layer>,
 
     /// Port on which the health service is also served, alone and without TLS.
@@ -98,7 +98,7 @@ impl Options {
             host,
             port,
             tls: None,
-            enable_api_key_management: false,
+            authenticator: None,
             gzip: false,
             #[cfg(feature = "usage-reporting")]
             usage: None,
@@ -119,9 +119,10 @@ impl Options {
         self.gzip = enable;
     }
 
-    /// Enable API key management.
-    pub fn enable_api_key_management(&mut self) {
-        self.enable_api_key_management = true;
+    /// Authenticates the requests with the authenticator built by `factory`, e.g.
+    /// [`ApiKeyAuthenticator::factory`](grpc_common::ApiKeyAuthenticator::factory).
+    pub fn authenticator(&mut self, factory: AuthenticatorFactory) {
+        self.authenticator = Some(factory);
     }
 
     /// Sends usage events through `reporter`.
@@ -130,7 +131,7 @@ impl Options {
         self.usage = Some(reporter);
     }
 
-    /// Adds `layer` around the gRPC services, outside the API key check.
+    /// Adds `layer` around the gRPC services, outside the authentication.
     pub fn layer(&mut self, layer: Layer) {
         self.layer = Some(layer);
     }
@@ -286,20 +287,17 @@ pub async fn serve(
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::new(opts.host, opts.port);
 
-    let mut grpc_flight_svc = grpc_flight::Service::try_new(store, db.clone(), hooks)?;
+    let grpc_flight_svc = grpc_flight::Service::try_new(store, db.clone(), hooks)?;
 
-    if opts.enable_api_key_management {
-        grpc_flight_svc.enable_api_key_manegement();
-    }
-
-    let mut auth_layer = grpc_common::middleware::AuthLayer::new(grpc_flight_svc.context());
+    let auth_enabled = opts.authenticator.is_some();
+    let auth_factory = opts
+        .authenticator
+        .unwrap_or_else(PassthroughAuthenticator::factory);
+    let auth_layer = AuthLayer::new(auth_factory(grpc_flight_svc.context()));
 
     let mut flight_svc =
         arrow_flight::flight_service_server::FlightServiceServer::new(grpc_flight_svc);
 
-    if !opts.enable_api_key_management {
-        auth_layer = auth_layer.with_permission_passthrough(Permissions::all());
-    }
     let layer = tower::ServiceBuilder::new()
         .option_layer(opts.layer)
         .layer(auth_layer)
@@ -335,13 +333,11 @@ pub async fn serve(
         warn!("TLS is currently disabled. Traffic is being sent unencrypted.");
     }
 
-    // If API key management is disabled define a custom permission with all permissions
-    // and enable permissions passthrough in the auth middleware
-    if !opts.enable_api_key_management {
-        warn!("API key management is currently disabled.");
+    if !auth_enabled {
+        warn!("Authentication is currently disabled.");
     } else if !tls_enabled {
         warn!(
-            "API key management is currently enabled but TLS is disabled. Sensitive credential are sent unencrypted and could be intercepted."
+            "Authentication is currently enabled but TLS is disabled. Sensitive credential are sent unencrypted and could be intercepted."
         );
     }
 

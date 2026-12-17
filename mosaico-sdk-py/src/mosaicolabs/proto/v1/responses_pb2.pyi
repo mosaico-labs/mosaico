@@ -15,6 +15,7 @@ class BatchItemError(_message.Message):
     CODE_FIELD_NUMBER: _ClassVar[int]
     CODE_INVALID_ARGUMENT: BatchItemError.Code
     CODE_NOT_FOUND: BatchItemError.Code
+    CODE_UNAUTHORIZED: BatchItemError.Code
     CODE_UNSPECIFIED: BatchItemError.Code
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     code: BatchItemError.Code

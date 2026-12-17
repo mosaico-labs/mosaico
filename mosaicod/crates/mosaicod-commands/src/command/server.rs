@@ -38,7 +38,12 @@ fn tls_config() -> grpc::TlsConfig {
 
 impl Execute for Server {
     fn execute(self, ctx: &Context) -> Result<()> {
-        server(self, ctx.is_json_output, ctx.grpc_layer.clone())
+        server(
+            self,
+            ctx.is_json_output,
+            ctx.grpc_layer.clone(),
+            ctx.authenticator.clone(),
+        )
     }
 }
 
@@ -51,7 +56,14 @@ const CONNECT_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 ///
 /// If `json_log` is enabled logs will be formatted in JSON format and startup info
 /// are hidden. `grpc_layer` goes around the gRPC services, see [`Context::grpc_layer`].
-fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> Result<()> {
+/// `authenticator`, if set, authenticates the requests in place of the API keys,
+/// see [`Context::authenticator`].
+fn server(
+    args: Server,
+    json_format: bool,
+    grpc_layer: Option<grpc::Layer>,
+    authenticator: Option<grpc::AuthenticatorFactory>,
+) -> Result<()> {
     info!("startup multi-threaded runtime");
     let rt = common::init_runtime()?;
 
@@ -80,8 +92,17 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
 
     let mut server = grpc::Server::new(host, port, store, db.clone());
 
-    if params.api_key_enabled.value {
-        server.options.enable_api_key_management();
+    if let Some(authenticator) = authenticator {
+        if params.api_key_enabled.value {
+            warn!(
+                "API keys are enabled in the configuration but ignored: requests are authenticated by the authenticator of this build."
+            );
+        }
+        server.options.authenticator(authenticator);
+    } else if params.api_key_enabled.value {
+        server
+            .options
+            .authenticator(grpc::ApiKeyAuthenticator::factory());
     }
 
     if params.tls_enabled.value {

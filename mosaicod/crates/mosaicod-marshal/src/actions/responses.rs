@@ -68,6 +68,14 @@ pub fn batch_item_invalid_argument(err: &core::Error) -> BatchItemError {
     }
 }
 
+/// Item error for a resource the caller is not authorized to access.
+pub fn batch_item_unauthorized(reason: &str) -> BatchItemError {
+    BatchItemError {
+        code: batch_item_error::Code::Unauthorized.into(),
+        message: core::Error::unauthorized(reason.to_owned()).to_string(),
+    }
+}
+
 fn session_info(value: types::SessionMetadata) -> SessionInfo {
     SessionInfo {
         locator: value.locator.to_string(),

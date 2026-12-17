@@ -75,6 +75,21 @@ def test_batch_items_keep_request_order_and_errors():
     assert error.message == "missing"
 
 
+@pytest.mark.parametrize(
+    "code, not_found, unauthorized",
+    [
+        (responses_pb2.BatchItemError.CODE_NOT_FOUND, True, False),
+        (responses_pb2.BatchItemError.CODE_UNAUTHORIZED, False, True),
+        (responses_pb2.BatchItemError.CODE_INVALID_ARGUMENT, False, False),
+    ],
+)
+def test_item_error_code(code: int, not_found: bool, unauthorized: bool):
+    error = ResourceItemError("s/a", code, "reason")
+
+    assert error.not_found == not_found
+    assert error.unauthorized == unauthorized
+
+
 def test_undecodable_item_does_not_fail_the_batch():
     def respond(_: List[str]) -> bytes:
         return responses_pb2.TopicInfoList(
