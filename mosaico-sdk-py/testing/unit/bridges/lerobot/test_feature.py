@@ -134,3 +134,14 @@ def test_feature_shape_kind(shape, expected):
     feature = LeRobotFeature("observation.state", "float32", shape)
 
     assert _true_predicates(feature, _SHAPE_PREDICATES) == [expected]
+
+
+# --- The video encoding ---
+
+
+def test_non_video_feature_has_no_encoding():
+    feature = LeRobotFeature("observation.state", "float32", (2,), None, {"a": 1})
+
+    assert feature.can_open_video_encoder(fps=30) is False
+    with pytest.raises(ValueError, match="not a video"):
+        feature.video_enc_fallback()

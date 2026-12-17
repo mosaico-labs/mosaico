@@ -10,9 +10,8 @@ sequences, with the types LeRobot writes them with (see
 
 import os
 from dataclasses import replace
-from fractions import Fraction
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Dict, List, Optional, Tuple, cast
 
 import av
 import numpy as np
@@ -28,7 +27,7 @@ from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.episode import LeRobotEpisodeVideo
-from .metadata.feature import _VIDEO_PIX_FMT
+from .metadata.feature import _VIDEO_PIX_FMT, _video_codec_options
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
@@ -62,50 +61,6 @@ _BYTES_PER_MB = 1024**2
 
 _TMP_SUFFIX = ".tmp"
 """The suffix of the file a data file is written to, until it is complete (see `_tmp_path`)."""
-
-
-def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
-    """
-    Returns the options of the `codec` encoder from the `video.*` keys of the feature `info`,
-    with LeRobot's defaults for the missing ones (`get_codec_options` in `lerobot/configs/video.py`).
-    """
-    fast_decode = info.get("video.fast_decode", 0)
-    options = {
-        "g": info.get("video.g", 2),
-        "crf": info.get("video.crf", 30),
-        "preset": info.get("video.preset", 12 if codec == "libsvtav1" else None),
-    }
-    if codec == "libsvtav1":
-        options["svtav1-params"] = f"fast-decode={max(0, min(2, fast_decode))}"
-    elif fast_decode:
-        options["tune"] = "fastdecode"
-    for key, value in (info.get("video.extra_options") or {}).items():
-        options.setdefault(key, value)
-    return {key: str(value) for key, value in options.items() if value is not None}
-
-
-def _can_encode(feature: LeRobotFeature, fps: int) -> bool:
-    """
-    Returns whether PyAV opens the encoder of the video `feature` at `fps`, with the size,
-    codec, pixel format and options of its `info`. A depth map without a pixel format cannot
-    be encoded: the default one, `yuv420p`, cannot hold its values.
-    """
-    info = feature.info or {}
-    codec = feature.video_codec()
-    try:
-        ctx = cast(av.VideoCodecContext, av.CodecContext.create(codec, "w"))
-        ctx.width, ctx.height = info["video.width"], info["video.height"]
-        ctx.rate = Fraction(fps)
-        ctx.pix_fmt = (
-            info["video.pix_fmt"]
-            if feature.is_depth_map()
-            else info.get("video.pix_fmt", _VIDEO_PIX_FMT)
-        )
-        ctx.options = _video_codec_options(codec, info)
-        ctx.open()
-    except (av.FFmpegError, ValueError, KeyError):
-        return False
-    return True
 
 
 def _to_timeseries_column(timeseries: pa.RecordBatch, key: str) -> pa.Array:
@@ -386,19 +341,24 @@ class LeRobotWriter:
         _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
         _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
 
+        if any(f.is_video() for f in info.features):
+            # silences the SVT-AV1 logs
+            os.environ.setdefault("SVT_LOG", "1")
+
         # The videos whose encoder PyAV cannot open fall back to another one
         info = replace(
             info,
             features=[
                 f
-                if not f.is_video() or _can_encode(f, info.fps)
+                if not f.is_video() or f.can_open_video_encoder(info.fps)
                 else f.video_enc_fallback()
                 for f in info.features
             ],
         )
         self._info = info
         """The `info` of the exported dataset, giving the paths of its data and video files, with
-        the fallback encoding of the videos whose encoder cannot be opened (see `_can_encode`)."""
+        the fallback encoding of the videos whose encoder cannot be opened (see
+        `LeRobotFeature.can_open_video_encoder`)."""
         self._root = root
         """The root folder of the exported dataset."""
         # TODO: consider changing this. Why should `_features` not contain the `video` ones?
@@ -426,9 +386,6 @@ class LeRobotWriter:
             f.key: (0, 0) for f in info.features if f.is_video()
         }
         """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
-        if any(f.video_codec() == "libsvtav1" for f in info.features if f.is_video()):
-            # silences the encoder logs
-            os.environ.setdefault("SVT_LOG", "1")
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
         self._video_encoders: Dict[str, _VideoEncoder] = {}

@@ -20,7 +20,6 @@ from mosaicolabs.bridges.lerobot.mosaico_loader import LeRobotEpisodeStreamer
 from mosaicolabs.bridges.lerobot.writer import (
     _TMP_SUFFIX,
     LeRobotWriter,
-    _can_encode,
     _next_file_index,
     _tmp_path,
     _to_image_column,
@@ -723,8 +722,8 @@ def test_video_enc_fallback_replaces_a_codec_that_cannot_be_opened(is_depth_map)
     video = LeRobotFeature(VIDEO_KEY, "video", (48, 64, 3), None, info)
     fallback = video.video_enc_fallback()
 
-    assert not _can_encode(video, fps=30)
-    assert _can_encode(fallback, fps=30)
+    assert not video.can_open_video_encoder(fps=30)
+    assert fallback.can_open_video_encoder(fps=30)
     # Only the encoder keys change
     assert "video.crf" not in fallback.info
     assert fallback.info["video.width"] == 64
