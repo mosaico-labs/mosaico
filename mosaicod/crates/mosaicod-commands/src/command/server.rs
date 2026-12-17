@@ -210,6 +210,8 @@ async fn connect(
 
     info!("startup database connection");
     let db = retry("database", deadline, db::Error::is_retryable, async || {
+        // Probe the database for immediate failure
+        db::Database::probe(config).await?;
         db::Database::connect(config).await
     })
     .await?;

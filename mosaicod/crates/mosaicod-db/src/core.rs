@@ -5,7 +5,8 @@
 //! methods for interacting with the database. Error handling is unified through the
 //! [`Error`] enum.
 
-use sqlx::Pool;
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{Connection, Pool};
 use tracing::debug;
 use url::Url;
 
@@ -110,17 +111,22 @@ impl Database {
     /// [`Error::is_retryable`] accepts may go away by connecting again later.
     pub async fn connect(config: &Config) -> Result<Self, Error> {
         debug!("creating database connection pool");
-        let connect_options: sqlx::postgres::PgConnectOptions = config.db_url.as_str().parse()?;
-        let connect_options = connect_options
-            .username(&config.user)
-            .password(&config.password);
-
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(config.max_connections)
-            .connect_with(connect_options)
+            .connect_with(connect_options(config)?)
             .await?;
 
         Ok(Self { pool })
+    }
+
+    /// Opens a single connection to the database, then closes it.
+    ///
+    /// Unlike [`Database::connect`], it returns the first failure as it is.
+    pub async fn probe(config: &Config) -> Result<(), Error> {
+        let connection =
+            sqlx::postgres::PgConnection::connect_with(&connect_options(config)?).await?;
+        connection.close().await?;
+        Ok(())
     }
 
     /// Runs the migrations that the database has not run yet.
@@ -146,6 +152,12 @@ impl Database {
     pub fn connection(&self) -> Cx<'_> {
         Cx { inner: &self.pool }
     }
+}
+
+/// Builds the options to connect to the database of `config`.
+fn connect_options(config: &Config) -> Result<PgConnectOptions, Error> {
+    let options: PgConnectOptions = config.db_url.as_str().parse()?;
+    Ok(options.username(&config.user).password(&config.password))
 }
 
 /// Testing utilities for the database module.
