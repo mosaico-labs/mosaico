@@ -17,8 +17,8 @@ mod write;
 
 use pyo3::prelude::*;
 
-#[pymodule]
-fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+#[pymodule(name = "_core")]
+fn core_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     runtime::track_pid();
     runtime::set_main_thread(m.py())?;
     m.add_class::<client::Client>()?;
