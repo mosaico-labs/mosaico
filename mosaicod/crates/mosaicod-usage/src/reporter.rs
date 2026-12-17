@@ -132,6 +132,7 @@ impl UsageReporter {
     }
 
     /// Emits the heartbeat event.
+    #[inline]
     pub fn emit_heartbeat_event(&self) {
         self.inner.emit(HEARTBEAT_EVENT, []);
     }
