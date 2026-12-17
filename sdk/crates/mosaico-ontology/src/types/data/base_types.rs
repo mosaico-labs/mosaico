@@ -41,11 +41,21 @@ pub struct StringDataView<'a> {
 
 impl<'a> StringDataView<'a> {
     /// Returns the text.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the text is null in
+    /// this row.
     pub fn data(&self) -> Result<&'a str> {
         self.columns.data.get(self.row)
     }
 
     /// Copies the text into an owned [`StringData`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the text is null in
+    /// this row.
     pub fn to_model(&self) -> Result<StringData> {
         Ok(StringData {
             data: self.data()?.to_owned(),

@@ -235,7 +235,7 @@ impl SequenceHandler {
     ///
     /// The topics in [`Self::skipped_topics`] are not included.
     pub fn topics(&self) -> impl Iterator<Item = &str> {
-        self.topics.iter().map(|t| t.name())
+        self.topics.iter().map(super::topic::TopicHandler::name)
     }
 
     /// Returns the topics whose metadata could not be read, with the reason.
@@ -253,7 +253,7 @@ impl SequenceHandler {
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.topics
             .iter()
-            .filter_map(|t| t.timestamp_ns_min())
+            .filter_map(super::topic::TopicHandler::timestamp_ns_min)
             .min()
     }
 
@@ -264,7 +264,7 @@ impl SequenceHandler {
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.topics
             .iter()
-            .filter_map(|t| t.timestamp_ns_max())
+            .filter_map(super::topic::TopicHandler::timestamp_ns_max)
             .max()
     }
 
@@ -686,7 +686,7 @@ async fn writing_topics(connection: &Connection, topics: &[TopicHandler]) -> Res
             let Some(info) = infos.remove(&locator) else {
                 return Ok(false);
             };
-            let chunks = info.and_then(|info| topic.learned(info)).map_err(|e| {
+            let chunks = info.and_then(|info| topic.learned(&info)).map_err(|e| {
                 from_topic(
                     e.or_not_found(|| format!("topic '{locator}' not found")),
                     topic,
@@ -766,7 +766,10 @@ mod tests {
     }
 
     fn names(topics: &[TopicHandler]) -> Vec<&str> {
-        topics.iter().map(|t| t.name()).collect()
+        topics
+            .iter()
+            .map(super::super::topic::TopicHandler::name)
+            .collect()
     }
 
     impl SequenceHandler {
@@ -1085,7 +1088,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let _server = tokio::spawn(async move {
             let _socket = listener.accept().await;
-            std::future::pending::<()>().await
+            std::future::pending::<()>().await;
         });
         let seq = offline_on(Connection::offline_at(1 << 20, port), &[]);
         let connection = &seq.connection;

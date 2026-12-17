@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write;
 
 use prost::Message as _;
 
@@ -151,9 +152,10 @@ pub(crate) fn cluster_filter(
     if predicates.is_empty() {
         let mut message = String::from("At least 1 filtering condition is required, found 0");
         for field in aggregated {
-            message.push_str(&format!(
+            let _ = write!(
+                message,
                 "; aggregator error on field `{field}`: unexpected aggregator"
-            ));
+            );
         }
         return Err(Error::invalid_argument(message));
     }
@@ -208,6 +210,10 @@ mod tests {
             .predicates
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "the tests compare the result with optional fields of the proto messages"
+    )]
     fn condition(op: Operator, value: Value) -> Option<proto::query::Condition> {
         Some(Condition::new(op, Some(value)).to_proto())
     }

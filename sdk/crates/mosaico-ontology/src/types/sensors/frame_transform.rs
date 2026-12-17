@@ -42,12 +42,23 @@ pub struct FrameTransformView<'a> {
 
 impl<'a> FrameTransformView<'a> {
     /// Returns an iterator over views of the transforms.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of transforms
+    /// is null in this row or holds a null transform, or if a required field of a transform is
+    /// null.
     pub fn transforms(&self) -> Result<impl ExactSizeIterator<Item = TransformView<'a>> + 'a> {
         let (columns, items) = self.columns.transforms.get(self.row)?;
         Ok(items.map(move |item| TransformView::new(columns, item)))
     }
 
     /// Copies the row into an owned [`FrameTransform`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<FrameTransform> {
         Ok(FrameTransform {
             transforms: self

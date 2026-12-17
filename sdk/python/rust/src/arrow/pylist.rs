@@ -125,7 +125,7 @@ fn plan(py: Python<'_>, data_type: &DataType) -> PyResult<Plan> {
         DataType::Struct(fields) => {
             let mut keys = Vec::with_capacity(fields.len());
             let mut plans = Vec::with_capacity(fields.len());
-            for field in fields.iter() {
+            for field in fields {
                 let key = text(field.name());
                 if key.is_null() {
                     return Err(PyErr::fetch(py));
@@ -179,21 +179,19 @@ fn float(value: f64) -> Obj {
 }
 
 fn text(value: &str) -> Obj {
-    unsafe {
-        ffi::PyUnicode_FromStringAndSize(
-            value.as_ptr().cast::<c_char>(),
-            value.len() as ffi::Py_ssize_t,
-        )
-    }
+    unsafe { ffi::PyUnicode_FromStringAndSize(value.as_ptr().cast::<c_char>(), ssize(value.len())) }
 }
 
 fn bytes(value: &[u8]) -> Obj {
-    unsafe {
-        ffi::PyBytes_FromStringAndSize(
-            value.as_ptr().cast::<c_char>(),
-            value.len() as ffi::Py_ssize_t,
-        )
-    }
+    unsafe { ffi::PyBytes_FromStringAndSize(value.as_ptr().cast::<c_char>(), ssize(value.len())) }
+}
+
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "a Rust length or index is at most isize::MAX, so it fits a Py_ssize_t"
+)]
+fn ssize(n: usize) -> ffi::Py_ssize_t {
+    n as ffi::Py_ssize_t
 }
 
 type Half = <Float16Type as arrow_array::ArrowPrimitiveType>::Native;
@@ -385,10 +383,10 @@ fn record(
 
 fn pylist(items: &mut Objs, lo: usize, hi: usize) -> Obj {
     unsafe {
-        let list = ffi::PyList_New((hi - lo) as ffi::Py_ssize_t);
+        let list = ffi::PyList_New(ssize(hi - lo));
         if !list.is_null() {
             for (j, i) in (lo..hi).enumerate() {
-                ffi::PyList_SET_ITEM(list, j as ffi::Py_ssize_t, items.take(i));
+                ffi::PyList_SET_ITEM(list, ssize(j), items.take(i));
             }
         }
         list
@@ -681,12 +679,12 @@ fn into_list(py: Python<'_>, mut objs: Objs) -> PyResult<Py<PyAny>> {
         return Err(error.clone_ref(py));
     }
     let len = objs.items.len();
-    let list = unsafe { ffi::PyList_New(len as ffi::Py_ssize_t) };
+    let list = unsafe { ffi::PyList_New(ssize(len)) };
     if list.is_null() {
         return Err(PyErr::fetch(py));
     }
     for i in 0..len {
-        unsafe { ffi::PyList_SET_ITEM(list, i as ffi::Py_ssize_t, objs.take(i)) };
+        unsafe { ffi::PyList_SET_ITEM(list, ssize(i), objs.take(i)) };
     }
     Ok(unsafe { Bound::from_owned_ptr(py, list) }.unbind())
 }

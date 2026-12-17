@@ -1,3 +1,8 @@
+#![allow(
+    clippy::cast_possible_wrap,
+    reason = "the tests build sample values from small loop counters"
+)]
+
 mod stand_ins;
 
 use std::fmt::Debug;

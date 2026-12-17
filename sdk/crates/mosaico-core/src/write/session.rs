@@ -39,6 +39,7 @@ pub struct Interrupter(Arc<AtomicBool>);
 impl Interrupter {
     /// Creates a handle that is not attached to a session.
     #[doc(hidden)]
+    #[must_use]
     pub fn new() -> Self {
         Self(Arc::default())
     }
@@ -52,12 +53,14 @@ impl Interrupter {
     }
 
     /// Returns whether [`Self::interrupt`] was called on this handle or on one of its clones.
+    #[must_use]
     pub fn interrupted(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 
     /// Returns an identifier shared by this handle and its clones.
     #[doc(hidden)]
+    #[must_use]
     pub fn id(&self) -> usize {
         Arc::as_ptr(&self.0) as usize
     }
@@ -303,10 +306,10 @@ impl Session {
                         message,
                     )
                     .await;
-                let closed = if !topics.is_empty() {
-                    self.finalize(topics).await.map(|_| ())
-                } else {
+                let closed = if topics.is_empty() {
                     self.send_abort().await
+                } else {
+                    self.finalize(topics).await.map(|_| ())
                 };
                 match closed {
                     Ok(()) => reported.map_err(|error| {

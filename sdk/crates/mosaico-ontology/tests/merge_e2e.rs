@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "the tests build sample values from small loop counters"
+)]
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaico_core::{ConnectOptions, MosaicoClient, SessionLevelErrorPolicy, TopicLevelErrorPolicy};

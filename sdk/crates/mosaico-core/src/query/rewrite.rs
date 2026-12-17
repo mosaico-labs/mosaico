@@ -102,6 +102,10 @@ pub(crate) fn strict_integer(condition: &mut Condition) {
     }
 }
 
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the value is a whole number inside the range of i64"
+)]
 fn float_integer(value: f64) -> Option<i64> {
     let range = -9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0;
     (value.fract() == 0.0 && range.contains(&value)).then_some(value as i64)

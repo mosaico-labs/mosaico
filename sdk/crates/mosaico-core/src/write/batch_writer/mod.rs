@@ -106,7 +106,7 @@ impl BatchWriter {
         connection: &Connection,
         reporter: Arc<Reporter>,
         topic_uuid: String,
-        schema: SchemaRef,
+        schema: &Schema,
         token: Arc<Token>,
         interrupter: Interrupter,
         reset_on_interrupt: bool,
@@ -114,7 +114,7 @@ impl BatchWriter {
         let limit = reporter.limit();
         let target_bytes = target(limit);
         let options = connection.write_options().clone();
-        let schema = plain_schema(&schema);
+        let schema = plain_schema(schema);
         let descriptor = FlightDescriptor::new_cmd(
             proto::flight::DoPutCmd {
                 locator: reporter.locator().to_owned(),
@@ -508,9 +508,10 @@ impl Encoding {
             if self.interrupter.interrupted() {
                 break;
             }
-            let carried = match index == last {
-                true => permits.take().unwrap_or_default(),
-                false => Vec::new(),
+            let carried = if index == last {
+                permits.take().unwrap_or_default()
+            } else {
+                Vec::new()
             };
             if self
                 .frames
@@ -1039,7 +1040,7 @@ mod tests {
                 &connection,
                 reporter,
                 String::new(),
-                schema,
+                &schema,
                 connection.scope().token(),
                 interrupter.clone(),
                 reset,
@@ -1083,7 +1084,7 @@ mod tests {
             &connection,
             reporter,
             String::new(),
-            schema,
+            &schema,
             connection.scope().token(),
             Interrupter::new(),
             false,
@@ -1120,7 +1121,7 @@ mod tests {
             &connection,
             reporter.clone(),
             String::new(),
-            schema,
+            &schema,
             connection.scope().token(),
             Interrupter::new(),
             false,

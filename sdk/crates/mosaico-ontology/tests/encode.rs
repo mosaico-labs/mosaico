@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the tests build sample values from small loop counters"
+)]
+
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -293,14 +300,14 @@ fn string_data_round_trip() -> Result<()> {
     Ok(())
 }
 
-fn late() -> Option<Header> {
-    Some(Header {
+fn late() -> Header {
+    Header {
         timestamp: Some(Time {
             seconds: 1,
             nanoseconds: 1_000_000_000,
         }),
         ..Header::default()
-    })
+    }
 }
 
 fn rejected<T: Encode>(value: &T) -> String {
@@ -310,6 +317,10 @@ fn rejected<T: Encode>(value: &T) -> String {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the test compares the error messages of several types with those of the Python models"
+)]
 fn check_like_python() {
     let empty = Velocity::default();
     let state = MotionState {
@@ -354,14 +365,14 @@ fn check_like_python() {
     imu.check().unwrap();
     assert!(
         rejected(&Imu {
-            header: late(),
+            header: Some(late()),
             ..imu.clone()
         })
         .starts_with("field 'header.timestamp.nanoseconds' must be")
     );
     let nested = Imu {
         acceleration: Vector3d {
-            header: late(),
+            header: Some(late()),
             ..vector(1.0)
         },
         ..imu.clone()
@@ -371,7 +382,7 @@ fn check_like_python() {
         transforms: vec![Transform {
             translation: vector(0.0),
             rotation: Quaternion {
-                header: late(),
+                header: Some(late()),
                 ..quaternion()
             },
             target_frame_id: None,
@@ -396,7 +407,7 @@ fn check_like_python() {
         binning: None,
         roi: Some(Roi {
             offset: Vector2d {
-                header: late(),
+                header: Some(late()),
                 ..plane(1.0)
             },
             height: 1,

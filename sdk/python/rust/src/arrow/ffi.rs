@@ -69,7 +69,7 @@ impl RawBatch {
     fn __arrow_c_array__<'py>(
         &self,
         py: Python<'py>,
-        requested_schema: Option<Bound<'py, PyAny>>,
+        requested_schema: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyTuple>> {
         let _ = requested_schema;
         let schema = schema_capsule(py, &self.batch.schema())?;
@@ -87,10 +87,10 @@ pub(crate) fn schema_capsule<'py>(
     PyCapsule::new_with_value(py, ffi, c"arrow_schema")
 }
 
-pub(crate) fn stream_capsule<'py>(
-    py: Python<'py>,
+pub(crate) fn stream_capsule(
+    py: Python<'_>,
     reader: Box<dyn RecordBatchReader + Send>,
-) -> PyResult<Bound<'py, PyCapsule>> {
+) -> PyResult<Bound<'_, PyCapsule>> {
     PyCapsule::new_with_value(py, FFI_ArrowArrayStream::new(reader), c"arrow_array_stream")
 }
 
@@ -259,12 +259,11 @@ unsafe fn describe_node(node: *const CSchema, out: &mut Vec<u8>) {
     for i in 0..usize::try_from(node.n_children).unwrap_or(0) {
         unsafe { describe_node(*node.children.add(i), out) };
     }
-    match node.dictionary.is_null() {
-        true => out.push(0),
-        false => {
-            out.push(1);
-            unsafe { describe_node(node.dictionary, out) };
-        }
+    if node.dictionary.is_null() {
+        out.push(0);
+    } else {
+        out.push(1);
+        unsafe { describe_node(node.dictionary, out) };
     }
 }
 

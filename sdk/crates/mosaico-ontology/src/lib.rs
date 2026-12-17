@@ -91,6 +91,13 @@
 //!   `Image::from_linear_pixels` and `Image::to_linear_pixels` methods.
 
 #![warn(missing_docs)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::cast_possible_truncation,
+        reason = "the tests build sample values from small loop counters"
+    )
+)]
 
 mod ext;
 mod types;

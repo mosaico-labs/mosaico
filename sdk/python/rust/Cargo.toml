@@ -21,3 +21,6 @@ arrow-data = { workspace = true, features = ["ffi"] }
 libc = "0.2"
 pyo3.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

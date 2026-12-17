@@ -50,6 +50,7 @@ pub enum ImageFormat {
 
 impl ImageFormat {
     /// Returns the lowercase name of the format, as stored in the `format` column.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Raw => "raw",
@@ -162,47 +163,84 @@ pub struct ImageView<'a> {
 
 impl<'a> ImageView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns the image bytes, stored as [`format`](Self::format) says.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the image bytes are
+    /// null in this row.
     pub fn data(&self) -> Result<&'a [u8]> {
         self.columns.data.get(self.row)
     }
 
     /// Returns how the image bytes are stored.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the format is null in
+    /// this row or is not an [`ImageFormat`].
     pub fn format(&self) -> Result<ImageFormat> {
         ImageFormat::read(self.columns.format.get(self.row)?)
     }
 
     /// Returns the width of the image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the width is null in
+    /// this row.
     pub fn width(&self) -> Result<i32> {
         self.columns.width.get(self.row)
     }
 
     /// Returns the height of the image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the height is null in
+    /// this row.
     pub fn height(&self) -> Result<i32> {
         self.columns.height.get(self.row)
     }
 
     /// Returns the length of one row, in bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the row length is null
+    /// in this row.
     pub fn stride(&self) -> Result<i32> {
         self.columns.stride.get(self.row)
     }
 
     /// Returns the pixel format, such as `rgb8` or `mono16`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the pixel format is
+    /// null in this row.
     pub fn encoding(&self) -> Result<&'a str> {
         self.columns.encoding.get(self.row)
     }
 
     /// Returns whether multi-byte pixel values are big-endian, or `None` if not given.
+    #[must_use]
     pub fn is_bigendian(&self) -> Option<bool> {
         self.columns.is_bigendian.get(self.row)
     }
 
     /// Copies the row into an owned [`Image`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or the format is not an [`ImageFormat`].
     pub fn to_model(&self) -> Result<Image> {
         Ok(Image {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -291,22 +329,38 @@ pub struct CompressedImageView<'a> {
 
 impl<'a> CompressedImageView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns the compressed image bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the image bytes are
+    /// null in this row.
     pub fn data(&self) -> Result<&'a [u8]> {
         self.columns.data.get(self.row)
     }
 
     /// Returns the compression format of the image bytes.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the format is null in
+    /// this row or is not an [`ImageFormat`].
     pub fn format(&self) -> Result<ImageFormat> {
         ImageFormat::read(self.columns.format.get(self.row)?)
     }
 
     /// Copies the row into an owned [`CompressedImage`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or the format is not an [`ImageFormat`].
     pub fn to_model(&self) -> Result<CompressedImage> {
         Ok(CompressedImage {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -405,7 +459,7 @@ impl Encode for Image {
     }
 
     fn size(&self) -> usize {
-        header_size(&self.header)
+        header_size(self.header.as_ref())
             + self.data.len()
             + self.format.as_str().len()
             + self.encoding.len()
@@ -413,7 +467,7 @@ impl Encode for Image {
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 
@@ -462,11 +516,11 @@ impl Encode for CompressedImage {
     }
 
     fn size(&self) -> usize {
-        header_size(&self.header) + self.data.len() + self.format.as_str().len() + 8
+        header_size(self.header.as_ref()) + self.data.len() + self.format.as_str().len() + 8
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 

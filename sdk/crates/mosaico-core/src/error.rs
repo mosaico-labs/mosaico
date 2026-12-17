@@ -190,9 +190,10 @@ impl Error {
         if !may_have_reached(self.kind) {
             return self;
         }
-        let left = match remains_sequence {
-            true => self.duplicate().sequence_left_open(),
-            false => self.duplicate().session_left_open(),
+        let left = if remains_sequence {
+            self.duplicate().sequence_left_open()
+        } else {
+            self.duplicate().session_left_open()
         };
         self.left_open_by(&left)
     }
@@ -223,6 +224,7 @@ impl Error {
     }
 
     /// Returns the cause of the error.
+    #[must_use]
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
@@ -241,6 +243,7 @@ impl Error {
     /// the open sessions of the sequence before deleting it.
     ///
     /// [`SessionLevelErrorPolicy`]: crate::SessionLevelErrorPolicy
+    #[must_use]
     pub fn left_open(&self) -> bool {
         self.left_open != LeftOpen::No
     }
@@ -252,6 +255,7 @@ impl Error {
     /// request of the cleanup, failed with [`ErrorKind::Connection`] or [`ErrorKind::Closed`]:
     /// the server may or may not have received it. When it returns `true`, [`Self::left_open`]
     /// returns `true` too.
+    #[must_use]
     pub fn left_open_uncertain(&self) -> bool {
         self.left_open == LeftOpen::Maybe
     }

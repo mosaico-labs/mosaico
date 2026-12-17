@@ -77,27 +77,48 @@ impl<'a> RoiView<'a> {
     }
 
     /// Returns the top-left corner of the region.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the offset is null in
+    /// this row.
     pub fn offset(&self) -> Result<Vector2dView<'a>> {
         let columns = self.columns.offset.get(self.row)?;
         Ok(Vector2dView::new(columns, self.row))
     }
 
     /// Returns the height of the region, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the height is null in
+    /// this row.
     pub fn height(&self) -> Result<u32> {
         self.columns.height.get(self.row)
     }
 
     /// Returns the width of the region, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the width is null in
+    /// this row.
     pub fn width(&self) -> Result<u32> {
         self.columns.width.get(self.row)
     }
 
     /// Returns whether the region requires rectification, or `None` if it is not set.
+    #[must_use]
     pub fn do_rectify(&self) -> Option<bool> {
         self.columns.do_rectify.get(self.row)
     }
 
     /// Copies the region into an owned [`Roi`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Roi> {
         Ok(Roi {
             offset: self.offset()?.to_model()?,

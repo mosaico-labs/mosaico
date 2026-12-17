@@ -37,3 +37,6 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
 h2 = "0.4"
 bytes = "1"
+
+[lints]
+workspace = true

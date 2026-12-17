@@ -21,6 +21,7 @@ const TIMESTAMP_BYTES: usize = 8;
 /// [`Encode::fields`]. [`crate::SequenceWriter::topic_create_for`] creates topics with it, and
 /// it is the schema that the batches of [`crate::TopicWriter::push_batch`] need on such a
 /// topic.
+#[must_use]
 pub fn record_schema<T: Encode>() -> SchemaRef {
     let timestamp = Arc::new(Field::new(TIMESTAMP_COLUMN, DataType::Int64, false));
     let fields: Vec<_> = std::iter::once(timestamp)
@@ -233,18 +234,38 @@ pub struct RowEncoder {
 }
 
 impl RowEncoder {
-    pub fn new(schema: SchemaRef) -> Result<Self> {
+    /// Makes an encoder for rows of `schema`.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](crate::ErrorKind::Schema) if `schema` has no Int64
+    /// `timestamp_ns` column, and with
+    /// [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument) if one of its fields has a
+    /// type that rows cannot hold.
+    pub fn new(schema: &Schema) -> Result<Self> {
         Ok(Self {
-            buffer: ValueRows::new(plain_schema(&schema))?,
+            buffer: ValueRows::new(plain_schema(schema))?,
         })
     }
 
+    /// Adds one row, with its timestamp in nanoseconds since the Unix epoch.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::InvalidArgument`](crate::ErrorKind::InvalidArgument) if the row does
+    /// not match the schema; the row is then not added.
     pub fn push(&mut self, timestamp_ns: i64, row: &Row) -> Result<()> {
         let size = self.buffer.check(row)?;
         self.buffer.append(timestamp_ns, row, size);
         Ok(())
     }
 
+    /// Returns the rows added so far as one record batch.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](crate::ErrorKind::Schema) if the record batch cannot be
+    /// built from the rows.
     pub fn finish(mut self) -> Result<RecordBatch> {
         match self.buffer.take(false)? {
             Some(chunk) => Ok(chunk.batch),

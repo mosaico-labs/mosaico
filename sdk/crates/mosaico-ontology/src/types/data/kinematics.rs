@@ -93,6 +93,11 @@ macro_rules! linear_angular {
             }
 
             /// Returns the flattened covariance matrix, or `None` if it is not set.
+            ///
+            /// # Errors
+            ///
+            /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance
+            /// list holds a null item.
             pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
                 self.columns.extras.covariance(self.row)
             }
@@ -108,6 +113,11 @@ macro_rules! linear_angular {
             }
 
             #[doc = concat!("Copies the values into an owned [`", stringify!($name), "`].")]
+            ///
+            /// # Errors
+            ///
+            /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required
+            /// value is null in this row or a list holds a null item.
             pub fn to_model(&self) -> Result<$name> {
                 Ok($name {
                     linear: self.linear().map(|v| v.to_model()).transpose()?,
@@ -123,7 +133,7 @@ macro_rules! linear_angular {
             pub(crate) fn size(&self) -> usize {
                 self.linear.as_ref().map_or(0, Vector3d::size)
                     + self.angular.as_ref().map_or(0, Vector3d::size)
-                    + extras_size(&self.covariance, &self.header)
+                    + extras_size(self.covariance.as_deref(), self.header.as_ref())
             }
 
             pub(crate) fn check(&self) -> Result<()> {
@@ -139,7 +149,7 @@ macro_rules! linear_angular {
                 self.angular
                     .as_ref()
                     .map_or(Ok(()), |angular| at("angular", angular.check()))?;
-                check_header(&self.header)
+                check_header(self.header.as_ref())
             }
         }
 
@@ -303,44 +313,72 @@ pub struct MotionStateView<'a> {
 
 impl<'a> MotionStateView<'a> {
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Returns the pose.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the pose is null in
+    /// this row.
     pub fn pose(&self) -> Result<PoseView<'a>> {
         let columns = self.columns.pose.get(self.row)?;
         Ok(PoseView::new(columns, self.row))
     }
 
     /// Returns the velocity.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the velocity is null in
+    /// this row.
     pub fn velocity(&self) -> Result<VelocityView<'a>> {
         let columns = self.columns.velocity.get(self.row)?;
         Ok(VelocityView::new(columns, self.row))
     }
 
     /// Returns the identifier of the target coordinate frame.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the identifier of the
+    /// target frame is null in this row.
     pub fn target_frame_id(&self) -> Result<&'a str> {
         self.columns.target_frame_id.get(self.row)
     }
 
     /// Returns the acceleration, or `None` if it is not set.
+    #[must_use]
     pub fn acceleration(&self) -> Option<AccelerationView<'a>> {
         let columns = self.columns.acceleration.get(self.row)?;
         Some(AccelerationView::new(columns, self.row))
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Copies the state into an owned [`MotionState`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<MotionState> {
         Ok(MotionState {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -445,7 +483,7 @@ impl Encode for MotionState {
             + self.velocity.size()
             + self.target_frame_id.len()
             + self.acceleration.as_ref().map_or(0, Acceleration::size)
-            + extras_size(&self.covariance, &self.header)
+            + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     fn check(&self) -> Result<()> {
@@ -454,6 +492,6 @@ impl Encode for MotionState {
         self.acceleration.as_ref().map_or(Ok(()), |acceleration| {
             at("acceleration", acceleration.check())
         })?;
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }

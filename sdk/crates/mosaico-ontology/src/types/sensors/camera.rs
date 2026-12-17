@@ -89,59 +89,102 @@ pub struct CameraInfoView<'a> {
 
 impl<'a> CameraInfoView<'a> {
     /// Returns the header, or `None` if the row has none.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         let columns = self.columns.header.get(self.row)?;
         Some(HeaderView::new(columns, self.row))
     }
 
     /// Returns the height of the calibration image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the height is null in
+    /// this row.
     pub fn height(&self) -> Result<u32> {
         self.columns.height.get(self.row)
     }
 
     /// Returns the width of the calibration image, in pixels.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the width is null in
+    /// this row.
     pub fn width(&self) -> Result<u32> {
         self.columns.width.get(self.row)
     }
 
     /// Returns the name of the lens distortion model.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the name of the
+    /// distortion model is null in this row.
     pub fn distortion_model(&self) -> Result<&'a str> {
         self.columns.distortion_model.get(self.row)
     }
 
     /// Returns the distortion coefficients.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of distortion
+    /// coefficients is null in this row or holds a null item.
     pub fn distortion_parameters(&self) -> Result<&'a [f64]> {
         self.columns.distortion_parameters.get(self.row)
     }
 
     /// Returns the 3x3 intrinsic matrix K, flattened row-major.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the intrinsic matrix is
+    /// null in this row or holds a null item.
     pub fn intrinsic_parameters(&self) -> Result<&'a [f64; 9]> {
         self.columns.intrinsic_parameters.get(self.row)
     }
 
     /// Returns the 3x3 rectification matrix R, flattened row-major.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the rectification
+    /// matrix is null in this row or holds a null item.
     pub fn rectification_parameters(&self) -> Result<&'a [f64; 9]> {
         self.columns.rectification_parameters.get(self.row)
     }
 
     /// Returns the 3x4 projection matrix P, flattened row-major.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the projection matrix
+    /// is null in this row or holds a null item.
     pub fn projection_parameters(&self) -> Result<&'a [f64; 12]> {
         self.columns.projection_parameters.get(self.row)
     }
 
     /// Returns the hardware binning factor, or `None` if the row has none.
+    #[must_use]
     pub fn binning(&self) -> Option<Vector2dView<'a>> {
         let columns = self.columns.binning.get(self.row)?;
         Some(Vector2dView::new(columns, self.row))
     }
 
     /// Returns the region of interest, or `None` if the row has none.
+    #[must_use]
     pub fn roi(&self) -> Option<RoiView<'a>> {
         let columns = self.columns.roi.get(self.row)?;
         Some(RoiView::new(columns, self.row))
     }
 
     /// Copies the row into an owned [`CameraInfo`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<CameraInfo> {
         Ok(CameraInfo {
             header: self.header().map(|h| h.to_model()).transpose()?,
@@ -288,7 +331,7 @@ impl Encode for CameraInfo {
     }
 
     fn size(&self) -> usize {
-        header_size(&self.header)
+        header_size(self.header.as_ref())
             + 8
             + self.distortion_model.len()
             + 4
@@ -298,7 +341,7 @@ impl Encode for CameraInfo {
     }
 
     fn check(&self) -> Result<()> {
-        check_header(&self.header)?;
+        check_header(self.header.as_ref())?;
         self.binning
             .as_ref()
             .map_or(Ok(()), |binning| at("binning", binning.check()))?;

@@ -12,6 +12,7 @@ pub trait StructBuilder<T>: Default + Send + 'static {
     fn finish(&mut self) -> Vec<ArrayRef>;
 }
 
+#[must_use]
 pub fn struct_field<T, B: StructBuilder<T>>(name: &str, nullable: bool) -> Field {
     Field::new(name, DataType::Struct(B::fields()), nullable)
 }
@@ -45,11 +46,13 @@ impl<T, B: StructBuilder<T>> Nested<T, B> {
     }
 }
 
+#[must_use]
 pub fn list_field(name: &str, item: DataType, nullable: bool) -> Field {
     let item = Arc::new(Field::new_list_field(item, true));
     Field::new(name, DataType::List(item), nullable)
 }
 
+#[must_use]
 pub fn fixed_list_field(name: &str, item: DataType, size: i32) -> Field {
     let item = Arc::new(Field::new_list_field(item, true));
     Field::new(name, DataType::FixedSizeList(item, size), false)
@@ -76,6 +79,7 @@ pub fn append_fixed_list<T: ArrowPrimitiveType>(
     builder.append(true);
 }
 
+#[must_use]
 pub fn struct_list_field<T, B: StructBuilder<T>>(name: &str, nullable: bool) -> Field {
     let item = Field::new_list_field(DataType::Struct(B::fields()), true);
     Field::new(name, DataType::List(Arc::new(item)), nullable)
@@ -96,12 +100,22 @@ impl<T, B: StructBuilder<T>> Default for StructList<T, B> {
 }
 
 impl<T, B: StructBuilder<T>> StructList<T, B> {
+    /// Appends one list of values.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lists appended since the last [`finish`](Self::finish) hold more than
+    /// `i32::MAX` values in total, the most one Arrow list column can hold.
     pub fn append(&mut self, values: &[T]) {
         for value in values {
             self.items.append(Some(value));
         }
         let last = self.offsets.last().copied().unwrap_or(0);
-        self.offsets.push(last + values.len() as i32);
+        let next = i32::try_from(values.len())
+            .ok()
+            .and_then(|len| last.checked_add(len))
+            .expect("a list column holds at most i32::MAX values");
+        self.offsets.push(next);
     }
 
     pub fn finish(&mut self) -> ArrayRef {

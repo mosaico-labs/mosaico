@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    reason = "the tests build sample values from small loop counters"
+)]
+
 use mosaico_core::{Encode, SequenceWriter, TopicLevelErrorPolicy};
 use mosaico_ontology::{
     Acceleration, BatteryState, CameraInfo, FrameTransform, Header, MotionState, Pose, Quaternion,

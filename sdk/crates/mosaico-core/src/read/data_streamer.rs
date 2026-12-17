@@ -68,6 +68,10 @@ impl<T: Ontology> TopicDataStreamer<T> {
     /// - [`ErrorKind::Schema`](crate::ErrorKind::Schema) if a batch does not match `T`, such as
     ///   one with a null `timestamp_ns`; the stream is then closed.
     /// - Any error of the server or the connection while reading; the stream is then closed.
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "the loop before the expect ends only with a batch that has rows left"
+    )]
     pub async fn next(&mut self) -> Result<Option<Message<'_, T>>> {
         self.batches.ensure_open()?;
         while (self.current.as_ref()).is_none_or(|c| c.row >= c.timestamps.len()) {

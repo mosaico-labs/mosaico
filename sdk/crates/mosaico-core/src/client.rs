@@ -28,6 +28,7 @@ pub enum NotificationType {
 
 impl NotificationType {
     /// Returns the name of the type as the server stores it, such as `"error"`.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Error => "error",
@@ -709,7 +710,7 @@ mod tests {
                 Reply::Refuse(Status::permission_denied("read permission required"))
             }
             "sequence_info" => match locators(body)[0].as_str() {
-                "run" => sequence_infos(body, |_| Some(Default::default())),
+                "run" => sequence_infos(body, |_| Some(proto::responses::SequenceInfo::default())),
                 "odd" => {
                     let item = proto::responses::SequenceInfoItem {
                         locator: "odd".to_owned(),
@@ -819,8 +820,8 @@ mod tests {
             .collect();
         let sent: Vec<_> = calls
             .iter()
-            .map(|(action, body)| match action.as_str() {
-                "session_abort" => {
+            .map(|(action, body)| {
+                if action.as_str() == "session_abort" {
                     let target = proto::requests::SessionAbort::decode(body.as_slice())
                         .unwrap()
                         .target;
@@ -830,8 +831,7 @@ mod tests {
                         panic!("session aborted without its locator: {target:?}");
                     };
                     (action.as_str(), locator)
-                }
-                _ => {
+                } else {
                     let request =
                         proto::requests::ResourceLocator::decode(body.as_slice()).unwrap();
                     (action.as_str(), request.locator)

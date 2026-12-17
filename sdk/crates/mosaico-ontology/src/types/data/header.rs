@@ -73,22 +73,30 @@ impl<'a> HeaderView<'a> {
     }
 
     /// Returns when the data was measured, or `None` if it is not set.
+    #[must_use]
     pub fn timestamp(&self) -> Option<TimeView<'a>> {
         let columns = self.columns.timestamp.get(self.row)?;
         Some(TimeView::new(columns, self.row))
     }
 
     /// Returns the name of the reference frame, or `None` if it is not set.
+    #[must_use]
     pub fn frame_id(&self) -> Option<&'a str> {
         self.columns.frame_id.get(self.row)
     }
 
     /// Returns the sample counter, or `None` if it is not set.
+    #[must_use]
     pub fn sample_counter(&self) -> Option<u64> {
         self.columns.sample_counter.get(self.row)
     }
 
     /// Copies the header into an owned [`Header`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the timestamp is set
+    /// but its `seconds` or `nanoseconds` is null.
     pub fn to_model(&self) -> Result<Header> {
         Ok(Header {
             timestamp: self.timestamp().map(|t| t.to_model()).transpose()?,
@@ -150,12 +158,10 @@ pub(crate) fn header_field() -> Field {
     struct_field::<Header, HeaderBuilder>("header", true)
 }
 
-pub(crate) fn header_size(header: &Option<Header>) -> usize {
-    header.as_ref().map_or(0, Header::size)
+pub(crate) fn header_size(header: Option<&Header>) -> usize {
+    header.map_or(0, Header::size)
 }
 
-pub(crate) fn check_header(header: &Option<Header>) -> Result<()> {
-    header
-        .as_ref()
-        .map_or(Ok(()), |header| at("header", header.check()))
+pub(crate) fn check_header(header: Option<&Header>) -> Result<()> {
+    header.map_or(Ok(()), |header| at("header", header.check()))
 }

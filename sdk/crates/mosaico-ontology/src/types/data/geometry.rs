@@ -70,6 +70,7 @@ pub struct Quaternion {
 
 impl Vector3d {
     /// Creates a vector from its components, with no covariance and no header.
+    #[must_use]
     pub fn new(x: f64, y: f64, z: f64) -> Self {
         Self {
             x,
@@ -85,6 +86,7 @@ impl Vector3d {
 impl Quaternion {
     /// Creates a quaternion from its components, scalar part `w` last, with no covariance and
     /// no header.
+    #[must_use]
     pub fn new(x: f64, y: f64, z: f64, w: f64) -> Self {
         Self {
             x,
@@ -192,36 +194,63 @@ impl<'a> Vector3dView<'a> {
     }
 
     /// Returns the x component.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the x component is null
+    /// in this row.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
     /// Returns the y component.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the y component is null
+    /// in this row.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
     /// Returns the z component.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the z component is null
+    /// in this row.
     pub fn z(&self) -> Result<f64> {
         self.columns.z.get(self.row)
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Copies the vector into an owned [`Vector3d`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Vector3d> {
         Ok(Vector3d {
             x: self.x()?,
@@ -260,41 +289,73 @@ impl<'a> QuaternionView<'a> {
     }
 
     /// Returns the x component of the vector part.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the x component is null
+    /// in this row.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
     /// Returns the y component of the vector part.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the y component is null
+    /// in this row.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
     /// Returns the z component of the vector part.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the z component is null
+    /// in this row.
     pub fn z(&self) -> Result<f64> {
         self.columns.z.get(self.row)
     }
 
     /// Returns the scalar part.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the scalar part is null
+    /// in this row.
     pub fn w(&self) -> Result<f64> {
         self.columns.w.get(self.row)
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Copies the quaternion into an owned [`Quaternion`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Quaternion> {
         Ok(Quaternion {
             x: self.x()?,
@@ -310,30 +371,27 @@ impl<'a> QuaternionView<'a> {
 
 pub(crate) const COMPONENT_BYTES: usize = 8;
 
-pub(crate) fn extras_size(covariance: &Option<Vec<f64>>, header: &Option<Header>) -> usize {
-    2 + covariance
-        .as_ref()
-        .map_or(0, |c| c.len() * COMPONENT_BYTES + 4)
-        + header_size(header)
+pub(crate) fn extras_size(covariance: Option<&[f64]>, header: Option<&Header>) -> usize {
+    2 + covariance.map_or(0, |c| c.len() * COMPONENT_BYTES + 4) + header_size(header)
 }
 
 impl Vector3d {
     pub(crate) fn size(&self) -> usize {
-        3 * COMPONENT_BYTES + extras_size(&self.covariance, &self.header)
+        3 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     pub(crate) fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 
 impl Quaternion {
     pub(crate) fn size(&self) -> usize {
-        4 * COMPONENT_BYTES + extras_size(&self.covariance, &self.header)
+        4 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     pub(crate) fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 
@@ -479,6 +537,7 @@ pub struct Vector2d {
 
 impl Vector2d {
     /// Creates a vector from its components, with no covariance and no header.
+    #[must_use]
     pub fn new(x: f64, y: f64) -> Self {
         Self {
             x,
@@ -542,31 +601,53 @@ impl<'a> Vector2dView<'a> {
     }
 
     /// Returns the x component.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the x component is null
+    /// in this row.
     pub fn x(&self) -> Result<f64> {
         self.columns.x.get(self.row)
     }
 
     /// Returns the y component.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the y component is null
+    /// in this row.
     pub fn y(&self) -> Result<f64> {
         self.columns.y.get(self.row)
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Copies the vector into an owned [`Vector2d`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Vector2d> {
         Ok(Vector2d {
             x: self.x()?,
@@ -580,11 +661,11 @@ impl<'a> Vector2dView<'a> {
 
 impl Vector2d {
     pub(crate) fn size(&self) -> usize {
-        2 * COMPONENT_BYTES + extras_size(&self.covariance, &self.header)
+        2 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     pub(crate) fn check(&self) -> Result<()> {
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 
@@ -693,38 +774,61 @@ impl<'a> TransformView<'a> {
     }
 
     /// Returns the translation.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the translation is null
+    /// in this row.
     pub fn translation(&self) -> Result<Vector3dView<'a>> {
         let columns = self.columns.translation.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
     /// Returns the rotation.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the rotation is null in
+    /// this row.
     pub fn rotation(&self) -> Result<QuaternionView<'a>> {
         let columns = self.columns.rotation.get(self.row)?;
         Ok(QuaternionView::new(columns, self.row))
     }
 
     /// Returns the identifier of the destination coordinate frame, or `None` if it is not set.
+    #[must_use]
     pub fn target_frame_id(&self) -> Option<&'a str> {
         self.columns.target_frame_id.get(self.row)
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Copies the transform into an owned [`Transform`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Transform> {
         Ok(Transform {
             translation: self.translation()?.to_model()?,
@@ -742,13 +846,13 @@ impl Transform {
         self.translation.size()
             + self.rotation.size()
             + self.target_frame_id.as_ref().map_or(0, String::len)
-            + extras_size(&self.covariance, &self.header)
+            + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     pub(crate) fn check(&self) -> Result<()> {
         at("translation", self.translation.check())?;
         at("rotation", self.rotation.check())?;
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 
@@ -857,33 +961,55 @@ impl<'a> PoseView<'a> {
     }
 
     /// Returns the position.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the position is null in
+    /// this row.
     pub fn position(&self) -> Result<Point3dView<'a>> {
         let columns = self.columns.position.get(self.row)?;
         Ok(Vector3dView::new(columns, self.row))
     }
 
     /// Returns the orientation.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the orientation is null
+    /// in this row.
     pub fn orientation(&self) -> Result<QuaternionView<'a>> {
         let columns = self.columns.orientation.get(self.row)?;
         Ok(QuaternionView::new(columns, self.row))
     }
 
     /// Returns the flattened covariance matrix, or `None` if it is not set.
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the covariance list
+    /// holds a null item.
     pub fn covariance(&self) -> Result<Option<&'a [f64]>> {
         self.columns.extras.covariance(self.row)
     }
 
     /// Returns the covariance type code, or `None` if it is not set.
+    #[must_use]
     pub fn covariance_type(&self) -> Option<i16> {
         self.columns.extras.covariance_type(self.row)
     }
 
     /// Returns the header, or `None` if it is not set.
+    #[must_use]
     pub fn header(&self) -> Option<HeaderView<'a>> {
         self.columns.extras.header(self.row)
     }
 
     /// Copies the pose into an owned [`Pose`].
+    ///
+    /// # Errors
+    ///
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if a required value is
+    /// null in this row or a list holds a null item.
     pub fn to_model(&self) -> Result<Pose> {
         Ok(Pose {
             position: self.position()?.to_model()?,
@@ -897,13 +1023,15 @@ impl<'a> PoseView<'a> {
 
 impl Pose {
     pub(crate) fn size(&self) -> usize {
-        self.position.size() + self.orientation.size() + extras_size(&self.covariance, &self.header)
+        self.position.size()
+            + self.orientation.size()
+            + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
     pub(crate) fn check(&self) -> Result<()> {
         at("position", self.position.check())?;
         at("orientation", self.orientation.check())?;
-        check_header(&self.header)
+        check_header(self.header.as_ref())
     }
 }
 

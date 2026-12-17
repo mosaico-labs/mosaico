@@ -6,7 +6,7 @@ use arrow_array::{
     Array, ArrayRef, BinaryArray, BinaryViewArray, BooleanArray, FixedSizeListArray,
     GenericListArray, PrimitiveArray, StringArray, StringViewArray, StructArray,
 };
-use arrow_buffer::NullBuffer;
+use arrow_buffer::{ArrowNativeType, NullBuffer};
 use arrow_schema::DataType;
 
 use crate::error::{Error, Result};
@@ -79,6 +79,7 @@ impl<T: ArrowPrimitiveType> Optional<T> {
         Ok(Self { array })
     }
 
+    #[must_use]
     pub fn get(&self, row: usize) -> Option<T::Native> {
         let array = self.array.as_ref()?;
         array.is_valid(row).then(|| array.value(row))
@@ -139,6 +140,7 @@ impl OptionalString {
         Ok(Self { array })
     }
 
+    #[must_use]
     pub fn get(&self, row: usize) -> Option<&str> {
         self.array.as_ref()?.get(row)
     }
@@ -205,6 +207,7 @@ impl OptionalBool {
         Ok(Self { array })
     }
 
+    #[must_use]
     pub fn get(&self, row: usize) -> Option<bool> {
         let array = self.array.as_ref()?;
         array.is_valid(row).then(|| array.value(row))
@@ -220,7 +223,7 @@ fn no_null_items(nulls: Option<&NullBuffer>, start: usize, end: usize, path: &st
 
 fn offsets(list: &GenericListArray<i32>, row: usize) -> Range<usize> {
     let offsets = list.value_offsets();
-    offsets[row] as usize..offsets[row + 1] as usize
+    offsets[row].as_usize()..offsets[row + 1].as_usize()
 }
 
 struct PrimitiveList<T: ArrowPrimitiveType> {
@@ -312,7 +315,7 @@ impl<T: ArrowPrimitiveType, const N: usize> RequiredFixedList<T, N> {
         };
         let list = column
             .as_fixed_size_list_opt()
-            .filter(|list| list.value_length() as usize == N)
+            .filter(|list| list.value_length().as_usize() == N)
             .ok_or_else(expected)?;
         let values = list.values().as_primitive_opt::<T>().ok_or_else(expected)?;
         Ok(Self {
@@ -326,7 +329,7 @@ impl<T: ArrowPrimitiveType, const N: usize> RequiredFixedList<T, N> {
         if self.list.is_null(row) {
             return Err(null_in(&self.path));
         }
-        let start = self.list.value_offset(row) as usize;
+        let start = self.list.value_offset(row).as_usize();
         no_null_items(self.values.nulls(), start, start + N, &self.path)?;
         Ok(self.values.values()[start..start + N]
             .try_into()

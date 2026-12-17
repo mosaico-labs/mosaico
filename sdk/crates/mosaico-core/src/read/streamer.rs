@@ -51,6 +51,7 @@ impl CloseHandle {
     /// A stream is closed by its `close` method, by a close handle, by an error, or when a
     /// handler it was opened from, or the client, is closed. A stream that reached the end of
     /// its data is not closed.
+    #[must_use]
     pub fn is_closed(&self) -> bool {
         self.token.is_closed()
     }
@@ -169,6 +170,7 @@ impl TopicBatchStreamer {
     ///
     /// Closing through the handle also wakes up a call to [`Self::next_batch`] that is waiting
     /// for data.
+    #[must_use]
     pub fn close_handle(&self) -> CloseHandle {
         CloseHandle::new(self.token.clone())
     }
@@ -182,22 +184,26 @@ impl TopicBatchStreamer {
     /// The schema has no fields when the stream has nothing to read from the server: for a
     /// topic with no data and, in a read of several topics, for a topic still being written or
     /// with no rows in the time range.
+    #[must_use]
     pub fn schema(&self) -> &SchemaRef {
         &self.schema
     }
 
     /// Returns the number of rows that the stream reads: of the whole topic, or of the time
     /// range.
+    #[must_use]
     pub fn msg_count(&self) -> u64 {
         self.info.msg_count
     }
 
     /// Returns the lowest timestamp that the stream reads, or `None` when it reads no rows.
+    #[must_use]
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_min
     }
 
     /// Returns the highest timestamp that the stream reads, or `None` when it reads no rows.
+    #[must_use]
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_max
     }

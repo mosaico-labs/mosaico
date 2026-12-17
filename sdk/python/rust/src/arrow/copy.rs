@@ -31,9 +31,12 @@ pub(crate) fn copy(data: &ArrayData) -> ArrayData {
             let children = data
                 .child_data()
                 .iter()
-                .map(|child| match child.len() == len {
-                    true => copy(child),
-                    false => copy(&child.slice(offset, len)),
+                .map(|child| {
+                    if child.len() == len {
+                        copy(child)
+                    } else {
+                        copy(&child.slice(offset, len))
+                    }
                 })
                 .collect();
             (Vec::new(), children)
@@ -113,9 +116,10 @@ fn fallback(data: &ArrayData) -> ArrayData {
     let mut copy = MutableArrayData::new(vec![data], false, data.len());
     copy.extend(0, 0, data.len());
     let copy = copy.freeze();
-    match shares_memory(copy.data_type()) {
-        true => copy_shared(copy),
-        false => copy,
+    if shares_memory(copy.data_type()) {
+        copy_shared(copy)
+    } else {
+        copy
     }
 }
 

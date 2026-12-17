@@ -95,9 +95,12 @@ fn unshared(input: &RecordBatch, out: RecordBatch) -> PyResult<RecordBatch> {
     }
     let columns = catch_unwind(AssertUnwindSafe(|| {
         (out.columns().iter().zip(shared))
-            .map(|(column, same)| match same {
-                true => make_array(copy(&column.to_data())),
-                false => column.clone(),
+            .map(|(column, same)| {
+                if same {
+                    make_array(copy(&column.to_data()))
+                } else {
+                    column.clone()
+                }
             })
             .collect()
     }))
@@ -111,7 +114,7 @@ fn transform_batch(
     transform: fn(&RecordBatch) -> mosaico_core::Result<RecordBatch>,
 ) -> PyResult<RawBatch> {
     let batch = import_batch(batch, None)?
-        .and_then(|batch| batch.batch())
+        .and_then(super::arrow::ffi::Imported::batch)
         .map_err(invalid)?;
     let out = py.detach(|| unshared(&batch, transform(&batch).map_err(to_py)?))?;
     Ok(RawBatch::new(out))
@@ -134,7 +137,7 @@ pub(crate) fn decode_png_batches(
 ) -> PyResult<Vec<RawBatch>> {
     let batches = batches
         .iter()
-        .map(|batch| Ok(import_batch(batch, None)?.and_then(|batch| batch.batch())))
+        .map(|batch| Ok(import_batch(batch, None)?.and_then(super::arrow::ffi::Imported::batch)))
         .collect::<PyResult<Result<Vec<_>, _>>>()?
         .map_err(invalid)?;
     py.detach(|| {

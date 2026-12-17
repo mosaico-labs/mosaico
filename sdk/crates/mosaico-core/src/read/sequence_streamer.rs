@@ -80,13 +80,19 @@ impl SequenceWindowStreamer {
         window_rows: usize,
         token: Arc<Token>,
     ) -> Result<Self> {
-        let infos: Vec<ReadInfo> = streams.iter().map(|s| s.info()).collect();
+        let infos: Vec<ReadInfo> = streams
+            .iter()
+            .map(super::streamer::TopicBatchStreamer::info)
+            .collect();
         let info = ReadInfo {
             msg_count: infos.iter().map(|i| i.msg_count).sum(),
             timestamp_ns_min: infos.iter().filter_map(|i| i.timestamp_ns_min).min(),
             timestamp_ns_max: infos.iter().filter_map(|i| i.timestamp_ns_max).max(),
         };
-        let labels = topics.iter().map(|t| t.locator()).collect();
+        let labels = topics
+            .iter()
+            .map(super::topic::TopicHandler::locator)
+            .collect();
         Ok(Self {
             reader: MergeReader::with_token(streams, window_rows, token)?.labeled(labels),
             topics,
@@ -96,6 +102,7 @@ impl SequenceWindowStreamer {
 
     /// Returns the handlers of the topics of the read, in the order of the topic indexes of
     /// the windows.
+    #[must_use]
     pub fn topics(&self) -> &[TopicHandler] {
         &self.topics
     }
@@ -103,6 +110,7 @@ impl SequenceWindowStreamer {
     /// Returns the Arrow schema of the batches of each topic, in the order of [`Self::topics`].
     ///
     /// The schema of a topic with nothing to read has no fields.
+    #[must_use]
     pub fn schemas(&self) -> Vec<SchemaRef> {
         self.reader.schemas()
     }
@@ -115,21 +123,25 @@ impl SequenceWindowStreamer {
     /// or at once if a call is waiting for data. Either way, a waiting call wakes up and fails
     /// with [`ErrorKind::Closed`], and so do later calls. The read is closed as soon as any of
     /// its handles is, so check them all with [`CloseHandle::is_closed`] to know.
+    #[must_use]
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.reader.close_handles()
     }
 
     /// Returns the number of rows that the read gives, over all its topics.
+    #[must_use]
     pub fn msg_count(&self) -> u64 {
         self.info.msg_count
     }
 
     /// Returns the lowest timestamp that the read gives, or `None` when it gives no rows.
+    #[must_use]
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_min
     }
 
     /// Returns the highest timestamp that the read gives, or `None` when it gives no rows.
+    #[must_use]
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.info.timestamp_ns_max
     }
@@ -232,21 +244,25 @@ impl SequenceDataStreamer {
 
     /// Returns the handlers of the topics of the read, in the order that rows with equal
     /// timestamps follow.
+    #[must_use]
     pub fn topics(&self) -> &[TopicHandler] {
         self.windows.topics()
     }
 
     /// Returns the number of rows that the read gives, over all its topics.
+    #[must_use]
     pub fn msg_count(&self) -> u64 {
         self.windows.msg_count()
     }
 
     /// Returns the lowest timestamp that the read gives, or `None` when it gives no rows.
+    #[must_use]
     pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
         self.windows.timestamp_ns_min()
     }
 
     /// Returns the highest timestamp that the read gives, or `None` when it gives no rows.
+    #[must_use]
     pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
         self.windows.timestamp_ns_max()
     }
@@ -254,6 +270,7 @@ impl SequenceDataStreamer {
     /// Returns handles that close this read from another task or thread.
     ///
     /// They work as the handles of [`SequenceWindowStreamer::close_handles`].
+    #[must_use]
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.windows.close_handles()
     }
@@ -268,6 +285,10 @@ impl SequenceDataStreamer {
     /// # Errors
     ///
     /// Fails as [`SequenceWindowStreamer::next_window`] does.
+    #[allow(
+        clippy::missing_panics_doc,
+        reason = "the topic of the row is checked to have a batch just before the expect"
+    )]
     pub async fn next(&mut self) -> Result<Option<RowRef<'_>>> {
         if !self.ready().await? {
             return Ok(None);
@@ -301,12 +322,11 @@ impl SequenceDataStreamer {
             return Ok(None);
         }
         let topic = usize::from(self.order[self.position]);
-        match self.current[topic].as_ref() {
-            Some(c) => Ok(Some(Timestamp::from_ns(c.timestamps.value(c.row)))),
-            None => {
-                self.close();
-                Err(no_batch())
-            }
+        if let Some(c) = self.current[topic].as_ref() {
+            Ok(Some(Timestamp::from_ns(c.timestamps.value(c.row))))
+        } else {
+            self.close();
+            Err(no_batch())
         }
     }
 
@@ -383,16 +403,19 @@ impl std::fmt::Debug for RowRef<'_> {
 
 impl<'a> RowRef<'a> {
     /// Returns the handler of the topic of the row, the same for every row of the topic.
+    #[must_use]
     pub fn topic(&self) -> &'a TopicHandler {
         self.topic
     }
 
     /// Returns the Arrow record batch that holds the row, with the `timestamp_ns` column.
+    #[must_use]
     pub fn batch(&self) -> &'a RecordBatch {
         &self.current.batch
     }
 
     /// Returns the index of the row in [`Self::batch`].
+    #[must_use]
     pub fn row(&self) -> usize {
         self.row
     }
@@ -518,9 +541,9 @@ mod tests {
             Ok(())
         }
 
-        fn view(_: &(), _: usize) {}
+        fn view((): &(), _: usize) {}
 
-        fn from_view(_: &()) -> Result<Self> {
+        fn from_view((): &()) -> Result<Self> {
             Ok(Twin)
         }
     }

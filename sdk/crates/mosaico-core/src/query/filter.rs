@@ -361,6 +361,7 @@ impl Condition {
 
     /// Builds a condition that holds when the field exists, if `exists` is `true`, or when it
     /// doesn't, if `exists` is `false`.
+    #[must_use]
     pub fn ex(exists: bool) -> Self {
         let op = if exists { Operator::Ex } else { Operator::Nex };
         Self {
@@ -370,6 +371,7 @@ impl Condition {
     }
 
     /// Returns the operator of the condition.
+    #[must_use]
     pub fn operator(&self) -> Operator {
         self.op
     }
@@ -496,64 +498,76 @@ impl QueryableField {
 
     /// Builds an expression that holds when the data of the topic have the field, if `exists`
     /// is `true`, or don't have it, if `exists` is `false`.
+    #[must_use]
     pub fn ex(self, exists: bool) -> QueryExpression {
         self.expression(Condition::ex(exists))
     }
 
     /// Aggregates the field to its greatest value over the topic, see [`Aggregator::Max`].
+    #[must_use]
     pub fn max(self) -> AggregatedField {
         self.aggregated(Aggregator::Max)
     }
 
     /// Aggregates the field to its smallest value over the topic, see [`Aggregator::Min`].
+    #[must_use]
     pub fn min(self) -> AggregatedField {
         self.aggregated(Aggregator::Min)
     }
 
     /// Aggregates the field to its spread over the topic, see [`Aggregator::Range`].
+    #[must_use]
     pub fn range(self) -> AggregatedField {
         self.aggregated(Aggregator::Range)
     }
 
     /// Aggregates the field to its number of samples, see [`Aggregator::Count`].
+    #[must_use]
     pub fn count(self) -> AggregatedField {
         self.aggregated(Aggregator::Count)
     }
 
     /// Aggregates the field to its number of valid samples, see [`Aggregator::CountValid`].
+    #[must_use]
     pub fn count_valid(self) -> AggregatedField {
         self.aggregated(Aggregator::CountValid)
     }
 
     /// Aggregates the field to its mean over the topic, see [`Aggregator::Mean`].
+    #[must_use]
     pub fn mean(self) -> AggregatedField {
         self.aggregated(Aggregator::Mean)
     }
 
     /// Aggregates the field to its sample variance over the topic, see [`Aggregator::Var`].
+    #[must_use]
     pub fn var(self) -> AggregatedField {
         self.aggregated(Aggregator::Var)
     }
 
     /// Aggregates the field to its sample standard deviation over the topic, see
     /// [`Aggregator::Std`].
+    #[must_use]
     pub fn std(self) -> AggregatedField {
         self.aggregated(Aggregator::Std)
     }
 
     /// Aggregates the field to its value at the first timestamp of the topic, see
     /// [`Aggregator::First`].
+    #[must_use]
     pub fn first(self) -> AggregatedField {
         self.aggregated(Aggregator::First)
     }
 
     /// Aggregates the field to its value at the last timestamp of the topic, see
     /// [`Aggregator::Last`].
+    #[must_use]
     pub fn last(self) -> AggregatedField {
         self.aggregated(Aggregator::Last)
     }
 
     /// Aggregates the field to its number of samples per second, see [`Aggregator::Rate`].
+    #[must_use]
     pub fn rate(self) -> AggregatedField {
         self.aggregated(Aggregator::Rate)
     }
@@ -590,6 +604,7 @@ pub struct AggregatedField {
 
 impl AggregatedField {
     /// Returns the aggregator applied to the field.
+    #[must_use]
     pub fn aggregator(&self) -> Aggregator {
         self.aggregator
     }
@@ -636,16 +651,19 @@ impl QueryExpression {
     }
 
     /// Returns the path of the field, such as `IMU.acceleration.x`.
+    #[must_use]
     pub fn field(&self) -> &str {
         &self.field
     }
 
     /// Returns the aggregator, or `None` when the condition compares each sample.
+    #[must_use]
     pub fn aggregator(&self) -> Option<Aggregator> {
         self.aggregator
     }
 
     /// Returns the condition.
+    #[must_use]
     pub fn condition(&self) -> &Condition {
         &self.condition
     }
@@ -713,6 +731,7 @@ macro_rules! catalog_part {
             }
 
             /// Adds a condition that holds when the name is exactly `name`.
+            #[must_use]
             pub fn with_name(self, name: impl Into<String>) -> Self {
                 self.push(
                     CatalogKey::Name,
@@ -725,6 +744,7 @@ macro_rules! catalog_part {
             ///
             /// The pattern, as sent (see [`Self`]), takes at most 256 bytes, and every `[` in it
             /// needs a closing `]`.
+            #[must_use]
             pub fn with_name_match(self, pattern: impl Into<String>) -> Self {
                 self.push(
                     CatalogKey::Name,
@@ -739,6 +759,7 @@ macro_rules! catalog_part {
             /// `start..end`, `start..` and `..end` all work, with [`Timestamp`]s or `i64`
             /// nanoseconds. The range needs at least one bound, and its start must be before its
             /// end: [`Query::check`] refuses it otherwise.
+            #[must_use]
             pub fn with_created_timestamp(self, range: impl Into<TimestampRange>) -> Self {
                 self.push(CatalogKey::CreatedAt, Entry::Created(range.into()))
             }
@@ -756,6 +777,7 @@ macro_rules! catalog_part {
             /// [`Condition::eq`] and [`Condition::neq`], more than 50 values in
             /// [`Condition::in_`], and a [`Condition::match_`] pattern that contains `"` or `\`,
             /// takes more than 256 bytes or leaves a `[` without its `]`.
+            #[must_use]
             pub fn with_user_metadata(self, key: impl Into<String>, condition: Condition) -> Self {
                 self.push(
                     CatalogKey::Metadata(key.into()),
@@ -764,6 +786,7 @@ macro_rules! catalog_part {
             }
 
             #[doc(hidden)]
+            #[must_use]
             pub fn with_condition(self, key: &str, condition: Condition) -> Self {
                 self.push(CatalogKey::parse(key, $topic), Entry::Condition(condition))
             }
@@ -804,6 +827,7 @@ catalog_part!(
 impl QueryTopic {
     /// Adds a condition that holds when the ontology tag of the topic is exactly
     /// `ontology_tag`, such as `IMU`.
+    #[must_use]
     pub fn with_ontology_tag(self, ontology_tag: impl Into<String>) -> Self {
         self.push(
             CatalogKey::OntologyTag,
@@ -831,17 +855,20 @@ pub struct QueryOntologyCatalog {
 
 impl QueryOntologyCatalog {
     /// Creates a part without expressions.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Adds an expression on a data field.
+    #[must_use]
     pub fn with_expression(mut self, expression: QueryExpression) -> Self {
         self.expressions.push(expression);
         self
     }
 
     /// Returns the expressions, in the order they were added.
+    #[must_use]
     pub fn expressions(&self) -> &[QueryExpression] {
         &self.expressions
     }
@@ -900,6 +927,7 @@ pub struct Query {
 
 impl Query {
     /// Creates a query without parts.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -908,6 +936,7 @@ impl Query {
     ///
     /// A query takes one part of each kind: after a second part of the same kind,
     /// [`Self::check`] fails.
+    #[must_use]
     pub fn append(mut self, part: impl QueryPart) -> Self {
         part.append_to(&mut self);
         self
