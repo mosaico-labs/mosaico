@@ -194,6 +194,30 @@ class TestCameraInfoAdapter:
 
         assert_camera_info(ms_msg.get_data(CameraInfo), camera_info_ros2msg.data_field)
 
+    @pytest.mark.parametrize(
+        ("ros_key", "legacy_key", "camera_info_field"),
+        [
+            ("d", "D", "distortion_parameters"),
+            ("k", "K", "intrinsic_parameters"),
+            ("p", "P", "projection_parameters"),
+            ("r", "R", "rectification_parameters"),
+        ],
+    )
+    def test_preserves_empty_ros2_camera_info_arrays(
+        self,
+        camera_info_ros2msg: ROSMessage,
+        ros_key: str,
+        legacy_key: str,
+        camera_info_field: str,
+    ):
+        data = dict(camera_info_ros2msg.data_field)
+        data[ros_key] = []
+        data[legacy_key] = [1.0]
+
+        camera_info = CameraInfoAdapter.from_dict(data)
+
+        assert getattr(camera_info, camera_info_field) == []
+
     def test_translate_raise_missing_required_key(
         self, camera_info_ros1msg: ROSMessage
     ):
