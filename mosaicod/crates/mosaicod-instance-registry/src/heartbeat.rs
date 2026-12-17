@@ -28,6 +28,7 @@ pub struct InstanceHeartbeat {
     instance_id: i32,
     interval: Duration,
     db_reachable: watch::Sender<bool>,
+    on_heartbeat: Option<Box<dyn Fn() + Send>>,
 }
 
 impl InstanceHeartbeat {
@@ -41,7 +42,14 @@ impl InstanceHeartbeat {
             instance_id,
             interval: Duration::from_secs(types::INSTANCE_HEARTBEAT_INTERVAL_SECS as u64),
             db_reachable: watch::Sender::new(true),
+            on_heartbeat: None,
         }
+    }
+
+    /// Calls `f` on every heartbeat.
+    pub fn on_heartbeat(mut self, f: impl Fn() + Send + 'static) -> Self {
+        self.on_heartbeat = Some(Box::new(f));
+        self
     }
 
     /// Overrides the interval between heartbeats, so that tests don't wait on the default one.
@@ -63,6 +71,10 @@ impl InstanceHeartbeat {
             tokio::select! {
                 _ = tokio::time::sleep(self.interval) => {}
                 _ = shutdown.cancelled() => break,
+            }
+
+            if let Some(on_heartbeat) = &self.on_heartbeat {
+                on_heartbeat();
             }
 
             let now = jiff::Timestamp::now().as_second();
@@ -106,5 +118,75 @@ impl InstanceHeartbeat {
                 warn!("failed to purge expired instance registry entries: {}", e);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
+    const HEARTBEAT_INTERVAL: Duration = Duration::from_millis(10);
+
+    /// Registers a server instance and returns its ID.
+    async fn register(db: &db::Database) -> i32 {
+        db::instance_registry_create(
+            &mut db.connection(),
+            types::InstanceKind::Server,
+            "localhost",
+            1,
+            jiff::Timestamp::now().as_second(),
+            false,
+        )
+        .await
+        .unwrap()
+        .instance_id
+    }
+
+    /// Sends heartbeats for `instance_id` every [`HEARTBEAT_INTERVAL`] for 200 ms, and returns
+    /// how many times the function given to [`InstanceHeartbeat::on_heartbeat`] was called.
+    async fn count_calls(db: db::Database, instance_id: i32) -> u32 {
+        let calls = Arc::new(AtomicU32::new(0));
+        let counter = calls.clone();
+        let heartbeat = InstanceHeartbeat::new(db, instance_id)
+            .with_interval(HEARTBEAT_INTERVAL)
+            .on_heartbeat(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+            });
+
+        let shutdown = CancellationToken::new();
+        tokio::join!(heartbeat.run(shutdown.clone()), async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            shutdown.cancel();
+        });
+
+        calls.load(Ordering::Relaxed)
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn on_heartbeat_is_called_on_every_heartbeat(pool: sqlx::Pool<db::DatabaseType>) {
+        let db = db::testing::Database::new(pool);
+        let instance_id = register(&db).await;
+
+        let calls = count_calls((*db).clone(), instance_id).await;
+
+        assert!((2..=20).contains(&calls), "{calls} calls");
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn on_heartbeat_is_called_while_the_database_is_unreachable(
+        pool: sqlx::Pool<db::DatabaseType>,
+    ) {
+        let db = db::testing::Database::new(pool.clone());
+        let instance_id = register(&db).await;
+        pool.close().await;
+
+        let calls = count_calls((*db).clone(), instance_id).await;
+
+        assert!((2..=20).contains(&calls), "{calls} calls");
     }
 }

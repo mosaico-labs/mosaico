@@ -23,5 +23,9 @@ tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 
+[dev-dependencies]
+mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
+sqlx = { workspace = true }
+
 [lints]
 workspace = true

@@ -27,6 +27,9 @@ const SCOPE: &str = "mosaicod.usage";
 /// Event name of the record sent once at startup.
 const IDENTITY_EVENT: &str = "mosaicod.identity";
 
+/// Event name of the record sent periodically while the process runs.
+const HEARTBEAT_EVENT: &str = "mosaicod.heartbeat";
+
 /// Event name of the record sent once when the process stops gracefully.
 const SHUTDOWN_EVENT: &str = "mosaicod.shutdown";
 
@@ -126,6 +129,11 @@ impl UsageReporter {
     /// Emits the identity event, which records that this process started.
     pub fn emit_identity_event(&self) {
         self.inner.emit(IDENTITY_EVENT, []);
+    }
+
+    /// Emits the heartbeat event.
+    pub fn emit_heartbeat_event(&self) {
+        self.inner.emit(HEARTBEAT_EVENT, []);
     }
 }
 
