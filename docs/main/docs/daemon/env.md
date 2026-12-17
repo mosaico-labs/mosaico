@@ -54,7 +54,7 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-health-port" />`MOSAICOD_HEALTH_PORT`: A second port that serves only the gRPC health service, always without TLS. Use it when TLS is enabled and your health checks can't use TLS: they can't reach the main port, but they can reach this one. With TLS disabled you don't need it, because the main port also serves the health service. To enable it, set any free port other than the main one, for example `6727`, the port after the default main port `6726`. `0` disables it. Defaults to `0`.
 
-- <Link id="mosaicod-connect-timeout" />`MOSAICOD_CONNECT_TIMEOUT`: Seconds during which the server retries, every 5 seconds, to reach the object store and the database at startup. Once they pass, the server exits with an error that names the unreachable one. Errors that a retry cannot fix, such as wrong credentials, stop the startup at once. `0` retries without a limit. The server listens only once both are reachable, so on Kubernetes give it a startup probe that allows for the wait. Defaults to `60`.
+- <Link id="mosaicod-connect-timeout" />`MOSAICOD_CONNECT_TIMEOUT`: How long, in seconds, the server waits at startup for the object store and the database to become reachable. This time covers both of them together, not each one. After a failed attempt, the server waits 5 seconds before it tries again. If one of them is still unreachable when the time runs out, the server exits with an error that names it. Some errors can't be solved by waiting, such as wrong credentials, so they stop the startup at once. `0` waits without a limit. The server accepts connections only after both are reachable. Defaults to `60`.
 
 - <Link id="mosaicod-shutdown-delay" />`MOSAICOD_SHUTDOWN_DELAY`: Seconds between a termination signal and the start of the drain. During the delay, the health service already reports the server as not ready, so a load balancer can stop sending it new connections. A second signal stops the server at once. Defaults to `0`.
 
@@ -92,7 +92,7 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-store-secret-key" />`MOSAICOD_STORE_SECRET_KEY`: Secret key for the object storage service. Optional with S3-compatible endpoints: when omitted (along with the access key), the daemon uses the credentials of the EC2 instance role. Must not start or end with whitespace. Default is an empty string. May also be provided via `MOSAICOD_STORE_SECRET_KEY_FILE`, set to the path of a file containing the secret key, instead of setting it directly; setting both `MOSAICOD_STORE_SECRET_KEY` and `MOSAICOD_STORE_SECRET_KEY_FILE` is an error. Trailing newlines in the file are ignored.
 
-- <Link id="mosaicod-store-connection-timeout" />`MOSAICOD_STORE_CONNECTION_TIMEOUT`: Timeout, in seconds, for the startup store connectivity check. At startup, the daemon validates store connectivity and credentials; if the check does not complete within this period, startup aborts. Must be greater than `0`. Defaults to `5`.
+- <Link id="mosaicod-store-connection-timeout" />`MOSAICOD_STORE_CONNECTION_TIMEOUT`: How long, in seconds, a single attempt to reach the object store at startup may last. Each attempt also checks the credentials and the bucket. When an attempt runs out of time, the server tries again until [`MOSAICOD_CONNECT_TIMEOUT`](#mosaicod-connect-timeout) runs out. Must be greater than `0`. Defaults to `5`.
 
 ## Cleanup
 

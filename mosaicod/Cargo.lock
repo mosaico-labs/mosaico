@@ -3062,6 +3062,7 @@ dependencies = [
 name = "mosaicod-store"
 version = "0.10.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "datafusion",
  "futures",

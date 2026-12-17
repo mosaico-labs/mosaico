@@ -5,7 +5,10 @@ use std::time::Duration;
 
 use http::{Request, Response};
 use mosaicod_config::default;
-use mosaicod_core::{error::PublicResult as Result, types::auth::Permissions};
+use mosaicod_core::{
+    error::{PublicResult as Result, with_sources},
+    types::auth::Permissions,
+};
 use mosaicod_db as db;
 use mosaicod_ext as ext;
 use mosaicod_grpc_common as grpc_common;
@@ -235,16 +238,6 @@ impl Server {
 
         Ok(())
     }
-}
-
-/// Formats `error` and each of its sources, separated by `: `. The top-level error often
-/// says only that something failed, while a source says why, such as a port already in use
-/// or an unreachable host.
-pub fn with_sources(error: &dyn std::error::Error) -> String {
-    std::iter::successors(Some(error), |e| e.source())
-        .map(ToString::to_string)
-        .collect::<Vec<_>>()
-        .join(": ")
 }
 
 /// Drains the server on shutdown. See [`Drain::run`].

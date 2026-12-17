@@ -38,23 +38,20 @@ pub enum Error {
 }
 
 impl Error {
-    /// Whether connecting again later may succeed. Every failure to connect counts as one,
-    /// such as an unreachable server, a proxy that answers before the server is up, or a
-    /// server still starting, except those that need a change of configuration: wrong
-    /// credentials, a missing database, an invalid configuration or a TLS failure.
+    /// Whether connecting to the database again later may succeed.
+    ///
+    /// Returns `true` for a failure of the database backend, such as an unreachable server,
+    /// unless it needs a change of configuration: wrong credentials, a missing database, an
+    /// invalid configuration or a TLS failure. Returns `false` for every other error.
     pub fn is_retryable(&self) -> bool {
-        let Self::BackendError(error) = self else {
-            return false;
-        };
-
-        match error {
-            sqlx::Error::Configuration(_) | sqlx::Error::Tls(_) => false,
-            // SQLSTATE classes 28 (invalid authorization) and 3D (invalid catalog name,
-            // the database does not exist).
-            sqlx::Error::Database(e) => !e
+        match self {
+            Self::BackendError(sqlx::Error::Configuration(_) | sqlx::Error::Tls(_)) => false,
+            // SQLSTATE classes 28 (invalid authorization) and 3D (missing database).
+            Self::BackendError(sqlx::Error::Database(e)) => !e
                 .code()
                 .is_some_and(|code| code.starts_with("28") || code.starts_with("3D")),
-            _ => true,
+            Self::BackendError(_) => true,
+            _ => false,
         }
     }
 }

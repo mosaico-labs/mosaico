@@ -184,8 +184,10 @@ pub struct Params {
     /// service too. `0` disables it.
     pub health_port: Param<u16>,
 
-    /// Seconds during which the server retries to reach the object store and the database
-    /// at startup, before it gives up. `0` retries without a limit.
+    /// How long, in seconds, the server waits at startup for the object store and the
+    /// database to become reachable. This time covers both of them together. If one of
+    /// them is still unreachable when the time runs out, the server exits with an error.
+    /// `0` waits without a limit.
     pub connect_timeout: Param<u32>,
 
     /// Seconds between a termination request and the start of the drain, while the
@@ -231,7 +233,9 @@ pub struct Params {
 
     pub store_access_key: Param<String>,
 
-    /// Store connection timeout, in seconds.
+    /// How long, in seconds, a single attempt to reach the object store at startup may
+    /// last. When an attempt runs out of time, the server tries again until
+    /// `connect_timeout` runs out.
     ///
     /// Defaults to 5 seconds.
     pub store_connection_timeout: Param<NonZero<u32>>,
