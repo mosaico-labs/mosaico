@@ -3,7 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::num::NonZero;
 
-use mosaicod_core::error;
+use mosaicod_core::{error, types};
 use mosaicod_log as log;
 use url::Url;
 
@@ -23,6 +23,10 @@ pub const DEFAULT_MAX_BATCH_SIZE: NonZero<usize> = NonZero::new(8192).unwrap();
 pub const DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE: usize = 0; // No memory restriction.
 pub const DEFAULT_TLS_CERT_FILE: &str = "";
 pub const DEFAULT_TLS_PRIVATE_KEY_FILE: &str = "";
+pub const DEFAULT_DB_TLS_MODE: types::DbTlsMode = types::DbTlsMode::DriverDefault;
+pub const DEFAULT_DB_TLS_ROOT_CERT_FILE: &str = "";
+pub const DEFAULT_DB_TLS_CERT_FILE: &str = "";
+pub const DEFAULT_DB_TLS_PRIVATE_KEY_FILE: &str = "";
 pub const DEFAULT_STORE_ENDPOINT: &str = "";
 pub const DEFAULT_STORE_BUCKET: &str = "";
 pub const DEFAULT_STORE_REGION: &str = "";
@@ -218,6 +222,18 @@ pub struct Params {
     /// Maximum number of database connections in the pool.
     pub max_db_connections: Param<NonZero<u32>>,
 
+    /// TLS mode used when connecting to the database.
+    pub db_tls_mode: Param<types::DbTlsMode>,
+
+    /// Path to the CA certificate file used to verify the database server.
+    pub db_tls_root_certificate_file: Param<String>,
+
+    /// Path to the client certificate file presented to the database server.
+    pub db_tls_certificate_file: Param<String>,
+
+    /// Path to the client private key file matching [`Params::db_tls_certificate_file`].
+    pub db_tls_private_key_file: Param<String>,
+
     pub store_endpoint: Param<String>,
     pub store_bucket: Param<String>,
 
@@ -286,6 +302,20 @@ impl Params {
                 self.usage_reporting_endpoint.env.clone(),
                 "must be an `http` or `https` URL".to_owned(),
             ))?;
+        }
+
+        let cert = &self.db_tls_certificate_file;
+        let key = &self.db_tls_private_key_file;
+        if cert.value.is_empty() != key.value.is_empty() {
+            let (missing, supplied) = if cert.value.is_empty() {
+                (cert, key)
+            } else {
+                (key, cert)
+            };
+            return Err(error::Error::invalid_configuration(
+                missing.env.clone(),
+                format!("must be set when `{}` is set", supplied.env),
+            ));
         }
 
         Ok(())
@@ -365,6 +395,10 @@ mod tests {
             db_user: param("".to_owned()),
             db_password: param("".to_owned()),
             max_db_connections: param(DEFAULT_MAX_DB_CONNECTIONS),
+            db_tls_mode: param(DEFAULT_DB_TLS_MODE),
+            db_tls_root_certificate_file: param(DEFAULT_DB_TLS_ROOT_CERT_FILE.to_owned()),
+            db_tls_certificate_file: param(DEFAULT_DB_TLS_CERT_FILE.to_owned()),
+            db_tls_private_key_file: param(DEFAULT_DB_TLS_PRIVATE_KEY_FILE.to_owned()),
             store_endpoint: param(DEFAULT_STORE_ENDPOINT.to_owned()),
             store_bucket: param(DEFAULT_STORE_BUCKET.to_owned()),
             store_region: param(DEFAULT_STORE_REGION.to_owned()),
@@ -446,6 +480,33 @@ mod tests {
     fn validate_accepts_grpc_target_encode_message_size_at_max() {
         let mut params = valid_params();
         params.grpc_target_encode_message_size = param(GRPC_MSG_MAX_SIZE_BYTES);
+
+        assert!(params.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_db_tls_certificate_without_private_key() {
+        let mut params = valid_params();
+        params.db_tls_certificate_file = param("/tmp/client.pem".to_owned());
+
+        let err = params.validate().unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::InvalidConfiguration(_)));
+    }
+
+    #[test]
+    fn validate_rejects_db_tls_private_key_without_certificate() {
+        let mut params = valid_params();
+        params.db_tls_private_key_file = param("/tmp/client.key".to_owned());
+
+        let err = params.validate().unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::InvalidConfiguration(_)));
+    }
+
+    #[test]
+    fn validate_accepts_db_tls_certificate_and_private_key_pair() {
+        let mut params = valid_params();
+        params.db_tls_certificate_file = param("/tmp/client.pem".to_owned());
+        params.db_tls_private_key_file = param("/tmp/client.key".to_owned());
 
         assert!(params.validate().is_ok());
     }

@@ -1,5 +1,7 @@
 mod core;
-pub use core::{AsExec, Config, Cx, Database, DatabaseType, RowLocking, Tx, UNREGISTERED};
+pub use core::{
+    AsExec, Config, Cx, Database, DatabaseType, RowLocking, TlsConfig, Tx, UNREGISTERED,
+};
 
 mod error;
 pub use error::Error;

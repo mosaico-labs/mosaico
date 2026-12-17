@@ -286,6 +286,7 @@ run_full_stack_tests() {
     export MOSAICOD_GZIP_ENABLED=false
     export MOSAICOD_API_KEY_ENABLED=false
     export MOSAICOD_DB_URL="${DB_URL}"
+    export MOSAICOD_DB_TLS_MODE=prefer
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -299,7 +300,8 @@ run_full_stack_tests() {
                 export MOSAICO_TLS_CERT_FILE="${MOSAICOD_PATH}/tests/data/ca.pem"
 
                 # Require TLS on the database connection.
-                export MOSAICOD_DB_URL="${DB_TLS_URL}?sslmode=require"
+                export MOSAICOD_DB_URL="${DB_TLS_URL}"
+                export MOSAICOD_DB_TLS_MODE=require
 
                 shift
                 ;;
