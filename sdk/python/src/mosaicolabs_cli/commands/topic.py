@@ -14,8 +14,9 @@ from mosaicolabs import (
     TopicHandler,
 )
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import make_spinner, print_message
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.notifications import (
     NotificationTarget,
@@ -34,7 +35,7 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 @app.callback()
@@ -43,9 +44,9 @@ def _require_profile(ctx: typer.Context):
         return
     profile: MosaicoProfile = ctx.obj
     if not profile or not profile.host:
-        error_console.print(
-            "[bold red]Error:[/bold red] No default profile found. "
-            "Set a default profile or specify one using --profile."
+        print_message(
+            "No default profile found. Set a default profile or specify one "
+            "using --profile."
         )
         raise typer.Exit(code=1)
 
@@ -79,9 +80,12 @@ def _topic_record(locator: str, handler: TopicHandler) -> Record:
 
 @app.command(
     name="ls",
-    help="List topics.\n\n"
-    + fields_help(_LONG_FIELDS)
-    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    cls=MosaicoCommand,
+    help="List topics.",
+    epilog=fields_help(
+        _LONG_FIELDS,
+        note="Without --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    ),
 )
 def list_topics(
     ctx: typer.Context,
@@ -104,7 +108,7 @@ def list_topics(
     no_header: NoHeaderOption = False,
 ):
     output = resolve_output(output)
-    spinner = error_console.status("[bold cyan]Querying topics...")
+    spinner = make_spinner("Querying topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 
@@ -124,7 +128,7 @@ def list_topics(
             if metadata:
                 for md in metadata:
                     if "=" not in md:
-                        error_console.print(
+                        print_message(
                             f"Invalid metadata filter '{md}'. Expected format KEY=VALUE."
                         )
                         raise typer.Exit(code=1)
@@ -137,8 +141,8 @@ def list_topics(
                     try:
                         handler = client.topic_handler(item.sequence.name, topic.name)
                     except NotFoundError:
-                        error_console.print(
-                            f"[bold red]Error:[/bold red] Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
+                        print_message(
+                            f"Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
                         )
                         continue
                     records.append(
@@ -148,21 +152,22 @@ def list_topics(
         spinner.stop()
 
     if not records:
-        error_console.print("No topics found matching the criteria.")
+        print_message("no topics match your search")
 
     render(
         records,
         _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Topic ls Results",
+        summary=f"Showing {len(records)} topic{'' if len(records) == 1 else 's'}",
     )
 
 
 @app.command(
     name="stat",
-    help="Show every field of one or more topics, one record per line.\n\n"
-    + fields_help(_LONG_FIELDS),
+    cls=MosaicoCommand,
+    help="Show every field of one or more topics, one record per line.",
+    epilog=fields_help(_LONG_FIELDS),
 )
 def stat_topic(
     ctx: typer.Context,
@@ -180,10 +185,10 @@ def stat_topic(
     try:
         requested = read_handlers(handlers)
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
-    spinner = error_console.status("[bold cyan]Fetching topics...")
+    spinner = make_spinner("Fetching topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 
@@ -201,9 +206,7 @@ def stat_topic(
             for item in requested:
                 handler = _open_topic(client, item.locator)
                 if handler is None:
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Topic '{item.locator}' not found."
-                    )
+                    print_message(f"Topic '{item.locator}' not found.")
                     failed = True
                     continue
                 records.append(_topic_record(item.locator, handler))
@@ -215,7 +218,6 @@ def stat_topic(
         _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Topic stat Results",
     )
     if failed:
         raise typer.Exit(code=1)
@@ -263,7 +265,7 @@ def _merge_ranges(
     return merged
 
 
-@app.command(name="mcat")
+@app.command(name="mcat", cls=MosaicoCommand)
 def mcat_topic(
     ctx: typer.Context,
     handlers: Annotated[
@@ -294,7 +296,7 @@ def mcat_topic(
     try:
         merged = _merge_ranges(read_handlers(handlers))
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
     with MosaicoClient.connect(
@@ -307,9 +309,7 @@ def mcat_topic(
         for name, (ts_min, ts_max) in merged.items():
             handler = _open_topic(client, name)
             if handler is None:
-                error_console.print(
-                    f"[bold red]Error:[/bold red] Topic '{name}' not found."
-                )
+                print_message(f"Topic '{name}' not found.")
                 continue
             topic_name = name.split("/", 1)[1]
 

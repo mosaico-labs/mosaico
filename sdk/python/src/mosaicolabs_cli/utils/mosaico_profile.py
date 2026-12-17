@@ -10,7 +10,7 @@ from mosaicolabs.profiles import (
     normalize_host_port,
     split_host_port,
 )
-from mosaicolabs_cli.utils.config import console, error_console
+from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import DEFAULT_MOSAICO_PORT, MosaicoEnv
 
 
@@ -62,12 +62,10 @@ class MosaicoProfile:
             else:
                 profile = store.get_default()
         except ProfileNotFoundError:
-            console.print(
-                f"[bold red]Error:[/bold red] Profile '{profile_name}' not found in configuration."
-            )
+            print_message(f"Profile '{profile_name}' does not exist.")
             raise SystemExit(1)
         except ProfileError as e:
-            error_console.print(f"[bold red]Error:[/bold red] {e}")
+            print_message(str(e))
             raise SystemExit(1)
 
         if env_tls is not None:
