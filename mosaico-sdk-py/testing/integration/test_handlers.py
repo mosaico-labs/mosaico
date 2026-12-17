@@ -1,7 +1,10 @@
 import pytest
 
 from mosaicolabs.comm import MosaicoClient
+from mosaicolabs.models.core import Message
 from mosaicolabs.models.core.serializable import _compute_schema_fingerprint
+from mosaicolabs.models.data import Vector3d
+from mosaicolabs.models.sensors import IMU
 from mosaicolabs.platform.info import ResourceItemError
 from testing.integration.config import (
     QUERY_SEQUENCES_MOCKUP,
@@ -335,3 +338,73 @@ def test_topic_readers_in_dataless_sequence(
             match="The topic might contain no data",
         ):
             tophandler.get_data_streamer()
+
+
+@pytest.mark.parametrize("topic_name", topic_list)
+def test_topic_handler_user_metadata_is_fetched_lazily_and_cached(
+    mosaico_client: MosaicoClient,
+    topic_name,
+    inject_synthetic_sequence,  # Ensure the data are available on the data platform
+):
+    """Test that 'TopicHandler.user_metadata' is fetched on first access and then cached"""
+    tophandler = mosaico_client.topic_handler(
+        sequence_name=UPLOADED_SEQUENCE_NAME, topic_name=topic_name
+    )
+    assert tophandler is not None
+
+    user_metadata = tophandler.user_metadata
+    assert user_metadata == topic_to_metadata_dict[topic_name]
+    assert tophandler.user_metadata is user_metadata
+
+
+def test_sequence_handler_user_metadata_is_fetched_lazily_and_cached(
+    mosaico_client: MosaicoClient,
+    inject_synthetic_sequence,  # Ensure the data are available on the data platform
+):
+    """Test that 'SequenceHandler.user_metadata' is cached after the first access, and still
+    correct after a reload"""
+    seqhandler = mosaico_client.sequence_handler(UPLOADED_SEQUENCE_NAME)
+    assert seqhandler is not None
+
+    user_metadata = seqhandler.user_metadata
+    assert user_metadata == UPLOADED_SEQUENCE_METADATA
+    assert seqhandler.user_metadata is user_metadata
+
+    assert seqhandler.reload()
+    assert seqhandler.user_metadata == UPLOADED_SEQUENCE_METADATA
+
+
+def test_user_metadata_of_a_deleted_topic(mosaico_client: MosaicoClient):
+    """Once the topic is deleted, a handler that has not read the user metadata yet raises
+    on access, while one that has read it keeps returning it"""
+    sequence_name = "test_user_metadata_of_a_deleted_topic"
+    topic_metadata = {"rate": 10}
+    with mosaico_client.sequence_create(sequence_name, {}) as writer:
+        topic_writer = writer.topic_create("/imu", topic_metadata, IMU)
+        assert topic_writer is not None
+        topic_writer.push(
+            Message(
+                timestamp_ns=0,
+                data=IMU(
+                    acceleration=Vector3d(x=0, y=0, z=0),
+                    angular_velocity=Vector3d(x=0, y=0, z=0),
+                ),
+            )
+        )
+
+    read_handler = mosaico_client.topic_handler(sequence_name, "/imu")
+    seqhandler = mosaico_client.sequence_handler(sequence_name)
+    assert read_handler is not None and seqhandler is not None
+    # The sequence handler keeps its own topic handlers, distinct from the client's
+    unread_handler = seqhandler.get_topic_handler("/imu")
+    assert unread_handler is not None and unread_handler is not read_handler
+    assert read_handler.user_metadata == topic_metadata
+
+    mosaico_client.topic_delete(sequence_name, "/imu")
+
+    assert read_handler.user_metadata == topic_metadata
+    with pytest.raises(ResourceItemError) as e:
+        unread_handler.user_metadata
+    assert e.value.not_found
+
+    mosaico_client.sequence_delete(sequence_name)

@@ -131,7 +131,10 @@ from .models.sensors import (
     RobotJoint as RobotJoint,
     Temperature as Temperature,
 )
-from .platform import ServerInfo as ServerInfo
+from .platform import (
+    ResourceItemError as ResourceItemError,
+    ServerInfo as ServerInfo,
+)
 
 # --- Main Query classes ---
 # --- Query Responses ---
@@ -158,6 +161,7 @@ __all__ = [
     "GRPCCompression",
     "SequencePage",
     "ServerInfo",
+    "ResourceItemError",
     # Logging
     "get_logger",
     "setup_sdk_logging",

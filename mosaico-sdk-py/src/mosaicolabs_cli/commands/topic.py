@@ -6,7 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import typer
 from typing_extensions import Annotated
 
-from mosaicolabs import MosaicoClient, QueryTopic, TopicHandler
+from mosaicolabs import MosaicoClient, QueryTopic, ResourceItemError, TopicHandler
 from mosaicolabs_cli.utils import fields
 from mosaicolabs_cli.utils.config import make_spinner, print_message
 from mosaicolabs_cli.utils.handlers import Handler, read_handlers
@@ -60,16 +60,29 @@ _LONG_FIELDS = [
 ]
 
 
-def _topic_record(locator: str, handler: TopicHandler) -> Record:
-    return {
+def _topic_record(
+    locator: str, handler: TopicHandler, with_user_metadata: bool
+) -> Optional[Record]:
+    """Returns the record of the topic, with its user metadata if `with_user_metadata`.
+
+    Returns None if the topic no longer exists when its user metadata is read. If the user
+    metadata can't be read for another reason, it is None in the record."""
+    record: Record = {
         "locator": locator,
         "size_bytes": handler.total_size_bytes,
         "created_ns": handler.created_timestamp,
         "timestamp_ns_min": handler.timestamp_ns_min,
         "timestamp_ns_max": handler.timestamp_ns_max,
         "ontology": handler.ontology_tag,
-        "user_metadata": handler.user_metadata,
     }
+    if with_user_metadata:
+        try:
+            record["user_metadata"] = handler.user_metadata
+        except ResourceItemError as e:
+            if e.not_found:
+                return None
+            record["user_metadata"] = None
+    return record
 
 
 @app.command(
@@ -102,6 +115,8 @@ def list_topics(
     no_header: NoHeaderOption = False,
 ):
     output = resolve_output(output)
+    output_fields = _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS
+    with_user_metadata = fields.USER_METADATA in output_fields
     spinner = make_spinner("Querying topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
@@ -133,10 +148,17 @@ def list_topics(
             for item in results[:limit] if limit else results:
                 for topic in item.topics:
                     handler = client.topic_handler(item.sequence.name, topic.name)
-                    if handler:
-                        records.append(
-                            _topic_record(f"{item.sequence.name}{topic.name}", handler)
+                    record = (
+                        _topic_record(
+                            f"{item.sequence.name}{topic.name}",
+                            handler,
+                            with_user_metadata,
                         )
+                        if handler is not None
+                        else None
+                    )
+                    if record is not None:
+                        records.append(record)
                     else:
                         print_message(
                             f"Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
@@ -149,7 +171,7 @@ def list_topics(
 
     render(
         records,
-        _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
+        output_fields,
         output,
         header=not no_header,
         summary=f"Showing {len(records)} topic{'' if len(records) == 1 else 's'}",
@@ -181,6 +203,8 @@ def stat_topic(
         print_message(str(e))
         raise typer.Exit(code=1)
 
+    output_fields = _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS
+    with_user_metadata = fields.USER_METADATA in output_fields
     spinner = make_spinner("Fetching topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
@@ -201,17 +225,22 @@ def stat_topic(
                 if "/" in item.locator:
                     sequence_name, topic_name = item.locator.split("/", 1)
                     handler = client.topic_handler(sequence_name, topic_name)
-                if handler is None:
+                record = (
+                    _topic_record(item.locator, handler, with_user_metadata)
+                    if handler is not None
+                    else None
+                )
+                if record is None:
                     print_message(f"Topic '{item.locator}' not found.")
                     failed = True
                     continue
-                records.append(_topic_record(item.locator, handler))
+                records.append(record)
     finally:
         spinner.stop()
 
     render(
         records,
-        _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
+        output_fields,
         output,
         header=not no_header,
     )

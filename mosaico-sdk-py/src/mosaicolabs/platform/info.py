@@ -25,15 +25,16 @@ class TopicEndpointError(Exception):
 
 class ResourceItemError(Exception):
     """
-    An item of a batch action (`sequence_info`, `topic_info`, `sequence_metadata`,
-    `topic_metadata`) that has no result: the server returned an error for it, or its
-    result could not be decoded.
+    Raised when the server can't return the information of a sequence or a topic, for
+    example because it doesn't exist.
+
+    Use [`not_found`][mosaicolabs.platform.ResourceItemError.not_found] to tell a missing
+    sequence or topic apart from the other errors.
 
     Attributes:
-        locator (str): The locator of the resource.
-        code (int): The `BatchItemError.Code` returned by the server, `CODE_UNSPECIFIED` when
-            the result could not be decoded.
-        message (str): The reason.
+        locator (str): The name of the sequence or topic.
+        code (int): The error code returned by the server.
+        message (str): Why the server couldn't return the information.
     """
 
     def __init__(self, locator: str, code: int, message: str):
