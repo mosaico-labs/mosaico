@@ -117,7 +117,8 @@ class LeRobotEpisode:
     extra: Dict[str, Any] = field(default_factory=dict)
     """
     The columns of the episode row that LeRobot does not define, such as columns added by the
-    user, keyed by column name. They are written back unchanged by `to_row`.
+    user, keyed by column name. They are written back unchanged by `to_row`. None of them can
+    have the name of a column that LeRobot defines, such as `length` or `stats/<feature>/<stat>`.
     """
 
     _REQUIRED_COLUMNS: ClassVar[Dict[str, str]] = {
@@ -191,6 +192,20 @@ class LeRobotEpisode:
             **values,
         )
 
+    def __post_init__(self):
+        reserved = [
+            column
+            for column in self.extra
+            if column in self._REQUIRED_COLUMNS
+            or column in self._OPTIONAL_COLUMNS
+            or column.startswith((_STATS_COLUMN_PREFIX, _VIDEOS_COLUMN_PREFIX))
+        ]
+        if reserved:
+            raise ValueError(
+                f"Episode {self.episode_index} has extra columns {reserved} with the name of "
+                "a column that LeRobot defines."
+            )
+
     def to_row(self) -> Dict[str, Any]:
         """
         Returns the episode as a row of the `meta/episodes/*.parquet` files: the opposite of
@@ -219,6 +234,22 @@ class LeRobotEpisode:
                 row[f"{_VIDEOS_COLUMN_PREFIX}{feature_key}/{name}"] = value
         row.update(self.extra)
         return row
+
+    def with_extra_columns(self, columns: List[str]) -> "LeRobotEpisode":
+        """
+        Returns a copy of the episode whose `extra` has exactly the given columns, in their
+        order: a column that the episode does not have is set to `None`, and an extra column of
+        the episode that is not in `columns` is dropped. This episode is left unchanged.
+
+        Args:
+            columns (List[str]): The names of the extra columns.
+
+        Returns:
+            LeRobotEpisode: The episode with the given extra columns.
+        """
+        return replace(
+            self, extra={column: self.extra.get(column) for column in columns}
+        )
 
     def drop_features(self, to_drop: List[str]) -> "LeRobotEpisode":
         """

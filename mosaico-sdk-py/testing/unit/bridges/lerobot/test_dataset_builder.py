@@ -2,6 +2,7 @@ from dataclasses import replace
 
 import pytest
 
+import mosaicolabs.bridges.lerobot.metadata.dataset_builder as dataset_builder_module
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
 from mosaicolabs.bridges.lerobot.metadata.dataset_builder import LeRobotDatasetBuilder
 
@@ -184,3 +185,37 @@ def test_builder_extra_columns_survive_a_dump_and_load(lerobot_dataset, tmp_path
         {"consent": True, "license": None},
         {"consent": None, "license": "cc-by"},
     ]
+
+
+def test_builder_drops_an_extra_value_of_another_type(
+    monkeypatch, lerobot_dataset, tmp_path
+):
+    warnings = []
+    monkeypatch.setattr(dataset_builder_module.logger, "warning", warnings.append)
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    builder = LeRobotDatasetBuilder()
+
+    builder.add_episode(
+        "a", meta.info, meta.tasks, 5, extra={"operator": 3, "score": 1}
+    )
+    builder.add_episode(
+        "b", meta.info, meta.tasks, 7, extra={"operator": "ana", "score": 0.5}
+    )
+    builder.build_lerobot_metadata(tmp_path).dump()
+    reloaded = LeRobotDatasetMeta.load(tmp_path)
+
+    expected = [{"operator": 3, "score": 1}, {"operator": None, "score": 0.5}]
+    assert [e.extra for e in builder.episodes] == expected
+    assert [e.extra for e in reloaded.episodes_map.values()] == expected
+    assert [w for w in warnings if "Column 'operator'" in w and "'b'" in w]
+
+
+def test_builder_rejects_an_extra_column_lerobot_defines(lerobot_dataset):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    builder = LeRobotDatasetBuilder()
+
+    with pytest.raises(ValueError, match="a column that LeRobot defines"):
+        builder.add_episode("a", meta.info, meta.tasks, 5, extra={"length": 99})
+
+    assert builder.info is None
+    assert builder.episodes == []

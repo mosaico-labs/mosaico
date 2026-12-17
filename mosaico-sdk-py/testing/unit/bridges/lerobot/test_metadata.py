@@ -278,6 +278,35 @@ def test_episode_keeps_the_columns_lerobot_does_not_define():
     assert episode.to_row() == row
 
 
+@pytest.mark.parametrize(
+    "column",
+    [
+        "length",
+        "data/chunk_index",
+        "meta/episodes/file_index",
+        "stats/observation.state/mean",
+        "videos/observation.images.front/chunk_index",
+    ],
+)
+def test_episode_rejects_an_extra_column_lerobot_defines(column):
+    episode = LeRobotEpisode.from_row(_episode_row())
+
+    with pytest.raises(ValueError, match="a column that LeRobot defines"):
+        replace(episode, extra={column: 1})
+
+
+def test_episode_with_extra_columns_has_exactly_the_given_columns():
+    episode = replace(
+        LeRobotEpisode.from_row(_episode_row()), extra={"success": True, "score": 0.5}
+    )
+
+    assert episode.with_extra_columns(["license", "success"]).extra == {
+        "license": None,
+        "success": True,
+    }
+    assert episode.extra == {"success": True, "score": 0.5}
+
+
 def test_episode_extra_columns_survive_a_dump_and_load(lerobot_dataset, tmp_path):
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
     episodes = [
