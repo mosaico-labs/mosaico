@@ -184,7 +184,6 @@ impl Server {
     /// # Errors
     ///
     /// Returns an error if the hook dispatcher cannot be started.
-    ///
     /// Errors from [`serve`] are not returned: they are logged, and the server stops.
     pub fn start_and_wait<F>(
         &mut self,
@@ -280,21 +279,6 @@ impl Drain {
     }
 }
 
-/// Warns when the server runs without TLS or without API key management.
-fn warn_if_insecure(tls_enabled: bool, api_key_management_enabled: bool) {
-    if !tls_enabled {
-        warn!("TLS is currently disabled. Traffic is being sent unencrypted.");
-    }
-
-    if !api_key_management_enabled {
-        warn!("API key management is currently disabled.");
-    } else if !tls_enabled {
-        warn!(
-            "API key management is currently enabled but TLS is disabled. Sensitive credential are sent unencrypted and could be intercepted."
-        );
-    }
-}
-
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
 ///
@@ -309,6 +293,7 @@ fn warn_if_insecure(tls_enabled: bool, api_key_management_enabled: bool) {
 /// - the TLS certificate or private key cannot be loaded
 /// - the gRPC port or the health port cannot be bound
 /// - the gRPC server or the health service fails while serving
+#[allow(clippy::too_many_lines)]
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
@@ -331,8 +316,6 @@ pub async fn serve(
     let mut flight_svc =
         arrow_flight::flight_service_server::FlightServiceServer::new(grpc_flight_svc);
 
-    // If API key management is disabled define a custom permission with all permissions
-    // and enable permissions passthrough in the auth middleware
     if !opts.enable_api_key_management {
         auth_layer = auth_layer.with_permission_passthrough(Permissions::all());
     }
@@ -367,7 +350,19 @@ pub async fn serve(
         tls_enabled = true;
     }
 
-    warn_if_insecure(tls_enabled, opts.enable_api_key_management);
+    if !tls_enabled {
+        warn!("TLS is currently disabled. Traffic is being sent unencrypted.");
+    }
+
+    // If API key management is disabled define a custom permission with all permissions
+    // and enable permissions passthrough in the auth middleware
+    if !opts.enable_api_key_management {
+        warn!("API key management is currently disabled.");
+    } else if !tls_enabled {
+        warn!(
+            "API key management is currently enabled but TLS is disabled. Sensitive credential are sent unencrypted and could be intercepted."
+        );
+    }
 
     // Decoding is bounded by the user-tunable `grpc_max_decode_message_size`. Encoding is
     // pinned to the fixed absolute ceiling instead of that tunable: since it governs
