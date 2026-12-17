@@ -100,9 +100,9 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  # One mosaicod from the same commit for the full-stack tests of every `test-wheel` job. Its
-  # artifact name must not start with `mosaicod-`: the Publish release workflow attaches those to
-  # the GitHub release.
+  # Builds mosaicod once, from the same commit as the wheels, for the `test-wheel` jobs that run
+  # the full-stack tests. The artifact name must not start with `mosaicod-`, because the Publish
+  # release workflow attaches every artifact with that prefix to the GitHub release.
   mosaicod:
     name: Build mosaicod for the full-stack tests
     runs-on: ubuntu-latest
@@ -118,7 +118,8 @@ jobs:
         with:
           toolchain: stable
 
-      # The build of `scripts/tests`, which the tests skip with `--mosaicod-bin`.
+      # The same debug build that `scripts/tests` makes: the tests get it with `--mosaicod-bin`
+      # instead of building it.
       - name: Build mosaicod
         working-directory: mosaicod
         run: cargo build --bin mosaicod
@@ -131,8 +132,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Every wheel, on its platform and Python version. The unit tests include
-  # `testing/unit/test_package.py`, which starts every console script of the wheel.
+  # Every wheel, on its platform and Python version. The unit tests also start every console
+  # script of the wheel.
   test-wheel:
     name: "Test wheel (${{ matrix.platform.name }}, Py ${{ matrix.python-version }})"
     needs: [wheels, mosaicod]
@@ -177,10 +178,10 @@ jobs:
           name: python-sdk-test-mosaicod
           path: test-mosaicod
 
-      # An artifact does not keep the executable permission of its files.
       - name: Full-stack tests
         if: matrix.platform.full-stack
         run: |
+          # An artifact does not keep the executable permission of its files.
           chmod +x test-mosaicod/mosaicod
           ./scripts/tests --full-stack-all --wheel dist --mosaicod-bin test-mosaicod/mosaicod
 
@@ -210,16 +211,17 @@ jobs:
           name: python-sdk-sdist
           path: dist
 
-      # One wheel per platform and Python version and the sdist, and nothing else, all with the
-      # version of the SDK. The Publish release workflow checks that it is the version of the tag.
-      # The platform tags are manylinux 2_28, as set in the `wheels` matrix, and macOS 11.0, the
-      # first macOS on arm64.
+      # `dist` must hold exactly one wheel per platform and Python version, plus the sdist. Their
+      # names carry the version in pyproject.toml, which the Publish release workflow checks
+      # against the release tag.
       - name: Read SDK version
         id: version
         run: |
           VERSION=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # The platform tags must match the `wheels` job: manylinux_2_28 comes from its `manylinux`
+      # setting, and macosx_11_0 is the macOS version that arm64 builds target by default.
       - name: List expected files
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -227,9 +229,11 @@ jobs:
           {
             echo "mosaicolabs-$VERSION.tar.gz"
             for PY in 311 312 313 314 315; do
-              for PLATFORM in manylinux_2_28_x86_64 manylinux_2_28_aarch64 macosx_11_0_arm64; do
-                echo "mosaicolabs-$VERSION-cp$PY-cp$PY-$PLATFORM.whl"
-              done
+              WHEEL="mosaicolabs-$VERSION-cp$PY-cp$PY"
+              printf '%s\n' \
+                "$WHEEL-manylinux_2_28_x86_64.whl" \
+                "$WHEEL-manylinux_2_28_aarch64.whl" \
+                "$WHEEL-macosx_11_0_arm64.whl"
             done
           } | sort > expected.txt
 

@@ -92,7 +92,10 @@ jobs:
         run: ./scripts/tests --sdk-python
 
   # The sdist and a wheel built from it, as pip builds one on a platform with no wheel, so a change
-  # that breaks the packaging fails here and not at release.
+  # that breaks the packaging fails here and not at release. The sdist is the same file for every
+  # Python version, so one version is enough to check that it holds everything a build needs.
+  # Each Python version is tested by `unit-tests` and by `ci.yml`. 3.11 is the oldest version the
+  # SDK supports.
   sdist:
     name: "Build and test sdist (Py 3.11)"
     needs: [static-analysis]
