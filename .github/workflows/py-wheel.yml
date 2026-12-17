@@ -100,16 +100,12 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  test-wheel:
-    name: "Test wheel (linux-x86_64, Py ${{ matrix.python-version }})"
-    needs: wheels
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+  # One mosaicod from the same commit for the full-stack tests of every `test-wheel` job. Its
+  # artifact name must not start with `mosaicod-`: the Publish release workflow attaches those to
+  # the GitHub release.
+  mosaicod:
+    name: Build mosaicod for the full-stack tests
     runs-on: ubuntu-latest
-    env:
-      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -118,80 +114,40 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpq-dev
 
-      # The full-stack tests build mosaicod from the same commit.
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+      # The build of `scripts/tests`, which the tests skip with `--mosaicod-bin`.
+      - name: Build mosaicod
+        working-directory: mosaicod
+        run: cargo build --bin mosaicod
+
+      - name: Upload mosaicod
+        uses: actions/upload-artifact@v7.0.2
         with:
-          version-file: sdk/python/pyproject.toml
-          resolution-strategy: lowest
-          python-version: ${{ matrix.python-version }}
+          name: python-sdk-test-mosaicod
+          path: mosaicod/target/debug/mosaicod
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Download wheels
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: python-sdk-wheel-linux-x86_64
-          path: dist
-
-      # Path of the wheel of this Python version, for the following steps.
-      - name: Find wheel
-        id: wheel
-        env:
-          PYTHON_VERSION: ${{ matrix.python-version }}
-        run: |
-          TAG="cp${PYTHON_VERSION/./}"
-          echo "path=$(ls dist/mosaicolabs-*-"$TAG"-"$TAG"-*.whl)" >> "$GITHUB_OUTPUT"
-
-      - name: Unit tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: ./scripts/tests --sdk-python --wheel "$WHEEL"
-
-      - name: Full-stack tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: ./scripts/tests --full-stack-all --wheel "$WHEEL"
-
-      # The SDK must be importable without the optional `cli` dependencies.
-      - name: Import without extras
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: |
-          uv venv .venv-core
-          uv pip install --python .venv-core "$WHEEL"
-          .venv-core/bin/python -c 'import mosaicolabs'
-
-      - name: CLI smoke tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: |
-          uv venv .venv-cli
-          uv pip install --python .venv-cli "$WHEEL"
-          source .venv-cli/bin/activate
-          mosaico --help
-          mosaicolabs.examples --help
-          mosaicolabs.ros_injector --help
-          mosaicolabs.ros_sequence_extractor --help
-          mosaicolabs.mcap_sequence_extractor --help
-          mosaico inject ros --help
-          mosaico extract ros --help
-          mosaico inject mcap --help
-          mosaico extract mcap --help
-
-  test-wheel-platforms:
-    name: "Test wheel (${{ matrix.platform.name }}, Py 3.11)"
-    needs: wheels
+  # Every wheel, on its platform and Python version. The unit tests include
+  # `testing/unit/test_package.py`, which starts every console script of the wheel.
+  test-wheel:
+    name: "Test wheel (${{ matrix.platform.name }}, Py ${{ matrix.python-version }})"
+    needs: [wheels, mosaicod]
     strategy:
       fail-fast: false
       matrix:
         platform:
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            full-stack: true
           - name: linux-aarch64
             runner: ubuntu-24.04-arm
           - name: macos-arm64
             runner: macos-15
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     runs-on: ${{ matrix.platform.runner }}
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
@@ -203,7 +159,7 @@ jobs:
         with:
           version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
       - name: Download wheels
         uses: actions/download-artifact@v8.0.2
@@ -211,27 +167,36 @@ jobs:
           name: python-sdk-wheel-${{ matrix.platform.name }}
           path: dist
 
-      - name: Find wheel
-        id: wheel
-        run: echo "path=$(ls dist/mosaicolabs-*-cp311-cp311-*.whl)" >> "$GITHUB_OUTPUT"
-
       - name: Unit tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: ./scripts/tests --sdk-python --wheel "$WHEEL"
+        run: ./scripts/tests --sdk-python --wheel dist
 
-      - name: Smoke tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
+      - name: Download mosaicod
+        if: matrix.platform.full-stack
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: python-sdk-test-mosaicod
+          path: test-mosaicod
+
+      # An artifact does not keep the executable permission of its files.
+      - name: Full-stack tests
+        if: matrix.platform.full-stack
         run: |
-          uv run --isolated --no-project --with "$WHEEL" python -c 'import mosaicolabs, mosaicolabs._core'
-          uv run --isolated --no-project --with "$WHEEL" mosaico --help
+          chmod +x test-mosaicod/mosaicod
+          ./scripts/tests --full-stack-all --wheel dist --mosaicod-bin test-mosaicod/mosaicod
 
   dist:
-    name: Collect distribution
-    needs: [wheels, sdist, test-wheel, test-wheel-platforms]
+    name: Check and collect distribution
+    needs: [wheels, sdist, test-wheel]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+
       - name: Download wheels
         uses: actions/download-artifact@v8.0.2
         with:
@@ -244,6 +209,36 @@ jobs:
         with:
           name: python-sdk-sdist
           path: dist
+
+      # One wheel per platform and Python version and the sdist, and nothing else, all with the
+      # version of the SDK. The Publish release workflow checks that it is the version of the tag.
+      - name: Check files
+        run: |
+          VERSION=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)
+          ls -1 dist
+          if [ ! -f "dist/mosaicolabs-$VERSION.tar.gz" ]; then
+            echo "::error::No sdist of version $VERSION."
+            exit 1
+          fi
+          EXPECTED=1
+          for PY in 311 312 313 314 315; do
+            for PLATFORM in "manylinux_*_x86_64" "manylinux_*_aarch64" "macosx_*_arm64"; do
+              if ! compgen -G "dist/mosaicolabs-$VERSION-cp$PY-cp$PY-$PLATFORM.whl" > /dev/null; then
+                echo "::error::No wheel of version $VERSION for cp$PY on $PLATFORM."
+                exit 1
+              fi
+              EXPECTED=$((EXPECTED + 1))
+            done
+          done
+          FOUND=$(ls dist | wc -l)
+          if [ "$FOUND" -ne "$EXPECTED" ]; then
+            echo "::error::Expected $EXPECTED files, found $FOUND."
+            exit 1
+          fi
+
+      # PyPI checks the metadata only on upload, which a dry run skips.
+      - name: Check metadata
+        run: uvx twine check --strict dist/*
 
       - name: Upload distribution
         uses: actions/upload-artifact@v7.0.2

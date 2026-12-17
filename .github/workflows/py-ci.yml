@@ -91,25 +91,28 @@ jobs:
       - name: Unit Tests
         run: ./scripts/tests --sdk-python
 
-      - name: Build and smoke-test the distribution
-        run: |
-          uv build --wheel sdk/python
-          wheels=(sdk/python/dist/*.whl)
-          uv run --isolated --no-project --with "${wheels[0]}" python -c 'import mosaicolabs'
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.examples --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_injector --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ulog --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ulog --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.mcap_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ulog_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ros --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ros --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject mcap --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract mcap --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject lerobot --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract lerobot --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ls
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ros_injection --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico watchdog monitor --help
+  # The sdist and a wheel built from it, as pip builds one on a platform with no wheel, so a change
+  # that breaks the packaging fails here and not at release.
+  sdist:
+    name: "Build and test sdist (Py 3.11)"
+    needs: [static-analysis]
+    runs-on: ubuntu-latest
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: sdk/python/uv.lock
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist sdk/python
+      - name: Unit Tests
+        run: ./scripts/tests --sdk-python --wheel dist
