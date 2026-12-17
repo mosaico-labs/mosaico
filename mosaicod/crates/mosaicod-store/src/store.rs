@@ -46,7 +46,7 @@ pub enum Error {
     InvalidEndpoint(String),
     #[error("unable to create directory `{0}`: {1}")]
     DirCreationFailed(String, std::io::Error),
-    #[error("connection to storage backend timed out after {timeout:?}{}", failure_suffix(.last_failure))]
+    #[error("connection to storage backend timed out after {timeout:?}{}", failure_suffix(.last_failure.as_deref()))]
     ConnectionTimeout {
         timeout: Duration,
         /// Why the last request of the check failed, such as a refused connection or a
@@ -65,6 +65,7 @@ impl Error {
     /// Returns `true` when the check timed out or its request got no answer, such as an
     /// unreachable endpoint. Returns `false` when the object store answered with an error,
     /// such as for wrong credentials or a missing bucket, and for every other error.
+    #[must_use]
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::ConnectionTimeout { .. } => true,
@@ -72,7 +73,7 @@ impl Error {
                 // `object_store` reports every failed list request on S3 as `Generic`,
                 // so only the error chain tells a failed request from an error answer.
                 std::iter::successors(std::error::Error::source(e), |e| e.source())
-                    .any(|e| e.is::<HttpError>())
+                    .any(<dyn std::error::Error>::is::<HttpError>)
             }
             _ => false,
         }
@@ -114,7 +115,7 @@ impl mosaicod_core::error::PublicError for Error {
                 "object store connection".to_owned(),
                 format!(
                     "timed out after {timeout:?}{}: check that the endpoint is reachable and, when no access/secret keys are set, that instance credentials (e.g. IMDS) are available.",
-                    failure_suffix(last_failure)
+                    failure_suffix(last_failure.as_deref())
                 ),
             ),
             Self::ConnectivityCheckFailed(err) => {
@@ -771,9 +772,8 @@ pub mod testing {
 }
 
 /// Formats `last_failure` to end the message of [`Error::ConnectionTimeout`].
-fn failure_suffix(last_failure: &Option<String>) -> String {
+fn failure_suffix(last_failure: Option<&str>) -> String {
     last_failure
-        .as_ref()
         .map(|failure| format!(", last failure: {failure}"))
         .unwrap_or_default()
 }
