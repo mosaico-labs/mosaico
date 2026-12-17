@@ -279,6 +279,27 @@ impl Drain {
     }
 }
 
+/// Creates the gRPC server builder, with the connection age limits and TLS set in `opts`.
+fn server_builder(opts: &Options) -> std::result::Result<TonicServer, Box<dyn std::error::Error>> {
+    let mut builder = TonicServer::builder();
+
+    if let Some(age) = opts.max_connection_age {
+        builder = builder.max_connection_age(age);
+    }
+    if let Some(grace) = opts.max_connection_age_grace {
+        builder = builder.max_connection_age_grace(grace);
+    }
+
+    if let Some(tls) = &opts.tls {
+        builder = builder.tls_config(ext::tonic::load_tls_config(
+            &tls.certificate_file,
+            &tls.private_key_file,
+        )?)?;
+    }
+
+    Ok(builder)
+}
+
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
 ///
@@ -293,7 +314,6 @@ impl Drain {
 /// - the TLS certificate or private key cannot be loaded
 /// - the gRPC port or the health port cannot be bound
 /// - the gRPC server or the health service fails while serving
-#[allow(clippy::too_many_lines)]
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
@@ -319,35 +339,21 @@ pub async fn serve(
     if !opts.enable_api_key_management {
         auth_layer = auth_layer.with_permission_passthrough(Permissions::all());
     }
+
+    let builder = server_builder(&opts)?;
+
     let layer = tower::ServiceBuilder::new()
         .option_layer(opts.layer)
         .layer(auth_layer)
         .into_inner();
 
-    let mut builder = TonicServer::builder();
-
-    let mut tls_enabled = false;
-
-    if let Some(age) = opts.max_connection_age {
-        builder = builder.max_connection_age(age);
-    }
-    if let Some(grace) = opts.max_connection_age_grace {
-        builder = builder.max_connection_age_grace(grace);
-    }
+    let tls_enabled = opts.tls.is_some();
 
     if opts.health_port.is_none() && opts.tls.is_some() {
         warn!(
             "TLS is enabled and no health port is set, so health checks that cannot use \
              TLS cannot reach the health service"
         );
-    }
-
-    if let Some(tls) = opts.tls {
-        builder = builder.tls_config(ext::tonic::load_tls_config(
-            &tls.certificate_file,
-            &tls.private_key_file,
-        )?)?;
-        tls_enabled = true;
     }
 
     if !tls_enabled {
