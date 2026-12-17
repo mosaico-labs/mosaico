@@ -148,6 +148,17 @@ impl Scope {
         self.named_token(None)
     }
 
+    pub(crate) fn closed_by_any<'a>(
+        scopes: impl IntoIterator<Item = &'a Scope>,
+        name: &'static str,
+    ) -> Arc<Token> {
+        let token = Token::new(None, Some(name));
+        for scope in scopes {
+            scope.link(&token);
+        }
+        token
+    }
+
     pub(crate) fn linked_token(&self, other: &Scope) -> Arc<Token> {
         let link = self.named_token(Some(other.0.name));
         other.link(&link);
@@ -244,6 +255,22 @@ mod tests {
         scope.close();
         let waited = token.run_until_closed(std::future::pending::<()>()).await;
         assert!(waited.is_none());
+    }
+
+    #[tokio::test]
+    async fn any_close_stops_run() {
+        let root = Scope::root();
+        let topics = [root.child("topic handler"), root.child("topic handler")];
+        let token = Scope::closed_by_any(&topics, "topic handler");
+        let (run, ()) = tokio::join!(
+            token.run(std::future::pending::<Result<()>>(), "read"),
+            async {
+                tokio::task::yield_now().await;
+                topics[1].close();
+            }
+        );
+        assert_eq!(run.unwrap_err().to_string(), "topic handler closed");
+        assert!(!topics[0].is_closed());
     }
 
     #[tokio::test]

@@ -6,8 +6,9 @@ use crate::listing::{self, PageStart, SequenceNames, SequenceOrder, SequencePage
 use crate::locator::{self, sequence_name};
 use crate::metadata::UserMetadata;
 use crate::query::{Query, QueryResponse};
+use crate::read::info::{Items, sequence_infos, take, topic_infos};
 use crate::read::sequence::SequenceHandler;
-use crate::read::topic::{TopicHandler, flight_info};
+use crate::read::topic::{TopicHandler, topic_in_sequence};
 use crate::time::Timestamp;
 use crate::write::sequence::SequenceWriter;
 use crate::write::session::SessionLevelErrorPolicy;
@@ -208,11 +209,12 @@ impl MosaicoClient {
 
     /// Opens a [`SequenceHandler`] to inspect and read a sequence.
     ///
-    /// One request reads the metadata of the sequence and of all its topics, and the handler
-    /// keeps them as they are at this call: [`SequenceHandler::reload`] reads them again.
-    /// Slashes at the ends of the name are ignored, so `/run/` opens `run`. A topic whose
-    /// metadata cannot be decoded does not fail the call: it is listed by
-    /// [`SequenceHandler::skipped_topics`] instead.
+    /// Two rounds of requests read the metadata of the sequence, then the metadata of all its
+    /// topics, and the handler keeps them as they are at this call:
+    /// [`SequenceHandler::reload`] reads them again. Slashes at the ends of the name are
+    /// ignored, so `/run/` opens `run`. A topic whose metadata cannot be read, because it
+    /// cannot be decoded or the topic was deleted meanwhile, does not fail the call: it is
+    /// listed by [`SequenceHandler::skipped_topics`] instead.
     ///
     /// # Errors
     ///
@@ -225,10 +227,10 @@ impl MosaicoClient {
 
     /// Opens a [`TopicHandler`] to inspect and read one topic of a sequence.
     ///
-    /// One request reads the metadata of the topic, and the handler keeps them as they are at
-    /// this call. Slashes at the ends of the sequence name are ignored, and the topic name is
-    /// normalized with [`topic_name`](crate::topic_name), so `imu` and `/imu/` open the same
-    /// topic.
+    /// Two requests, sent together, read the metadata of the topic, and the handler keeps them
+    /// as they are at this call. Slashes at the ends of the sequence name are ignored, and the
+    /// topic name is normalized with [`topic_name`](crate::topic_name), so `imu` and `/imu/`
+    /// open the same topic.
     ///
     /// # Errors
     ///
@@ -387,7 +389,7 @@ impl MosaicoClient {
     /// - [`ErrorKind::FailedPrecondition`] when the sequence still has sessions: with
     ///   `only_if_empty` set to `true`, or when a session was opened or finalized while the
     ///   sequence was being emptied.
-    /// - [`ErrorKind::Protocol`] when the metadata of the sequence cannot be decoded.
+    /// - [`ErrorKind::Protocol`] when the sessions of the sequence cannot be decoded.
     pub async fn sequence_delete(&self, sequence_name: &str, only_if_empty: bool) -> Result<()> {
         let request = sequence_locator(sequence_name)?;
         if !only_if_empty {
@@ -419,21 +421,23 @@ impl MosaicoClient {
     }
 
     async fn sequence_empty(&self, sequence_name: &str) -> Result<()> {
-        let handler = match self.sequence_handler(sequence_name).await {
-            Ok(handler) => handler,
+        let mut infos = sequence_infos(&self.connection, &[sequence_name.to_owned()]).await?;
+        let info = match take(&mut infos, sequence_name) {
+            Ok(info) => info,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
         };
-        for session in handler.sessions() {
-            if session.completed_timestamp.is_some() {
+        for session in info.sessions {
+            if session.completed_at_ns.is_some() {
                 for topic in &session.topics {
-                    already_removed(self.topic_delete(sequence_name, topic).await)?;
+                    let topic = topic_in_sequence(topic, sequence_name)?;
+                    already_removed(self.topic_delete(sequence_name, &topic).await)?;
                 }
                 continue;
             }
             let request = proto::requests::SessionAbort {
                 target: Some(proto::requests::session_abort::Target::SessionLocator(
-                    session.locator.clone(),
+                    session.locator,
                 )),
             };
             already_removed(
@@ -462,36 +466,37 @@ impl MosaicoClient {
 
     /// Returns whether a sequence exists on the server.
     ///
-    /// It sends one request and does not decode the answer, so a sequence whose metadata
-    /// cannot be decoded still exists. A name that holds a `/` other than at its ends returns
-    /// `false` without a request.
+    /// It sends one request, which checks only that the sequence exists: a sequence whose
+    /// metadata cannot be decoded still exists. Slashes at the ends of the name are ignored.
     ///
     /// # Errors
     ///
-    /// Fails when the server refuses the request for another cause than a missing sequence or
-    /// an invalid argument, for example with [`ErrorKind::PermissionDenied`].
+    /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends,
+    ///   without a request, or when the server finds the name invalid.
+    /// - Any other error of the server or the connection, for example
+    ///   [`ErrorKind::PermissionDenied`].
     pub async fn sequence_exists(&self, sequence_name: &str) -> Result<bool> {
-        let Ok(locator) = locator::sequence_name(sequence_name) else {
-            return Ok(false);
-        };
-        exists(&self.connection, locator).await
+        let locator = locator::sequence_name(sequence_name)?;
+        let items = sequence_infos(&self.connection, &[locator.to_owned()]).await?;
+        exists(items, locator)
     }
 
     /// Returns whether a topic exists on the server.
     ///
-    /// It sends one request and does not decode the answer. The topic name is normalized with
-    /// [`topic_name`](crate::topic_name). A sequence name that holds a `/` other than at its
-    /// ends returns `false` without a request.
+    /// It sends one request, which checks only that the topic exists: a topic whose metadata
+    /// cannot be decoded still exists. Slashes at the ends of the sequence name are ignored,
+    /// and the topic name is normalized with [`topic_name`](crate::topic_name).
     ///
     /// # Errors
     ///
-    /// Fails when the server refuses the request for another cause than a missing topic or an
-    /// invalid argument, for example with [`ErrorKind::PermissionDenied`].
+    /// - [`ErrorKind::InvalidArgument`] when the sequence name holds a `/` other than at its
+    ///   ends, without a request, or when the server finds the name invalid.
+    /// - Any other error of the server or the connection, for example
+    ///   [`ErrorKind::PermissionDenied`].
     pub async fn topic_exists(&self, sequence_name: &str, topic_name: &str) -> Result<bool> {
-        let Ok(locator) = locator::topic_locator(sequence_name, topic_name) else {
-            return Ok(false);
-        };
-        exists(&self.connection, &locator).await
+        let locator = locator::topic_locator(sequence_name, topic_name)?;
+        let items = topic_infos(&self.connection, std::slice::from_ref(&locator)).await?;
+        exists(items, &locator)
     }
 
     /// Returns the notifications stored on the server for a sequence.
@@ -625,17 +630,10 @@ fn topic_locator(sequence: &str, topic: &str) -> Result<proto::requests::Resourc
     })
 }
 
-async fn exists(connection: &Connection, locator: &str) -> Result<bool> {
-    match flight_info(connection, locator, None).await {
+fn exists<T>(mut items: Items<T>, locator: &str) -> Result<bool> {
+    match take(&mut items, locator) {
         Ok(_) => Ok(true),
-        Err(error)
-            if matches!(
-                error.kind(),
-                ErrorKind::NotFound | ErrorKind::InvalidArgument
-            ) =>
-        {
-            Ok(false)
-        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error),
     }
 }
@@ -645,12 +643,13 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use arrow_flight::{FlightEndpoint, FlightInfo};
     use prost::Message;
     use tonic::Status;
 
     use super::*;
-    use crate::mock::{Reply, info_body, spawn_mock, spawn_mock_info};
+    use crate::mock::{
+        Reply, info_body, locators, sequence_infos, spawn_mock, stored, topic_infos,
+    };
 
     fn item(name: &str, kind: &str, time: &str) -> proto::responses::NotificationItem {
         proto::responses::NotificationItem {
@@ -703,41 +702,55 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exists_reads_status_only() {
-        let (port, mock) = spawn_mock_info(
-            |action, _| match action {
-                "info" => Reply::Bodies(vec![info_body()]),
-                _ => Reply::Refuse(Status::unimplemented("action")),
-            },
-            |cmd| {
-                let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
-                match cmd.locator.as_str() {
-                    "run" | "run/imu" => Ok(FlightInfo::new()
-                        .with_endpoint(FlightEndpoint::new())
-                        .with_endpoint(FlightEndpoint::new())
-                        .with_app_metadata(vec![0xff, 0xff])),
-                    "secret" => Err(Status::permission_denied("read permission required")),
-                    _ => Err(Status::not_found("not found")),
+    async fn exists_maps_item_errors() {
+        let (port, mock) = spawn_mock(|action, body| match action {
+            "info" => Reply::Bodies(vec![info_body()]),
+            "sequence_info" if locators(body) == ["secret"] => {
+                Reply::Refuse(Status::permission_denied("read permission required"))
+            }
+            "sequence_info" => match locators(body)[0].as_str() {
+                "run" => sequence_infos(body, |_| Some(Default::default())),
+                "odd" => {
+                    let item = proto::responses::SequenceInfoItem {
+                        locator: "odd".to_owned(),
+                        result: Some(proto::responses::sequence_info_item::Result::Error(
+                            proto::responses::BatchItemError {
+                                code: proto::responses::batch_item_error::Code::InvalidArgument
+                                    .into(),
+                                message: "not a sequence".to_owned(),
+                            },
+                        )),
+                    };
+                    Reply::Bodies(vec![
+                        proto::responses::SequenceInfoList { items: vec![item] }.encode_to_vec(),
+                    ])
                 }
+                _ => sequence_infos(body, |_| None),
             },
-        )
+            "topic_info" => topic_infos(body, |locator| {
+                (locator == "run/imu").then(|| stored(Some(2), 7))
+            }),
+            _ => Reply::Refuse(Status::unimplemented("action")),
+        })
         .await;
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
             .unwrap();
-        let error = client.sequence_handler("run").await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Protocol);
-        let error = client.topic_handler("run", "/imu").await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Protocol);
-        let before = mock.infos();
-        assert!(client.sequence_exists("run").await.unwrap());
+        assert!(client.sequence_exists("/run/").await.unwrap());
         assert!(client.topic_exists("run", "imu").await.unwrap());
         assert!(!client.sequence_exists("other").await.unwrap());
         assert!(!client.topic_exists("run", "/none").await.unwrap());
-        assert_eq!(mock.infos() - before, 4);
-        assert!(!client.sequence_exists("a/b").await.unwrap());
-        assert!(!client.topic_exists("a/b", "/imu").await.unwrap());
-        assert_eq!(mock.infos() - before, 4);
+        assert_eq!(mock.lookups().len(), 4);
+        for error in [
+            client.sequence_exists("a/b").await.unwrap_err(),
+            client.topic_exists("a/b", "/imu").await.unwrap_err(),
+        ] {
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        }
+        assert_eq!(mock.lookups().len(), 4);
+        let error = client.sequence_exists("odd").await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        assert_eq!(error.to_string(), "not a sequence");
         let error = client.sequence_exists("secret").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     }
@@ -767,44 +780,33 @@ mod tests {
         assert_eq!(error.to_string(), "topic 'run/imu' not found");
     }
 
-    fn sequence_with_sessions() -> FlightInfo {
+    fn sequence_with_sessions(body: &[u8]) -> Reply {
         let session = |locator: &str, completed_at_ns: Option<i64>, topics: &[&str]| {
-            proto::flight::SessionAppMetadata {
+            proto::responses::SessionInfo {
                 locator: locator.to_owned(),
                 created_at_ns: 1,
                 completed_at_ns,
                 topics: topics.iter().map(|topic| (*topic).to_owned()).collect(),
-                locked: completed_at_ns.is_some(),
             }
         };
-        let meta = proto::flight::SequenceAppMetadata {
-            created_at_ns: 1,
-            locator: "run".to_owned(),
-            sessions: vec![
-                session("run:1", Some(2), &["run/a", "run/b"]),
-                session("run:2", None, &["run/c"]),
-            ],
-            ..Default::default()
-        };
-        FlightInfo::new().with_app_metadata(meta.encode_to_vec())
+        sequence_infos(body, |locator| {
+            (locator == "run").then(|| proto::responses::SequenceInfo {
+                created_at_ns: 1,
+                sessions: vec![
+                    session("run:1", Some(2), &["run/a", "run/b"]),
+                    session("run:2", None, &["run/c"]),
+                ],
+            })
+        })
     }
 
     #[tokio::test]
     async fn sequence_delete_empties_first() {
-        let (port, mock) = spawn_mock_info(
-            |action, _| match action {
-                "info" => Reply::Bodies(vec![info_body()]),
-                _ => Reply::Bodies(Vec::new()),
-            },
-            |cmd| match proto::flight::GetFlightInfoCmd::decode(cmd)
-                .unwrap()
-                .locator
-                .as_str()
-            {
-                "run" => Ok(sequence_with_sessions()),
-                _ => Err(Status::not_found("not found")),
-            },
-        )
+        let (port, mock) = spawn_mock(|action, body| match action {
+            "info" => Reply::Bodies(vec![info_body()]),
+            "sequence_info" => sequence_with_sessions(body),
+            _ => Reply::Bodies(Vec::new()),
+        })
         .await;
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
@@ -845,9 +847,13 @@ mod tests {
                 ("sequence_delete", "run".to_owned()),
             ]
         );
-        let infos = mock.infos();
+        let lookups = mock.lookups();
+        assert_eq!(
+            lookups,
+            [("sequence_info".to_owned(), vec!["run".to_owned()])]
+        );
         client.sequence_delete("run", true).await.unwrap();
-        assert_eq!(mock.infos(), infos);
+        assert_eq!(mock.lookups(), lookups);
         assert_eq!(
             mock.actions().last().map(String::as_str),
             Some("sequence_delete")
@@ -863,32 +869,23 @@ mod tests {
     async fn sequence_delete_skips_removed() {
         let denied = Arc::new(AtomicBool::new(false));
         let deny = denied.clone();
-        let (port, mock) = spawn_mock_info(
-            move |action, body| match action {
-                "info" => Reply::Bodies(vec![info_body()]),
-                "topic_delete" if deny.load(Ordering::SeqCst) => {
-                    Reply::Refuse(Status::permission_denied("delete permission required"))
-                }
-                "topic_delete"
-                    if proto::requests::ResourceLocator::decode(body)
-                        .unwrap()
-                        .locator
-                        == "run/a" =>
-                {
-                    Reply::Refuse(Status::not_found("not found"))
-                }
-                "session_abort" => Reply::Refuse(Status::not_found("not found")),
-                _ => Reply::Bodies(Vec::new()),
-            },
-            |cmd| match proto::flight::GetFlightInfoCmd::decode(cmd)
-                .unwrap()
-                .locator
-                .as_str()
+        let (port, mock) = spawn_mock(move |action, body| match action {
+            "info" => Reply::Bodies(vec![info_body()]),
+            "sequence_info" => sequence_with_sessions(body),
+            "topic_delete" if deny.load(Ordering::SeqCst) => {
+                Reply::Refuse(Status::permission_denied("delete permission required"))
+            }
+            "topic_delete"
+                if proto::requests::ResourceLocator::decode(body)
+                    .unwrap()
+                    .locator
+                    == "run/a" =>
             {
-                "run" => Ok(sequence_with_sessions()),
-                _ => Err(Status::not_found("not found")),
-            },
-        )
+                Reply::Refuse(Status::not_found("not found"))
+            }
+            "session_abort" => Reply::Refuse(Status::not_found("not found")),
+            _ => Reply::Bodies(Vec::new()),
+        })
         .await;
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await

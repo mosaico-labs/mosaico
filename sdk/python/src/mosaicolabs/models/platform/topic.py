@@ -9,10 +9,7 @@ Topic's metadata in the platform catalog. It is used primarily for inspection
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from typing_extensions import Self
-
 from mosaicolabs.enum.serialization_format import SerializationFormat
-from mosaicolabs.platform.app_metadata import TopicAppMetadata
 
 
 @dataclass(frozen=True)
@@ -249,33 +246,3 @@ class Topic:
     ### Querying with **Query Builders**
     The `total_size_bytes` attribute is not queryable.
     """
-
-    @classmethod
-    def _from_app_metadata(
-        cls,
-        name: str,
-        sequence_name: str,
-        app_metadata: TopicAppMetadata,
-    ) -> Self:
-        """
-        Factory method to create a Topic view from platform resource information.
-
-        Args:
-            name (str): The name of the platform resource.
-            sequence_name (str): The name of the sequence the topic belongs to.
-            app_metadata (TopicAppMetadata): The metadata of the platform resource.
-
-        Returns:
-            Self: A Topic instance.
-        """
-        return cls(
-            user_metadata=app_metadata.user_metadata,
-            name=name,
-            sequence_name=sequence_name,
-            total_size_bytes=app_metadata.total_size_bytes,
-            created_timestamp=app_metadata.created_timestamp,
-            ontology_tag=app_metadata.ontology_tag,
-            serialization_format=app_metadata.serialization_format,
-            chunks_number=app_metadata.total_chunks_count,
-            locked=app_metadata.locked,
-        )

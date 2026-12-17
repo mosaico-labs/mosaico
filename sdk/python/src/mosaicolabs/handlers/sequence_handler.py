@@ -31,15 +31,15 @@ logger = get_logger(__name__)
 
 def _log_skipped(core: _core.SequenceHandler) -> None:
     for error in core.skipped_topics:
-        logger.error("Skipping invalid topic endpoint, err: '%s'", error)
+        logger.error("Skipping a topic whose metadata cannot be read: '%s'", error)
 
 
 class SequenceHandler:
     """
     Represents an existing sequence on the Mosaico platform.
 
-    Opening a handler reads, in one request, the metadata of the sequence and of
-    all its topics: its properties are a snapshot of that moment, until
+    Opening a handler reads the metadata of the sequence and of all its topics:
+    its properties are a snapshot of that moment, until
     [`reload()`][mosaicolabs.handlers.SequenceHandler.reload]. The handler opens
     the [`TopicHandler`][mosaicolabs.handlers.TopicHandler] of each topic without
     further requests, reads several topics at once in time order with
@@ -388,7 +388,7 @@ class SequenceHandler:
 
     def reload(self) -> None:
         """
-        Reads the metadata of the sequence again from the server, in one request.
+        Reads the metadata of the sequence and of its topics again from the server.
 
         Use it to see the latest state, e.g. after a
         [sequence update][mosaicolabs.handlers.SequenceHandler.update]: the

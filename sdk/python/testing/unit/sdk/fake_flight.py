@@ -8,9 +8,11 @@ import pyarrow.flight as fl
 
 from mosaicolabs import CompressedImage, ImageFormat, Message
 
-from .proto import flight_pb2, requests_pb2, responses_pb2, time_pb2
+from .proto import requests_pb2, responses_pb2, time_pb2
 
 Reply = Callable[[bytes], Iterable[bytes]]
+
+LOOKUPS = ("sequence_info", "sequence_metadata", "topic_info", "topic_metadata")
 
 
 def info_body(max_message_size: int = 64 << 20) -> bytes:
@@ -76,7 +78,8 @@ class FakeServer(fl.FlightServerBase):
         self.calls: List[Tuple[str, bytes]] = []
         self.replies: Dict[str, Reply] = {}
         self.writing: Set[str] = set()
-        self.sequences: Dict[str, List[bytes]] = {}
+        self.missing: Set[str] = set()
+        self.sequences: Dict[str, Dict[str, bytes]] = {}
         self.lock = threading.Lock()
 
     def reply(self, action: str, reply: Reply) -> None:
@@ -86,41 +89,6 @@ class FakeServer(fl.FlightServerBase):
     def bodies(self, action: str) -> List[bytes]:
         with self.lock:
             return [body for name, body in self.calls if name == action]
-
-    def get_flight_info(
-        self, context: Any, descriptor: fl.FlightDescriptor
-    ) -> fl.FlightInfo:
-        locator = flight_pb2.GetFlightInfoCmd.FromString(
-            descriptor.command or b""
-        ).locator
-        with self.lock:
-            writing = locator in self.writing
-            topics = self.sequences.get(locator)
-        if topics is not None:
-            sequence = flight_pb2.SequenceAppMetadata(
-                created_at_ns=1, locator=locator
-            ).SerializeToString()
-            endpoints = [
-                fl.FlightEndpoint(b"", [], app_metadata=meta) for meta in topics
-            ]
-            return fl.FlightInfo(
-                pa.schema([]), descriptor, endpoints, 0, 0, app_metadata=sequence
-            )
-        meta = flight_pb2.TopicAppMetadata(
-            created_at_ns=1,
-            locked=not writing,
-            locator=locator,
-            ontology_tag="IMU",
-            data_info=flight_pb2.TopicAppMetadataDataInfo(
-                total_row_count=1, total_chunks_count=1
-            ),
-        )
-        if not writing:
-            meta.completed_at_ns = 2
-        endpoint = fl.FlightEndpoint(
-            locator.encode(), [], app_metadata=meta.SerializeToString()
-        )
-        return fl.FlightInfo(pa.schema([]), descriptor, [endpoint], 1, 0)
 
     def do_put(
         self,
@@ -154,23 +122,91 @@ class FakeServer(fl.FlightServerBase):
         with self.lock:
             self.calls.append((name, body))
             reply = self.replies.get(name)
+        if reply is None and name in LOOKUPS:
+            return iter([self.lookup(name, body)])
         if reply is None:
             raise fl.FlightServerError(f"no reply for '{name}'")
         return iter(list(reply(body)))
 
+    def lookup(self, action: str, body: bytes) -> bytes:
+        locators = requests_pb2.ResourceLocators.FromString(body).locators
+        with self.lock:
+            sequences = {name: dict(topics) for name, topics in self.sequences.items()}
+            writing = set(self.writing)
+            missing = set(self.missing)
+        stored = {
+            f"{sequence}{topic}": metadata
+            for sequence, topics in sequences.items()
+            for topic, metadata in topics.items()
+        }
+        if action == "sequence_info":
+            return responses_pb2.SequenceInfoList(
+                items=[
+                    responses_pb2.SequenceInfoItem(
+                        locator=locator,
+                        info=responses_pb2.SequenceInfo(
+                            created_at_ns=1,
+                            sessions=[
+                                responses_pb2.SessionInfo(
+                                    locator=f"{locator}:1",
+                                    created_at_ns=1,
+                                    completed_at_ns=2,
+                                    topics=[
+                                        f"{locator}{topic}"
+                                        for topic in sequences[locator]
+                                    ],
+                                )
+                            ],
+                        ),
+                    )
+                    if locator in sequences
+                    else responses_pb2.SequenceInfoItem(
+                        locator=locator, error=not_found(locator)
+                    )
+                    for locator in locators
+                ]
+            ).SerializeToString()
+        if action == "topic_info":
+            items = []
+            for locator in locators:
+                if locator in missing:
+                    items.append(
+                        responses_pb2.TopicInfoItem(
+                            locator=locator, error=not_found(locator)
+                        )
+                    )
+                    continue
+                info = responses_pb2.TopicInfo(
+                    created_at_ns=1,
+                    ontology_tag="IMU",
+                    data_info=responses_pb2.TopicDataInfo(row_count=1, chunk_count=1),
+                )
+                if locator not in writing:
+                    info.completed_at_ns = 2
+                items.append(responses_pb2.TopicInfoItem(locator=locator, info=info))
+            return responses_pb2.TopicInfoList(items=items).SerializeToString()
+        if action == "sequence_metadata":
+            missing = {locator for locator in locators if locator not in sequences}
+        return responses_pb2.UserMetadataList(
+            items=[
+                responses_pb2.UserMetadataItem(
+                    locator=locator, error=not_found(locator)
+                )
+                if locator in missing
+                else responses_pb2.UserMetadataItem(
+                    locator=locator,
+                    user_metadata=stored.get(locator, b""),
+                )
+                for locator in locators
+            ]
+        ).SerializeToString()
 
-def topic_meta(locator: str, user_metadata: bytes = b"") -> bytes:
-    return flight_pb2.TopicAppMetadata(
-        created_at_ns=1,
-        completed_at_ns=2,
-        locked=True,
-        locator=locator,
-        ontology_tag="IMU",
-        user_metadata=user_metadata,
-        data_info=flight_pb2.TopicAppMetadataDataInfo(
-            total_row_count=1, total_chunks_count=1
-        ),
-    ).SerializeToString()
+
+def not_found(locator: str) -> Any:
+    return responses_pb2.BatchItemError(
+        code=responses_pb2.BatchItemError.CODE_NOT_FOUND,
+        message=f"{locator} not found",
+    )
 
 
 def hang(seconds: float, then: Iterable[bytes] = ()) -> Reply:

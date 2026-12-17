@@ -8,11 +8,6 @@ server-side writing Session platform resource.
 from dataclasses import dataclass
 from typing import List, Optional
 
-from mosaicolabs.helpers.helpers import unpack_topic_full_path
-from mosaicolabs.platform.app_metadata import (
-    SessionAppMetadata,
-)
-
 
 @dataclass(frozen=True)
 class Session:
@@ -51,30 +46,3 @@ class Session:
 
     topics: List[str]
     """The list of topics recorded during this writing session"""
-
-    @classmethod
-    def _from_app_metadata(cls, app_metadata: SessionAppMetadata):
-        """
-        Factory method to create a Session from a SessionAppMetadata.
-
-        Args:
-            app_metadata (SessionAppMetadata): The app metadata for the session.
-
-        Returns:
-            Self: An initialized instance of this class.
-        """
-        topics = []
-        for t_resrc_path in app_metadata.topics:
-            seq_topic_tuple = unpack_topic_full_path(t_resrc_path)
-            if not seq_topic_tuple:
-                raise ValueError(f"Invalid topic name in response '{t_resrc_path}'")
-            _, tname = seq_topic_tuple
-            topics.append(tname)
-
-        return cls(
-            locator=app_metadata.locator,
-            completed_timestamp=app_metadata.completed_timestamp,
-            created_timestamp=app_metadata.created_timestamp,
-            topics=topics,
-            locked=app_metadata.locked,
-        )

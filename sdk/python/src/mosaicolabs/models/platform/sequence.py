@@ -8,12 +8,6 @@ Sequence's platform_metadata. A Sequence is a logical grouping of multiple Topic
 from dataclasses import dataclass
 from typing import Any, Dict, List
 
-from typing_extensions import Self
-
-from mosaicolabs.platform.app_metadata import (
-    SequenceAppMetadata,
-)
-
 from .session import Session
 
 
@@ -171,32 +165,6 @@ class Sequence:
         The `sessions` attribute is not queryable.
         
     """
-
-    @classmethod
-    def _from_app_metadata(
-        cls,
-        name: str,
-        total_size_bytes: int,
-        app_metadata: SequenceAppMetadata,
-    ) -> Self:
-        """
-        Factory method to create a Sequence view from platform resource information.
-
-        Args:
-            name (str): The name of the platform resource.
-            total_size_bytes (int): The total size of the sequence in bytes.
-            app_metadata (SequenceAppMetadata): The metadata of the platform resource.
-
-        Returns:
-            Self: A Sequence instance.
-        """
-        return cls(
-            user_metadata=app_metadata.user_metadata,
-            name=name,
-            total_size_bytes=total_size_bytes,
-            created_timestamp=app_metadata.created_timestamp,
-            sessions=[Session._from_app_metadata(s) for s in app_metadata.sessions],
-        )
 
     # --- Properties ---
     @property

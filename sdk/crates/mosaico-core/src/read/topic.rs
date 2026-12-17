@@ -3,9 +3,11 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::RecordBatch;
 use arrow_flight::{FlightDescriptor, FlightEndpoint, FlightInfo, Ticket};
 use arrow_schema::{Fields, SchemaRef};
+use futures::future::try_join;
 use prost::Message;
 use serde::de::DeserializeOwned;
 
+use crate::comm::action::ActionKind;
 use crate::comm::connection::Connection;
 use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
@@ -15,6 +17,7 @@ use crate::ontology::TIMESTAMP_COLUMN;
 use crate::ontology::{Format, Ontology};
 use crate::read::batch_reader::BatchReader;
 use crate::read::data_streamer::TopicDataStreamer;
+use crate::read::info::{take, topic_infos, user_metadata};
 use crate::read::streamer::{ReadInfo, TopicBatchStreamer};
 use crate::scope::{Scope, Token};
 use crate::time::{Timestamp, TimestampRange};
@@ -57,17 +60,17 @@ pub struct TopicHandler {
     metadata: Arc<StoredMetadata>,
     created_timestamp: Timestamp,
     completed_timestamp: Option<Timestamp>,
-    locked: bool,
     serialization_format: i32,
     chunks_number: u64,
     total_size_bytes: u64,
     ontology_schema: Arc<OnceLock<Fields>>,
     info: ReadInfo,
-    finalized: Arc<OnceLock<Finalized>>,
+    final_chunks: Arc<OnceLock<u64>>,
+    whole_read: Arc<OnceLock<EndpointRead>>,
 }
 
 #[derive(Clone)]
-struct Finalized {
+pub(crate) struct EndpointRead {
     ticket: Option<Ticket>,
     info: ReadInfo,
 }
@@ -86,49 +89,57 @@ impl TopicHandler {
     pub(crate) async fn open(connection: &Connection, sequence: &str, name: &str) -> Result<Self> {
         let sequence = sequence_name(sequence)?;
         let locator = topic_locator(sequence, name)?;
-        let endpoint = topic_endpoint(connection, &locator, None).await?;
-        Self::from_endpoint(
+        let locators = [locator];
+        let (mut infos, mut metadata) = try_join(
+            topic_infos(connection, &locators),
+            user_metadata(connection, ActionKind::TopicMetadata, &locators),
+        )
+        .await?;
+        let [locator] = locators;
+        Self::from_info(
             connection,
             connection.scope().child("topic handler"),
             sequence,
-            &endpoint,
+            &locator,
+            take(&mut infos, &locator),
+            take(&mut metadata, &locator),
         )
     }
 
-    pub(crate) fn from_endpoint(
+    pub(crate) fn from_info(
         connection: &Connection,
         scope: Scope,
         sequence: &str,
-        endpoint: &FlightEndpoint,
+        locator: &str,
+        info: Result<proto::responses::TopicInfo>,
+        metadata: Result<Vec<u8>>,
     ) -> Result<Self> {
-        let (meta, data_info) = decode(endpoint)?;
-        let metadata = StoredMetadata::from_wire(meta.user_metadata)
-            .map_err(|e| protocol(&meta.locator, "user metadata is not UTF-8").with_source(e))?;
-        let name = topic_in_sequence(&meta.locator, sequence)?;
-        let info = read_info(data_info.total_row_count, data_info.interval);
-        let finalized = OnceLock::new();
-        if meta.completed_at_ns.is_some() {
-            let _ = finalized.set(Finalized {
-                ticket: ticket(endpoint, &data_info),
-                info,
-            });
-        }
+        let not_found = |e: Error| e.or_not_found(|| format!("topic '{locator}' not found"));
+        let info = info.map_err(not_found)?;
+        let metadata = StoredMetadata::from_wire(metadata.map_err(not_found)?)
+            .map_err(|e| protocol(locator, "user metadata is not UTF-8").with_source(e))?;
+        let name = topic_in_sequence(locator, sequence)?;
+        let data = data_info(locator, info.data_info)?;
+        let final_chunks = match info.completed_at_ns {
+            Some(_) => OnceLock::from(data.chunk_count),
+            None => OnceLock::new(),
+        };
         Ok(Self {
             connection: connection.clone(),
             scope,
             sequence: sequence.to_owned(),
             name,
-            ontology_tag: meta.ontology_tag,
+            ontology_tag: info.ontology_tag,
             metadata: Arc::new(metadata),
-            created_timestamp: Timestamp::from_ns(meta.created_at_ns),
-            completed_timestamp: meta.completed_at_ns.map(Timestamp::from_ns),
-            locked: meta.locked,
-            serialization_format: meta.serialization_format,
-            chunks_number: data_info.total_chunks_count,
-            total_size_bytes: data_info.total_bytes,
+            created_timestamp: Timestamp::from_ns(info.created_at_ns),
+            completed_timestamp: info.completed_at_ns.map(Timestamp::from_ns),
+            serialization_format: info.serialization_format,
+            chunks_number: data.chunk_count,
+            total_size_bytes: data.size_bytes,
             ontology_schema: Arc::default(),
-            info,
-            finalized: Arc::new(finalized),
+            info: read_info(data.row_count, data.interval),
+            final_chunks: Arc::new(final_chunks),
+            whole_read: Arc::default(),
         })
     }
 
@@ -224,7 +235,7 @@ impl TopicHandler {
     ///
     /// A topic is locked once it is finalized: its data can no longer change.
     pub fn locked(&self) -> bool {
-        self.locked
+        self.completed_timestamp.is_some()
     }
 
     /// Returns the serialization format of the topic data.
@@ -324,7 +335,9 @@ impl TopicHandler {
         &self,
         range: impl Into<TimestampRange>,
     ) -> Result<TopicBatchStreamer> {
-        let plan = self.read_plan(range.into(), None).await?;
+        let plan = self
+            .read_plan(self.read_token(None), range.into(), false)
+            .await?;
         if plan.writing {
             return Err(Error::new(
                 ErrorKind::InvalidArgument,
@@ -341,64 +354,105 @@ impl TopicHandler {
         self.open_plan(&reader, plan).await
     }
 
-    pub(crate) fn read_plan(
-        &self,
-        range: TimestampRange,
-        linked: Option<&Scope>,
-    ) -> impl Future<Output = Result<ReadPlan>> + Send + '_ {
-        let token = match linked {
+    pub(crate) fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    pub(crate) fn read_token(&self, linked: Option<&Scope>) -> Arc<Token> {
+        match linked {
             Some(linked) => self.scope.linked_token(linked),
             None => self.scope.token(),
-        };
-        async move {
-            self.connection.ensure_open()?;
-            range.check()?;
-            let range = range.to_proto();
-            let (ticket, info, writing) = token.run(self.resolve(range), "topic handler").await?;
-            Ok(ReadPlan {
-                token,
-                ticket,
-                info,
-                writing,
-            })
         }
+    }
+
+    pub(crate) async fn read_plan(
+        &self,
+        token: Arc<Token>,
+        range: TimestampRange,
+        writing: bool,
+    ) -> Result<ReadPlan> {
+        self.connection.ensure_open()?;
+        range.check()?;
+        let read = token
+            .run(self.resolve(range.to_proto(), writing), "topic handler")
+            .await?;
+        Ok(match read {
+            Some(read) => ReadPlan {
+                token,
+                ticket: read.ticket,
+                info: read.info,
+                writing: false,
+            },
+            None => ReadPlan {
+                token,
+                ticket: None,
+                info: ReadInfo::default(),
+                writing: true,
+            },
+        })
     }
 
     async fn resolve(
         &self,
         range: Option<proto::time::TimestampRange>,
-    ) -> Result<(Option<Ticket>, ReadInfo, bool)> {
-        let locator = self.locator();
-        let known = match self.finalized.get() {
-            Some(known) => known.clone(),
-            None => match self.learn(&locator).await? {
-                Some(known) => known,
-                None => return Ok((None, ReadInfo::default(), true)),
-            },
-        };
-        if range.is_none() || known.ticket.is_none() {
-            return Ok((known.ticket, known.info, false));
-        }
-        let endpoint = topic_endpoint(&self.connection, &locator, range).await?;
-        let (meta, data_info) = decode(&endpoint)?;
-        let info = match meta.time_window_info {
-            Some(window) => read_info(window.row_count, window.interval),
-            None => read_info(data_info.total_row_count, data_info.interval),
-        };
-        Ok((ticket(&endpoint, &data_info), info, false))
-    }
-
-    async fn learn(&self, locator: &str) -> Result<Option<Finalized>> {
-        let endpoint = topic_endpoint(&self.connection, locator, None).await?;
-        let (meta, data_info) = decode(&endpoint)?;
-        if meta.completed_at_ns.is_none() {
+        writing: bool,
+    ) -> Result<Option<EndpointRead>> {
+        if writing {
             return Ok(None);
         }
-        let known = Finalized {
-            ticket: ticket(&endpoint, &data_info),
-            info: read_info(data_info.total_row_count, data_info.interval),
+        let chunks = match self.final_chunks.get() {
+            Some(chunks) => *chunks,
+            None => match self.learn().await? {
+                Some(chunks) => chunks,
+                None => return Ok(None),
+            },
         };
-        Ok(Some(self.finalized.get_or_init(|| known).clone()))
+        if chunks == 0 {
+            return Ok(Some(EndpointRead {
+                ticket: None,
+                info: ReadInfo::default(),
+            }));
+        }
+        if range.is_none()
+            && let Some(read) = self.whole_read.get()
+        {
+            return Ok(Some(read.clone()));
+        }
+        let locator = self.locator();
+        let endpoint = topic_endpoint(&self.connection, &locator, range).await?;
+        let (_, read) = endpoint_read(&endpoint)?;
+        if range.is_none() {
+            return Ok(Some(self.whole_read.get_or_init(|| read).clone()));
+        }
+        Ok(Some(read))
+    }
+
+    async fn learn(&self) -> Result<Option<u64>> {
+        let locator = self.locator();
+        let mut infos = topic_infos(&self.connection, std::slice::from_ref(&locator)).await?;
+        let info = take(&mut infos, &locator)
+            .map_err(|e| e.or_not_found(|| format!("topic '{locator}' not found")))?;
+        self.learned(info)
+    }
+
+    pub(crate) fn learned(&self, info: proto::responses::TopicInfo) -> Result<Option<u64>> {
+        if info.completed_at_ns.is_none() {
+            return Ok(None);
+        }
+        let chunks = data_info(&self.locator(), info.data_info)?.chunk_count;
+        Ok(Some(*self.final_chunks.get_or_init(|| chunks)))
+    }
+
+    pub(crate) fn known_finalized(&self) -> bool {
+        self.final_chunks.get().is_some()
+    }
+
+    pub(crate) fn needs_whole_read(&self) -> bool {
+        self.final_chunks.get().is_some_and(|chunks| *chunks > 0) && self.whole_read.get().is_none()
+    }
+
+    pub(crate) fn keep_whole_read(&self, read: EndpointRead) {
+        self.whole_read.get_or_init(|| read);
     }
 
     pub(crate) async fn open_plan(
@@ -544,11 +598,6 @@ pub(crate) fn topic_in_sequence(locator: &str, sequence: &str) -> Result<String>
         .ok_or_else(|| protocol(locator, &format!("not in sequence '{sequence}'")))
 }
 
-pub(crate) fn endpoint_topic_name(endpoint: &FlightEndpoint, sequence: &str) -> Option<String> {
-    let (meta, _) = decode(endpoint).ok()?;
-    topic_in_sequence(&meta.locator, sequence).ok()
-}
-
 pub(crate) async fn flight_info(
     connection: &Connection,
     locator: &str,
@@ -560,11 +609,6 @@ pub(crate) async fn flight_info(
     };
     let descriptor = FlightDescriptor::new_cmd(cmd.encode_to_vec());
     connection.get_flight_info(descriptor).await
-}
-
-pub(crate) async fn finalized(connection: &Connection, locator: &str) -> Result<bool> {
-    let (meta, _) = decode(&topic_endpoint(connection, locator, None).await?)?;
-    Ok(meta.completed_at_ns.is_some())
 }
 
 async fn topic_endpoint(
@@ -584,19 +628,24 @@ async fn topic_endpoint(
     Ok(endpoint)
 }
 
-fn decode(
-    endpoint: &FlightEndpoint,
-) -> Result<(
-    proto::flight::TopicAppMetadata,
-    proto::flight::TopicAppMetadataDataInfo,
-)> {
-    let mut meta = proto::flight::TopicAppMetadata::decode(endpoint.app_metadata.clone())
-        .map_err(|e| Error::new(ErrorKind::Protocol, "invalid topic metadata").with_source(e))?;
-    let data_info = meta
-        .data_info
-        .take()
-        .ok_or_else(|| protocol(&meta.locator, "metadata without data_info"))?;
-    Ok((meta, data_info))
+pub(crate) fn endpoint_read(endpoint: &FlightEndpoint) -> Result<(String, EndpointRead)> {
+    let meta = proto::flight::TopicEndpointAppMetadata::decode(endpoint.app_metadata.clone())
+        .map_err(|e| Error::new(ErrorKind::Protocol, "invalid topic endpoint").with_source(e))?;
+    let window = meta
+        .time_window
+        .ok_or_else(|| protocol(&meta.locator, "endpoint without time_window"))?;
+    let read = EndpointRead {
+        ticket: endpoint.ticket.clone(),
+        info: read_info(window.row_count, window.interval),
+    };
+    Ok((meta.locator, read))
+}
+
+fn data_info(
+    locator: &str,
+    data_info: Option<proto::responses::TopicDataInfo>,
+) -> Result<proto::responses::TopicDataInfo> {
+    data_info.ok_or_else(|| protocol(locator, "info without data_info"))
 }
 
 fn read_info(msg_count: u64, interval: Option<proto::time::TimestampRange>) -> ReadInfo {
@@ -606,16 +655,6 @@ fn read_info(msg_count: u64, interval: Option<proto::time::TimestampRange>) -> R
         timestamp_ns_min: interval.start_ns.map(Timestamp::from_ns),
         timestamp_ns_max: interval.end_ns.map(Timestamp::from_ns),
     }
-}
-
-fn ticket(
-    endpoint: &FlightEndpoint,
-    data_info: &proto::flight::TopicAppMetadataDataInfo,
-) -> Option<Ticket> {
-    endpoint
-        .ticket
-        .clone()
-        .filter(|_| data_info.total_chunks_count > 0)
 }
 
 pub(crate) struct ReadPlan {
@@ -668,66 +707,71 @@ impl TopicHandler {
             metadata: Arc::default(),
             created_timestamp: Timestamp::from_ns(0),
             completed_timestamp: None,
-            locked: false,
             serialization_format: Format::Default.to_proto(),
             chunks_number: 0,
             total_size_bytes: 0,
             ontology_schema: Arc::default(),
             info: ReadInfo::default(),
-            finalized: Arc::default(),
+            final_chunks: Arc::default(),
+            whole_read: Arc::default(),
         }
     }
 
     pub(crate) fn token(&self) -> Arc<Token> {
         self.scope.token()
     }
+
+    pub(crate) fn mark_finalized(&self, chunks: u64) {
+        self.final_chunks.get_or_init(|| chunks);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use arrow_flight::FlightEndpoint;
+    use std::sync::Mutex;
+
     use arrow_schema::{DataType, Field};
     use prost::Message;
 
     use super::*;
+    use crate::mock::{serve_stored, serve_topics, stored};
 
-    fn endpoint(format: i32, completed: Option<i64>) -> FlightEndpoint {
-        let meta = proto::flight::TopicAppMetadata {
+    fn info(format: i32, completed: Option<i64>) -> proto::responses::TopicInfo {
+        proto::responses::TopicInfo {
             created_at_ns: 11,
             completed_at_ns: completed,
-            locked: completed.is_some(),
-            locator: "seq/imu".to_owned(),
+            session_locator: "seq:1".to_owned(),
             ontology_tag: "IMU".to_owned(),
             serialization_format: format,
-            user_metadata: Vec::new(),
-            data_info: Some(proto::flight::TopicAppMetadataDataInfo {
+            data_info: Some(proto::responses::TopicDataInfo {
                 interval: Some(proto::time::TimestampRange {
                     start_ns: Some(5),
                     end_ns: Some(9),
                 }),
-                total_row_count: 7,
-                total_bytes: 4096,
-                total_chunks_count: 2,
+                row_count: 7,
+                size_bytes: 4096,
+                chunk_count: 2,
             }),
-            time_window_info: None,
-            session_locator: String::new(),
-        };
-        FlightEndpoint::new()
-            .with_ticket(Ticket::new("t"))
-            .with_app_metadata(meta.encode_to_vec())
+        }
+    }
+
+    fn from_info(connection: &Connection, info: proto::responses::TopicInfo) -> TopicHandler {
+        TopicHandler::from_info(
+            connection,
+            connection.scope().child("topic handler"),
+            "seq",
+            "seq/imu",
+            Ok(info),
+            Ok(Vec::new()),
+        )
+        .unwrap()
     }
 
     #[tokio::test]
     async fn metadata_at_open() {
         let connection = Connection::offline(1 << 20);
         let format = proto::core::Format::Image as i32;
-        let topic = TopicHandler::from_endpoint(
-            &connection,
-            Scope::root(),
-            "seq",
-            &endpoint(format, Some(13)),
-        )
-        .unwrap();
+        let topic = from_info(&connection, info(format, Some(13)));
         assert_eq!(topic.name(), "/imu");
         assert_eq!(topic.created_timestamp(), Timestamp::from_ns(11));
         assert_eq!(topic.completed_timestamp(), Some(Timestamp::from_ns(13)));
@@ -738,31 +782,25 @@ mod tests {
         assert_eq!(topic.msg_count(), 7);
         assert_eq!(topic.timestamp_ns_min(), Some(Timestamp::from_ns(5)));
         assert_eq!(topic.timestamp_ns_max(), Some(Timestamp::from_ns(9)));
-        let open =
-            TopicHandler::from_endpoint(&connection, Scope::root(), "seq", &endpoint(1, None))
-                .unwrap();
+        let open = from_info(&connection, info(1, None));
         assert_eq!(open.completed_timestamp(), None);
         assert!(!open.locked());
         assert_eq!(open.serialization_format().unwrap(), Format::Default);
     }
 
     #[tokio::test]
-    async fn ticket_kept_if_finalized() {
+    async fn finalized_known_at_open() {
         let connection = Connection::offline(1 << 20);
-        let open = |completed| {
-            TopicHandler::from_endpoint(&connection, Scope::root(), "seq", &endpoint(1, completed))
-                .unwrap()
-        };
-        let ticket = |topic: TopicHandler| topic.finalized.get().map(|f| f.ticket.is_some());
-        assert_eq!(ticket(open(Some(13))), Some(true));
-        assert_eq!(ticket(open(None)), None);
-        assert_eq!(open(None).msg_count(), 7);
+        let finalized = from_info(&connection, info(1, Some(13)));
+        assert_eq!(finalized.final_chunks.get(), Some(&2));
+        let open = from_info(&connection, info(1, None));
+        assert_eq!(open.final_chunks.get(), None);
+        assert_eq!(open.msg_count(), 7);
     }
 
     #[tokio::test]
     async fn unfinalized_read_refused() {
-        let (connection, mock) =
-            crate::mock::serve_info(|_| Ok(crate::mock::topic_info("seq/imu", None, 7))).await;
+        let (connection, mock) = serve_stored(None, 7).await;
         let topic = TopicHandler::offline(
             &connection,
             connection.scope().child("topic handler"),
@@ -782,34 +820,43 @@ mod tests {
                 "topic 'seq/imu' is still being written: it can be read once finalized"
             );
         }
-        assert_eq!(mock.infos(), 2);
+        assert_eq!(mock.lookups().len(), 2);
+        assert_eq!(mock.infos(), 0);
     }
 
     #[tokio::test]
     async fn ranged_checks_finalized() {
         let cases = [
-            (None, None, vec![false]),
-            (None, Some(13), vec![false, true]),
-            (Some(13), Some(13), vec![true]),
+            (None, None, vec!["topic_info"]),
+            (None, Some(13), vec!["topic_info", "ranged"]),
+            (Some(13), Some(13), vec!["ranged"]),
         ];
         for (at_open, now, expected) in cases {
-            let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
-            let seen = sent.clone();
-            let (connection, _mock) = crate::mock::serve_info(move |cmd| {
-                let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
-                seen.lock().unwrap().push(cmd.timestamp_range.is_some());
-                Ok(crate::mock::topic_info("seq/imu", now, 7))
-            })
-            .await;
-            let topic = TopicHandler::from_endpoint(
-                &connection,
-                connection.scope().child("topic handler"),
-                "seq",
-                &endpoint(1, at_open),
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let (asked, seen) = (sent.clone(), sent.clone());
+            let (connection, _mock) = serve_topics(
+                move |_| {
+                    asked.lock().unwrap().push("topic_info");
+                    Some(stored(now, 7))
+                },
+                move |cmd| {
+                    let ranged = proto::flight::GetFlightInfoCmd::decode(cmd)
+                        .unwrap()
+                        .timestamp_range
+                        .is_some();
+                    seen.lock()
+                        .unwrap()
+                        .push(if ranged { "ranged" } else { "whole" });
+                    Ok(crate::mock::flight_info(cmd, 7))
+                },
             )
-            .unwrap();
+            .await;
+            let topic = from_info(&connection, info(1, at_open));
             let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-            let plan = topic.read_plan(range, None).await.unwrap();
+            let plan = topic
+                .read_plan(topic.read_token(None), range, false)
+                .await
+                .unwrap();
             assert_eq!(plan.writing, now.is_none());
             assert_eq!(*sent.lock().unwrap(), expected, "{at_open:?} {now:?}");
         }
@@ -817,50 +864,66 @@ mod tests {
 
     #[tokio::test]
     async fn open_normalizes_names() {
-        let (connection, _mock) = crate::mock::serve_info(|cmd| {
-            let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
-            assert_eq!(cmd.locator, "seq/imu");
-            Ok(crate::mock::topic_info("seq/imu", Some(13), 7))
-        })
-        .await;
+        let (connection, mock) = serve_stored(Some(13), 7).await;
         let topic = TopicHandler::open(&connection, "/seq/", "imu")
             .await
             .unwrap();
         assert_eq!(topic.sequence_name(), "seq");
         assert_eq!(topic.locator(), "seq/imu");
+        let mut lookups = mock.lookups();
+        lookups.sort();
+        let asked = vec!["seq/imu".to_owned()];
+        assert_eq!(
+            lookups,
+            [
+                ("topic_info".to_owned(), asked.clone()),
+                ("topic_metadata".to_owned(), asked)
+            ]
+        );
+        assert_eq!(mock.infos(), 0);
+    }
+
+    #[tokio::test]
+    async fn missing_topic_not_found() {
+        let (connection, _mock) = serve_topics(|_| None, |_| unreachable!()).await;
+        let error = TopicHandler::open(&connection, "seq", "/gone")
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "topic 'seq/gone' not found");
     }
 
     #[tokio::test]
     async fn finalized_reads_cached() {
-        let (connection, mock) =
-            crate::mock::serve_info(|_| Ok(crate::mock::topic_info("seq/imu", Some(13), 7))).await;
-        let topic = TopicHandler::from_endpoint(
-            &connection,
-            connection.scope().child("topic handler"),
-            "seq",
-            &endpoint(1, None),
-        )
-        .unwrap();
+        let (connection, mock) = serve_stored(Some(13), 7).await;
+        let topic = from_info(&connection, info(1, None));
         let ranged = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
         for range in [TimestampRange::from(..), TimestampRange::from(..), ranged] {
-            assert!(topic.read_plan(range, None).await.unwrap().has_data());
+            assert!(
+                topic
+                    .read_plan(topic.read_token(None), range, false)
+                    .await
+                    .unwrap()
+                    .has_data()
+            );
         }
+        assert_eq!(mock.lookups().len(), 1);
         assert_eq!(mock.infos(), 2);
-        let mut empty = endpoint(1, Some(13));
-        let mut meta = proto::flight::TopicAppMetadata::decode(&*empty.app_metadata).unwrap();
-        meta.data_info.as_mut().unwrap().total_chunks_count = 0;
-        meta.data_info.as_mut().unwrap().total_row_count = 0;
-        empty.app_metadata = meta.encode_to_vec().into();
-        let topic = TopicHandler::from_endpoint(
-            &connection,
-            connection.scope().child("topic handler"),
-            "seq",
-            &empty,
-        )
-        .unwrap();
+        let mut empty = info(1, Some(13));
+        let data = empty.data_info.as_mut().unwrap();
+        data.chunk_count = 0;
+        data.row_count = 0;
+        let topic = from_info(&connection, empty);
         for range in [TimestampRange::from(..), ranged] {
-            assert!(!topic.read_plan(range, None).await.unwrap().has_data());
+            assert!(
+                !topic
+                    .read_plan(topic.read_token(None), range, false)
+                    .await
+                    .unwrap()
+                    .has_data()
+            );
         }
+        assert_eq!(mock.lookups().len(), 1);
         assert_eq!(mock.infos(), 2);
     }
 
@@ -868,13 +931,7 @@ mod tests {
     async fn unknown_format_opens() {
         let connection = Connection::offline(1 << 20);
         for format in [0, 99] {
-            let topic = TopicHandler::from_endpoint(
-                &connection,
-                Scope::root(),
-                "seq",
-                &endpoint(format, None),
-            )
-            .unwrap();
+            let topic = from_info(&connection, info(format, None));
             assert_eq!(topic.msg_count(), 7);
             let error = topic.serialization_format().unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Protocol);
@@ -922,7 +979,8 @@ mod tests {
             topic.close();
         };
         let schema = topic.ontology_schema();
-        let plan = topic.read_plan(TimestampRange::new(Some(Timestamp::from_ns(1)), None), None);
+        let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
+        let plan = topic.read_plan(topic.read_token(None), range, false);
         let (schema, plan, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             futures::future::join3(schema, plan, close),
