@@ -3,6 +3,8 @@
 #[cfg(not(miri))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[cfg(miri)]
+use mimalloc as _;
 
 mod cli;
 
