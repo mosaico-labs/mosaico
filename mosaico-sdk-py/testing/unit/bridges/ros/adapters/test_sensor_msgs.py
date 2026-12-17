@@ -218,6 +218,20 @@ class TestCameraInfoAdapter:
 
         assert getattr(camera_info, camera_info_field) == []
 
+    def test_defaults_missing_ros1_camera_info_arrays_to_empty_lists(
+        self, camera_info_ros1msg: ROSMessage
+    ):
+        data = dict(camera_info_ros1msg.data_field)
+        for ros_key in ("D", "K", "P", "R"):
+            data.pop(ros_key)
+
+        camera_info = CameraInfoAdapter.from_dict(data)
+
+        assert camera_info.distortion_parameters == []
+        assert camera_info.intrinsic_parameters == []
+        assert camera_info.projection_parameters == []
+        assert camera_info.rectification_parameters == []
+
     def test_translate_raise_missing_required_key(
         self, camera_info_ros1msg: ROSMessage
     ):
