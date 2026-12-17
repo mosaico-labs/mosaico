@@ -25,6 +25,23 @@ pub fn startup_time() -> &'static std::time::Instant {
     )
 }
 
+/// Builds the database configuration from the loaded [`default::Params`].
+pub(crate) fn db_config(max_connections: u32) -> Result<db::Config> {
+    let params = default::params();
+
+    Ok(db::Config {
+        db_url: params.db_url.value.parse().map_err(|_| {
+            core::Error::invalid_configuration(
+                params.db_url.env.clone(),
+                "unable to parse".to_owned(),
+            )
+        })?,
+        user: params.db_user.value.clone(),
+        password: params.db_password.value.clone(),
+        max_connections,
+    })
+}
+
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {
     let database = rt.block_on(async {
         let database = db::Database::try_new(config).await?;

@@ -74,17 +74,7 @@ fn server(
 
     let params = default::params();
 
-    let db_config = db::Config {
-        db_url: params.db_url.value.parse().map_err(|_| {
-            core::Error::invalid_configuration(
-                params.db_url.env.clone(),
-                "unable to parse".to_owned(),
-            )
-        })?,
-        user: params.db_user.value.clone(),
-        password: params.db_password.value.clone(),
-        max_connections: params.max_db_connections.value.get(),
-    };
+    let db_config = common::db_config(params.max_db_connections.value.get())?;
 
     let (store, db) = rt.block_on(connect(store, &db_config))?;
 

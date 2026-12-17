@@ -5,7 +5,6 @@ use std::time::Duration;
 use clap::Args;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result};
-use mosaicod_db as db;
 use mosaicod_task as task;
 use signal_hook::{consts::SIGINT, consts::SIGTERM, iterator::Signals};
 use tokio_util::sync::CancellationToken;
@@ -48,17 +47,7 @@ fn store_optimization(args: StoreOptimizer) -> Result<()> {
 
     let params = default::params();
 
-    let db_config = db::Config {
-        db_url: params.db_url.value.parse().map_err(|_| {
-            core::Error::invalid_configuration(
-                params.db_url.env.clone(),
-                "unable to parse".to_owned(),
-            )
-        })?,
-        user: params.db_user.value.clone(),
-        password: params.db_password.value.clone(),
-        max_connections: params.max_db_connections.value.get(),
-    };
+    let db_config = common::db_config(params.max_db_connections.value.get())?;
 
     info!("startup database connection");
     let db = common::init_db(&rt, &db_config)?;

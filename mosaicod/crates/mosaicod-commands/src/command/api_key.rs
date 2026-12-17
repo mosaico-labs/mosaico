@@ -1,9 +1,7 @@
 use anstream::println;
 use clap::{ArgGroup, Subcommand};
 use mosaicod_api_key as api_key;
-use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
-use mosaicod_db as db;
 use owo_colors::OwoColorize;
 use tracing::error;
 
@@ -73,23 +71,7 @@ impl Execute for ApiKey {
 fn auth(auth: ApiKey) -> Result<()> {
     let rt = common::init_runtime()?;
 
-    let params = default::params();
-
-    let db = common::init_db(
-        &rt,
-        &db::Config {
-            db_url: params.db_url.value.parse().map_err(|_| {
-                core::Error::invalid_configuration(
-                    params.db_url.env.clone(),
-                    "unable to parse".to_string(),
-                )
-            })?,
-            user: params.db_user.value.clone(),
-            password: params.db_password.value.clone(),
-            // Here we are using only one connection since it's a CLI command
-            max_connections: 1,
-        },
-    )?;
+    let db = common::init_db(&rt, &common::db_config(1)?)?;
 
     match auth {
         ApiKey::Create {
