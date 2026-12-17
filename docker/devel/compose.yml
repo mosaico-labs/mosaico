@@ -1,7 +1,7 @@
 name: "mosaico-devel"
 services:
   database:
-    image: postgres:16
+    image: postgres:19
     container_name: db-devel 
     environment:
       POSTGRES_USER: postgres
