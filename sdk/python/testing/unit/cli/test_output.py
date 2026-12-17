@@ -4,6 +4,7 @@ import json
 from mosaicolabs_cli.utils.output import (
     Field,
     OutputFormat,
+    format_ago,
     format_bytes,
     format_ns,
     render,
@@ -78,6 +79,66 @@ def test_table_formats_values_and_does_not_truncate():
 
     output = "".join(stream.getvalue().split())
     assert f"2.0KiB{locator}" in output
+
+
+def test_style_colors_the_table_only(monkeypatch):
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    status = Field("status", "str", "Status.", style=lambda value: "green")
+    green = "\x1b[32m"
+
+    table, tsv = io.StringIO(), io.StringIO()
+    render([{"status": "ok"}], [status], OutputFormat.TABLE, stream=table)
+    render([{"status": "ok"}], [status], OutputFormat.TSV, stream=tsv)
+
+    assert f"{green}ok" in table.getvalue()
+    assert tsv.getvalue() == "status\nok\n"
+
+
+def test_table_headers_are_uppercase_without_trailing_spaces():
+    stream = io.StringIO()
+
+    render(
+        [
+            {"locator": "a", "size_bytes": 1},
+            {"locator": "much_longer", "size_bytes": 2},
+        ],
+        FIELDS[:2],
+        OutputFormat.TABLE,
+        stream=stream,
+    )
+
+    lines = stream.getvalue().splitlines()
+    assert lines[0].split() == ["LOCATOR", "SIZE_BYTES"]
+    assert all(line == line.rstrip() for line in lines)
+
+
+def test_table_truncates_only_truncatable_fields_on_a_terminal(monkeypatch):
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "60")
+    locator = "sequence_with_a_long_name_01"
+    fields = [FIELDS[0], Field("topics", "list", "Topic names.", truncate=True)]
+    stream = io.StringIO()
+
+    render(
+        [{"locator": locator, "topics": ["/camera/front/image"] * 5}],
+        fields,
+        OutputFormat.TABLE,
+        stream=stream,
+    )
+
+    row = stream.getvalue().splitlines()[1]
+    assert locator in row
+    assert row.endswith("...\x1b[0m") or row.endswith("...")
+
+
+def test_format_ago():
+    now = 1_800_000_000 * 1_000_000_000
+    hour = 3600 * 1_000_000_000
+
+    assert format_ago(now - 1_000_000_000, now) == "less than a minute ago"
+    assert format_ago(now - hour, now) == "about 1 hour ago"
+    assert format_ago(now - 50 * hour, now) == "about 2 days ago"
+    assert format_ago(now - 40 * 24 * hour, now) == "2026-12-06"
 
 
 def test_empty_table_prints_nothing():

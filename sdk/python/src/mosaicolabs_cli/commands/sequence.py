@@ -12,8 +12,9 @@ from mosaicolabs import (
     SequenceNotFoundError,
 )
 from mosaicolabs_cli.utils import fields
-from mosaicolabs_cli.utils.config import error_console
+from mosaicolabs_cli.utils.config import make_spinner, print_message
 from mosaicolabs_cli.utils.handlers import read_handlers
+from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 from mosaicolabs_cli.utils.notifications import (
     NotificationTarget,
@@ -32,7 +33,7 @@ from mosaicolabs_cli.utils.output import (
     resolve_output,
 )
 
-app = typer.Typer(no_args_is_help=True)
+app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
 
 @app.callback()
@@ -41,9 +42,9 @@ def _require_profile(ctx: typer.Context):
         return
     profile: MosaicoProfile = ctx.obj
     if not profile or not profile.host:
-        error_console.print(
-            "[bold red]Error:[/bold red] No default profile found. "
-            "Set a default profile or specify one using --profile."
+        print_message(
+            "No default profile found. Set a default profile or specify one "
+            "using --profile."
         )
         raise typer.Exit(code=1)
 
@@ -58,7 +59,7 @@ _LONG_FIELDS = [
     *_LS_FIELDS,
     fields.SIZE_BYTES,
     fields.CREATED_NS,
-    Field("topics", "list", "Names of the topics."),
+    Field("topics", "list", "Names of the topics.", truncate=True),
     fields.USER_METADATA,
 ]
 
@@ -77,9 +78,12 @@ def _sequence_record(handler: SequenceHandler) -> Record:
 
 @app.command(
     name="ls",
-    help="List sequences.\n\n"
-    + fields_help(_LONG_FIELDS)
-    + "\n\nWithout --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    cls=MosaicoCommand,
+    help="List sequences.",
+    epilog=fields_help(
+        _LONG_FIELDS,
+        note="Without --long, only locator, timestamp_ns_min and timestamp_ns_max.",
+    ),
 )
 def list_sequences(
     ctx: typer.Context,
@@ -112,7 +116,7 @@ def list_sequences(
     no_header: NoHeaderOption = False,
 ) -> None:
     output = resolve_output(output)
-    spinner = error_console.status("[bold cyan]Querying sequences...")
+    spinner = make_spinner("Querying sequences")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
     profile: MosaicoProfile = ctx.obj
@@ -137,7 +141,7 @@ def list_sequences(
             if metadata:
                 for md in metadata:
                     if "=" not in md:
-                        error_console.print(
+                        print_message(
                             f"Invalid metadata filter '{md}'. Expected format KEY=VALUE."
                         )
                         raise typer.Exit(code=1)
@@ -155,21 +159,22 @@ def list_sequences(
         spinner.stop()
 
     if not records:
-        error_console.print("No sequences found matching the criteria.")
+        print_message("no sequences match your search")
 
     render(
         records,
         _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Sequence ls Results",
+        summary=f"Showing {len(records)} sequence{'' if len(records) == 1 else 's'}",
     )
 
 
 @app.command(
     name="stat",
-    help="Show every field of one or more sequences, one record per line.\n\n"
-    + fields_help(_LONG_FIELDS),
+    cls=MosaicoCommand,
+    help="Show every field of one or more sequences, one record per line.",
+    epilog=fields_help(_LONG_FIELDS),
 )
 def stat_sequence(
     ctx: typer.Context,
@@ -187,10 +192,10 @@ def stat_sequence(
     try:
         requested = read_handlers(handlers)
     except ValueError as e:
-        error_console.print(f"[bold red]Error:[/bold red] {e}")
+        print_message(str(e))
         raise typer.Exit(code=1)
 
-    spinner = error_console.status("[bold cyan]Fetching sequences...")
+    spinner = make_spinner("Fetching sequences")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
 
@@ -209,9 +214,7 @@ def stat_sequence(
                 try:
                     handler = client.sequence_handler(item.locator)
                 except (SequenceNotFoundError, InvalidArgumentError):
-                    error_console.print(
-                        f"[bold red]Error:[/bold red] Sequence '{item.locator}' not found."
-                    )
+                    print_message(f"Sequence '{item.locator}' not found.")
                     failed = True
                     continue
                 records.append(_sequence_record(handler))
@@ -223,7 +226,6 @@ def stat_sequence(
         _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
         output,
         header=not no_header,
-        title="Mosaico Sequence stat Results",
     )
     if failed:
         raise typer.Exit(code=1)

@@ -31,7 +31,8 @@ class TestProfileAdd:
             ],
         )
         assert result.exit_code == 0
-        assert "Success" in result.output
+        assert result.stdout == ""
+        assert "Created profile dev" in result.stderr
         assert config_file.exists()
 
         content = config_file.read_text()
@@ -188,7 +189,7 @@ class TestProfileList:
         result = runner.invoke(app, ["profile", "ls"])
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No profiles" in result.stderr
+        assert "no profiles configured" in result.stderr
 
     def test_list_with_profiles(self, config_file):
         runner.invoke(

@@ -92,7 +92,7 @@ class TestExtensionLsCommand:
         result = runner.invoke(app, ["extension", "ls"])
         assert result.exit_code == 0
         assert result.stdout == ""
-        assert "No external extensions" in result.stderr
+        assert "no extensions found" in result.stderr
 
     def test_ls_with_extensions(self, fake_path, monkeypatch, tmp_path):
         config = tmp_path / "cfg.toml"

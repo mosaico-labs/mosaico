@@ -145,7 +145,6 @@ def list_notifications(
             [dict(zip(("locator", "type", "created", "message"), row)) for row in rows],
             _NOTIFICATION_FIELDS,
             output,
-            title=f"Mosaico {target.kind.capitalize()} Notifications",
         )
 
     if failed:
