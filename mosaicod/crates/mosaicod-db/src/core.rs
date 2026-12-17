@@ -5,7 +5,10 @@
 //! methods for interacting with the database. Error handling is unified through the
 //! [`Error`] enum.
 
-use sqlx::postgres::PgConnectOptions;
+use std::path::PathBuf;
+
+use mosaicod_core::types::DbTlsMode;
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
 use sqlx::{Connection, Pool};
 use tracing::debug;
 use url::Url;
@@ -79,6 +82,22 @@ impl<'a> AsExec for Cx<'a> {
     }
 }
 
+/// TLS configuration for database connections.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct TlsConfig {
+    /// How TLS is negotiated with the database server.
+    pub mode: DbTlsMode,
+
+    /// Path to a CA certificate file used to verify the database server.
+    pub root_certificate_file: Option<PathBuf>,
+
+    /// Path to a client certificate file presented to the database server.
+    pub certificate_file: Option<PathBuf>,
+
+    /// Path to a client private key file matching [`Self::certificate_file`].
+    pub private_key_file: Option<PathBuf>,
+}
+
 /// Configuration structure for initializing the [`Database`].
 pub struct Config {
     /// Database URL, without credentials (e.g. `postgresql://host:port/dbname`).
@@ -92,6 +111,9 @@ pub struct Config {
 
     /// Maximum number of connections established with the DMBS.
     pub max_connections: u32,
+
+    /// TLS configuration for connections in this pool.
+    pub tls: TlsConfig,
 }
 
 #[derive(Clone)]
@@ -157,7 +179,27 @@ impl Database {
 /// Builds the options to connect to the database of `config`.
 fn connect_options(config: &Config) -> Result<PgConnectOptions, Error> {
     let options: PgConnectOptions = config.db_url.as_str().parse()?;
-    Ok(options.username(&config.user).password(&config.password))
+    let mut options = options.username(&config.user).password(&config.password);
+    let tls = &config.tls;
+    options = match tls.mode {
+        DbTlsMode::DriverDefault => options,
+        DbTlsMode::Disable => options.ssl_mode(PgSslMode::Disable),
+        DbTlsMode::Allow => options.ssl_mode(PgSslMode::Allow),
+        DbTlsMode::Prefer => options.ssl_mode(PgSslMode::Prefer),
+        DbTlsMode::Require => options.ssl_mode(PgSslMode::Require),
+        DbTlsMode::VerifyCa => options.ssl_mode(PgSslMode::VerifyCa),
+        DbTlsMode::VerifyFull => options.ssl_mode(PgSslMode::VerifyFull),
+    };
+    if let Some(path) = &tls.root_certificate_file {
+        options = options.ssl_root_cert(path);
+    }
+    if let Some(path) = &tls.certificate_file {
+        options = options.ssl_client_cert(path);
+    }
+    if let Some(path) = &tls.private_key_file {
+        options = options.ssl_client_key(path);
+    }
+    Ok(options)
 }
 
 /// Testing utilities for the database module.
@@ -193,5 +235,82 @@ pub mod testing {
         fn deref(&self) -> &Self::Target {
             &self.inner
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::ConnectOptions;
+
+    use super::*;
+
+    fn test_config(tls: TlsConfig) -> Config {
+        Config {
+            db_url: "postgresql://localhost:5432/mosaico".parse().unwrap(),
+            user: "postgres".to_owned(),
+            password: "password".to_owned(),
+            max_connections: 1,
+            tls,
+        }
+    }
+
+    #[test]
+    fn omitted_tls_settings_preserve_driver_options() {
+        let mut config = test_config(TlsConfig::default());
+        config
+            .db_url
+            .set_query(Some("sslmode=verify-full&sslrootcert=/ca.pem"));
+        let original: PgConnectOptions = config.db_url.as_str().parse().unwrap();
+        let options = connect_options(&config).unwrap();
+        assert_eq!(
+            options.to_url_lossy().query(),
+            original.to_url_lossy().query()
+        );
+    }
+
+    #[test]
+    fn explicit_tls_modes_override_the_driver_mode() {
+        for mode in [
+            "disable",
+            "allow",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full",
+        ] {
+            let mut config = test_config(TlsConfig {
+                mode: mode.to_ascii_uppercase().parse().unwrap(),
+                ..Default::default()
+            });
+            config.db_url.set_query(Some(if mode == "disable" {
+                "sslmode=require"
+            } else {
+                "sslmode=disable"
+            }));
+            let url = connect_options(&config).unwrap().to_url_lossy();
+            assert!(
+                url.query_pairs().any(|(k, v)| k == "sslmode" && v == mode),
+                "{mode}"
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_certificate_paths_override_driver_options() {
+        let config = test_config(TlsConfig {
+            root_certificate_file: Some("/ca.pem".into()),
+            certificate_file: Some("/client.pem".into()),
+            private_key_file: Some("/client.key".into()),
+            ..Default::default()
+        });
+        let options = connect_options(&config).unwrap();
+        let expected = PgConnectOptions::new_without_pgpass()
+            .ssl_root_cert("/ca.pem")
+            .ssl_client_cert("/client.pem")
+            .ssl_client_key("/client.key");
+        assert_eq!(
+            options.to_url_lossy().query(),
+            expected.to_url_lossy().query()
+        );
     }
 }

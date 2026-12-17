@@ -1,14 +1,11 @@
 //! [`DefaultConfig`], the [`ConfigSource`] of mosaicod's own parameters.
 
 use mosaicod_core::error;
-use url::{Url, form_urlencoded};
+use url::Url;
 
 use super::*;
 use crate::builder::{ConfigSource, Env};
 use crate::param::Param;
-
-/// Query parameters kept in the database URL: the TLS settings.
-const DB_URL_QUERY_KEYS: &[&str] = &["sslmode", "sslrootcert", "sslcert", "sslkey"];
 
 /// Source of mosaicod's own parameters: the `[server]`, `[database]`, ... sections of
 /// `config.toml` and the `MOSAICOD_*` env vars. Builds [`Params`].
@@ -251,6 +248,30 @@ fn build_params(
             cfg.database.password_file.clone(),
             String::new(),
         )?,
+        db_tls_mode: Param::optional(
+            "MOSAICOD_DB_TLS_MODE",
+            env,
+            cfg.database.tls.mode,
+            DEFAULT_DB_TLS_MODE,
+        )?,
+        db_tls_root_certificate_file: Param::optional(
+            "MOSAICOD_DB_TLS_ROOT_CERT_FILE",
+            env,
+            cfg.database.tls.root_certificate_file.clone(),
+            DEFAULT_DB_TLS_ROOT_CERT_FILE.to_owned(),
+        )?,
+        db_tls_certificate_file: Param::optional(
+            "MOSAICOD_DB_TLS_CERT_FILE",
+            env,
+            cfg.database.tls.certificate_file.clone(),
+            DEFAULT_DB_TLS_CERT_FILE.to_owned(),
+        )?,
+        db_tls_private_key_file: Param::optional(
+            "MOSAICOD_DB_TLS_PRIVATE_KEY_FILE",
+            env,
+            cfg.database.tls.private_key_file.clone(),
+            DEFAULT_DB_TLS_PRIVATE_KEY_FILE.to_owned(),
+        )?,
 
         // store
         store_endpoint: Param::optional(
@@ -339,24 +360,17 @@ fn build_params(
     Ok(params)
 }
 
-/// `raw` without its user, its password and every query parameter not in
-/// [`DB_URL_QUERY_KEYS`], so that the URL can be printed and logged. Returns `raw` unchanged if
-/// it isn't a valid URL.
+/// `raw` without its user, its password and its query parameters, so that the URL can be
+/// printed and logged. Returns `raw` unchanged if it isn't a valid URL.
 fn clean_db_url(raw: &str) -> String {
     let Ok(mut url) = Url::parse(raw) else {
         return raw.to_owned();
     };
-    let query = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(
-            url.query_pairs()
-                .filter(|(key, _)| DB_URL_QUERY_KEYS.contains(&key.as_ref())),
-        )
-        .finish();
 
     // Both only fail for URLs without a host, which can't hold a user or password.
     let _ = url.set_username("");
     let _ = url.set_password(None);
-    url.set_query((!query.is_empty()).then_some(&query));
+    url.set_query(None);
     url.into()
 }
 
@@ -450,6 +464,12 @@ mod tests {
                 user: Some("dbuser".to_owned()),
                 password_file: Some(password_path.to_str().unwrap().to_owned()),
                 max_connections: NonZero::new(5),
+                tls: DatabaseTlsConfig {
+                    mode: Some(mosaicod_core::types::DbTlsMode::VerifyFull),
+                    root_certificate_file: Some("/ca.pem".to_owned()),
+                    certificate_file: Some("/client.pem".to_owned()),
+                    private_key_file: Some("/client.key".to_owned()),
+                },
             },
             store: StoreConfig {
                 endpoint: Some("https://store.example".to_owned()),
@@ -522,6 +542,13 @@ mod tests {
         assert_eq!(p.db_user.value, "dbuser");
         assert_eq!(p.db_password.value, "db-password-from-file");
         assert_eq!(p.max_db_connections.value.get(), 5);
+        assert_eq!(
+            p.db_tls_mode.value,
+            mosaicod_core::types::DbTlsMode::VerifyFull
+        );
+        assert_eq!(p.db_tls_root_certificate_file.value, "/ca.pem");
+        assert_eq!(p.db_tls_certificate_file.value, "/client.pem");
+        assert_eq!(p.db_tls_private_key_file.value, "/client.key");
 
         assert_eq!(p.store_endpoint.value, "https://store.example");
         assert_eq!(p.store_bucket.value, "bucket-name");
@@ -561,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn db_url_keeps_only_tls_parameters() {
+    fn db_url_strips_credentials_and_all_query_parameters() {
         let p = params_from(ConfigFile {
             database: DatabaseConfig {
                 url: Some(
@@ -574,9 +601,19 @@ mod tests {
             ..Default::default()
         });
 
+        assert_eq!(p.db_url.value, "postgresql://host:5432/db");
+    }
+
+    #[test]
+    fn db_tls_uses_driver_defaults_when_unset() {
+        let p = params_from(ConfigFile::default());
+
         assert_eq!(
-            p.db_url.value,
-            "postgresql://host:5432/db?sslmode=verify-full&sslrootcert=%2Fca.pem"
+            p.db_tls_mode.value,
+            mosaicod_core::types::DbTlsMode::DriverDefault
         );
+        assert!(p.db_tls_root_certificate_file.value.is_empty());
+        assert!(p.db_tls_certificate_file.value.is_empty());
+        assert!(p.db_tls_private_key_file.value.is_empty());
     }
 }

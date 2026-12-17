@@ -74,13 +74,21 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 ## DBMS
 
-- <Link id="mosaicod-db-url" />`MOSAICOD_DB_URL`: Database connection URL, without credentials (e.g. `postgresql://host:port/dbname`). Use `MOSAICOD_DB_USER` and `MOSAICOD_DB_PASSWORD` to provide credentials. TLS is configured through the standard PostgreSQL URL parameters `sslmode`, `sslrootcert`, `sslcert` and `sslkey`. Any other parameter, and a user or password in the URL, is ignored. **Required**.
+- <Link id="mosaicod-db-url" />`MOSAICOD_DB_URL`: Database connection URL, without credentials or query parameters (e.g. `postgresql://host:port/dbname`). Use `MOSAICOD_DB_USER` and `MOSAICOD_DB_PASSWORD` to provide credentials, and the `MOSAICOD_DB_TLS_*` variables below to configure TLS. Any user, password or query parameter in the URL is silently ignored. **Required**.
 
 - <Link id="mosaicod-db-user" />`MOSAICOD_DB_USER`: Database user used to establish the connection. Default is an empty string, as some databases do not require a user to be specified.
 
 - <Link id="mosaicod-db-password" />`MOSAICOD_DB_PASSWORD`: Database password used to establish the connection. Default is an empty string, as some databases do not require a password to be specified. May also be provided via `MOSAICOD_DB_PASSWORD_FILE`, set to the path of a file containing the password, instead of setting it directly; setting both `MOSAICOD_DB_PASSWORD` and `MOSAICOD_DB_PASSWORD_FILE` is an error. Trailing newlines in the file are ignored; any other whitespace is kept and considered part of the password.
 
 - <Link id="mosaicod-max-db-connections" />`MOSAICOD_MAX_DB_CONNECTIONS`: Maximum number of database connections that can be established. Must be greater than `0`. Default is `10`.
+
+- <Link id="mosaicod-db-tls-mode" />`MOSAICOD_DB_TLS_MODE`: TLS negotiation mode for database connections. Accepted values (case-insensitive) are `disable`, `allow`, `prefer`, `require`, `verify-ca` and `verify-full`. If unset, the driver uses `PGSSLMODE` or defaults to `prefer`, which permits an unencrypted connection. Both `disable` and `allow` currently connect without TLS. Use `require` for encryption, `verify-ca` to also verify the server certificate, or `verify-full` to verify the hostname as well.
+
+- <Link id="mosaicod-db-tls-root-cert-file" />`MOSAICOD_DB_TLS_ROOT_CERT_FILE`: Path to a Certificate Authority (CA) certificate file used to verify the database server's certificate in `verify-ca` and `verify-full` modes.
+
+- <Link id="mosaicod-db-tls-cert-file" />`MOSAICOD_DB_TLS_CERT_FILE`: Path to the client TLS certificate file presented to the database server. Must be set together with `MOSAICOD_DB_TLS_PRIVATE_KEY_FILE`.
+
+- <Link id="mosaicod-db-tls-private-key-file" />`MOSAICOD_DB_TLS_PRIVATE_KEY_FILE`: Path to the client TLS private key file matching `MOSAICOD_DB_TLS_CERT_FILE`. Must be set together with `MOSAICOD_DB_TLS_CERT_FILE`.
 
 ## Store
 
