@@ -30,16 +30,16 @@ body:
     validations:
       required: true
   - type: textarea
-    id: what
-    attributes:
-      label: What needs to be done
-      description: The work to do, and the result you expect once it's done.
-    validations:
-      required: true
-  - type: textarea
     id: why
     attributes:
       label: Why
       description: Why the work is needed, and what happens if it isn't done.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What needs to be done
+      description: The work to do, and the result you expect once it's done.
     validations:
       required: true
