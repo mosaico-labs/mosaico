@@ -240,8 +240,7 @@ impl MosaicoClient {
     /// One request reads the metadata of the topic, and the handler keeps it as it is at this
     /// call. The user metadata is not read here: [`TopicHandler::user_metadata`] reads it when it
     /// is first called. Slashes at the ends of the sequence name are ignored, and the topic name
-    /// is normalized with [`topic_name`](crate::topic_name), so `imu` and `/imu/` open the same
-    /// topic.
+    /// is [normalized](crate#concepts), so `imu` and `/imu/` open the same topic.
     ///
     /// # Errors
     ///
@@ -418,7 +417,7 @@ impl MosaicoClient {
     ///
     /// It works on the topics of open and finalized sessions. Deleting the last topic of a
     /// finalized session removes the session too. Slashes at the ends of the sequence name are
-    /// ignored, and the topic name is normalized with [`topic_name`](crate::topic_name).
+    /// ignored, and the topic name is [normalized](crate#concepts).
     ///
     /// # Errors
     ///
@@ -499,7 +498,7 @@ impl MosaicoClient {
     ///
     /// It sends one request, which checks only that the topic exists: a topic whose metadata
     /// cannot be decoded still exists. Slashes at the ends of the sequence name are ignored,
-    /// and the topic name is normalized with [`topic_name`](crate::topic_name).
+    /// and the topic name is [normalized](crate#concepts).
     ///
     /// # Errors
     ///
@@ -551,9 +550,9 @@ impl MosaicoClient {
 
     /// Returns the notifications stored on the server for one topic of a sequence.
     ///
-    /// The topic name is normalized with [`topic_name`](crate::topic_name). The server can
-    /// answer with an empty list, rather than with an error, for a topic that does not exist:
-    /// use [`Self::topic_exists`] when the difference matters.
+    /// The topic name is [normalized](crate#concepts). The server can answer with an empty list,
+    /// rather than with an error, for a topic that does not exist: use [`Self::topic_exists`]
+    /// when the difference matters.
     ///
     /// # Errors
     ///
@@ -573,8 +572,8 @@ impl MosaicoClient {
 
     /// Deletes the notifications of one topic of a sequence from the server.
     ///
-    /// The topic name is normalized with [`topic_name`](crate::topic_name). For a topic that
-    /// does not exist, the server can do nothing rather than fail.
+    /// The topic name is [normalized](crate#concepts). For a topic that does not exist, the
+    /// server can do nothing rather than fail.
     ///
     /// # Errors
     ///

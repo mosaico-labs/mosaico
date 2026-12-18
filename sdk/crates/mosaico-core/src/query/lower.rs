@@ -407,7 +407,7 @@ mod tests {
             QueryableField::new("IMU.acceleration.z").neq(9.8),
             QueryableField::new("IMU.timestamp_ns").gt(1.7e18),
             QueryableField::new("IMU.acceleration.z").max().lt(40),
-            QueryableField::new("IMU.acceleration.x").ex(true),
+            QueryableField::new("IMU.acceleration.x").gt(1.0),
             QueryableField::new("GPS.status").eq(1),
         ]);
         let bytes = query.encode_cluster("IMU").unwrap();

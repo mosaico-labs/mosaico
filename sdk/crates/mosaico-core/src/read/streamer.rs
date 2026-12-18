@@ -16,12 +16,11 @@ use crate::time::Timestamp;
 
 /// A handle that closes a stream from anywhere, such as another task or thread.
 ///
-/// Get one from [`TopicBatchStreamer::close_handle`], [`TopicDataStreamer::close_handle`],
-/// [`SequenceWindowStreamer::close_handles`] or [`SequenceDataStreamer::close_handles`]. It
-/// can be cloned and sent to other threads, and it does not keep the stream alive.
+/// Get one from [`TopicBatchStreamer::close_handle`], [`TopicDataStreamer::close_handle`] or
+/// [`SequenceDataStreamer::close_handles`]. It can be cloned and sent to other threads, and it
+/// does not keep the stream alive.
 ///
 /// [`TopicDataStreamer::close_handle`]: crate::TopicDataStreamer::close_handle
-/// [`SequenceWindowStreamer::close_handles`]: crate::SequenceWindowStreamer::close_handles
 /// [`SequenceDataStreamer::close_handles`]: crate::SequenceDataStreamer::close_handles
 #[derive(Clone)]
 pub struct CloseHandle {
@@ -63,9 +62,9 @@ impl CloseHandle {
     ///
     /// A call waiting for data on the stream wakes up and fails with
     /// [`ErrorKind::Closed`](crate::ErrorKind::Closed), and so do later calls. For the handles
-    /// of a merged read, [`SequenceWindowStreamer::close_handles`] tells what each one closes.
+    /// of a merged read, [`SequenceDataStreamer::close_handles`] tells what each one closes.
     ///
-    /// [`SequenceWindowStreamer::close_handles`]: crate::SequenceWindowStreamer::close_handles
+    /// [`SequenceDataStreamer::close_handles`]: crate::SequenceDataStreamer::close_handles
     pub fn close(&self) {
         self.token.close();
         self.linked.iter().for_each(|token| token.close());

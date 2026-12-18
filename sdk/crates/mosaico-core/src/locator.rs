@@ -3,16 +3,10 @@
 
 use crate::error::{Error, ErrorKind, Result};
 
-/// Returns the normalized form of a topic name.
+/// Returns the [normalized](crate#concepts) form of a topic name.
 ///
-/// The normalized form starts with one `/` and has no empty segment, no `.` segment and no
-/// trailing `/`: `imu`, `/imu/` and `./imu` all become `/imu`, and `sensors//imu` becomes
-/// `/sensors/imu`. `..` segments are kept as they are. The methods of the SDK normalize the
-/// topic names they are given this way, so `imu` and `/imu` name the same topic.
-///
-/// It does not check the name: an empty name becomes `/`. A new topic needs a valid name: after
-/// its leading `/`, the normalized name must begin with an ASCII letter or digit and hold only
-/// ASCII letters, digits, `-`, `_` and `/`.
+/// It does not check the name: an empty name becomes `/`.
+#[doc(hidden)]
 #[must_use]
 pub fn topic_name(raw: &str) -> String {
     let parts: Vec<&str> = raw

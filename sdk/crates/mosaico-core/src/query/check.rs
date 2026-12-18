@@ -469,6 +469,9 @@ fn operation_fault(condition: &Condition, kind: Kind, scope: Scope) -> Option<Fa
         Operand::None => None,
     };
     match condition.op {
+        Operator::Ex | Operator::Nex if scope == Scope::Ontology => {
+            Some("unsupported operation: ex and nex apply only to user metadata".into())
+        }
         Operator::Ex | Operator::Nex => None,
         Operator::Eq | Operator::Neq => match one {
             Some(value) if !fits(kind, value) => WRONG_TYPE,
@@ -537,7 +540,6 @@ fn aggregator_fault(
     );
     let operation = match condition.op {
         Operator::Match => picks_sample,
-        Operator::Ex | Operator::Nex => false,
         _ => true,
     };
     if !operation {
@@ -969,7 +971,21 @@ mod tests {
         assert!(message(field(number)).contains("unsupported operation"));
         let missing = QueryExpression::new("IMU.a.x", None, Condition::new(Operator::Eq, None));
         assert!(message(field(missing)).contains("wrong type"));
-        assert!(field(QueryExpression::new("IMU.a.x", None, Condition::ex(false))).is_ok());
+    }
+
+    #[test]
+    fn existence_on_data() {
+        for aggregator in [None, Some(Aggregator::Max)] {
+            for exists in [true, false] {
+                let ex = QueryExpression::new("IMU.a.x", aggregator, Condition::ex(exists));
+                assert_eq!(
+                    message(field(ex)),
+                    "operation error :: field `IMU.a.x` has unsupported operation: ex and nex apply only to user metadata"
+                );
+            }
+        }
+        let metadata = QueryTopic::new().with_user_metadata("robot", Condition::ex(false));
+        assert!(Query::new().append(metadata).check().is_ok());
     }
 
     #[test]
@@ -1052,8 +1068,6 @@ mod tests {
             message(field(QueryableField::new("IMU.a[?]").max().lt(1)))
                 .contains("unsupported aggregator on list fields")
         );
-        let ex = QueryExpression::new("IMU.a.x", Some(Aggregator::Max), Condition::ex(true));
-        assert!(message(field(ex)).contains("unsupported operation for the given aggregator"));
     }
 
     #[test]

@@ -6,12 +6,11 @@ use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::SchemaRef;
-use futures::Stream;
 
 use crate::error::{Error, ErrorKind, Result};
 use crate::ontology::Ontology;
 use crate::read::merge_reader::{MergeReader, MergeWindow};
-use crate::read::streamer::{CloseHandle, ReadInfo, TopicBatchStreamer, until_error};
+use crate::read::streamer::{CloseHandle, ReadInfo, TopicBatchStreamer};
 use crate::read::topic::TopicHandler;
 use crate::scope::Token;
 use crate::time::Timestamp;
@@ -30,35 +29,14 @@ struct Current {
     columns: OnceLock<Cached>,
 }
 
-/// A read of several topics of a sequence, merged in timestamp order, as windows of Arrow
-/// batches.
+/// The read of a [`SequenceDataStreamer`] as windows of Arrow batches.
 ///
-/// Opened by [`SequenceHandler::get_window_streamer`]. Each [`MergeWindow`] holds the batches
-/// that arrived since the previous window and the timestamp order of the next rows, which can
-/// point into batches of earlier windows. The streamer builds no rows, which suits callers that
-/// work on columns. [`SequenceDataStreamer`] gives the same rows one at a time.
+/// Each [`MergeWindow`] holds the batches that arrived since the previous window and the
+/// timestamp order of the next rows, which can point into batches of earlier windows.
 ///
-/// The topics are indexed in the order they were given, or in the order of
-/// [`SequenceHandler::topics`] when none was given, and rows with equal timestamps follow
-/// that order. A topic with nothing to read, because it has no data, is still being written
-/// or has no rows in the time range, gives no rows and adds nothing to the counts and time
-/// bounds.
-///
-/// Each topic is read by its own stream. The streams open together and read ahead in the
-/// background as a [`TopicBatchStreamer`] does, each by one batch and at most one read window
-/// of bytes, which shrinks as the number of topics grows; [`ConnectOptions::read_window_size`]
-/// sets one window for every stream instead.
-///
-/// At the end of the data, [`Self::next_window`] returns `Ok(None)`, and again at later
-/// calls. An error in any topic closes the whole read. The read is also closed by
-/// [`Self::close`], by any of its [`Self::close_handles`], and by a close of the sequence
-/// handler it was opened from, of the handler of one of its topics or of the client: later
-/// calls to [`Self::next_window`] then fail with [`ErrorKind::Closed`]. Dropping the streamer
-/// also stops the read.
-///
-/// [`SequenceHandler::get_window_streamer`]: crate::SequenceHandler::get_window_streamer
-/// [`SequenceHandler::topics`]: crate::SequenceHandler::topics
-/// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
+/// It is not part of the public API: it serves the Python package, which builds the rows
+/// itself.
+#[doc(hidden)]
 pub struct SequenceWindowStreamer {
     topics: Vec<TopicHandler>,
     reader: MergeReader,
@@ -117,14 +95,7 @@ impl SequenceWindowStreamer {
         self.reader.schemas()
     }
 
-    /// Returns handles that close this read from another task or thread.
-    ///
-    /// The first handle closes the read and the streams of all its topics at once. Each other
-    /// handle, one for each topic in the order of [`Self::topics`], closes the stream of its
-    /// topic, which stops the whole read: the read closes its other streams at its next call,
-    /// or at once if a call is waiting for data. Either way, a waiting call wakes up and fails
-    /// with [`ErrorKind::Closed`], and so do later calls. The read is closed as soon as any of
-    /// its handles is, so check them all with [`CloseHandle::is_closed`] to know.
+    /// Returns the handles described on [`SequenceDataStreamer::close_handles`].
     #[must_use]
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.reader.close_handles()
@@ -156,22 +127,9 @@ impl SequenceWindowStreamer {
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::Closed`] if the read is closed, also while the call waits.
-    /// - [`ErrorKind::Schema`] if a batch has no `Int64` `timestamp_ns` column, or has nulls in
-    ///   it.
-    /// - Any error of the server or the connection while reading a topic.
-    ///
-    /// Every error closes the read, and every error but [`ErrorKind::Closed`] names its topic.
+    /// Fails as [`SequenceDataStreamer::next`] does.
     pub async fn next_window(&mut self) -> Result<Option<MergeWindow>> {
         self.reader.next_window().await
-    }
-
-    /// Turns the streamer into a [`Stream`] of windows.
-    ///
-    /// The stream ends at the end of the data or after its first error. Take
-    /// [`Self::close_handles`] first to close it from elsewhere.
-    pub fn into_stream(self) -> impl Stream<Item = Result<MergeWindow>> + Send + 'static {
-        until_error(self, |streamer| Box::pin(streamer.next_window()))
     }
 
     /// Closes the read and the streams of all its topics.
@@ -191,12 +149,23 @@ impl SequenceWindowStreamer {
 /// Opened by [`SequenceHandler::get_data_streamer`]. Each call to [`Self::next`] returns a
 /// [`RowRef`]: the timestamp of the row, the handler of its topic and its place in an Arrow
 /// batch, with a typed view from [`RowRef::view`]. Rows with equal timestamps follow the
-/// order of [`Self::topics`], and the rows of one topic keep their order.
+/// order of [`Self::topics`], and the rows of one topic keep their order. A topic with nothing
+/// to read, because it has no data, is still being written or has no rows in the time range,
+/// gives no rows and adds nothing to the counts and time bounds.
 ///
-/// It reads the topics as a [`SequenceWindowStreamer`] does, with the same counts, time
-/// bounds, read-ahead limits and closing rules.
+/// Each topic is read by its own stream. The streams open together and read ahead in the
+/// background as a [`TopicBatchStreamer`] does, each by one batch and at most one read window
+/// of bytes, which shrinks as the number of topics grows; [`ConnectOptions::read_window_size`]
+/// sets one window for every stream instead.
+///
+/// At the end of the data, [`Self::next`] returns `Ok(None)`, and again at later calls. An
+/// error in any topic closes the whole read. The read is also closed by [`Self::close`], by any
+/// of its [`Self::close_handles`], and by a close of the sequence handler it was opened from, of
+/// the handler of one of its topics or of the client: later calls to [`Self::next`] then fail
+/// with [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
 ///
 /// [`SequenceHandler::get_data_streamer`]: crate::SequenceHandler::get_data_streamer
+/// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
 pub struct SequenceDataStreamer {
     windows: SequenceWindowStreamer,
     current: Vec<Option<Current>>,
@@ -269,7 +238,12 @@ impl SequenceDataStreamer {
 
     /// Returns handles that close this read from another task or thread.
     ///
-    /// They work as the handles of [`SequenceWindowStreamer::close_handles`].
+    /// The first handle closes the read and the streams of all its topics at once. Each other
+    /// handle, one for each topic in the order of [`Self::topics`], closes the stream of its
+    /// topic, which stops the whole read: the read closes its other streams at its next call,
+    /// or at once if a call is waiting for data. Either way, a waiting call wakes up and fails
+    /// with [`ErrorKind::Closed`], and so do later calls. The read is closed as soon as any of
+    /// its handles is, so check them all with [`CloseHandle::is_closed`] to know.
     #[must_use]
     pub fn close_handles(&self) -> Vec<CloseHandle> {
         self.windows.close_handles()
@@ -284,7 +258,12 @@ impl SequenceDataStreamer {
     ///
     /// # Errors
     ///
-    /// Fails as [`SequenceWindowStreamer::next_window`] does.
+    /// - [`ErrorKind::Closed`] if the read is closed, also while the call waits.
+    /// - [`ErrorKind::Schema`] if a batch has no `Int64` `timestamp_ns` column, or has nulls in
+    ///   it.
+    /// - Any error of the server or the connection while reading a topic.
+    ///
+    /// Every error closes the read, and every error but [`ErrorKind::Closed`] names its topic.
     #[allow(
         clippy::missing_panics_doc,
         reason = "the topic of the row is checked to have a batch just before the expect"
@@ -479,7 +458,6 @@ mod tests {
     use arrow_array::cast::AsArray;
     use arrow_array::types::Int64Type;
     use arrow_schema::{DataType, Field, Schema, SchemaRef};
-    use futures::TryStreamExt;
 
     use super::*;
     use crate::comm::connection::Connection;
@@ -654,22 +632,6 @@ mod tests {
         assert_eq!(row.batch().num_rows(), 2);
         assert_eq!(row.view::<Value>().unwrap(), Some(20));
         assert_eq!(row.view::<Value>().unwrap(), Some(20));
-    }
-
-    #[tokio::test]
-    async fn windows_as_stream() {
-        let topics = vec![
-            topic("/a", "Value", vec![&[1, 3]]),
-            topic("/b", "Value", vec![&[2]]),
-        ];
-        let (streamer, _scope) = open(topics, 8).await;
-        let windows: Vec<MergeWindow> = streamer.windows.into_stream().try_collect().await.unwrap();
-        let rows: usize = windows
-            .iter()
-            .flat_map(|w| &w.batches)
-            .map(|b| b.batch.num_rows())
-            .sum();
-        assert_eq!(rows, 3);
     }
 
     #[tokio::test]
