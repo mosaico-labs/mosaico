@@ -23,7 +23,7 @@ the repo root.
 With `protoc` installed (e.g. `apt install protobuf-compiler`), from `sdk/python/`:
 
 ```sh
-./scripts/compile_protos.sh
+./testing/unit/sdk/proto/compile_protos.sh
 ```
 
 Check that the new files still import with the oldest `protobuf` allowed, then
