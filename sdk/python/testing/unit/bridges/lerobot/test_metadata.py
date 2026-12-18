@@ -308,6 +308,60 @@ def test_info_keeps_its_extra_keys(lerobot_dataset):
     assert info.to_dict() == info_json
 
 
+def test_info_keeps_a_video_encoding_that_cannot_be_opened(lerobot_dataset):
+    """
+    The injection stores the `info` of the source dataset (`info.to_dict()`): a codec that
+    PyAV cannot open here is kept as is, the fallback is the export's (see
+    `LeRobotFeature.with_openable_encoder`).
+    """
+    info_json = json.loads((lerobot_dataset / "meta" / "info.json").read_text())
+    info_json["features"]["observation.images.cam"] = {
+        "dtype": "video",
+        "shape": [48, 64, 3],
+        "names": ["height", "width", "channels"],
+        "info": {
+            "video.height": 48,
+            "video.width": 64,
+            "video.fps": 30,
+            "video.codec": "not-a-codec",
+            "video.pix_fmt": "yuv420p",
+            "video.crf": 10,
+            "video.is_depth_map": False,
+        },
+    }
+
+    info = LeRobotInfo.from_dict(info_json)
+
+    assert info.to_dict() == info_json
+    video = info.features[-1]
+    assert video.with_openable_encoder(30).info != video.info
+
+
+def test_info_with_openable_encoders_replaces_only_the_encoders_that_cannot_be_opened(
+    lerobot_dataset,
+):
+    info_json = json.loads((lerobot_dataset / "meta" / "info.json").read_text())
+    info_json["features"]["observation.images.cam"] = {
+        "dtype": "video",
+        "shape": [48, 64, 3],
+        "names": ["height", "width", "channels"],
+        "info": {
+            "video.height": 48,
+            "video.width": 64,
+            "video.fps": 30,
+            "video.codec": "not-a-codec",
+        },
+    }
+    info = LeRobotInfo.from_dict(info_json)
+
+    openable = info.with_openable_encoders()
+
+    assert openable.features[-1].info["video.codec"] != "not-a-codec"
+    assert all(a is b for a, b in zip(openable.features[:-1], info.features[:-1]))
+    # This info is left unchanged
+    assert info.to_dict() == info_json
+
+
 def test_info_without_its_optional_keys(lerobot_dataset):
     info_json = json.loads((lerobot_dataset / "meta" / "info.json").read_text())
     del info_json["robot_type"], info_json["video_path"]

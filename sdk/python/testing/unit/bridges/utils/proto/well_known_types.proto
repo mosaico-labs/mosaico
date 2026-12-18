@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package mosaicolabs.testing.mcap;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/wrappers.proto";
+
+// One message per google.protobuf well-known type, holding a value of that type in its only
+// field.
+
+message TimestampHolder {
+  google.protobuf.Timestamp data = 1;
+}
+
+message DoubleValueHolder {
+  google.protobuf.DoubleValue data = 1;
+}
+
+message FloatValueHolder {
+  google.protobuf.FloatValue data = 1;
+}
+
+message Int64ValueHolder {
+  google.protobuf.Int64Value data = 1;
+}
+
+message UInt64ValueHolder {
+  google.protobuf.UInt64Value data = 1;
+}
+
+message Int32ValueHolder {
+  google.protobuf.Int32Value data = 1;
+}
+
+message UInt32ValueHolder {
+  google.protobuf.UInt32Value data = 1;
+}
+
+message BoolValueHolder {
+  google.protobuf.BoolValue data = 1;
+}
+
+message StringValueHolder {
+  google.protobuf.StringValue data = 1;
+}
+
+message BytesValueHolder {
+  google.protobuf.BytesValue data = 1;
+}
+
+message StructHolder {
+  google.protobuf.Struct data = 1;
+}
+
+message ValueHolder {
+  google.protobuf.Value data = 1;
+}
+
+message ListValueHolder {
+  google.protobuf.ListValue data = 1;
+}
+
+message NullValueHolder {
+  google.protobuf.NullValue data = 1;
+}
+
+message EmptyHolder {
+  google.protobuf.Empty data = 1;
+}

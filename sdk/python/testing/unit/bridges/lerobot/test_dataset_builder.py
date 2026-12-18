@@ -5,7 +5,7 @@ import pytest
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
 from mosaicolabs.bridges.lerobot.metadata.dataset_builder import LeRobotDatasetBuilder
 
-from .config import EPISODE_LENGTHS, VIDEO_COLUMN_NAME
+from .config import EPISODE_LENGTHS
 
 
 def test_builder_renumbers_the_episodes(lerobot_dataset):
@@ -98,8 +98,8 @@ def test_builder_tasks_exclude_the_rejected_episodes(lerobot_dataset):
     assert builder.tasks == ["pick"]
 
 
-def test_builder_ignores_the_video_features(lerobot_dataset_factory):
-    """They are dropped: a dataset with video features merges with one without."""
+def test_builder_keeps_the_video_features(lerobot_dataset_factory):
+    """A dataset with video features does not merge with one without."""
     with_video = LeRobotDatasetMeta.load(lerobot_dataset_factory(with_video=True))
     without_video = LeRobotDatasetMeta.load(
         lerobot_dataset_factory(name="no_video", with_video=False)
@@ -108,11 +108,8 @@ def test_builder_ignores_the_video_features(lerobot_dataset_factory):
 
     episode = with_video.episodes_map[0]
     builder.add_episode("a", with_video.info, episode.tasks, episode.length)
-    builder.add_episode("b", without_video.info, episode.tasks, episode.length)
-
-    assert len(builder.episodes) == 2
-    assert builder.info is not None
-    assert VIDEO_COLUMN_NAME not in [f.key for f in builder.info.features]
+    with pytest.raises(ValueError, match="differing features"):
+        builder.add_episode("b", without_video.info, episode.tasks, episode.length)
 
 
 def test_builder_creates_metadata(lerobot_dataset):

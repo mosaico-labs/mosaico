@@ -1,30 +1,39 @@
 """
 Writer of the LeRobot dataset extraction: writes the episodes streamed from Mosaico (see
-`LeRobotEpisodeStreamer`) to the data parquet file of the exported dataset.
+`LeRobotEpisodeStreamer`) to the data parquet files and the video files of the exported
+dataset.
 
 It is the opposite of `LeRobotReader`: the data columns are rebuilt from the topics of the
 sequences, with the types LeRobot writes them with (see
 `LeRobotSchemaConverter.to_lerobot_pyarrow`).
 """
 
+import os
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 
+import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from PIL import Image as PILImage
+
+from mosaicolabs import CompressedImage
 
 from ..helpers import _dotted_name_to_topic_name
 from ..protocols.lerobot import LeRobotSchemaConverter
 from .helpers import _from_timestamp_ns
-from .metadata import LeRobotEpisode, LeRobotInfo
+from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
+from .metadata.episode import LeRobotEpisodeVideo
+from .metadata.feature import _VIDEO_PIX_FMT, _video_codec_options
 from .mosaico_loader import (
     _DEFAULT_CHUNKS_SIZE,
     _DEFAULT_DATA_FILES_SIZE_IN_MB,
+    _DEFAULT_VIDEO_FILES_SIZE_IN_MB,
     LeRobotEpisodeStreamer,
-    _check_data_files_limit,
+    _check_files_limit,
 )
 from .reader import (
     _NESTED_NAME_SEP,
@@ -172,17 +181,17 @@ def _next_file_index(
     chunk_index: int, file_index: int, chunks_size: int
 ) -> Tuple[int, int]:
     """
-    Returns the data file after the one at `chunk_index` and `file_index`, as LeRobot numbers
-    them: the next file of the chunk, or the first file of the next chunk once the chunk holds
-    `chunks_size` files.
+    Returns the data or video file after the one at `chunk_index` and `file_index`, as LeRobot
+    numbers them: the next file of the chunk, or the first file of the next chunk once the
+    chunk holds `chunks_size` files.
 
     Args:
-        chunk_index (int): The chunk of the current data file.
-        file_index (int): The current data file in its chunk.
+        chunk_index (int): The chunk of the current file.
+        file_index (int): The current file in its chunk.
         chunks_size (int): The maximum number of files of a chunk.
 
     Returns:
-        Tuple[int, int]: The `chunk_index` and `file_index` of the next data file.
+        Tuple[int, int]: The `chunk_index` and `file_index` of the next file.
     """
     if file_index == chunks_size - 1:
         return chunk_index + 1, 0
@@ -203,9 +212,92 @@ def _tmp_path(data_path: Path) -> Path:
     return data_path.with_name(data_path.name + _TMP_SUFFIX)
 
 
+def _commit_tmp(path: Path, save: bool) -> None:
+    """
+    Renames the temporary file of `path` to `path`, or deletes it. The rename is atomic,
+    so `path` is never seen half-written.
+    """
+    if save:
+        _tmp_path(path).replace(path)
+    else:
+        _tmp_path(path).unlink(missing_ok=True)
+
+
+class _VideoEncoder:
+    """
+    Encodes decoded images (`CompressedImage.to_image()`) into a video stream at a certain FPS rate,
+    with the codec, pixel format and encoder options of the `info` of `feature`. The frame size is taken from the
+    first image.
+    """
+
+    def __init__(
+        self, container: av.container.OutputContainer, fps: int, feature: LeRobotFeature
+    ):
+        info = feature.info or {}
+        codec = feature.video_codec()
+        self.container = container
+        self.stream = cast(
+            av.VideoStream,
+            container.add_stream(
+                codec, rate=fps, options=_video_codec_options(codec, info)
+            ),
+        )
+        self.stream.pix_fmt = info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+        self.is_depth_map = feature.is_depth_map()
+        self.frames = 0
+        """The number of frames that came out of the encoder."""
+        self.frames_pts = 0
+        """The number of frames going into the encoder."""
+        self.size_in_bytes = 0
+        """The size of the frames muxed into the container: the file on disk lags behind it."""
+        self.fps = fps
+        self.offset_s = 0.0
+        """Where the current episode starts in the video, in seconds."""
+
+    def encode(self, image: PILImage.Image):
+        """Encodes `image` as the next frame of the video."""
+
+        if self.is_depth_map:
+            np_image = np.asarray(image)
+            frame = av.VideoFrame.from_ndarray(
+                np_image, format=cast(str, self.stream.pix_fmt)
+            )
+
+        else:
+            frame = av.VideoFrame.from_image(image.convert("RGB"))
+
+        frame.pts = self.frames_pts
+        self.frames_pts += 1
+
+        if not self.stream.codec_context.is_open:  # add_stream defaults to 640x480
+            self.stream.width, self.stream.height = image.width, image.height
+
+        self._mux(self.stream.encode(frame))
+
+    def end_episode(self) -> Tuple[float, float]:
+        """Returns where the episode lies in the video, in seconds; the next one starts at its end."""
+        from_timestamp = self.offset_s
+        self.offset_s = self.frames_pts / self.fps
+        return from_timestamp, self.offset_s
+
+    def close(self):
+        """Muxes the frames still buffered in the codec, then closes the container."""
+        try:
+            self._mux(self.stream.encode())
+        finally:
+            self.container.close()
+
+    def _mux(self, packets):
+        """Writes encoded packets to the container and tracks frame count and size."""
+        self.container.mux(packets)
+        self.frames += len(packets)
+        self.size_in_bytes += sum(p.size for p in packets)
+
+
 class LeRobotWriter:
     """
-    Writes the data of the episodes of an exported LeRobot dataset to its data parquet files.
+    Writes the data of the episodes of an exported LeRobot dataset to its data parquet files,
+    and the frames of its video features to its video files.
 
     The schema of the files is built from the features of the dataset (see `schema`), before
     any episode is written. The episodes are written one after the other to the current data
@@ -213,11 +305,14 @@ class LeRobotWriter:
     exceed `data_files_size_in_mb`, as LeRobot does (see `_get_or_create_writer`). An episode is
     never split across two data files.
 
-    A data file is written to a temporary file next to it (see `_tmp_path`), renamed to the
-    data file once it is complete: when the next episode goes to another data file, or when
-    the writer is closed with no error. When the `with` block exits on an error, the temporary
-    file is deleted, but the complete data files are kept: the caller cleans up after a
-    failure, for example by writing to a temporary root.
+    The video files follow the same rule with `video_files_size_in_mb`, each camera on its own
+    (see `_get_or_create_encoders`).
+
+    A data or video file is written to a temporary file next to it (see `_tmp_path`), renamed
+    once it is complete: when the next episode goes to another file, or when the writer is
+    closed with no error. When the `with` block exits on an error, the temporary files are
+    deleted, but the complete files are kept: the caller cleans up after a failure, for example
+    by writing to a temporary root.
 
     ```python
     with LeRobotWriter(info, root, tasks) as writer:
@@ -229,23 +324,29 @@ class LeRobotWriter:
         """
         Args:
             info (LeRobotInfo): The `info` of the exported dataset: its features, in the order
-                of `meta/info.json` (the video features are skipped: they are not stored in the
-                data files), the `data_path` template of its data files, and its
-                `chunks_size` and `data_files_size_in_mb` (LeRobot's defaults if missing).
+                of `meta/info.json` (the video features are not stored in the data files, but
+                in the video files), the `data_path` and `video_path` templates of its files,
+                and its `chunks_size`, `data_files_size_in_mb` and `video_files_size_in_mb`
+                (LeRobot's defaults if missing).
             root (Path): The root folder of the exported dataset.
             tasks (List[str]): The tasks of the exported dataset, in task index order: the
                 `task_index` of a frame is the position of its task in this list.
 
         Raises:
             ValueError: If a feature has an unsupported `dtype` or `shape` (see
-                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size` or
-                `data_files_size_in_mb` is not greater than 0.
+                `LeRobotSchemaConverter.to_lerobot_pyarrow`), or if `chunks_size`,
+                `data_files_size_in_mb` or `video_files_size_in_mb` is not greater than 0.
         """
-        _check_data_files_limit("chunks_size", info.chunks_size)
-        _check_data_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+        _check_files_limit("chunks_size", info.chunks_size)
+        _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
+        _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
+
+        if any(f.is_video() for f in info.features):
+            # silences the SVT-AV1 logs
+            os.environ.setdefault("SVT_LOG", "1")
 
         self._info = info
-        """The `info` of the exported dataset, giving the paths of its data files."""
+        """The `info` of the exported dataset, giving the paths of its data and video files."""
         self._root = root
         """The root folder of the exported dataset."""
         self._features = [f for f in info.features if not f.is_video()]
@@ -260,19 +361,42 @@ class LeRobotWriter:
             info.data_files_size_in_mb or _DEFAULT_DATA_FILES_SIZE_IN_MB
         )
         """The size, in MB, beyond which a new data file is started."""
+        self._video_files_size_in_mb = (
+            info.video_files_size_in_mb or _DEFAULT_VIDEO_FILES_SIZE_IN_MB
+        )
+        """The size, in MB, beyond which a new video file is started."""
         self._current_index: int = 0
         """The `index` of the next row: its position in the exported dataset."""
-        self._file_index: Tuple[int, int] = (0, 0)
+        self._data_index: Tuple[int, int] = (0, 0)
         """The `chunk_index` and `file_index` of the current data file."""
+        self._video_index: Dict[str, Tuple[int, int]] = {
+            f.key: (0, 0) for f in info.features if f.is_video()
+        }
+        """The `chunk_index` and `file_index` of the current video file of each camera, by feature key."""
         self._file_writer: Optional[pq.ParquetWriter] = None
         """The writer of the current data file, or `None` if it is not open yet."""
+        self._video_encoders: Dict[str, _VideoEncoder] = {}
+        """The encoder of the current video file of each camera, by feature key, once open."""
         self._file_rows: int = 0
         """The number of rows written to the current data file."""
 
     def _data_path(self) -> Path:
         """Returns the path of the current data file (see `LeRobotInfo.get_path_to_data`)."""
-        chunk_index, file_index = self._file_index
+        chunk_index, file_index = self._data_index
         return self._info.get_path_to_data(self._root, chunk_index, file_index)
+
+    def _video_path(self, video_key: str) -> Path:
+        """Returns the path of the current video file of `video_key` (see `LeRobotInfo.get_path_to_video`).
+
+        Raises:
+            ValueError: If `video_key` is not a video feature of the dataset.
+        """
+        if video_key not in self._video_index:
+            raise ValueError(f"'{video_key}' is not a video feature of the dataset.")
+        chunk_index, file_index = self._video_index[video_key]
+        return self._info.get_path_to_video(
+            self._root, video_key, chunk_index, file_index
+        )
 
     def _close_file(self, save: bool) -> None:
         """
@@ -289,12 +413,60 @@ class LeRobotWriter:
         self._file_writer = None
         self._file_rows = 0
 
-        data_path = self._data_path()
-        if save:
-            # Atomic: the data file is never seen half-written
-            _tmp_path(data_path).replace(data_path)
-        else:
-            _tmp_path(data_path).unlink(missing_ok=True)
+        _commit_tmp(self._data_path(), save)
+
+    def _close_video(self, video_key: str, save: bool) -> None:
+        """Closes the current video file of `video_key`: an mp4 file cannot be read until its
+        encoder is flushed and its container closed. If the flush or the container close fails
+        (codec error, full disk), the mp4 is unreadable and is deleted whatever `save` says."""
+        # Removed first: an mp4 whose flush failed is unreadable, so a second `close` can't fix it
+        encoder = self._video_encoders.pop(video_key)
+        ok = False
+        try:
+            encoder.close()
+            ok = True
+        finally:
+            _commit_tmp(self._video_path(video_key), save and ok)
+
+    def _get_or_create_encoders(self, length: int) -> Dict[str, _VideoEncoder]:
+        """
+        Returns the encoder of the video file of the next episode for each camera, as
+        `_get_or_create_writer` chooses the data file: the current video file, unless its
+        size, plus the average size of its frames times `length`, would reach
+        `video_files_size_in_mb`. Each camera starts its next file on its own.
+
+        The size is the one of the frames muxed so far (see `_VideoEncoder.size_in_bytes`):
+        the frames still buffered in the codec are not counted, so the limit is approximate.
+
+        Args:
+            length (int): The number of frames of the next episode.
+
+        Returns:
+            Dict[str, _VideoEncoder]: The encoder of each camera, by feature key, writing to the
+                temporary file of its video file (see `_tmp_path`).
+        """
+        for video_key in self._video_index:
+            encoder = self._video_encoders.get(video_key)
+            if encoder is not None and encoder.frames > 0:
+                size_in_mb = encoder.size_in_bytes / _BYTES_PER_MB
+                size_per_frame = size_in_mb / encoder.frames
+
+                if size_in_mb + size_per_frame * length >= self._video_files_size_in_mb:
+                    self._close_video(video_key, save=True)
+                    self._video_index[video_key] = _next_file_index(
+                        *self._video_index[video_key], self._chunks_size
+                    )
+
+            if video_key not in self._video_encoders:
+                video_path = self._video_path(video_key)
+                video_path.parent.mkdir(parents=True, exist_ok=True)
+                container = av.open(str(_tmp_path(video_path)), "w", format="mp4")
+                feature = next(f for f in self._info.features if f.key == video_key)
+                self._video_encoders[video_key] = _VideoEncoder(
+                    container, fps=self._info.fps, feature=feature
+                )
+
+        return self._video_encoders
 
     def _get_or_create_writer(self, length: int) -> pq.ParquetWriter:
         """
@@ -321,8 +493,8 @@ class LeRobotWriter:
 
             if size_in_mb + size_per_row * length >= self._data_files_size_in_mb:
                 self._close_file(save=True)
-                self._file_index = _next_file_index(
-                    *self._file_index, self._chunks_size
+                self._data_index = _next_file_index(
+                    *self._data_index, self._chunks_size
                 )
 
         if self._file_writer is None:
@@ -427,6 +599,44 @@ class LeRobotWriter:
 
         return lerobot_batch
 
+    def _to_lerobot_mp4(
+        self,
+        video_encoders: Dict[str, _VideoEncoder],
+        timestamps_ns: pa.Array,
+        batches: Dict[str, pa.RecordBatch],
+    ) -> None:
+        """
+        Encodes the frames of one slice into the video of each camera.
+
+        Args:
+            video_encoders (Dict[str, _VideoEncoder]): The encoder of each camera, by feature key.
+            timestamps_ns (pa.Array): The `timestamp_ns` of the rows of the slice.
+            batches (Dict[str, pa.RecordBatch]): The slice, by Mosaico topic.
+
+        Raises:
+            ValueError: If a camera has not as many rows as the slice, or no frame, or one
+                that cannot be decoded, at a row of the slice.
+        """
+        for feature in self._info.features:
+            if not feature.is_video():
+                continue
+
+            video_key = feature.key
+            encoder = video_encoders[video_key]
+            images = batches[_dotted_name_to_topic_name(video_key)]
+            if images.num_rows != len(timestamps_ns):
+                raise ValueError(
+                    f"'{video_key}' has {images.num_rows} rows in a slice of {len(timestamps_ns)}."
+                )
+
+            for i, row in enumerate(images.to_pylist()):
+                frame = cast(CompressedImage, CompressedImage._decode(**row)).to_image()
+                if frame is None:
+                    raise ValueError(
+                        f"'{video_key}' has no frame, or one that cannot be decoded, at row {i} of the slice."
+                    )
+                encoder.encode(frame)
+
     # --- Public API --- #
 
     @property
@@ -441,7 +651,8 @@ class LeRobotWriter:
     ) -> LeRobotEpisode:
         """
         Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
-        `_get_or_create_writer`).
+        `_get_or_create_writer`), and its frames to the video file of each camera (see
+        `_get_or_create_encoders`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
@@ -458,17 +669,20 @@ class LeRobotWriter:
 
         Returns:
             LeRobotEpisode: The episode, with the `data/chunk_index` and `data/file_index` of
-                the data file it was written to. The episode of the streamer is left unchanged.
+                the data file it was written to, and the `videos_metadata` of the video file
+                of each camera. The episode of the streamer is left unchanged.
 
         Raises:
-            ValueError: If the episode does not end at its `dataset_to_index`, or a slice
-                cannot be converted (see `_to_lerobot_rb`).
+            ValueError: If the episode does not end at its `dataset_to_index`, a slice
+                cannot be converted (see `_to_lerobot_rb`), or a camera has no frame at a
+                row (see `_to_lerobot_mp4`).
             KeyError: If a topic of the episode is missing (see `_to_lerobot_rb`). The
                 `MosaicoToLeRobotLoader` drops such sequences beforehand (see `_check_topics`).
         """
         episode = streamer.episode_metadata
 
         file_writer = self._get_or_create_writer(episode.length)
+        video_encoders = self._get_or_create_encoders(episode.length)
 
         # The slices not written yet: kept as a list, not concatenated, to copy them only once
         buffer: List[pa.RecordBatch] = []
@@ -483,6 +697,8 @@ class LeRobotWriter:
                 # The buffered slices, written as one row group
                 file_writer.write_table(pa.Table.from_batches(buffer, self._schema))
                 buffer, buffer_bytes = [], 0
+
+            self._to_lerobot_mp4(video_encoders, ts, b)
 
             advance = len(ts)
             topics = [topic for topic in b]
@@ -503,20 +719,38 @@ class LeRobotWriter:
             )
         self._file_rows += episode.length
 
-        chunk_index, file_index = self._file_index
+        videos_metadata: Dict[str, LeRobotEpisodeVideo] = {}
+        for video_key, encoder in video_encoders.items():
+            video_chunk_index, video_file_index = self._video_index[video_key]
+            from_timestamp, to_timestamp = encoder.end_episode()
+            videos_metadata[video_key] = LeRobotEpisodeVideo(
+                chunk_index=video_chunk_index,
+                file_index=video_file_index,
+                from_timestamp=from_timestamp,
+                to_timestamp=to_timestamp,
+            )
+
+        chunk_index, file_index = self._data_index
         return replace(
-            episode, data_chunk_index=chunk_index, data_file_index=file_index
+            episode,
+            data_chunk_index=chunk_index,
+            data_file_index=file_index,
+            videos_metadata=videos_metadata,
         )
 
     def close(self, save_files: bool = True) -> None:
         """
-        Closes the current data parquet file (see `_close_file`). Calling `close` again does
-        nothing.
+        Closes the current data parquet file (see `_close_file`) and the current video file of
+        each camera (see `_close_video`). Calling `close` again does nothing.
 
         Args:
-            save_files (bool): Whether to keep the current data file, or to delete it.
+            save_files (bool): Whether to keep the current files, or to delete them.
         """
-        self._close_file(save=save_files)
+        try:
+            self._close_file(save=save_files)
+        finally:
+            for video_key in list(self._video_encoders):
+                self._close_video(video_key, save=save_files)
 
     def __enter__(self) -> "LeRobotWriter":
         """Context manager support."""

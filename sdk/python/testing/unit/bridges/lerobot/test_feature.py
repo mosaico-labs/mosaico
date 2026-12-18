@@ -134,3 +134,69 @@ def test_feature_shape_kind(shape, expected):
     feature = LeRobotFeature("observation.state", "float32", shape)
 
     assert _true_predicates(feature, _SHAPE_PREDICATES) == [expected]
+
+
+# --- The video encoding ---
+
+_VIDEO_SIZE = {"video.width": 64, "video.height": 48, "video.fps": 30}
+
+
+def test_video_codec_rejects_a_non_video_feature():
+    feature = LeRobotFeature("observation.state", "float32", (2,), None, {"a": 1})
+
+    with pytest.raises(ValueError, match="not a video"):
+        feature.video_codec()
+
+
+def test_with_openable_encoder_keeps_a_non_video_feature():
+    feature = LeRobotFeature("observation.state", "float32", (2,), None, {"a": 1})
+
+    assert feature.with_openable_encoder(30) is feature
+
+
+@pytest.mark.parametrize("video_fps", [30, 29.97])
+def test_with_openable_encoder_keeps_a_video_whose_encoder_opens(video_fps):
+    """The encoder is probed at the dataset fps: a float `video.fps` is not read."""
+    video = LeRobotFeature(
+        "observation.images.cam",
+        "video",
+        (48, 64, 3),
+        None,
+        {**_VIDEO_SIZE, "video.fps": video_fps},
+    )
+
+    assert video.with_openable_encoder(30) is video
+
+
+@pytest.mark.parametrize("is_depth_map", [False, True])
+def test_with_openable_encoder_replaces_a_codec_that_cannot_be_opened(is_depth_map):
+    info = {
+        **_VIDEO_SIZE,
+        "video.codec": "not-a-codec",
+        "video.crf": 10,
+        "video.depth_min": 0.1,
+        "is_depth_map": is_depth_map,
+    }
+    video = LeRobotFeature("observation.images.cam", "video", (48, 64, 3), None, info)
+    fallback = video.with_openable_encoder(30)
+
+    assert fallback.info["video.codec"] != "not-a-codec"
+    # The fallback opens
+    assert fallback.with_openable_encoder(30) is fallback
+    # Only the encoder keys change
+    assert "video.crf" not in fallback.info
+    assert fallback.info["video.width"] == 64
+    assert fallback.info["video.depth_min"] == 0.1
+
+
+def test_with_openable_encoder_gives_a_depth_map_without_pix_fmt_the_depth_fallback():
+    """`yuv420p`, the default pixel format, cannot hold depth values."""
+    video = LeRobotFeature(
+        "observation.images.cam",
+        "video",
+        (48, 64, 1),
+        None,
+        {**_VIDEO_SIZE, "is_depth_map": True},
+    )
+
+    assert video.with_openable_encoder(30).info["video.pix_fmt"] == "gray12le"
