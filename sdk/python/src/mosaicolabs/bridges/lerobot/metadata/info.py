@@ -227,6 +227,16 @@ class LeRobotInfo:
             self, features=[f for f in self.features if f.key not in to_drop]
         )
 
+    def with_openable_encoders(self) -> "LeRobotInfo":
+        """
+        Returns a copy of the info whose video features have an encoder that PyAV opens on this
+        machine at `fps`: the others get the fallback encoding (see
+        `LeRobotFeature.with_openable_encoder`). This info is left unchanged.
+        """
+        return replace(
+            self, features=[f.with_openable_encoder(self.fps) for f in self.features]
+        )
+
     def get_path_to_data(self, root: Path, chunk_index: int, file_index: int) -> Path:
         """
         Returns the path of a data parquet file, as LeRobot finds it: the `data_path` template

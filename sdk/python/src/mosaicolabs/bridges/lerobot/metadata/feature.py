@@ -2,8 +2,10 @@
 The features of a LeRobot dataset: the entries of the `features` dict of `meta/info.json`.
 """
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, Optional, Tuple
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, Optional, Tuple, cast
+
+import av
 
 _TIMESTAMP_COLUMN_NAME = "timestamp"
 _INDEX_COLUMN = "index"
@@ -14,9 +16,57 @@ _TASK_INDEX_COLUMN = "task_index"
 _DEFAULT_TOLERANCE_S = 1e-4
 """The LeRobot default (`LeRobotDataset(tolerance_s=1e-4)`), for timestamps and video frames."""
 
+_VIDEO_CODEC = "libsvtav1"
+"""The codec of the videos when the feature `info` has none, LeRobot's default."""
+
+_VIDEO_CODEC_ALIASES = {"av1": "libsvtav1"}
+"""The encoders of the codecs stored in `video.codec`, which names the stream codec
+(LeRobot's `VIDEO_CODECS_ALIASES`)."""
+
+_VIDEO_PIX_FMT = "yuv420p"
+"""The pixel format of the videos when the feature `info` has none, LeRobot's default."""
+
+_DEPTH_VIDEO_ENCODING = {
+    "video.codec": "hevc",
+    "video.pix_fmt": "gray12le",
+    "video.extra_options": {"x265-params": "lossless=1"},
+}
+"""The encoding of the depth map videos, LeRobot's default (`DepthEncoderConfig`)."""
+
+_VIDEO_ENCODER_KEYS = {
+    "video.codec",
+    "video.pix_fmt",
+    "video.g",
+    "video.crf",
+    "video.preset",
+    "video.fast_decode",
+    "video.video_backend",
+    "video.extra_options",
+}
+"""The `info` keys LeRobot writes from the encoder (`VideoEncoderConfig`), not from the stream."""
 
 _MAX_ARRAY_DIMENSIONS = 5
 """The maximum number of dimensions of a feature value."""
+
+
+def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
+    """
+    Returns the options of the `codec` encoder from the `video.*` keys of the feature `info`,
+    with LeRobot's defaults for the missing ones (`get_codec_options` in `lerobot/configs/video.py`).
+    """
+    fast_decode = info.get("video.fast_decode", 0)
+    options = {
+        "g": info.get("video.g", 2),
+        "crf": info.get("video.crf", 30),
+        "preset": info.get("video.preset", 12 if codec == "libsvtav1" else None),
+    }
+    if codec == "libsvtav1":
+        options["svtav1-params"] = f"fast-decode={max(0, min(2, fast_decode))}"
+    elif fast_decode:
+        options["tune"] = "fastdecode"
+    for key, value in (info.get("video.extra_options") or {}).items():
+        options.setdefault(key, value)
+    return {key: str(value) for key, value in options.items() if value is not None}
 
 
 @dataclass(frozen=True)
@@ -127,6 +177,70 @@ class LeRobotFeature:
         """
         info = self.info or {}
         return bool(info.get("is_depth_map") or info.get("video.is_depth_map"))
+
+    def video_codec(self) -> str:
+        """
+        The encoder of the video, from the `video.codec` of its `info`.
+
+        Raises:
+            ValueError: If the feature is not a video.
+        """
+        if not self.is_video():
+            raise ValueError(f"The `{self.key}` feature is not a video.")
+        codec = (self.info or {}).get("video.codec", _VIDEO_CODEC)
+        return _VIDEO_CODEC_ALIASES.get(codec, codec)
+
+    def with_openable_encoder(self, fps: int) -> "LeRobotFeature":
+        """
+        Returns the feature if it is not a video or if the PyAV of this machine opens its encoder
+        at `fps`; otherwise a copy with the fallback encoding (see `_video_enc_fallback`). This
+        feature is left unchanged.
+
+        Args:
+            fps (int): The frame rate of the dataset, the one the video is encoded at.
+        """
+        if not self.is_video() or self._can_open_video_encoder(fps):
+            return self
+        return self._video_enc_fallback()
+
+    def _can_open_video_encoder(self, fps: int) -> bool:
+        """
+        Returns whether PyAV opens the encoder of the video at `fps` with the size, codec,
+        pixel format and options of its `info`. A depth map without a pixel format cannot be encoded:
+        the default one, `yuv420p`, cannot hold its values.
+        """
+        info = self.info or {}
+        codec = self.video_codec()
+        try:
+            ctx = cast(av.VideoCodecContext, av.CodecContext.create(codec, "w"))
+            ctx.width, ctx.height = info["video.width"], info["video.height"]
+            ctx.rate = fps
+            ctx.pix_fmt = (
+                info["video.pix_fmt"]
+                if self.is_depth_map()
+                else info.get("video.pix_fmt", _VIDEO_PIX_FMT)
+            )
+            ctx.options = _video_codec_options(codec, info)
+            ctx.open()
+        except (av.FFmpegError, ValueError, KeyError):
+            return False
+        return True
+
+    def _video_enc_fallback(self) -> "LeRobotFeature":
+        """
+        Returns the video with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set to the
+        fallback encoding. The stream keys and the depth quantization keys are kept. Depth maps
+        and other videos have different fallbacks.
+        """
+        if self.info is None:
+            return self
+        info = {k: v for k, v in self.info.items() if k not in _VIDEO_ENCODER_KEYS}
+        fallback = (
+            _DEPTH_VIDEO_ENCODING
+            if self.is_depth_map()
+            else {"video.codec": _VIDEO_CODEC, "video.pix_fmt": _VIDEO_PIX_FMT}
+        )
+        return replace(self, info={**info, **fallback})
 
     def is_timestamp(self) -> bool:
         """Whether the feature is the `timestamp` column (seconds since the episode start)."""

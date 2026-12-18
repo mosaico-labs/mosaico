@@ -229,6 +229,8 @@ def _features(with_video: bool) -> Dict[str, Any]:
             "shape": [IMAGE_HEIGHT, IMAGE_WIDTH, 3],
             "names": ["height", "width", "channels"],
             "info": {
+                "video.height": IMAGE_HEIGHT,
+                "video.width": IMAGE_WIDTH,
                 "video.fps": FPS,
                 "video.codec": "av1",
                 "video.pix_fmt": "yuv420p",

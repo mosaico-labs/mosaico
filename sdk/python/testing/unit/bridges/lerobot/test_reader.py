@@ -3,6 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, List
 
+import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
@@ -17,6 +18,7 @@ from mosaicolabs.bridges.lerobot.lerobot_batch import LeRobotBatch
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
 from mosaicolabs.bridges.lerobot.reader import (
     LeRobotReader,
+    VideoDecoder,
     _adapt_image_rb_to_schema,
     _adapt_timeseries_rb_to_schema,
     _task_indexes_to_tasks,
@@ -651,3 +653,29 @@ def test_reading_an_episode_whose_rows_differ_from_its_length_raises(
 
     with pytest.raises(ValueError, match=f"Episode 0 has {EPISODE_LENGTHS[0]} rows"):
         read_episode(reader, 0)
+
+
+def test_video_decoder_keeps_the_depth_codes_of_a_depth_map(tmp_path):
+    """A depth-map video (lossless 12-bit HEVC, as LeRobot encodes depth maps) is decoded to
+    16-bit PNGs holding its 12-bit codes, not to 8-bit RGB."""
+    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
+    path = tmp_path / "depth.mp4"
+    with av.open(str(path), "w") as container:
+        stream = container.add_stream(
+            "hevc", rate=30, options={"x265-params": "lossless=1"}
+        )
+        stream.pix_fmt, stream.width, stream.height = "gray12le", 64, 64
+        for pts in range(3):
+            frame = av.VideoFrame.from_ndarray(depth, format="gray12le")
+            frame.pts = pts
+            container.mux(stream.encode(frame))
+        container.mux(stream.encode())
+
+    frames = list(VideoDecoder(0.0, 1.0, path, is_depth_map=True))
+
+    assert len(frames) == 3
+    for data, fmt in frames:
+        assert fmt == "png"
+        np.testing.assert_array_equal(
+            np.asarray(PILImage.open(io.BytesIO(data))), depth
+        )

@@ -1,6 +1,8 @@
+from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional, Sequence, cast
 
+import av
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -8,6 +10,7 @@ import pytest
 from PIL import Image
 
 from mosaicolabs import CompressedImage
+from mosaicolabs.bridges.helpers import _dotted_name_to_topic_name
 from mosaicolabs.bridges.lerobot.metadata import (
     LeRobotEpisode,
     LeRobotFeature,
@@ -22,6 +25,8 @@ from mosaicolabs.bridges.lerobot.writer import (
     _to_image_column,
     _to_task_index_column,
     _to_timeseries_column,
+    _video_codec_options,
+    _VideoEncoder,
 )
 from mosaicolabs.bridges.protocols.lerobot import LeRobotSchemaConverter
 from mosaicolabs.models.sensors.image import ImageFormat
@@ -347,6 +352,45 @@ def mb_is_one_byte(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "codec, info, expected",
+    [
+        # LeRobot's defaults when `info` has none
+        (
+            "libsvtav1",
+            {},
+            {"g": "2", "crf": "30", "preset": "12", "svtav1-params": "fast-decode=0"},
+        ),
+        ("h264", {}, {"g": "2", "crf": "30"}),
+        # The source settings, and `extra_options` only where no setting is given
+        (
+            "hevc",
+            {
+                "video.g": 10,
+                "video.crf": 23,
+                "video.preset": "slow",
+                "video.fast_decode": 1,
+                "video.extra_options": {"crf": "40", "x265-params": "log-level=none"},
+            },
+            {
+                "g": "10",
+                "crf": "23",
+                "preset": "slow",
+                "tune": "fastdecode",
+                "x265-params": "log-level=none",
+            },
+        ),
+        (
+            "libsvtav1",
+            {"video.g": None},
+            {"crf": "30", "preset": "12", "svtav1-params": "fast-decode=0"},
+        ),
+    ],
+)
+def test_video_codec_options_follow_the_feature_info(codec, info, expected):
+    assert _video_codec_options(codec, info) == expected
+
+
+@pytest.mark.parametrize(
     "chunk_index, file_index, chunks_size, expected",
     [
         (0, 0, 1000, (0, 1)),  # The next file of the chunk
@@ -500,3 +544,166 @@ def test_write_episode_measures_the_data_file_while_it_is_written(tmp_path):
         assert len(set(_episode_indexes(data_path))) > 1
     for data_path in data_files:
         assert data_path.stat().st_size < 1024**2
+
+
+# --- Video files ---
+
+VIDEO_KEY = "observation.images.cam"
+
+VIDEO_PATH = "videos/{video_key}/chunk-{chunk_index:03d}/file-{file_index:03d}.mp4"
+"""The `video_path` template of LeRobot v3.0."""
+
+
+SIZE = {"video.width": 64, "video.height": 64}
+"""The size of the test videos in their `info`, as LeRobot writes it."""
+
+
+def _video_info(
+    chunks_size: Optional[int] = None, video_files_size_in_mb: Optional[int] = None
+) -> LeRobotInfo:
+    """`_info`, with the video feature `VIDEO_KEY`."""
+    return replace(
+        _info(chunks_size),
+        features=[
+            *FEATURES,
+            LeRobotFeature(VIDEO_KEY, "video", (64, 64, 3), info=SIZE),
+        ],
+        video_path=VIDEO_PATH,
+        video_files_size_in_mb=video_files_size_in_mb,
+    )
+
+
+def _video_streamers(
+    lengths: List[int], frame: Optional[CompressedImage] = None
+) -> List[LeRobotEpisodeStreamer]:
+    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with `frame`
+    (a black 64x64 one by default) per row."""
+    frame = frame or CompressedImage.from_image(
+        Image.new("RGB", (64, 64)), ImageFormat.PNG
+    )
+    streamers, start = [], 0
+    for episode_index, length in enumerate(lengths):
+        timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
+        frames = _camera_batch([frame] * length).append_column(
+            "timestamp_ns", timeseries.column("timestamp_ns")
+        )
+        streamers.append(
+            episode_streamer(
+                {
+                    TIMESERIES_TOPIC: [timeseries],
+                    _dotted_name_to_topic_name(VIDEO_KEY): [frames],
+                },
+                length=length,
+                episode_index=episode_index,
+                dataset_from_index=start,
+            )
+        )
+        start += length
+    return streamers
+
+
+def _video_file(root: Path, chunk_index: int, file_index: int) -> Path:
+    return root / VIDEO_PATH.format(
+        video_key=VIDEO_KEY, chunk_index=chunk_index, file_index=file_index
+    )
+
+
+def test_write_episode_starts_a_new_video_file_at_the_size_limit(
+    tmp_path, mb_is_one_byte
+):
+    """With a limit of 1 byte, every episode after the first one starts a new video file, and
+    a new chunk once the chunk holds `chunks_size` files. Each one starts at 0 s. The episodes
+    are long enough for the codec to output packets: it buffers the first ~18 frames."""
+    with LeRobotWriter(
+        _video_info(chunks_size=2, video_files_size_in_mb=1), tmp_path, TASKS
+    ) as writer:
+        episodes = [
+            writer.write_episode(s, None) for s in _video_streamers([30, 30, 30])
+        ]
+
+    videos = [e.videos_metadata[VIDEO_KEY] for e in episodes]
+    assert [(v.chunk_index, v.file_index) for v in videos] == [(0, 0), (0, 1), (1, 0)]
+    assert [v.from_timestamp for v in videos] == [0.0] * 3
+    assert sorted(tmp_path.rglob("*.mp4*")) == sorted(
+        [
+            _video_file(tmp_path, 0, 0),
+            _video_file(tmp_path, 0, 1),
+            _video_file(tmp_path, 1, 0),
+        ]
+    )
+
+
+def test_write_episode_failing_keeps_the_complete_video_files(tmp_path, mb_is_one_byte):
+    """An episode failing in a new video file: only its temporary file is deleted."""
+    first, second = _video_streamers([30, 30])
+    failing = _FailingStreamer(second, _data_file(tmp_path, 0, 1))
+
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        with LeRobotWriter(
+            _video_info(video_files_size_in_mb=1), tmp_path, TASKS
+        ) as writer:
+            writer.write_episode(first, None)
+            writer.write_episode(cast(LeRobotEpisodeStreamer, failing), None)
+
+    assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
+
+
+def test_close_closes_the_videos_when_the_data_file_fails(tmp_path, monkeypatch):
+    """`close` still closes the video files when closing the data file raises."""
+    writer = LeRobotWriter(_video_info(), tmp_path, TASKS)
+    writer.write_episode(_video_streamers([30])[0], None)
+
+    def fail(save):
+        raise RuntimeError("Injected failure")
+
+    monkeypatch.setattr(writer, "_close_file", fail)
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        writer.close()
+
+    assert sorted(tmp_path.rglob("*.mp4*")) == [_video_file(tmp_path, 0, 0)]
+
+
+def test_close_deletes_the_video_when_its_flush_fails(tmp_path, monkeypatch):
+    """A video whose flush fails is unreadable: `close` raises and deletes its temporary file."""
+    writer = LeRobotWriter(_video_info(), tmp_path, TASKS)
+    writer.write_episode(_video_streamers([30])[0], None)
+
+    def fail(self, packets):
+        raise RuntimeError("Injected failure")
+
+    monkeypatch.setattr(_VideoEncoder, "_mux", fail)
+    with pytest.raises(RuntimeError, match="Injected failure"):
+        writer.close()
+
+    assert list(tmp_path.rglob("*.mp4*")) == []
+    writer.close()  # nothing left to close
+
+
+def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
+    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
+    its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
+    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
+    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
+    feature = LeRobotFeature(
+        VIDEO_KEY,
+        "video",
+        (64, 64, 1),
+        info={
+            **SIZE,
+            "is_depth_map": True,
+            "video.codec": "hevc",
+            "video.pix_fmt": "gray12le",
+            "video.extra_options": {"x265-params": "lossless=1"},
+        },
+    )
+    info = replace(_video_info(), features=[*FEATURES, feature])
+
+    with LeRobotWriter(info, tmp_path, TASKS) as writer:
+        writer.write_episode(_video_streamers([30], frame)[0], None)
+
+    with av.open(str(_video_file(tmp_path, 0, 0))) as container:
+        stream = container.streams.video[0]
+        assert stream.codec_context.pix_fmt == "gray12le"
+        frames = [f.to_ndarray(format="gray12le") for f in container.decode(stream)]
+    assert len(frames) == 30
+    np.testing.assert_array_equal(frames[0], depth)

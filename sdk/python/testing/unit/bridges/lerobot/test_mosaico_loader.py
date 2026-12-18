@@ -11,6 +11,8 @@ from typing import List, Sequence
 import pyarrow as pa
 import pytest
 
+from mosaicolabs.bridges.lerobot.metadata import LeRobotFeature
+from mosaicolabs.bridges.lerobot.mosaico_loader import _without_audio
 from testing.unit.bridges.lerobot.episode_streamer_fakes import episode_streamer
 
 TIMESTAMPS = [0, 1, 2, 3, 4]
@@ -101,3 +103,18 @@ def test_episode_streamer_rejects_a_row_count_different_from_the_length():
         ValueError, match="5 rows streamed, while its episode has length 4"
     ):
         list(streamer)
+
+
+def test_without_audio_drops_the_audio_of_a_video_feature():
+    info = {
+        "video.codec": "av1",
+        "has_audio": True,
+        "audio.codec": "aac",
+        "audio.channels": 2,
+    }
+    video = LeRobotFeature("cam", "video", (4, 4, 3), None, info)
+    state = LeRobotFeature("state", "float32", (2,), None, {"has_audio": True})
+
+    assert _without_audio(video).info == {"video.codec": "av1", "has_audio": False}
+    assert video.info == info  # The source feature is left unchanged
+    assert _without_audio(state) is state
