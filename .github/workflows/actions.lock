@@ -13,6 +13,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
         - 'dtolnay/rust-toolchain@v1'
+        - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/contributors.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'
