@@ -190,7 +190,7 @@ async fn merge_all_topics() {
     let (client, seq, name) = sequence().await;
     let names: Vec<&str> = seq.topics().collect();
     assert_eq!(names, ["/empty", "/fast", "/other", "/slow"]);
-    let mut stream = seq.get_data_streamer(&[], ..).await.unwrap();
+    let mut stream = seq.get_data_streamer(None, ..).await.unwrap();
     assert_eq!(stream.msg_count(), 3330);
     assert_eq!(stream.timestamp_ns_min(), Some(Timestamp::from_ns(T0)));
     assert_eq!(
@@ -212,7 +212,10 @@ async fn merge_all_topics() {
 async fn ties_follow_topics() {
     let (client, seq, name) = sequence().await;
     let order = ["/slow", "/fast"];
-    let mut stream = seq.get_data_streamer(&["slow", "/fast"], ..).await.unwrap();
+    let mut stream = seq
+        .get_data_streamer(Some(&["slow", "/fast"]), ..)
+        .await
+        .unwrap();
     let rows = collect(&mut stream).await.unwrap();
     assert_eq!(rows[..3], expected(&order, None, None)[..3]);
     assert_eq!(rows[0].0, "/slow");
@@ -226,7 +229,7 @@ async fn ties_follow_topics() {
 async fn ranged_merge() {
     let (client, seq, name) = sequence().await;
     let (start, end) = (T0 + 95, T0 + 405);
-    let mut stream = seq.get_data_streamer(&[], start..end).await.unwrap();
+    let mut stream = seq.get_data_streamer(None, start..end).await.unwrap();
     let topics = ["/empty", "/fast", "/other", "/slow"];
     let want = expected(&topics, Some(start), Some(end));
     assert_eq!(stream.msg_count(), want.len() as u64);
@@ -248,12 +251,12 @@ async fn ranged_merge() {
 async fn range_without_data() {
     let (client, seq, name) = sequence().await;
     let mut stream = seq
-        .get_data_streamer(&["/fast", "/empty"], T0 + 10_000..)
+        .get_data_streamer(Some(&["/fast", "/empty"]), T0 + 10_000..)
         .await
         .unwrap();
     assert_eq!(stream.msg_count(), 0);
     assert!(stream.next().await.unwrap().is_none());
-    let mut empty = seq.get_data_streamer(&["/empty"], ..).await.unwrap();
+    let mut empty = seq.get_data_streamer(Some(&["/empty"]), ..).await.unwrap();
     assert!(empty.next().await.unwrap().is_none());
     cleanup(&client, &name).await;
 }
@@ -262,17 +265,21 @@ async fn range_without_data() {
 #[ignore = "needs mosaicod on MOSAICO_PORT"]
 async fn bad_arguments() {
     let (client, seq, name) = sequence().await;
-    let unknown = seq.get_data_streamer(&["/nope"], ..).await.err().unwrap();
+    let unknown = seq
+        .get_data_streamer(Some(&["/nope"]), ..)
+        .await
+        .err()
+        .unwrap();
     assert_eq!(unknown.kind(), ErrorKind::NotFound);
     let twice = seq
-        .get_data_streamer(&["/fast", "fast"], ..)
+        .get_data_streamer(Some(&["/fast", "fast"]), ..)
         .await
         .err()
         .unwrap();
     assert_eq!(twice.kind(), ErrorKind::InvalidArgument);
     let inverted = seq
         .get_data_streamer(
-            &["/fast", "/slow"],
+            Some(&["/fast", "/slow"]),
             Timestamp::from_ns(T0 + 10)..Timestamp::from_ns(T0 + 10),
         )
         .await
@@ -294,12 +301,12 @@ async fn bad_arguments() {
 #[ignore = "needs mosaicod on MOSAICO_PORT"]
 async fn close_stops_merge() {
     let (client, seq, name) = sequence().await;
-    let mut stream = seq.get_data_streamer(&[], ..).await.unwrap();
+    let mut stream = seq.get_data_streamer(None, ..).await.unwrap();
     stream.next().await.unwrap().unwrap();
     seq.close();
     let closed = stream.next().await.err().unwrap();
     assert_eq!(closed.kind(), ErrorKind::Closed);
-    let mut again = seq.get_data_streamer(&[], ..).await.unwrap();
+    let mut again = seq.get_data_streamer(None, ..).await.unwrap();
     assert!(again.next().await.unwrap().is_some());
     again.close();
     assert_eq!(again.next().await.err().unwrap().kind(), ErrorKind::Closed);

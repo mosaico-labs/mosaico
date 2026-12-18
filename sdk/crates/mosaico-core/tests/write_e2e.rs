@@ -113,7 +113,7 @@ async fn write_blob(writer: &mut mosaico_core::SequenceWriter, topic: &str, batc
     }
 }
 
-async fn rows(handler: &mosaico_core::SequenceHandler, topics: &[&str]) -> usize {
+async fn rows(handler: &mosaico_core::SequenceHandler, topics: Option<&[&str]>) -> usize {
     let mut streamer = handler.get_data_streamer(topics, ..).await.unwrap();
     let mut rows = 0;
     while streamer.next().await.unwrap().is_some() {
@@ -147,8 +147,8 @@ async fn sequence_reload() {
     handler.reload().await.unwrap();
     let fresh: Vec<_> = handler.topics().map(str::to_owned).collect();
     let sessions = handler.sessions().len();
-    let read_b = rows(&handler, &["/b"]).await;
-    let read_all = rows(&handler, &[]).await;
+    let read_b = rows(&handler, Some(&["/b"])).await;
+    let read_all = rows(&handler, None).await;
     let read_held = held.to_arrow(..).await.unwrap().1.len();
     handler.close();
     let closed = early.next_batch().await.err().map(|e| e.kind());

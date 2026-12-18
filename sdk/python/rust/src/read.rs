@@ -115,7 +115,7 @@ impl SequenceHandler {
         let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
         let streamers = run(
             py,
-            handler.get_batch_streamers(&topics, range(start_timestamp_ns, end_timestamp_ns)),
+            handler.get_batch_streamers(Some(&topics), range(start_timestamp_ns, end_timestamp_ns)),
         )?;
         Ok(streamers
             .into_iter()
