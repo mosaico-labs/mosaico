@@ -13,11 +13,28 @@ from typing import (
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
 
-from mosaicolabs import SequenceHandler, TopicBatchStreamer, TopicHandler
+from mosaicolabs import (
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+    SequenceHandler,
+    ServerError,
+    TopicBatchStreamer,
+    TopicHandler,
+)
 from mosaicolabs.logging_config import get_logger
 
 # Set the hierarchical logger
 logger = get_logger(__name__)
+
+_UNREADABLE_METADATA_ERRORS = (
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServerError,
+)
+"""Raised when the server cannot give the user metadata of one sequence or topic. The other
+errors, such as a lost connection or a closed client, stop the whole extraction."""
 
 
 def _dotted_name_to_topic_name(name: str) -> str:

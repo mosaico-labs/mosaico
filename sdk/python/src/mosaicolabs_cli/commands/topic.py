@@ -66,16 +66,35 @@ _LONG_FIELDS = [
 ]
 
 
-def _topic_record(locator: str, handler: TopicHandler) -> Record:
-    return {
+def _topic_record(
+    locator: str, handler: TopicHandler, with_user_metadata: bool
+) -> Optional[Record]:
+    """Build the record of a topic.
+
+    Args:
+        locator (str): The locator of the topic, as `<sequence>/<topic>`.
+        handler (TopicHandler): The handler of the topic.
+        with_user_metadata (bool): Whether the record holds the user metadata, which is
+            read from the server.
+
+    Returns:
+        Optional[Record]: The record, or `None` if the topic no longer exists when its
+            user metadata is read.
+    """
+    record: Record = {
         "locator": locator,
         "size_bytes": handler.total_size_bytes,
         "created_ns": handler.created_timestamp,
         "timestamp_ns_min": handler.timestamp_ns_min,
         "timestamp_ns_max": handler.timestamp_ns_max,
         "ontology": handler.ontology_tag,
-        "user_metadata": handler.user_metadata,
     }
+    if with_user_metadata:
+        try:
+            record["user_metadata"] = fields.read_user_metadata(handler)
+        except NotFoundError:
+            return None
+    return record
 
 
 @app.command(
@@ -108,6 +127,8 @@ def list_topics(
     no_header: NoHeaderOption = False,
 ):
     output = resolve_output(output)
+    output_fields = _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS
+    with_user_metadata = fields.USER_METADATA in output_fields
     spinner = make_spinner("Querying topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
@@ -140,14 +161,19 @@ def list_topics(
                 for topic in item.topics:
                     try:
                         handler = client.topic_handler(item.sequence.name, topic.name)
+                        record = _topic_record(
+                            f"{item.sequence.name}{topic.name}",
+                            handler,
+                            with_user_metadata,
+                        )
                     except NotFoundError:
+                        record = None
+                    if record is None:
                         print_message(
                             f"Topic '{topic.name}' in sequence '{item.sequence.name}' not found."
                         )
                         continue
-                    records.append(
-                        _topic_record(f"{item.sequence.name}{topic.name}", handler)
-                    )
+                    records.append(record)
     finally:
         spinner.stop()
 
@@ -156,7 +182,7 @@ def list_topics(
 
     render(
         records,
-        _LONG_FIELDS if long and output != OutputFormat.CSV else _LS_FIELDS,
+        output_fields,
         output,
         header=not no_header,
         summary=f"Showing {len(records)} topic{'' if len(records) == 1 else 's'}",
@@ -188,6 +214,8 @@ def stat_topic(
         print_message(str(e))
         raise typer.Exit(code=1)
 
+    output_fields = _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS
+    with_user_metadata = fields.USER_METADATA in output_fields
     spinner = make_spinner("Fetching topics")
     if output == OutputFormat.TABLE and sys.stdout.isatty():
         spinner.start()
@@ -205,17 +233,22 @@ def stat_topic(
         ) as client:
             for item in requested:
                 handler = _open_topic(client, item.locator)
-                if handler is None:
+                record = (
+                    _topic_record(item.locator, handler, with_user_metadata)
+                    if handler is not None
+                    else None
+                )
+                if record is None:
                     print_message(f"Topic '{item.locator}' not found.")
                     failed = True
                     continue
-                records.append(_topic_record(item.locator, handler))
+                records.append(record)
     finally:
         spinner.stop()
 
     render(
         records,
-        _LS_FIELDS if output == OutputFormat.CSV else _LONG_FIELDS,
+        output_fields,
         output,
         header=not no_header,
     )
