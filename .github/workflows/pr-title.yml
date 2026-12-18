@@ -1,12 +1,18 @@
 name: PR Title
 
-# Checks the PR title and updates the PR labels from the title. PRs from
-# forks are labelled by the `PR Labels` workflow instead, which starts when
-# this one ends. `PR Labels` finds this workflow by its name, so do not
+# Runs when a PR is opened or its title changes, not on new commits: the
+# maintainers fix the title before merging if needed. It checks the title and
+# updates the labels. A valid title adds the labels that it gives, and any
+# title removes the labels that only the old title gave. A PR opened by an
+# author without write access also gets the `triage` label, even if the title
+# is invalid
+#
+# PRs from forks are labelled by `PR Labels` instead, which starts when this
+# workflow ends. `PR Labels` finds this workflow by its name, so do not
 # rename it
 on:
   pull_request:
-    types: [opened, edited, reopened, synchronize]
+    types: [opened, edited]
 
 permissions:
   pull-requests: read # to fetch the current PR title
@@ -14,8 +20,12 @@ permissions:
 jobs:
   validate-title:
     name: "Validate PR title"
-    # Bots set their own titles and labels, so they are skipped
-    if: github.event.pull_request.user.type != 'Bot'
+    # Bots set their own titles and labels, so they are skipped. `edited` is
+    # also sent when the description or the target branch changes, and only
+    # a title change sets `changes.title`
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      (github.event.action == 'opened' || github.event.changes.title)
     runs-on: ubuntu-latest
     steps:
       - id: lint
@@ -80,11 +90,13 @@ jobs:
 
   update-labels:
     name: "Update labels"
-    # Runs only once `validate-title` succeeds, so it is skipped for invalid
-    # titles and for bots. It only labels PRs from branches of this
-    # repository.
+    # Runs whenever `validate-title` runs, whether the title is valid or not.
+    # It only labels PRs from branches of this repository
     needs: validate-title
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["success", "failure"]'), needs.validate-title.result)
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write # to add and remove labels
@@ -94,16 +106,20 @@ jobs:
           number: ${{ github.event.pull_request.number }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           old-title: ${{ github.event.changes.title.from }}
+          valid-title: ${{ needs.validate-title.result == 'success' }}
+          opened: ${{ github.event.action == 'opened' }}
 
   save-fork-event:
     name: "Save fork event"
-    # Runs only for PRs from forks, once `validate-title` succeeds. Their
-    # labels are updated by `pr-labels.yml`, which needs the PR number and
-    # the old title. GitHub does not pass them to that workflow, so we
-    # upload the event of this run as an artifact, and `pr-labels.yml`
-    # reads them from it
+    # Runs for PRs from forks, in the same cases as `update-labels`. Their
+    # labels are updated by `PR Labels`, which needs the PR number, whether
+    # the PR was just opened and the old title. GitHub does not pass the
+    # event of this run to `PR Labels`, so we upload it as an artifact
     needs: validate-title
-    if: github.event.pull_request.head.repo.full_name != github.repository
+    if: >-
+      !cancelled() &&
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      contains(fromJSON('["success", "failure"]'), needs.validate-title.result)
     runs-on: ubuntu-latest
     steps:
       - name: Upload the event
