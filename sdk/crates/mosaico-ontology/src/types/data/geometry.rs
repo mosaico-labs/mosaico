@@ -716,7 +716,9 @@ pub struct Transform {
     pub translation: Vector3d,
     /// The rotation.
     pub rotation: Quaternion,
-    /// The identifier of the destination coordinate frame, or `None` if not given.
+    /// The identifier of the child coordinate frame, or `None` if not given. The child frame is
+    /// the frame that the transform places relative to the parent frame, which the header's
+    /// `frame_id` usually names.
     pub target_frame_id: Option<String>,
     /// Optional flattened covariance matrix of the translation and rotation together.
     ///
@@ -795,7 +797,7 @@ impl<'a> TransformView<'a> {
         Ok(QuaternionView::new(columns, self.row))
     }
 
-    /// Returns the identifier of the destination coordinate frame, or `None` if it is not set.
+    /// Returns the identifier of the child coordinate frame, or `None` if it is not set.
     #[must_use]
     pub fn target_frame_id(&self) -> Option<&'a str> {
         self.columns.target_frame_id.get(self.row)

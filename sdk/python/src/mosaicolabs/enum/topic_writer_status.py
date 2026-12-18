@@ -23,24 +23,29 @@ class TopicWriterStatus(Enum):
     """
     The topic writer has been successfully closed and its data is now immutable.
     
-    This terminal state is reached when
-    [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize] is called
-    without an error, or when the session finalizes its topics at the end of its `with`
-    block. Once finalized, the topic writer cannot be used to push records.
+    This terminal state is reached when the topic is finalized and its upload
+    succeeds: by [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize]
+    called without its `error` argument, or by the session when its `with` block ends
+    without an exception. Once finalized, the topic writer cannot be used to push
+    records.
     """
 
     FinalizedWithError = "finalized_with_error"
     """
     The topic writer has been finalized with an error.
 
-    This terminal state is reached when
-    [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize] is called
-    with an error, when the `with` block of the writer ends with an exception and its
-    error policy is `TopicLevelErrorPolicy.Finalize`, when the upload of the topic fails
-    (as found by a call on the writer, or when the session finalizes its topics at the end
-    of its `with` block), when a call fails after the client was closed, or when the `with`
-    block of the session ends with an exception. Once finalized, the topic writer cannot be
-    used to push records.
+    This terminal state is reached when:
+
+    * [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize] is called
+      with its `error` argument;
+    * the `with` block of the writer ends with an exception under
+      `TopicLevelErrorPolicy.Finalize`;
+    * the upload of the topic fails, as found by a later call on the writer or when
+      the session finalizes its topics;
+    * a call on the writer fails because the client was closed;
+    * the `with` block of the session ends with an exception.
+
+    Once finalized, the topic writer cannot be used to push records.
     """
 
     IgnoredLastError = "ignored_last_error"

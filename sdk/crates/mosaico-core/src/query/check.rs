@@ -1,3 +1,6 @@
+//! The checks on a query before it is sent: the names of its fields, and the operators and values
+//! of its conditions.
+
 use std::borrow::Cow;
 use std::collections::HashSet;
 

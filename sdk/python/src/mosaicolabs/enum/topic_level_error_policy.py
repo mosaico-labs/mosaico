@@ -11,7 +11,10 @@ class TopicLevelErrorPolicy(Enum):
     """
 
     Finalize = "finalize"
-    """Notify server and close the topic (`is_active = False`)."""
+    """
+    Report the error to the server, drop the messages that the writer still buffers
+    and close the topic (`is_active = False`).
+    """
 
     Ignore = "ignore"
     """Notify server but keep topic open for future `push()` calls."""

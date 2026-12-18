@@ -1,3 +1,6 @@
+//! The `mosaicolabs._core` extension module: the Python classes and functions built on the
+//! `mosaico-core` and `mosaico-ontology` crates.
+
 #![allow(
     clippy::needless_pass_by_value,
     reason = "PyO3 hands over the arguments of Python functions as owned values, and the error helpers are passed to map_err"

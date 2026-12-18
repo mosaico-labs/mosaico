@@ -1,3 +1,6 @@
+//! The entry point of the crate: [`MosaicoClient`] connects to the server, opens the handlers that
+//! read data and the sessions that write it, runs queries, and lists or deletes what is stored.
+
 use crate::comm::action::ActionKind;
 use crate::comm::connection::{ConnectOptions, Connection, ServerInfo};
 use crate::comm::proto;
@@ -47,7 +50,7 @@ impl NotificationType {
 /// A notification stored on the server for a sequence or for one of its topics.
 ///
 /// Notifications report events such as a failed write session, a failed topic upload, or
-/// records dropped because each is larger than the message size limit of the server. The SDK
+/// records dropped because each is larger than [`ServerInfo::max_batch_size_bytes`]. The SDK
 /// writes them when a write fails, for example under [`SessionLevelErrorPolicy::Report`]. Read
 /// them with [`MosaicoClient::list_sequence_notifications`] and
 /// [`MosaicoClient::list_topic_notifications`].
@@ -197,7 +200,9 @@ impl MosaicoClient {
     /// for the server end with [`ErrorKind::Closed`], also in other tasks, and so does every
     /// later call of the client and of the handlers, writers and streamers opened from it.
     /// Methods that only return what was already read, such as the name or the metadata of a
-    /// handler, keep working.
+    /// handler, keep working. A [`TopicWriter`](crate::TopicWriter) notices the close only when
+    /// its background upload stops, so a push made just after the close can still return `Ok`,
+    /// although its data is not uploaded.
     ///
     /// A write session that is still open stops its uploads and is left open on the server,
     /// because the client can no longer finalize or abort it. [`Self::sequence_delete`], from a
@@ -250,13 +255,15 @@ impl MosaicoClient {
     /// Creates a sequence and opens a write session to write its topics.
     ///
     /// The name is checked first. One request then creates the sequence with its `metadata`
-    /// (`None` for no metadata), and a second one opens the write session; when the session
-    /// cannot be opened, the sequence is deleted again, which with an API key
-    /// ([`ConnectOptions::api_key`]) needs a key with the delete permission. Create the topics with
-    /// [`SequenceWriter::topic_create`], then end the session with [`SequenceWriter::finish`],
-    /// [`SequenceWriter::complete`] or [`SequenceWriter::abort`]. `on_error` chooses what
-    /// happens to the session and to the new sequence when the writing fails: see
-    /// [`SessionLevelErrorPolicy`].
+    /// (`None` for no metadata), and a second one opens the write session; if the session
+    /// cannot be opened, the call deletes the sequence it has just created. With an API key
+    /// ([`ConnectOptions::api_key`]) this needs a key with the delete permission. If that delete
+    /// fails too, for example because the key lacks that permission, the sequence can stay on
+    /// the server, and [`Error::left_open`] returns `true` for the returned error. Create the
+    /// topics with [`SequenceWriter::topic_create`], then end the session with
+    /// [`SequenceWriter::finish`], [`SequenceWriter::complete`] or [`SequenceWriter::abort`].
+    /// `on_error` chooses what happens to the session and to the new sequence when the writing
+    /// fails: see [`SessionLevelErrorPolicy`].
     ///
     /// A valid sequence name is not empty, begins with an ASCII letter or digit, and holds only
     /// ASCII letters, digits, `-` and `_`.
@@ -452,8 +459,9 @@ impl MosaicoClient {
 
     /// Runs a query and returns the matching sequences, each with its matching topics.
     ///
-    /// The query is checked before any request, and a query with nothing to send returns an
-    /// empty [`QueryResponse`] without a request. The items are sorted by sequence name. The
+    /// The query is checked before any request. A query without conditions, because it has no
+    /// parts or only parts without conditions, returns an empty [`QueryResponse`] without a
+    /// request; it does not list every sequence. The items are sorted by sequence name. The
     /// call has no time limit of its own: to bound it, wrap it in `tokio::time::timeout`, since
     /// dropping the future cancels the request.
     ///

@@ -1,3 +1,6 @@
+//! Requests for the metadata of many sequences or topics at once, split into calls that are not too
+//! large for the server.
+
 use std::collections::{HashMap, HashSet};
 
 use futures::{StreamExt, TryStreamExt, stream};

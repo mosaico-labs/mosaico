@@ -1,3 +1,6 @@
+//! The Python classes that write data: the session that adds topics to a sequence, and the writer
+//! of each topic.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SchemaLock, PoisonError};
 

@@ -1,3 +1,6 @@
+//! The writer of a sequence: it creates the topics of a write session, and ends the session when
+//! the code that writes succeeds or fails.
+
 use std::sync::Arc;
 
 use arrow_schema::SchemaRef;
@@ -152,9 +155,11 @@ impl SequenceWriter {
     /// `schema` is the Arrow schema of every record of the topic. It needs a non-nullable
     /// Int64 `timestamp_ns` column, field names made only of ASCII letters, digits and `_`,
     /// and distinct names among sibling fields, nested ones included. It is not checked against
-    /// `ontology_tag`: the readers of a tag expect the schema of its type.
-    /// [`Self::topic_create_for`] takes the tag, the format and the schema from a type.
-    /// `on_error` is the policy that [`TopicWriter::handle_error`] applies.
+    /// `ontology_tag`, but a typed read of the topic, such as
+    /// [`crate::TopicHandler::get_data_streamer`], fails with [`crate::ErrorKind::Schema`] when
+    /// the schema does not match the type of that tag. [`Self::topic_create_for`] takes the
+    /// tag, the format and the schema from a type. `on_error` is the policy that
+    /// [`TopicWriter::handle_error`] applies.
     ///
     /// If the returned future is dropped, or its answer is lost, the server may have created a
     /// topic that the session does not know: [`Self::finish`] then deletes that topic, with a
@@ -242,8 +247,9 @@ impl SequenceWriter {
     /// Returns a new handle to a topic created earlier in this session.
     ///
     /// `topic_name` is normalized with [`crate::topic_name`], so `imu` and `/imu` name the same
-    /// topic. The handle writes the same topic as the writer that [`Self::topic_create`]
-    /// returned, also once that topic is finalized.
+    /// topic. The handle is a clone of the writer that [`Self::topic_create`] returned and
+    /// shares its state. It is returned also for a topic that is already finalized, whose
+    /// pushes then fail with [`crate::ErrorKind::Closed`].
     ///
     /// # Errors
     ///

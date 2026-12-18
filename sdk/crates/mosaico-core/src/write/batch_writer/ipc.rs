@@ -1,3 +1,6 @@
+//! Encodes a batch as an uncompressed Arrow IPC message, whose size is known before its data is
+//! copied. The types that it does not support are left to `arrow-ipc`.
+
 use arrow_array::{OffsetSizeTrait, RecordBatch};
 use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::{ArrayData, BufferSpec, layout};

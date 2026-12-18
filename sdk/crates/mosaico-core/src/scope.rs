@@ -1,3 +1,6 @@
+//! Tracks what was opened from what, so that closing a client or a handler also closes what was
+//! opened from it, and wakes up the calls that are waiting.
+
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -29,6 +32,8 @@ fn notice() -> &'static Notify {
     let pid = std::process::id();
     let mut current = CURRENT.load(Ordering::Acquire);
     loop {
+        // SAFETY: a notice stored in `CURRENT` is never freed, so `current` is null or valid. It
+        // was stored with `Release` and loaded with `Acquire`, so this thread sees all of it.
         if let Some(installed) = unsafe { current.as_ref() }
             && installed.pid == pid
         {
@@ -39,8 +44,11 @@ fn notice() -> &'static Notify {
             notify: Notify::new(),
         }));
         match CURRENT.compare_exchange(current, new, Ordering::AcqRel, Ordering::Acquire) {
+            // SAFETY: `new` is now stored in `CURRENT`, so this notice is never freed.
             Ok(_) => return unsafe { &(*new).notify },
             Err(installed) => {
+                // SAFETY: `new` comes from `Box::into_raw` and was not stored, so nothing else
+                // points to it.
                 drop(unsafe { Box::from_raw(new) });
                 current = installed;
             }

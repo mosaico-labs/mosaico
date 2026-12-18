@@ -10,10 +10,10 @@ use mosaico_core::{Error, Result};
 
 /// A point in time, as whole seconds and nanoseconds.
 ///
-/// The time is `seconds + nanoseconds / 1e9`, counted from the epoch (Unix time) or from the
-/// start of the process (clock time). Before the epoch `seconds` is negative and `nanoseconds`
-/// still counts forward, so -0.5 s is `seconds: -1, nanoseconds: 500_000_000`. Because
-/// `seconds` is an `i32`, a Unix time can represent dates from 1901-12-13 to 2038-01-19.
+/// The time is `seconds + nanoseconds / 1e9`, counted from the Unix epoch or from another
+/// origin, such as the start of the process. Before the epoch `seconds` is negative and
+/// `nanoseconds` still counts forward, so -0.5 s is `seconds: -1, nanoseconds: 500_000_000`.
+/// Because `seconds` is an `i32`, a Unix time can represent dates from 1901-12-13 to 2038-01-19.
 /// [`Time::from_nanoseconds`], [`Time::to_nanoseconds`], [`Time::now`] and the other `from_`
 /// and `to_` methods convert from and to other representations.
 ///
@@ -26,8 +26,8 @@ use mosaico_core::{Error, Result};
 /// [`ErrorKind::InvalidArgument`]: mosaico_core::ErrorKind::InvalidArgument
 #[derive(Debug, Clone, PartialEq)]
 pub struct Time {
-    /// Whole seconds since the epoch (Unix time) or since the start of the process (clock
-    /// time).
+    /// Whole seconds since the Unix epoch, or since another origin such as the start of the
+    /// process.
     pub seconds: i32,
     /// Nanoseconds within the current second, from 0 to 999,999,999.
     pub nanoseconds: u32,

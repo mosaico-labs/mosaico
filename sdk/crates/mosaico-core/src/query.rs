@@ -1,3 +1,6 @@
+//! Queries on the stored sequences and topics: how they are built, checked and sent to the server,
+//! and their results.
+
 mod check;
 mod filter;
 mod lower;

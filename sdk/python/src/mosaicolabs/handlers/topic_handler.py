@@ -116,14 +116,6 @@ class TopicHandler(Generic[T]):
         [`MosaicoClient.topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler]
         or [`SequenceHandler.topic_handler()`][mosaicolabs.handlers.SequenceHandler.topic_handler]
         to obtain a handler.
-
-        Args:
-            core (_core.TopicHandler): The topic handler of the Rust core.
-            ontology (Type[T]): The ontology class of the topic data.
-            explicit (bool): True when the class was given by the caller, False
-                when it was taken from the ontology tag of the topic. With False,
-                a schema that does not match the class is read with an
-                `Unmodeled` variant instead of raising `SchemaError`.
         """
         self._core = core
         self._ontology = ontology
@@ -191,7 +183,11 @@ class TopicHandler(Generic[T]):
         [`Unmodeled`][mosaicolabs.models.core.unmodeled.Unmodeled] variant made
         from the schema of the topic (see
         [`resolve_ontology_class`][mosaicolabs.models.core.helpers.resolve_ontology_class]).
-        Before the first read it comes from
+        When the class given at open is `IMU`, `Image` or `CompressedImage` and
+        the topic lacks one of its required fields or has a field of another
+        type, it stays that class, and
+        [`get_data_streamer()`][mosaicolabs.handlers.TopicHandler.get_data_streamer]
+        raises `SchemaError`. Before the first read it comes from
         [`ontology_schema`][mosaicolabs.handlers.TopicHandler.ontology_schema],
         which asks the server. For a topic with no data it is the class given or
         found at open.
@@ -286,8 +282,7 @@ class TopicHandler(Generic[T]):
         """
         Indicates if the topic is locked on the server.
 
-        A topic is locked once its data is finalized, which prevents structural
-        modifications.
+        A topic is locked once it is finalized: its data can no longer change.
 
         Returns:
             bool: True if the topic is locked, False otherwise.
@@ -357,8 +352,16 @@ class TopicHandler(Generic[T]):
 
         Each message holds a read-only view of its row as `data`;
         [`get_data()`][mosaicolabs.models.core.Message.get_data] builds the
-        ontology object. The schema of the topic is checked when the stream
-        opens. A topic with no data gives an empty stream.
+        ontology object. The schema of the topic is compared with the class of
+        the handler when the stream opens. If they do not match, the messages
+        are read with the
+        [`Unmodeled`][mosaicolabs.models.core.unmodeled.Unmodeled] variant made
+        from the schema of the topic (see
+        [`ontology_type`][mosaicolabs.handlers.TopicHandler.ontology_type]), and
+        `get_data()` returns an object of that variant. When the class given at
+        open is `IMU`, `Image` or `CompressedImage`, a missing required field or
+        a field of another type raises `SchemaError` instead, as listed below. A
+        topic with no data gives an empty stream.
 
         Args:
             start_timestamp_ns (Optional[int]): The **inclusive** lower bound
@@ -562,8 +565,17 @@ class TopicHandler(Generic[T]):
         """
         Closes every stream opened from this handler.
 
-        The streams then raise `StreamClosedError`. The handler stays usable: new
-        reads can be opened. Closing the client closes its handlers too.
+        The streams then raise `StreamClosedError`, and a
+        [`SequenceDataStreamer`][mosaicolabs.handlers.SequenceDataStreamer] that
+        reads this topic through this handler stops as a whole. The handlers that
+        one [`SequenceHandler`][mosaicolabs.handlers.SequenceHandler] returns for
+        a topic are linked: closing one of them closes the streams opened from all
+        of them, and stops every `SequenceDataStreamer` of that sequence handler
+        that reads the topic by name or through one of them. After a
+        [`reload()`][mosaicolabs.handlers.SequenceHandler.reload], the sequence
+        handler returns and uses new handlers, not linked to the earlier ones. A
+        closed handler stays usable: new reads can be opened. Closing the client
+        closes its handlers too.
 
         Example:
             ```python

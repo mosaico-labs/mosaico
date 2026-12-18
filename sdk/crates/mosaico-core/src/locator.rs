@@ -1,3 +1,6 @@
+//! The names of sequences and topics: how they are normalized and checked, and how they form the
+//! locators that identify them on the server.
+
 use crate::error::{Error, ErrorKind, Result};
 
 /// Returns the normalized form of a topic name.

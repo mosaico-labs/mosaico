@@ -1,3 +1,6 @@
+//! The buffers of the records pushed one at a time, as typed values, lists of values or one-row
+//! batches, which turn them into Arrow batches.
+
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Instant;

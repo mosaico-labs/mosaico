@@ -1,3 +1,6 @@
+//! The results of a query: the sequences and topics that match, and the calls that find the time
+//! intervals where their data matches.
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
@@ -23,9 +26,9 @@ const CLUSTER_CALLS: usize = 4;
 /// A time interval where the data expressions of a query hold.
 ///
 /// Clusters come from [`QueryResponseItemTopic::clusterize`] and
-/// [`QueryResponseItem::clusterize_all`], in time order, and from the intersect calls. Both
-/// bounds are included; [`Self::range`] gives the interval with the end excluded, as reads
-/// take it.
+/// [`QueryResponseItem::clusterize_all`], in time order, and from
+/// [`QueryResponseItemTopic::intersect`] and [`QueryResponseItem::intersect`]. Both bounds are
+/// included; [`Self::range`] gives the interval with the end excluded, as reads take it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct TopicCluster {
@@ -279,9 +282,12 @@ impl QueryResponse {
     /// Builds a [`QuerySequence`] that matches the sequences of the response, by name.
     ///
     /// It chains queries: appended to a new query, it restricts that query to the sequences
-    /// found by this one. Chaining helps when the conditions concern different topics, since
-    /// in a single query every topic of the response satisfies the [`QueryTopic`] part. The
-    /// part already holds a condition on the name, so adding another one, such as
+    /// found by this one. Chaining finds the sequences that hold several topics matching
+    /// different topic conditions, which one query can't do, since every topic of its response
+    /// satisfies the same [`QueryTopic`] part. For example, to find the sequences that have both
+    /// a topic named `/camera/front` and a topic tagged `IMU`, run a query on the first topic,
+    /// then append the result of this method to a query on the second. The returned part
+    /// already holds a condition on the name, so adding another one, such as
     /// [`QuerySequence::with_name_match`], makes [`Query::check`] fail.
     ///
     /// # Errors
@@ -408,8 +414,9 @@ impl QueryResponseItem {
     /// Returns an error of kind:
     ///
     /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
-    /// - [`crate::ErrorKind::InvalidArgument`] if a topic has no data expression without an
-    ///   aggregator on its ontology tag, or is still being written;
+    /// - [`crate::ErrorKind::InvalidArgument`] if, for a topic, the query has only aggregated
+    ///   data expressions on its ontology tag, or none at all, or if a topic is still being
+    ///   written;
     /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
     /// - another kind if the server or the connection fails.
     pub async fn clusterize_all(
@@ -432,8 +439,9 @@ impl QueryResponseItem {
     /// Returns an error of kind:
     ///
     /// - [`crate::ErrorKind::InvalidArgument`] if there are no topics at all, if the topics
-    ///   come from different sequences or clients, or if a topic has no data expression without
-    ///   an aggregator on its ontology tag, or is still being written;
+    ///   come from different sequences or clients, if, for a topic, the query has only
+    ///   aggregated data expressions on its ontology tag, or none at all, or if a topic is still
+    ///   being written;
     /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
     /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
     /// - another kind if the server or the connection fails.
@@ -553,8 +561,8 @@ impl QueryResponseItemTopic {
     ///
     /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
     /// - [`crate::ErrorKind::InvalidArgument`] if the start of `range` isn't before its end, if
-    ///   the query has no data expression without an aggregator on the ontology tag of the
-    ///   topic, or if the topic is still being written;
+    ///   the query has only aggregated data expressions on the ontology tag of the topic, or
+    ///   none at all, or if the topic is still being written;
     /// - [`crate::ErrorKind::NotFound`] if the topic no longer exists;
     /// - another kind if the server or the connection fails.
     ///
@@ -608,8 +616,10 @@ impl QueryResponseItemTopic {
     /// gap that `options` gives for its ontology tag. Each interval of the result stands for
     /// one cluster of every topic, all overlapping: it is the time they have in common. With a
     /// tolerance of `options.intersect_dt_ns`, clusters at most that far apart count as
-    /// overlapping too, and the interval of clusters that don't overlap is a short one around
-    /// the gap between them. A topic without any match gives an empty result.
+    /// overlapping too. When such clusters don't overlap, the interval runs from half the
+    /// tolerance before the latest cluster start to half the tolerance after the earliest
+    /// cluster end: it is centered on the gap between them, lasts the tolerance minus the gap,
+    /// and may hold no matching sample. A topic without any match gives an empty result.
     ///
     /// The topics may come from different queries, each with the expressions of its own query,
     /// but they must belong to one sequence and one client. Their order doesn't change the
@@ -622,8 +632,8 @@ impl QueryResponseItemTopic {
     ///
     /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
     /// - [`crate::ErrorKind::InvalidArgument`] if the topics come from different sequences or
-    ///   clients, or if a topic has no data expression without an aggregator on its ontology
-    ///   tag, or is still being written;
+    ///   clients, if, for a topic, the query has only aggregated data expressions on its
+    ///   ontology tag, or none at all, or if a topic is still being written;
     /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
     /// - another kind if the server or the connection fails.
     pub async fn intersect(
@@ -760,8 +770,8 @@ async fn ensure_finalized(topics: &[&QueryResponseItemTopic]) -> Result<()> {
 /// Returns an error of kind:
 ///
 /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
-/// - [`crate::ErrorKind::InvalidArgument`] if a topic has no data expression without an
-///   aggregator on its ontology tag, or is still being written;
+/// - [`crate::ErrorKind::InvalidArgument`] if, for a topic, the query has only aggregated data
+///   expressions on its ontology tag, or none at all, or if a topic is still being written;
 /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
 /// - another kind if the server or the connection fails.
 #[doc(hidden)]
@@ -807,8 +817,8 @@ pub async fn clusterize_topics(
 /// Returns an error of kind:
 ///
 /// - [`crate::ErrorKind::InvalidArgument`] if `topics` is empty, if the topics come from
-///   different sequences or clients, or if a topic has no data expression without an
-///   aggregator on its ontology tag, or is still being written;
+///   different sequences or clients, if, for a topic, the query has only aggregated data
+///   expressions on its ontology tag, or none at all, or if a topic is still being written;
 /// - [`crate::ErrorKind::Closed`] if the client is closed, before or during the call;
 /// - [`crate::ErrorKind::NotFound`] if a topic no longer exists;
 /// - another kind if the server or the connection fails.

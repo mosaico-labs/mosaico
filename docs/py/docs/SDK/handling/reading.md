@@ -246,9 +246,9 @@ A view differs from the ontology object in a few ways:
 
 * It has the fields of the ontology class, but not its methods: `model_dump()`, `to_pillow()` and the other conversions are available on the object returned by `get_data()`. The view of a `Time` field is the exception: it has `to_float()`, `to_nanoseconds()`, `to_milliseconds()` and `to_datetime()`.
 * It is not an instance of the ontology class: `isinstance(msg.data, IMU)` is `False`. Use [`msg.ontology_type()`][mosaicolabs.models.core.Message.ontology_type], or `isinstance()` on the object returned by `get_data()`.
-* Views have no value equality: `==` compares the view objects themselves, not their fields. Compare the objects returned by `get_data()`, or the messages themselves.
+* Two views of the same type are equal when all their fields are equal, but a view is never equal to an ontology object: compare the object returned by `get_data()` instead. Views cannot be hashed.
 * Nested structures are views too, and lists are tuples.
-* A required field that is null in the stored data raises a [`SchemaError`][mosaicolabs.errors.SchemaError] when it is read.
+* A required field that is null in the stored data raises a [`SchemaError`][mosaicolabs.errors.SchemaError] when it is read, also by `==`.
 
 The SDK provides dedicated views for the most common types: [`IMUView`][mosaicolabs.handlers.IMUView], [`ImageView`][mosaicolabs.handlers.ImageView] and [`CompressedImageView`][mosaicolabs.handlers.CompressedImageView], with their nested [`Vector3dView`][mosaicolabs.handlers.Vector3dView], [`QuaternionView`][mosaicolabs.handlers.QuaternionView], [`HeaderView`][mosaicolabs.handlers.HeaderView] and [`TimeView`][mosaicolabs.handlers.TimeView]. Every other ontology, including `Unmodeled` data and your own classes, gets a view class built at runtime from its schema, with the same kind of field access.
 

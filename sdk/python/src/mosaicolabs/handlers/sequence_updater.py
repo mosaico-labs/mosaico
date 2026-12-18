@@ -31,6 +31,20 @@ class SequenceUpdater(_BaseSessionWriter):
         [`status`][mosaicolabs.handlers.SequenceUpdater.status] tells the
         outcome, also after the block.
 
+    Important: Scope
+        * [`topic_create()`][mosaicolabs.handlers.SequenceUpdater.topic_create]
+          works only inside the block; the other methods work once the block has
+          started, also after it ends.
+        * Ctrl+C during a call that waits for the server (the start of the
+          block, `topic_create()`, a topic's `finalize()`, the end of the block)
+          interrupts the whole session. The call still waits for the answer of
+          the server, then raises `KeyboardInterrupt`; meanwhile the topics stop
+          sending the messages they still buffer, and pushes raise
+          `StreamClosedError`. The session is then closed per its error policy,
+          as when the block raises, unless it was already being finalized. A
+          second Ctrl+C stops the wait at once: the session may then stay open
+          on the server, and an error in the log says so.
+
     Important: Obtaining a Writer
         Do not instantiate this class directly. Use
         [`SequenceHandler.update()`][mosaicolabs.handlers.SequenceHandler.update]

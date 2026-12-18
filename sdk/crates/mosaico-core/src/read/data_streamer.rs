@@ -1,3 +1,5 @@
+//! The streamer that reads one topic as typed messages, each a view of a row of the Arrow batches.
+
 use arrow_array::cast::AsArray;
 use arrow_array::types::Int64Type;
 use arrow_array::{Array, Int64Array, RecordBatch};

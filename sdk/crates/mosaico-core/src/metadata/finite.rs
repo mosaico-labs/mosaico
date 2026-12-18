@@ -1,3 +1,6 @@
+//! Looks for NaN and infinite numbers in a value about to become JSON, which cannot hold them, and
+//! gives the path of the first one.
+
 use std::fmt::{self, Display, Write};
 
 use serde::ser::{self, Serialize};

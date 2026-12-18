@@ -267,7 +267,9 @@ pub struct MotionState {
     pub pose: Pose,
     /// The velocity, also called twist.
     pub velocity: Velocity,
-    /// The identifier of the target coordinate frame, for example `base_link`.
+    /// The identifier of the child coordinate frame, the frame attached to the moving object,
+    /// for example `base_link`. The header's `frame_id`, for example `odom`, usually names the
+    /// frame in which the pose is given.
     pub target_frame_id: String,
     /// The acceleration, or `None` if not given.
     pub acceleration: Option<Acceleration>,
@@ -297,10 +299,10 @@ pub struct MotionStateColumns {
 ///
 /// Column types, and the presence of required columns, are checked once per record batch when
 /// the batch is read, so the accessors fail only on the values of this row. They return an
-/// error of kind [`ErrorKind::Schema`] when the pose, the velocity or the target frame is null,
-/// or when the covariance list contains a null item; optional values that are null, or whose
-/// column is missing, are returned as `None`. [`to_model`](Self::to_model) fails on the same
-/// errors, including those of the nested views.
+/// error of kind [`ErrorKind::Schema`] when the pose, the velocity or `target_frame_id` is
+/// null, or when the covariance list contains a null item; optional values that are null, or
+/// whose column is missing, are returned as `None`. [`to_model`](Self::to_model) fails on the
+/// same errors, including those of the nested views.
 ///
 /// [`TopicHandler::get_data_streamer`]: mosaico_core::TopicHandler::get_data_streamer
 /// [`Message::data`]: mosaico_core::Message::data
@@ -340,12 +342,13 @@ impl<'a> MotionStateView<'a> {
         Ok(VelocityView::new(columns, self.row))
     }
 
-    /// Returns the identifier of the target coordinate frame.
+    /// Returns the identifier of the child coordinate frame, the frame attached to the moving
+    /// object.
     ///
     /// # Errors
     ///
-    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the identifier of the
-    /// target frame is null in this row.
+    /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if `target_frame_id` is
+    /// null in this row.
     pub fn target_frame_id(&self) -> Result<&'a str> {
         self.columns.target_frame_id.get(self.row)
     }

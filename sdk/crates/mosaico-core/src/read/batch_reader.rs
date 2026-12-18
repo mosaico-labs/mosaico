@@ -1,3 +1,6 @@
+//! The background task that receives the data of a topic and decodes it, one batch ahead of the
+//! code that reads it.
+
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;

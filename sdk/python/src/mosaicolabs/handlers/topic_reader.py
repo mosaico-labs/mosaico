@@ -92,10 +92,6 @@ class TopicBatchStreamer:
         **Do not call this directly.** Use
         [`TopicHandler.get_batch_streamer()`][mosaicolabs.handlers.TopicHandler.get_batch_streamer]
         to obtain a streamer.
-
-        Args:
-            stream (_core.BatchStream): The batch stream opened by the Rust core.
-            schema (pa.Schema): The Arrow schema of the batches.
         """
         self._stream = stream
         self._schema = schema
@@ -225,7 +221,7 @@ class TopicDataStreamer(Generic[T]):
     Each item is a [`Message`][mosaicolabs.models.core.Message] whose `data` is a
     read-only view of the row: it reads a field only when the field is accessed.
     [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] builds the
-    ontology object. Batches with no rows are skipped.
+    ontology object.
 
     `next_timestamp()` reads the timestamp of the next message without consuming
     it.
@@ -239,8 +235,11 @@ class TopicDataStreamer(Generic[T]):
         * The streamer has no metadata of its own: the name, message count and
           time bounds of the topic are on the
           [`TopicHandler`][mosaicolabs.handlers.TopicHandler].
-        * A view keeps the columns of its batch in memory as long as it is
-          referenced: keep the object of `get_data()` to hold on to a row.
+        * The messages are read in batches. A view keeps all the columns of its
+          batch in memory for as long as it is referenced, and so does the
+          message that holds it. To keep rows after reading them, keep the
+          objects that `get_data()` returns instead, so that the batches can be
+          freed.
 
     Important: Obtaining a Streamer
         Do not create this class directly: use
@@ -278,15 +277,6 @@ class TopicDataStreamer(Generic[T]):
         **Do not call this directly.** Use
         [`TopicHandler.get_data_streamer()`][mosaicolabs.handlers.TopicHandler.get_data_streamer]
         to obtain a streamer.
-
-        Args:
-            stream (_core.BatchStream): The batch stream opened by the Rust core.
-            spec (OntologySpec): How the rows of the ontology become views and
-                objects.
-            received (pa.Schema): The Arrow schema of the batches, as the server
-                sends them.
-            schema (pa.Schema): The Arrow schema the views read: the received one,
-                with the optional fields it lacks added as nulls.
         """
         self._stream = stream
         self._spec = spec

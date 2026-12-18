@@ -1,3 +1,6 @@
+//! Merges the streams of several topics by timestamp, into windows that hold the new batches and
+//! the order of the next rows.
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::pin::pin;
@@ -29,9 +32,10 @@ pub(crate) fn check_topic_count(topics: usize) -> Result<()> {
 /// the rows.
 ///
 /// Returned by [`SequenceWindowStreamer::next_window`]. A topic is given by its index in
-/// [`SequenceWindowStreamer::topics`]. To walk the rows in timestamp order, keep the latest
-/// batch of each topic and a row counter for each topic: every entry of [`Self::order`] is
-/// the next row of the batch of that topic.
+/// [`SequenceWindowStreamer::topics`]. To walk the rows in timestamp order, keep for each topic
+/// its latest batch and the index of its next row, set to 0 when a new batch of the topic
+/// arrives. Each entry of [`Self::order`] names a topic: read that topic's next row from its
+/// latest batch, then add one to its row index.
 ///
 /// A window holds a new batch of a topic only after every row of the previous batch of that
 /// topic appeared in the order of an earlier window, so every entry of the order points into

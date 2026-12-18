@@ -1,3 +1,5 @@
+//! A fake server for the tests, which answers each call as the test tells it to.
+
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

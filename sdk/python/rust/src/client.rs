@@ -1,3 +1,6 @@
+//! The Python class of the client: its connection to the server, and the calls that open, list,
+//! query and delete the stored data.
+
 use mosaico_core::{
     Compression, ConnectOptions, Interrupter, Notification, PageStart, SequenceCursor,
     SequenceOrder, SessionLevelErrorPolicy,

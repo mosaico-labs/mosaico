@@ -1,3 +1,6 @@
+//! Rewrites the conditions of a query in the form that the server compares: normalized names of
+//! sequences and topics, and integer timestamps.
+
 use std::iter::Peekable;
 use std::str::Chars;
 

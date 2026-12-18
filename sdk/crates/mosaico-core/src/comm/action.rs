@@ -1,3 +1,6 @@
+//! The names of the actions of the server: the calls that manage sequences, sessions and topics,
+//! run queries and handle notifications.
+
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

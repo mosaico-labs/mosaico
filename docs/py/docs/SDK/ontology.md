@@ -662,7 +662,7 @@ gyro_writer.push(Message(
 Because the `.Q` query proxy is built directly from the class's PyArrow schema rather than from Python field declarations, an `Unmodeled` class is just as queryable as any hand-authored one out of the box: `UnmodeledGyro.Q.gyro.x.gt(1.0)` works without any extra step.
 
 !!! note "Validation"
-    Every `Unmodeled` instance validates `raw_data` against the class's declared schema at construction time: missing required fields, unknown fields, and nested-object type mismatches all raise a `ValueError` immediately, rather than surfacing later as an opaque error during serialization.
+    An `Unmodeled` instance that you create checks `raw_data` against the class's declared schema at construction time, at the top level and in nested objects but not inside lists or maps: a missing required field, an unknown field, or a value that is neither a dict nor `None` where the schema expects a nested object raises a `ValueError` at once. Other values that do not match the schema, such as a string in a float field or `None` in a required field, are caught by [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push], which raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] or a [`SchemaError`][mosaicolabs.errors.SchemaError].
 
 ### Resolving Classes Automatically
 

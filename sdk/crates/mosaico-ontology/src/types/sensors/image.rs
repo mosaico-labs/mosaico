@@ -401,8 +401,10 @@ const IMAGE_FIXED_BYTES: usize = 16;
 /// uses it to turn pushed values into record batches, so most code never needs it.
 /// [`append`](RecordBuilder::append) adds one value, and [`finish`](RecordBuilder::finish)
 /// returns one column per field of [`Encode::fields`], in the same order, and leaves the
-/// builder empty. `append` panics if the image bytes appended since the last `finish` pass
-/// `i32::MAX`, the most an Arrow `Binary` column holds.
+/// builder empty. The builder does not check the values: call [`Encode::check`] first, as
+/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does. `append` panics if the image
+/// bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary` column
+/// holds.
 #[derive(Default)]
 pub struct ImageBuilder {
     header: OptionalHeader,
@@ -477,9 +479,11 @@ impl Encode for Image {
 /// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
 /// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
 /// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. `append` panics if
-/// the image bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow
-/// `Binary` column holds.
+/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
+/// check the values: call [`Encode::check`] first, as
+/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does. `append` panics if the image
+/// bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary` column
+/// holds.
 #[derive(Default)]
 pub struct CompressedImageBuilder {
     header: OptionalHeader,

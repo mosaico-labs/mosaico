@@ -43,9 +43,11 @@ class SequenceDataStreamer:
         * **Single pass**: each message is read once. A loop stopped by `break` or
           by `KeyboardInterrupt` goes on with the next message when iterated
           again.
-        * After `close()`, after an error, or once its sequence handler or client
-          is closed, every call raises `StreamClosedError`. An error names the
-          topic it came from and closes the streams of every topic.
+        * After `close()`, after an error, or once its sequence handler, the
+          handler of one of its topics (see
+          [`TopicHandler.close()`][mosaicolabs.handlers.TopicHandler.close]) or
+          its client is closed, every call raises `StreamClosedError`. An error
+          names the topic it came from and closes the streams of every topic.
 
     Tip: Obtaining a Streamer
         Do not instantiate this class directly. Use the
@@ -77,13 +79,6 @@ class SequenceDataStreamer:
         **Do not call this directly.** Use
         [`SequenceHandler.get_data_streamer()`][mosaicolabs.handlers.SequenceHandler.get_data_streamer]
         to obtain a streamer.
-
-        Args:
-            stream (_core.WindowStream): The merged stream of the Rust core.
-            handlers (List[TopicHandler[Any]]): The handlers of the topics read,
-                in the order of the read.
-            readers (List[_TopicReader]): How the rows of each topic become
-                messages, in the same order.
         """
         self._stream = stream
         self._handlers = handlers
@@ -104,7 +99,12 @@ class SequenceDataStreamer:
     @property
     def topics(self) -> List[TopicHandler[Any]]:
         """
-        The topics read, as handlers, in the order of the read.
+        The handlers of the topics read, in the order given to
+        [`SequenceHandler.get_data_streamer()`][mosaicolabs.handlers.SequenceHandler.get_data_streamer]
+        (the order of
+        [`SequenceHandler.topics`][mosaicolabs.handlers.SequenceHandler.topics]
+        when none was given), which is also the order of the messages with equal
+        timestamps.
 
         Returns:
             List[TopicHandler[Any]]: The handlers yielded with the messages.
@@ -114,34 +114,39 @@ class SequenceDataStreamer:
     @property
     def msg_count(self) -> int:
         """
-        The total number of messages of the topics read.
+        The total number of messages that the streamer gives over all its
+        topics, including those already read.
 
-        The counts come from the metadata read at open, or, for a read with a
-        time window and for topics still being written at open, from the read
-        itself. A topic still being written at the read counts as empty.
+        With a time window, only the messages within the window count. A topic
+        still being written when the streamer opened is skipped and counts as
+        zero.
 
         Returns:
-            int: The sum of the message counts of the topics.
+            int: The total number of messages of the stream.
         """
         return self._stream.msg_count
 
     @property
     def timestamp_ns_min(self) -> Optional[int]:
         """
-        The lowest timestamp (nanoseconds) of the topics read.
+        The lowest timestamp (nanoseconds) of the messages the streamer yields,
+        within the time window if one was given.
 
         Returns:
-            Optional[int]: The lowest timestamp, or `None` if no topic has data.
+            Optional[int]: The lowest timestamp, or `None` if the streamer yields
+                no message.
         """
         return self._stream.timestamp_ns_min
 
     @property
     def timestamp_ns_max(self) -> Optional[int]:
         """
-        The highest timestamp (nanoseconds) of the topics read.
+        The highest timestamp (nanoseconds) of the messages the streamer yields,
+        within the time window if one was given.
 
         Returns:
-            Optional[int]: The highest timestamp, or `None` if no topic has data.
+            Optional[int]: The highest timestamp, or `None` if the streamer yields
+                no message.
         """
         return self._stream.timestamp_ns_max
 

@@ -47,8 +47,12 @@ class SequenceHandler:
     and adds topics with [`update()`][mosaicolabs.handlers.SequenceHandler.update].
 
     A topic whose metadata cannot be read is skipped, with an error in the log:
-    it is not in [`topics`][mosaicolabs.handlers.SequenceHandler.topics] nor in
-    the sums and time bounds, and the other topics stay readable.
+    it is not in [`topics`][mosaicolabs.handlers.SequenceHandler.topics] and does
+    not count in
+    [`total_size_bytes`][mosaicolabs.handlers.SequenceHandler.total_size_bytes],
+    [`timestamp_ns_min`][mosaicolabs.handlers.SequenceHandler.timestamp_ns_min] or
+    [`timestamp_ns_max`][mosaicolabs.handlers.SequenceHandler.timestamp_ns_max],
+    and the other topics stay readable.
 
     Important: Obtaining a Handler
         Do not instantiate this class directly. Use the
@@ -63,11 +67,6 @@ class SequenceHandler:
         **Do not call this directly.** Use
         [`MosaicoClient.sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler]
         to obtain a handler.
-
-        Args:
-            client (_core.Client): The connected client of the Rust core, used
-                by [`update()`][mosaicolabs.handlers.SequenceHandler.update].
-            core (_core.SequenceHandler): The sequence handler of the Rust core.
         """
         self._client = client
         self._core = core
@@ -173,22 +172,26 @@ class SequenceHandler:
     @property
     def timestamp_ns_min(self) -> Optional[int]:
         """
-        The lowest timestamp (nanoseconds) across all the topics of the
-        sequence.
+        The lowest timestamp (nanoseconds) across the topics of the sequence
+        that had data and were finalized when the metadata was read, at open or
+        at the last [`reload()`][mosaicolabs.handlers.SequenceHandler.reload].
 
         Returns:
-            Optional[int]: The lowest timestamp, or `None` if no topic has data.
+            Optional[int]: The lowest timestamp, or `None` if no topic had data
+                and was finalized.
         """
         return self._core.timestamp_ns_min
 
     @property
     def timestamp_ns_max(self) -> Optional[int]:
         """
-        The highest timestamp (nanoseconds) across all the topics of the
-        sequence.
+        The highest timestamp (nanoseconds) across the topics of the sequence
+        that had data and were finalized when the metadata was read, at open or
+        at the last [`reload()`][mosaicolabs.handlers.SequenceHandler.reload].
 
         Returns:
-            Optional[int]: The highest timestamp, or `None` if no topic has data.
+            Optional[int]: The highest timestamp, or `None` if no topic had data
+                and was finalized.
         """
         return self._core.timestamp_ns_max
 
@@ -266,7 +269,12 @@ class SequenceHandler:
                 to read, as names or `TopicHandler` objects of this sequence,
                 mixed. A name is read with the class of its ontology tag, or with
                 an `Unmodeled` variant when its schema does not match that class;
-                a handler is read with its own class. `None` or an empty list
+                a handler is read with its own
+                [`ontology_type`][mosaicolabs.handlers.TopicHandler.ontology_type],
+                as by its own reads: when the class given at its open is `IMU`,
+                `Image` or `CompressedImage`, a topic that lacks a required field
+                or has a field of another type raises `SchemaError` instead of
+                falling back to an `Unmodeled` variant. `None` or an empty list
                 reads every topic of
                 [`topics`][mosaicolabs.handlers.SequenceHandler.topics].
             start_timestamp_ns (Optional[int]): The **inclusive** lower bound
@@ -284,8 +292,9 @@ class SequenceHandler:
                 that is neither a name nor a `TopicHandler`, names a topic twice,
                 or holds a handler of another sequence or client; or if a bound
                 is not an int64 or the start is not before the end.
-            SchemaError: If a handler opened with `IMU`, `Image` or
-                `CompressedImage` reads a topic whose schema does not match.
+            SchemaError: If the class given at the open of a handler is `IMU`,
+                `Image` or `CompressedImage` and its topic lacks a required field
+                or has a field of another type.
             StreamClosedError: If the client of the handler is closed.
 
         Example:
@@ -352,8 +361,11 @@ class SequenceHandler:
         see the new topics.
 
         Important:
-            The updater **must** be used in a `with` block: its methods raise
-            `RuntimeError` outside of it.
+            The updater **must** be used in a `with` block, entered once.
+            `topic_create()` raises `RuntimeError` outside of the block;
+            `topic_writer()`, `topic_writer_exists()`, `list_topic_writers()` and
+            `session_locator` raise it only before the block starts, and keep
+            working after it ends.
 
         Args:
             on_error (SessionLevelErrorPolicy): What happens to the session when

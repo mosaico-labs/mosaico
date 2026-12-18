@@ -1,3 +1,6 @@
+//! The types that build a query: its parts, on the sequences, on the topics and on the data, and
+//! the conditions that they hold.
+
 use std::borrow::Cow;
 
 use crate::comm::proto;
@@ -59,8 +62,9 @@ named!(
     ///   the same element at every position.
     /// - [`Self::Lt`], [`Self::Leq`], [`Self::Gt`] and [`Self::Geq`]: one number or text, texts
     ///   in lexicographic order. Booleans and lists are refused.
-    /// - [`Self::Between`] and [`Self::Outside`]: two bounds of the same type, numbers or texts,
-    ///   the first not greater than the second.
+    /// - [`Self::Between`] and [`Self::Outside`]: a list of exactly two values of the same type,
+    ///   numbers or texts, such as `Value::IntegerArray(vec![1, 5])`: the lower bound, then the
+    ///   upper bound, which must not be smaller.
     /// - [`Self::In`]: a non-empty list of numbers, texts or booleans.
     /// - [`Self::Match`]: a non-empty text pattern, see [`Condition::match_`].
     /// - [`Self::Ex`] and [`Self::Nex`]: no value. A value given with them through
@@ -106,15 +110,19 @@ named!(
     /// A function that combines all the samples of a data field in a topic into one value.
     ///
     /// An aggregated expression, built with the aggregator methods of [`QueryableField`],
-    /// compares that one value instead of each sample: it selects which topics match, but not
-    /// when. [`AggregatedField`] lists the conditions an aggregator takes. A topic whose
-    /// aggregate can't be computed, such as the mean of a field that is always null, never
-    /// matches an expression with that aggregator.
+    /// compares that one value instead of each sample, so it selects which topics match, but
+    /// not the times at which they match. The calls that find those times in a query response,
+    /// such as [`crate::QueryResponseItemTopic::clusterize`], leave it out. [`AggregatedField`]
+    /// lists the conditions an aggregator takes. A topic whose aggregate can't be computed, such
+    /// as the mean of a field that is always null, never matches an expression with that
+    /// aggregator.
     ///
-    /// On a list field, the server takes only [`Self::Max`], [`Self::Min`], [`Self::Range`],
-    /// [`Self::Count`] and [`Self::Rate`]. The first three look at the elements of all the
-    /// lists of the topic, as one flat sequence of values; `Count` and `Rate` look at the
-    /// samples, whatever the length of their lists.
+    /// On a list field named without a selector, such as `RobotJoint.positions`, the server
+    /// takes only [`Self::Max`], [`Self::Min`], [`Self::Range`], [`Self::Count`] and
+    /// [`Self::Rate`]; with a selector, such as `RobotJoint.positions[?]`, [`Query::check`]
+    /// refuses every aggregator. `Max`, `Min` and `Range` look at the elements of all the lists
+    /// of the topic, as one flat sequence of values; `Count` and `Rate` look at the samples,
+    /// whatever the length of their lists.
     ///
     /// Each variant has a snake-case name, such as `count_valid` for [`Self::CountValid`],
     /// given by [`Self::name`] and read by [`Self::from_name`]. The Python package uses the
@@ -240,8 +248,9 @@ macro_rules! value_from {
 /// A type that can be a bound of [`Condition::between`] and [`Condition::outside`].
 ///
 /// It is implemented for `i64`, `i32`, `u32`, `f64`, `f32`, `bool`, `String`, `&str` and
-/// [`Timestamp`], and can't be implemented outside this crate. Both bounds of a range have the
-/// same type, so they form one list of two values.
+/// [`Timestamp`], and can't be implemented outside this crate. Both bounds have the same type.
+/// Boolean bounds compile, but [`Query::check`] refuses them: a range takes numbers, texts or
+/// timestamps.
 pub trait Scalar: sealed::Sealed + Into<Value> {
     #[doc(hidden)]
     fn pair(min: Self, max: Self) -> Value;
@@ -580,8 +589,9 @@ impl QueryableField {
 /// It is built by the aggregator methods of [`QueryableField`], such as
 /// [`QueryableField::max`]. Its comparison methods build a [`QueryExpression`] that compares
 /// the one value the [`Aggregator`] computes over all the samples of a topic, so the expression
-/// selects which topics match, not when: [`crate::QueryResponseItemTopic::clusterize`] and the
-/// intersect calls leave aggregated expressions out.
+/// selects which topics match, but not the times at which they match:
+/// [`crate::QueryResponseItemTopic::clusterize`], [`crate::QueryResponseItemTopic::intersect`]
+/// and [`crate::QueryResponseItem::intersect`] leave aggregated expressions out.
 ///
 /// [`Query::check`] refuses an aggregated expression:
 ///
@@ -742,8 +752,8 @@ macro_rules! catalog_part {
             /// Adds a condition that holds when the name matches the glob `pattern`, described
             /// on [`Condition::match_`].
             ///
-            /// The pattern, as sent (see [`Self`]), takes at most 256 bytes, and every `[` in it
-            /// needs a closing `]`.
+            /// The pattern takes at most 256 bytes, counted once its leading `/` is removed or
+            /// added as described on [`Self`], and every `[` in it needs a closing `]`.
             #[must_use]
             pub fn with_name_match(self, pattern: impl Into<String>) -> Self {
                 self.push(

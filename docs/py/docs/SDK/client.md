@@ -29,8 +29,8 @@ Data ingestion and retrieval are handled through **independent streams**: every 
 
 Two optional parameters of [`MosaicoClient.connect()`][mosaicolabs.comm.MosaicoClient.connect] tune this layer:
 
-* `read_window_size`: the HTTP/2 flow-control window of every read stream, in bytes, between 64 KiB and 1 GiB. By default the client chooses it from the number of topics read at once and the latency to the server.
-* `max_streams_per_connection`: the maximum number of long-running streams (reads, uploads and queries) on one connection, 64 by default. Lower it behind a proxy that limits the number of streams of a connection.
+* `read_window_size`: the HTTP/2 flow-control window of every read stream, in bytes, between 64 KiB and 1 GiB: how much data the server can send on the stream before the client reads it. By default the client chooses it from the number of topics read at once and the latency to the server.
+* `max_streams_per_connection`: the maximum number of long-running streams (reads, uploads and queries) on one connection, 64 by default. The other calls of the client share the first connection with these streams, so behind a proxy that limits the number of streams of a connection, keep this value well below that limit: the default suits a limit of 100 or more.
 
 ```python
 with MosaicoClient.connect(

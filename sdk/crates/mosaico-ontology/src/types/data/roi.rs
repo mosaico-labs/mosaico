@@ -29,7 +29,8 @@ pub struct Roi {
     /// Whether a sub-window is captured and requires rectification, or `None` if not set.
     ///
     /// It is typically `false` when the full image is captured, so the region is not used, and
-    /// `true` when a sub-window is captured. `None` is read as `false`.
+    /// `true` when a sub-window is captured. Treat `None` as `false`: reads return it as `None`,
+    /// unchanged.
     pub do_rectify: Option<bool>,
 }
 

@@ -20,7 +20,7 @@ Spawning a new sequence writer is done via the [`MosaicoClient.sequence_create()
 **Key Roles:**
 
 * **Lifecycle Management**: It handles the lifecycle of a new sequence resource and related writing Session, ensuring that it is either successfully committed as immutable data. In the event of a failure, the sequence and the written data are handled according to the configured [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy].
-* **Context Safety**: To ensure data integrity, the `SequenceWriter` must be used within a Python `with` block. This guarantees that all buffers are flushed and the sequence is closed properly, even if your application crashes.
+* **Context Safety**: The `SequenceWriter` must be used within a Python `with` block. When the block ends, the writer sends the data that its topics still buffer and finalizes the topics and the session. If the block raises, that buffered data is dropped instead, and the session is handled according to the configured `SessionLevelErrorPolicy`.
 
 ```python
 from mosaicolabs import MosaicoClient, SessionLevelErrorPolicy, TopicLevelErrorPolicy
@@ -72,10 +72,10 @@ A topic name can be created only once: a second `topic_create` with the same nam
 **Key Roles:**
 
 * **Smart Buffering**: Instead of sending every single message over the network—which would be highly inefficient—the `TopicWriter` accumulates records in a memory buffer, then encodes and sends them in the background while your code keeps pushing.
-* **Automated Flushing**: By default, the writer sends the buffered records to the server when they reach the server's message-size limit, discovered automatically at connection time. [`TopicWriter.set_flush_policy()`][mosaicolabs.handlers.TopicWriter.set_flush_policy] sets other limits, checked at each push: a size in bytes (`max_bytes`), a number of records (`max_rows`) or an age in seconds (`max_age`). [`TopicWriter.flush()`][mosaicolabs.handlers.TopicWriter.flush] sends what the writer holds at once.
+* **Automated Flushing**: By default, the writer sends the buffered records to the server before they reach [`MosaicoClient.max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes], a limit derived from the message-size limit that the server reports at connection time. [`TopicWriter.set_flush_policy()`][mosaicolabs.handlers.TopicWriter.set_flush_policy] sets other limits, checked when the policy is set and at each push: a size in bytes (`max_bytes`), a number of records (`max_rows`) or an age in seconds (`max_age`). [`TopicWriter.flush()`][mosaicolabs.handlers.TopicWriter.flush] sends what the writer holds at once.
 
 !!! warning "Oversized Records"
-    If a single record's size alone exceeds the server's message-size limit, it cannot be split any further: it is dropped, and counted by [`TopicWriter.dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count]. Given to [`push()`][mosaicolabs.handlers.TopicWriter.push], such a record also raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] (also a `ValueError`), handled like the other errors of the topic by its [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]: under `Raise`, the default, it fails the upload unless your code catches it, `Ignore` keeps the writer accepting the next records, and `Finalize` closes the topic. The error can be inspected through [`TopicWriter.status`][mosaicolabs.handlers.TopicWriter.status] and [`TopicWriter.last_error`][mosaicolabs.handlers.TopicWriter.last_error]. A row of [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch] that is too large, or a record found too large later, while a batch is encoded in the background, is dropped without an error and reported to the server as a topic notification, so the count can grow after a call has returned. When the topic closes, a warning with the number of dropped records is logged.
+    If a single record alone is larger than [`MosaicoClient.max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes], it cannot be split any further: it is dropped, and counted by [`TopicWriter.dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count]. Given to [`push()`][mosaicolabs.handlers.TopicWriter.push], such a record also raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] (also a `ValueError`), handled like the other errors of the topic by its [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]: under `Raise`, the default, it fails the upload unless your code catches it, `Ignore` keeps the writer accepting the next records, and `Finalize` closes the topic and drops the records that the writer still buffers. The error can be inspected through [`TopicWriter.status`][mosaicolabs.handlers.TopicWriter.status] and [`TopicWriter.last_error`][mosaicolabs.handlers.TopicWriter.last_error]. A row of [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch] that is too large, or a record found too large later, while a batch is encoded in the background, is dropped without an error and reported to the server as a topic notification, so the count can grow after a call has returned. When the topic closes, a warning with the number of dropped records is logged.
 
 !!! warning "Timestamp Ordering"
     The `timestamp_ns` of the records written to a topic must be non-decreasing, across both [`push()`][mosaicolabs.handlers.TopicWriter.push] and [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch]: a record may share the timestamp of the previous one, but a lower timestamp raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] (also a `ValueError`), handled according to the topic's [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]. Records with equal timestamps have no guaranteed relative order once stored.
@@ -181,7 +181,7 @@ When creating a topic via the `SequenceWriter.topic_create` function, users can 
 
 * `TopicLevelErrorPolicy.Raise`: (Default) Raises an exception if an error occurs; this returns the error handling to the `SequenceWriter.on_error` policy.
 * `TopicLevelErrorPolicy.Ignore`: Reports the error to the server and continues the ingestion process.
-* `TopicLevelErrorPolicy.Finalize`: Reports the error to the server and finalizes the topic, but does not interrupt the ingestion process.
+* `TopicLevelErrorPolicy.Finalize`: Reports the error to the server and finalizes the topic, dropping the records that the writer still buffers, but does not interrupt the ingestion process.
 
 ## `SequenceUpdater`
 ??? question "API Reference"
@@ -194,7 +194,7 @@ Spawning a new sequence updater is done via the [`SequenceHandler.update()`][mos
 **Key Roles:**
 
 * **Lifecycle Management**: It handles the lifecycle of a new writing Session on an existing sequence and ensures that it is either successfully committed as immutable data or, in the event of a failure, cleaned up according to the configured [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy].
-* **Context Safety**: To ensure data integrity, the `SequenceUpdater` must be used within a Python `with` block. This guarantees that all buffers are flushed and the writing Session is closed properly, even if your application crashes.
+* **Context Safety**: The `SequenceUpdater` must be used within a Python `with` block. When the block ends, the updater sends the data that its topics still buffer and finalizes the topics and the writing Session. If the block raises, that buffered data is dropped instead, and the Session is handled according to the configured `SessionLevelErrorPolicy`.
 
 ```python
 from mosaicolabs import MosaicoClient, SessionLevelErrorPolicy

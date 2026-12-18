@@ -10,9 +10,10 @@ use crate::types::data::geometry::{Transform, TransformBuilder, TransformColumns
 /// A list of transforms between coordinate frames, modeled after ROS
 /// `tf2_msgs/msg/TFMessage`.
 ///
-/// It has no header of its own: each [`Transform`] carries its own header and target frame.
-/// Reads give a [`FrameTransformView`] of each row. It matches the `FrameTransform` Python
-/// class of the ROS bridge, and its topics have the ontology tag `FrameTransform`.
+/// It has no header of its own: each [`Transform`] carries its own header and its own child
+/// frame, in `target_frame_id`. Reads give a [`FrameTransformView`] of each row. It matches the
+/// `FrameTransform` Python class of the ROS bridge, and its topics have the ontology tag
+/// `FrameTransform`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrameTransform {
     /// The transforms, each between two coordinate frames.
@@ -32,8 +33,10 @@ pub struct FrameTransformColumns {
 ///
 /// The names and types of the columns are checked once per batch, before any view is made.
 /// The accessors then fail only on the values of this row, with
-/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema): when the list of transforms is
-/// null or holds a null transform, or when a required field of a transform is null.
+/// [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema). [`transforms`](Self::transforms)
+/// fails when the list of transforms is null or holds a null transform.
+/// [`to_model`](Self::to_model), like the accessors of each [`TransformView`], also fails when
+/// a required field of a transform is null or a covariance list in it holds a null item.
 #[derive(Clone, Copy)]
 pub struct FrameTransformView<'a> {
     columns: &'a FrameTransformColumns,
@@ -46,8 +49,9 @@ impl<'a> FrameTransformView<'a> {
     /// # Errors
     ///
     /// Fails with [`ErrorKind::Schema`](mosaico_core::ErrorKind::Schema) if the list of transforms
-    /// is null in this row or holds a null transform, or if a required field of a transform is
-    /// null.
+    /// is null in this row or holds a null transform. It does not read the fields of the
+    /// transforms: a null translation or rotation makes the accessor of that [`TransformView`]
+    /// fail instead.
     pub fn transforms(&self) -> Result<impl ExactSizeIterator<Item = TransformView<'a>> + 'a> {
         let (columns, items) = self.columns.transforms.get(self.row)?;
         Ok(items.map(move |item| TransformView::new(columns, item)))
@@ -96,7 +100,9 @@ impl Ontology for FrameTransform {
 /// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
 /// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
 /// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty.
+/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
+/// check the values: call [`Encode::check`] first, as
+/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
 #[derive(Default)]
 pub struct FrameTransformBuilder {
     transforms: StructList<Transform, TransformBuilder>,

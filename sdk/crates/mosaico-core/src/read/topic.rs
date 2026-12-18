@@ -1,3 +1,6 @@
+//! The handler of a stored topic: its metadata, and the reads of its data as Arrow batches or typed
+//! messages.
+
 use std::sync::{Arc, OnceLock};
 
 use arrow_array::RecordBatch;
@@ -303,9 +306,9 @@ impl TopicHandler {
     /// `range` selects the rows by timestamp, the start included and the end excluded: `..`
     /// reads the whole topic, `t0..t1` a window, `t0..` and `..t1` open-ended ones, given as
     /// [`Timestamp`]s or as `i64` nanoseconds. The batches come in timestamp order, as the
-    /// server sends them: `timestamp_ns` first, then the fields of the ontology. They are not
-    /// checked against any [`Ontology`] type. A topic with no data gives a stream that ends at
-    /// once and whose schema has no fields.
+    /// server sends them. They hold the `timestamp_ns` column and the fields of the ontology,
+    /// and are not checked against any [`Ontology`] type. A topic with no data gives a stream
+    /// that ends at once and whose schema has no fields.
     ///
     /// # Errors
     ///

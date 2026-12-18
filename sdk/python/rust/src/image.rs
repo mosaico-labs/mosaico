@@ -1,3 +1,6 @@
+//! The Python functions that encode and decode PNG images: one image, a list of them or the images
+//! of a batch.
+
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 

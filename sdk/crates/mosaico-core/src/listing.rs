@@ -1,3 +1,6 @@
+//! The listing of the stored sequences, one page at a time, with a cursor to go on from where a
+//! page ended.
+
 use arrow_flight::{Criteria, FlightInfo};
 use futures::Stream;
 use prost::{Message, encoding};

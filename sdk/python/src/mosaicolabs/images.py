@@ -7,15 +7,32 @@ This module exposes the codec behind the `png` format of
 height, so every byte of the original memory is kept losslessly (the "Wide
 Grayscale" layout of [`Image.from_linear_pixels`][mosaicolabs.models.sensors.Image.from_linear_pixels]).
 
-The codec runs in Rust without holding the GIL. The column and batch forms encode
-and decode their rows in parallel on all cores; the `MOSAICO_PNG_THREADS`
-environment variable limits the number of threads.
+The codec releases the GIL while it works, so other Python threads keep running.
+The column and batch functions encode and decode their rows in parallel, by
+default on one thread per logical CPU available to the process. The
+`MOSAICO_PNG_THREADS` environment variable, set to a positive integer, sets the
+number of threads instead. It is read once per process, the first time rows are
+encoded or decoded in parallel, so set it before that. If it is set to anything
+but a positive integer, the column and batch functions raise
+[`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError].
 
-Decoding gives the same bytes as Pillow for every PNG type (low bit depths are
-expanded to one byte per pixel, 16-bit color to 8 bits). An invalid PNG, an image
-above Pillow's size limit (178,956,970 pixels) or a column above what a binary
-column can hold raises [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError]
-before anything is allocated.
+Decoding a PNG made by these functions gives back exactly the bytes that were
+encoded. Any other PNG gives the same pixel values as Pillow:
+
+- bit depths below 8 are expanded to one byte per pixel (grayscale scaled to 0-255);
+- palette images give their palette indices;
+- 8-bit images are unchanged;
+- 16-bit grayscale stays 16-bit (little-endian);
+- 16-bit RGB and RGBA are reduced to 8 bits per sample;
+- 16-bit grayscale with alpha becomes 8-bit RGBA.
+
+Decoding raises [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError]
+for an invalid PNG, for an image above Pillow's size limit (178,956,970 pixels),
+and when the decoded images of one column or batch would take more than
+2,147,483,647 bytes, the most an Arrow binary column holds. The size limits are
+checked from the PNG headers, before the memory for each image is allocated.
+Encoding raises it for a buffer of more than 178,956,970 bytes, because its PNG
+could not be decoded.
 """
 
 from __future__ import annotations
@@ -76,6 +93,10 @@ def encode_png(data: PixelData, height: int, stride: int) -> bytes:
     """
     Encodes a raw image buffer as a PNG.
 
+    The PNG is an 8-bit grayscale image `stride` pixels wide and `height` pixels
+    tall, and [`decode_png`][mosaicolabs.images.decode_png] gives back exactly the
+    bytes of `data` from it.
+
     Args:
         data (PixelData): The raw image bytes, `height * stride` of them. Any buffer
             but `bytes` (a `bytearray`, a `memoryview`, a numpy array) is copied
@@ -87,8 +108,10 @@ def encode_png(data: PixelData, height: int, stride: int) -> bytes:
         bytes: The encoded PNG.
 
     Raises:
-        InvalidArgumentError: If `data` is not a buffer, if its size is not
-            `height * stride`, or if `height` or `stride` is outside 0-4,294,967,295.
+        InvalidArgumentError: If `data` is not a buffer, if `height` or `stride` is
+            not an integer between 1 and 4,294,967,295 (an empty image cannot be
+            encoded), if the size of `data` is not `height * stride`, or if it is
+            above 178,956,970 bytes, the most that `decode_png` accepts.
 
     Example:
         ```python
@@ -135,8 +158,10 @@ def encode_png_column(
         pa.BinaryArray: The encoded PNGs, in the order given.
 
     Raises:
-        InvalidArgumentError: If an image cannot be encoded (the message names its
-            row), or if the encoded images do not fit in a binary column.
+        InvalidArgumentError: If an image cannot be encoded (for an empty image, or
+            data that is too large or of the wrong size, the message names its row),
+            or if the encoded images together take more than 2,147,483,647 bytes, the
+            most an Arrow binary column holds: encode fewer images per call.
     """
     rows = [
         (_pixel_bytes(data), _int64_arg("height", height), _int64_arg("stride", stride))
@@ -161,9 +186,11 @@ def decode_png_column(
         pa.BinaryArray: The raw image bytes, in the order given.
 
     Raises:
-        InvalidArgumentError: If an image is not a valid PNG (the message names its
-            row), or if the decoded images do not fit in a binary column. The total
-            size is checked before any image is decoded.
+        InvalidArgumentError: If an image is not a valid PNG or is above Pillow's
+            size limit (the message names its row), or if the decoded images
+            together would take more than 2,147,483,647 bytes, the most an Arrow
+            binary column holds: decode fewer images per call. The headers and the
+            total size are checked before any image is decoded.
     """
     rows = [_pixel_bytes(image) for image in _values(images)]
     return cast(
@@ -183,12 +210,21 @@ def encode_png_batch(batch: pa.RecordBatch) -> pa.RecordBatch:
         batch (pa.RecordBatch): The `Image` batch.
 
     Returns:
-        pa.RecordBatch: A new batch, with plain `binary` and `string` columns whatever
-            the input, so tables of these batches can be concatenated.
+        pa.RecordBatch: A new batch with the same columns. `data` is always `binary`
+            and `format` always `string`, even when the input uses large or view
+            types (as the tables of
+            [`TopicHandler.to_arrow()`][mosaicolabs.handlers.TopicHandler.to_arrow]
+            do), so the batches can be concatenated into one table.
 
     Raises:
-        InvalidArgumentError: If the batch lacks `height` or `stride`, or a row cannot
-            be encoded.
+        InvalidArgumentError: If the batch lacks one of the `data`, `format`,
+            `height` and `stride` columns, or one of them has the wrong type:
+            `data` must be binary, `format` a string, and `height` and `stride`
+            int32 (pyarrow makes a column of Python integers int64 unless you give
+            the type). Also if a `raw` row has a null `data`, `height` or `stride`,
+            or a negative `height` or `stride`; if a row cannot be encoded (the
+            message names its row); or if the encoded `data` column would take more
+            than 2,147,483,647 bytes.
     """
     return pa.record_batch(_core.encode_png_batch(batch))
 
@@ -204,13 +240,19 @@ def decode_png_batch(batch: pa.RecordBatch) -> pa.RecordBatch:
             columns.
 
     Returns:
-        pa.RecordBatch: A new batch, with plain `binary` and `string` columns whatever
-            the input.
+        pa.RecordBatch: A new batch with the same columns. `data` is always `binary`
+            and `format` always `string`, even when the input uses large or view
+            types (as the tables of
+            [`TopicHandler.to_arrow()`][mosaicolabs.handlers.TopicHandler.to_arrow]
+            do), so the batches can be concatenated into one table.
 
     Raises:
-        InvalidArgumentError: If the batch lacks `height` or `stride`, if a row is not
-            a valid PNG, or if the decoded rows do not fit in a binary column. The
-            total size is checked before any row is decoded.
+        InvalidArgumentError: If the batch lacks one of the `data`, `format`,
+            `height` and `stride` columns, or if `data` is not binary or `format`
+            not a string. Also if a `png` row has a null `data`, is not a valid PNG
+            or is above Pillow's size limit (the message names its row), or if the
+            decoded `data` column would take more than 2,147,483,647 bytes. The
+            headers and the total size are checked before any row is decoded.
     """
     return pa.record_batch(_core.decode_png_batch(batch))
 
@@ -219,8 +261,10 @@ def decode_png_batches(batches: Iterable[pa.RecordBatch]) -> List[pa.RecordBatch
     """
     Decodes the PNG rows of many `Image` record batches, all rows in parallel.
 
-    The server sends images a row or two per batch, so decoding the batches of a
-    whole read together is much faster than one batch at a time.
+    Batches read from an image topic often hold only a few rows each. Decoding the
+    batches of a whole read together, with all their rows in parallel, is therefore
+    faster than calling
+    [`decode_png_batch`][mosaicolabs.images.decode_png_batch] on each one.
 
     Args:
         batches (Iterable[pa.RecordBatch]): The `Image` batches, for example
@@ -230,7 +274,10 @@ def decode_png_batches(batches: Iterable[pa.RecordBatch]) -> List[pa.RecordBatch
         List[pa.RecordBatch]: One decoded batch per input batch, in the same order.
 
     Raises:
-        InvalidArgumentError: As [`decode_png_batch`][mosaicolabs.images.decode_png_batch].
+        InvalidArgumentError: As
+            [`decode_png_batch`][mosaicolabs.images.decode_png_batch], if any of
+            the batches fails. The rows named in the messages are counted across
+            all the batches, in order.
 
     Example:
         ```python

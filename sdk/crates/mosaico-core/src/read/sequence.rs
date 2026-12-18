@@ -1,3 +1,6 @@
+//! The handler of a stored sequence: its metadata, its sessions and topics, and the reads of
+//! several topics at once.
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -58,7 +61,8 @@ pub struct SkippedTopic {
 /// being written at that moment, the counts and sizes are those of the data stored by then.
 ///
 /// A topic whose metadata cannot be read is listed in [`Self::skipped_topics`] and left out of
-/// [`Self::topics`], of the sums and of the time bounds; the other topics stay readable.
+/// [`Self::topics`], [`Self::total_size_bytes`], [`Self::timestamp_ns_min`] and
+/// [`Self::timestamp_ns_max`]; the other topics stay readable.
 ///
 /// The handler gives the [`TopicHandler`] of each topic with [`Self::topic_handler`], without
 /// a request to the server. It reads several topics at once, merged in timestamp order, with
@@ -240,8 +244,9 @@ impl SequenceHandler {
 
     /// Returns the topics whose metadata could not be read, with the reason.
     ///
-    /// They are left out of [`Self::topics`], of [`Self::total_size_bytes`] and of the time
-    /// bounds, and they cannot be read. The other topics are not affected.
+    /// They are left out of [`Self::topics`], [`Self::total_size_bytes`],
+    /// [`Self::timestamp_ns_min`] and [`Self::timestamp_ns_max`], and they cannot be read. The
+    /// other topics are not affected.
     pub fn skipped_topics(&self) -> &[SkippedTopic] {
         &self.skipped
     }
@@ -278,8 +283,8 @@ impl SequenceHandler {
     ///
     /// The name is normalized with [`crate::topic_name`], so `imu`, `/imu` and `/imu/` name the
     /// same topic. Every call for a topic returns a clone of the same handler, the one that the
-    /// reads of this sequence handler use, so closing it also stops those reads: see
-    /// [`TopicHandler::close`].
+    /// reads of this sequence handler use for that topic, so closing it also stops the reads of
+    /// this sequence handler that include the topic: see [`TopicHandler::close`].
     ///
     /// # Errors
     ///
@@ -389,9 +394,11 @@ impl SequenceHandler {
     /// Opens a read of several topics of the sequence, merged in timestamp order, as windows
     /// of Arrow batches.
     ///
-    /// Works as [`Self::get_data_streamer`], but each step gives a [`crate::MergeWindow`]: the
-    /// batches that arrived and the order of their rows, without building rows. It suits
-    /// callers that work on columns.
+    /// Works as [`Self::get_data_streamer`], but each call to
+    /// [`SequenceWindowStreamer::next_window`] gives a [`crate::MergeWindow`]: the batches that
+    /// arrived since the previous window and the timestamp order of the next rows. The order
+    /// can point into batches given by earlier windows, so keep the latest batch of each topic,
+    /// as the example does. The read builds no rows, which suits callers that work on columns.
     ///
     /// # Errors
     ///
@@ -399,8 +406,8 @@ impl SequenceHandler {
     ///
     /// # Examples
     ///
-    /// Walking the rows in timestamp order, with the latest batch and a row counter for each
-    /// topic:
+    /// Walking the rows in timestamp order, with the latest batch of each topic and the index of
+    /// its next row:
     ///
     /// ```rust,no_run
     /// # async fn example() -> mosaico_core::Result<()> {
@@ -456,16 +463,16 @@ impl SequenceHandler {
         self.window_streamer(topics, range.into()).await
     }
 
-    /// Opens one stream of Arrow record batches for each topic, to read the topics one after
-    /// another rather than merged.
+    /// Opens one stream of Arrow record batches for each topic, to read each topic on its own
+    /// instead of merged with the others.
     ///
     /// The streams come in the order of `topics`, or of [`Self::topics`] when `topics` is
     /// empty, and `range` works as in [`Self::get_data_streamer`]. They are opened together,
-    /// as a merged read opens its topics: each one reads ahead within a read window that
-    /// shrinks as the number of topics grows (see [`TopicBatchStreamer`]). A topic with nothing
-    /// to read, because it has no data, is still being written or has no rows in the range,
-    /// gives a stream that ends at once and whose schema has no fields. The streams are
-    /// independent: closing one does not close the others.
+    /// as a merged read opens its topics: each one reads ahead by one batch and at most one read
+    /// window of bytes, which shrinks as the number of topics grows (see [`TopicBatchStreamer`]).
+    /// A topic with nothing to read, because it has no data, is still being written or has no
+    /// rows in the range, gives a stream that ends at once and whose schema has no fields. The
+    /// streams are independent: closing one does not close the others.
     ///
     /// # Errors
     ///
