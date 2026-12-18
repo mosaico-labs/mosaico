@@ -26,13 +26,29 @@ class SequenceWriter(_BaseSessionWriter):
     When the block ends, the writer sends what the topics still hold and
     finalizes them and the session. If the block raises, the
     [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy] given
-    to `sequence_create()` applies: `Delete` deletes the session and the sequence,
-    `Report` reports the error and keeps the data written so far.
+    to `sequence_create()` applies: `Delete` deletes the session and the sequence;
+    `Report` reports the error and finalizes the session with the messages that
+    the topic writers had already sent or started to send, while the messages
+    they still buffer are dropped.
 
     Important: Usage Pattern
         This class **must** be used within a `with` statement, once. Its
         [`status`][mosaicolabs.handlers.SequenceWriter.status] tells the outcome,
         also after the block.
+
+    Important: Scope
+        * [`topic_create()`][mosaicolabs.handlers.SequenceWriter.topic_create]
+          works only inside the block; the other methods work once the block has
+          started, also after it ends.
+        * Ctrl+C during a call that waits for the server (the start of the
+          block, `topic_create()`, a topic's `finalize()`, the end of the block)
+          interrupts the whole session. The call still waits for the answer of
+          the server, then raises `KeyboardInterrupt`; meanwhile the topics stop
+          sending the messages they still buffer, and pushes raise
+          `StreamClosedError`. The session is then closed per its error policy,
+          as when the block raises, unless it was already being finalized. A
+          second Ctrl+C stops the wait at once: the session may then stay open
+          on the server, and an error in the log says so.
 
     Important: Obtaining a Writer
         Do not instantiate this class directly. Use the
@@ -79,17 +95,11 @@ class SequenceWriter(_BaseSessionWriter):
         to obtain a writer. The name and the metadata are checked here, before
         any request.
 
-        Args:
-            client (_core.Client): The connected client of the Rust core.
-            name (str): The name of the new sequence.
-            metadata (Optional[Dict[str, Any]]): User-defined metadata of the
-                sequence, or `None` for no metadata.
-            on_error (SessionLevelErrorPolicy): What happens to the sequence when
-                the `with` block raises.
-
         Raises:
             InvalidArgumentError: If the name is invalid, or the metadata is not a
-                dict, holds NaN or infinity, or holds an invalid key.
+                dict, holds NaN or infinity, or holds a key, also in a nested dict
+                or in a dict inside a list, that is empty, contains `--`, or uses
+                characters other than ASCII letters, digits, spaces, `_` and `-`.
             TypeError: If a metadata value cannot be converted to JSON.
         """
         _core.check_sequence_name(name)

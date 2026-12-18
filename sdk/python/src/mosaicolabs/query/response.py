@@ -6,7 +6,7 @@ The classes returned by
 [`QueryResponse`][mosaicolabs.query.response.QueryResponse] holds the matching
 sequences, each a [`QueryResponseItem`][mosaicolabs.query.response.QueryResponseItem]
 with its matching topics. Items and topics compute, on the server, the time
-intervals where the data predicates of the query hold (`clusterize`,
+intervals where the data expressions of the query hold (`clusterize`,
 `clusterize_all`) or where several topics match at once (`intersect`).
 """
 
@@ -184,32 +184,40 @@ class QueryResponseItemTopic:
     """
     A topic that matched a query.
 
-    The topic keeps the data predicates of the query on its ontology tag, so
+    The topic keeps the data expressions of the query: the expressions of its
+    [`QueryOntologyCatalog`][mosaicolabs.query.builders.QueryOntologyCatalog]
+    whose path starts with the ontology tag of the topic (for example
+    `IMU.Q.acceleration.x.gt(5.0)` for an `IMU` topic).
     [`clusterize()`][mosaicolabs.query.response.QueryResponseItemTopic.clusterize]
     and [`intersect()`][mosaicolabs.query.response.QueryResponseItemTopic.intersect]
-    ask the server where they hold. Changing the query builders afterwards
-    changes nothing.
+    ask the server when, in the data of the topic, these expressions hold.
+    Changing the query builders afterwards changes nothing.
 
     Two topics are equal when they come from the same client, with the same
-    locator and the same data predicates on their ontology tag. Topics cannot be
+    locator and the same data expressions on their ontology tag. Topics cannot be
     hashed.
 
     Attributes:
         locator (str): The locator of the topic: the sequence name followed by the
             topic name (e.g., `seq1/front_camera/image_raw`).
         ontology_tag (str): The ontology tag of the topic data (e.g., "IMU").
-        name (str): The name of the topic.
+        name (str): The name of the topic in its sequence, starting with `/`
+            (e.g., `/front_camera/image_raw`).
         sequence_name (str): The name of the sequence of the topic.
     """
 
     __slots__ = ("_core", "locator", "ontology_tag", "name", "sequence_name")
     DEFAULT_CLUSTERING_DT: ClassVar[int] = 0
     """
-    The clustering gap, in nanoseconds, of the calls that give none.
+    The clustering gap, in nanoseconds, used when a call does not give one:
+    `clustering_dt_ns=None` in `clusterize()`, `override_clustering_dt_ns=None`
+    in `clusterize_all()` and `intersect()`, and `None` values in
+    `clustering_map`.
 
-    0 gives one cluster from the first match to the last. It is read at each
-    call, so it can be changed on the class; it cannot be set on one topic,
-    since the class has `__slots__`.
+    The default, 0, gives one cluster from the first match to the last. The value
+    is read at each call, so setting `QueryResponseItemTopic.DEFAULT_CLUSTERING_DT`
+    changes it for all topics. Setting it on a single topic raises
+    `AttributeError`.
     """
 
     def __init__(self, core: _core.ResponseTopic) -> None:
@@ -218,9 +226,6 @@ class QueryResponseItemTopic:
 
         **Do not call this directly.** Topics are returned by
         [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query].
-
-        Args:
-            core (_core.ResponseTopic): The response topic of the Rust core.
         """
         self._core = core
         self.locator: str = core.locator
@@ -236,20 +241,23 @@ class QueryResponseItemTopic:
         timeout: Optional[float] = None,
     ) -> List[TopicCluster]:
         """
-        Computes the time intervals where the data predicates of the query hold
+        Computes the time intervals where the data expressions of the query hold
         on this topic.
 
-        It sends the data predicates of the query on the ontology tag of the
-        topic, leaving out the aggregated ones, which hold for the whole topic. A
-        new cluster starts wherever two matches are more than `clustering_dt_ns`
-        apart: a smaller gap gives more clusters, a larger gap merges them.
+        It uses the data expressions of the query on the ontology tag of the
+        topic. Aggregated expressions (such as `.max()`) are left out, because
+        they describe the whole topic and not single samples. The matching
+        samples, in time order, form the clusters: a new cluster starts wherever
+        two consecutive matches are more than `clustering_dt_ns` apart. A smaller
+        value gives more clusters, and a larger one merges them. The value 0 is an
+        exception: it gives a single cluster, from the first match to the last.
 
         Args:
-            clustering_dt_ns (Optional[int]): The minimal gap (in nanoseconds)
-                between two clusters, from 0 to 2**64 - 1. `None` uses
-                `DEFAULT_CLUSTERING_DT` (0), which gives a single cluster from the
-                first match to the last. For visual examples of how this parameter
-                influences the output visit
+            clustering_dt_ns (Optional[int]): The largest gap, in nanoseconds,
+                between two consecutive matches of the same cluster, from 0 to
+                2**64 - 1. 0 gives a single cluster. `None` uses
+                `DEFAULT_CLUSTERING_DT` (0). For visual examples of how this
+                parameter influences the output visit
                 [the main documentation](https://docs.mosaico.dev/python-sdk/SDK/query/#topic-clusterize).
             timestamp_range (Optional[TimestampRange]): A time window that limits
                 the search, start included and end excluded, as in reads. The
@@ -262,9 +270,10 @@ class QueryResponseItemTopic:
                 each are both included.
 
         Raises:
-            InvalidArgumentError: If the query has no non-aggregated data
-                predicate on the tag of this topic, the topic is still being
-                written, or an argument is out of range.
+            InvalidArgumentError: If the query has no simple expression (one
+                without an aggregator, such as `.max()`) on the ontology tag of
+                this topic, if the topic is still being written, or if an
+                argument is out of range.
             TypeError: If an argument is of the wrong type.
             TopicNotFoundError: If the topic no longer exists.
             QueryTimeoutError: If the call takes longer than `timeout`.
@@ -316,11 +325,17 @@ class QueryResponseItemTopic:
 
         Each topic is clustered as by
         [`clusterize()`][mosaicolabs.query.response.QueryResponseItemTopic.clusterize],
-        and the server keeps the intervals where the clusters of every topic
-        overlap. Setting `intersect_dt_ns` above 0 relaxes the overlap, so that
-        clusters that are close in time also count. The topics must come from one
-        sequence and one client; their order does not change the result, a topic
-        given twice counts once, and a single topic gives its clusters.
+        over its whole time span, with the gap that `clustering_map` or
+        `override_clustering_dt_ns` gives for its ontology tag. Each returned
+        interval stands for one cluster of every topic, all overlapping, and is
+        the time they have in common. With `intersect_dt_ns` above 0, clusters
+        that are at most that far apart also count as overlapping. When they do
+        not actually overlap, the interval is centered on the gap between them and
+        lasts `intersect_dt_ns` minus the gap, so it may contain no match at all. A
+        topic without any match gives an empty list. The topics must come from one
+        sequence and one client. Their order does not change the result, a topic
+        given twice with the same data expressions counts once, and a single topic
+        gives its own clusters.
 
         Args:
             *query_response_item_topics (QueryResponseItemTopic): The other topics
@@ -340,12 +355,13 @@ class QueryResponseItemTopic:
                 `None` for no limit.
 
         Returns:
-            List[TopicCluster]: The intervals where all the topics match.
+            List[TopicCluster]: The intervals, with both bounds included.
 
         Raises:
             InvalidArgumentError: If the topics come from different sequences or
-                clients, a topic has no non-aggregated data predicate on its tag
-                or is still being written, or an argument is out of range.
+                clients, if the query has no simple expression (one without an
+                aggregator, such as `.max()`) on the ontology tag of a topic, if a
+                topic is still being written, or if an argument is out of range.
             TypeError: If a topic is not a `QueryResponseItemTopic`, or an
                 argument is of the wrong type.
             TopicNotFoundError: If a topic no longer exists.
@@ -385,7 +401,7 @@ class QueryResponseItemTopic:
 
     def __eq__(self, other: object) -> bool:
         """
-        Compares two topics: same client, locator and data predicates.
+        Compares two topics: same client, locator and data expressions.
 
         Args:
             other (object): The object to compare with.
@@ -419,8 +435,9 @@ class QueryResponseItem:
     """
     A sequence that matched a query, with its matching topics.
 
-    The methods of an item work on its `topics` as they are when called, so a
-    list filtered by the user is the one used.
+    `clusterize_all()` and `intersect()` use the `topics` list as it is when they
+    are called. If you remove topics from it, for example to keep only the `IMU`
+    ones, they work on the topics that are left.
 
     Attributes:
         sequence (QueryResponseItemSequence): The sequence.
@@ -456,9 +473,13 @@ class QueryResponseItem:
         Calls [`clusterize()`][mosaicolabs.query.response.QueryResponseItemTopic.clusterize]
         on every topic of the item.
 
-        Every topic is checked before the first request; the calls then run a
-        few at a time, and the first error stops the others. An item with no
-        topics returns an empty dict without a request, even on a closed client.
+        Before any clustering request is sent, every topic is checked: the query
+        must have a simple expression (one without an aggregator, such as
+        `.max()`) on its ontology tag, and the topic must be finalized, not still
+        being written. If one topic fails a check, the whole call raises. The
+        requests then run a few at a time, and the first one that fails stops the
+        others. An item with no topics returns an empty dict without contacting
+        the server, even if the client is closed.
 
         Args:
             clustering_map (Optional[Mapping[str, int]]): The clustering gap of
@@ -475,9 +496,10 @@ class QueryResponseItem:
                 name. With two topics of the same name, the last one wins.
 
         Raises:
-            InvalidArgumentError: If a topic has no non-aggregated data predicate
-                on its tag or is still being written, or an argument is out of
-                range.
+            InvalidArgumentError: If the query has no simple expression (one
+                without an aggregator, such as `.max()`) on the ontology tag of a
+                topic, if a topic is still being written, or if an argument is out
+                of range.
             TypeError: If `topics` holds something else than
                 `QueryResponseItemTopic` objects, or an argument is of the wrong
                 type.
@@ -542,13 +564,14 @@ class QueryResponseItem:
                 `None` for no limit.
 
         Returns:
-            List[TopicCluster]: The intervals where all the topics match.
+            List[TopicCluster]: The intervals, with both bounds included.
 
         Raises:
-            InvalidArgumentError: If there are no topics, the topics come from
-                different sequences or clients, a topic has no non-aggregated data
-                predicate on its tag or is still being written, or an argument is
-                out of range.
+            InvalidArgumentError: If there are no topics, if the topics come from
+                different sequences or clients, if the query has no simple
+                expression (one without an aggregator, such as `.max()`) on the
+                ontology tag of a topic, if a topic is still being written, or if
+                an argument is out of range.
             TypeError: If an item is not a `QueryResponseItem`, or an argument is
                 of the wrong type.
             TopicNotFoundError: If a topic no longer exists.
@@ -610,13 +633,14 @@ class QueryResponseItem:
 
 class QueryResponse:
     """
-    The results of a query: the matching sequences, each with its matching
-    topics, sorted by name.
+    The results of a query: the matching sequences, sorted by name, each with its
+    matching topics, also sorted by name.
 
     A response is never `None`: it is empty when nothing matches. It supports
     `len()`, iteration, indexing and slicing, and equality (the same query run
-    twice gives equal responses). It cannot be hashed. Its methods turn the
-    results back into query builders, for multi-stage filtering.
+    twice on the same client gives equal responses, if the data has not changed).
+    It cannot be hashed. Its methods turn the results back into query builders,
+    for multi-stage filtering.
 
     Example:
         ```python
@@ -713,9 +737,15 @@ class QueryResponse:
         sequences.
 
         This allows for further filtering on the set of sequences returned in this
-        response. Query chaining is needed when the criteria span different data
-        channels: chained with `AND` in a single query, they would give an empty
-        result.
+        response. Chaining two queries this way is needed when the `QueryTopic`
+        part and the other conditions concern different topics of the same
+        sequences: in a single query, every topic of the response satisfies the
+        `QueryTopic` part, and the expressions of the `QueryOntologyCatalog` part
+        are searched only in these topics. In the example below, the GPS condition
+        and the name of the log topic concern two different topics, so a single
+        query with both would match nothing. Expressions on different ontology tags
+        in one `QueryOntologyCatalog` need no chaining: a sequence matches when
+        each tag has a matching topic in it.
 
         Example:
             ```python
@@ -726,7 +756,7 @@ class QueryResponse:
                 initial_response = client.query(QueryOntologyCatalog(GPS.Q.status.status.eq(2)))
 
                 # Chaining: Use results to "lock" the domain and find specific data in those sequences
-                # on different data channels
+                # on a different topic
                 if not initial_response.is_empty():
                     final_response = client.query(
                         initial_response.to_query_sequence(),  # The "locked" sequence domain
@@ -759,7 +789,9 @@ class QueryResponse:
         Useful for narrowing down a search to the topics found in this response.
         A topic name matches in every sequence, so combine it with
         [`to_query_sequence()`][mosaicolabs.query.response.QueryResponse.to_query_sequence]
-        to stay within the sequences of the response.
+        to stay within the sequences of the response. Even then, a topic name
+        found in one of these sequences also matches the topics with that name in
+        the other ones.
 
         Example:
             ```python
@@ -774,6 +806,7 @@ class QueryResponse:
                 # Chaining: Use results to "lock" the domain and find specific log-patterns in those topics
                 if not initial_response.is_empty():
                     final_response = client.query(
+                        initial_response.to_query_sequence(),  # Stay in these sequences
                         initial_response.to_query_topic(),  # The "locked" topic domain
                         QueryOntologyCatalog(String.Q.data.match("*[ERR]*")),  # Filter by content substring
                     )

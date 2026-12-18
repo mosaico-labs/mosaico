@@ -1,3 +1,6 @@
+//! Runs the async calls of `mosaico-core` from Python: the I/O threads, the waits that Ctrl+C can
+//! interrupt, and the check that refuses the objects of a parent process after a `fork`.
+
 use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 use std::pin::pin;
@@ -28,6 +31,8 @@ thread_local! {
 pub(crate) fn track_pid() {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
+        // SAFETY: `refresh_pid` only reads the ids of the process and of the thread and stores
+        // them in atomics, which is allowed in the child of a `fork`.
         #[cfg(unix)]
         if unsafe { libc::pthread_atfork(None, None, Some(refresh_pid)) } != 0 {
             return;
@@ -42,6 +47,7 @@ extern "C" fn refresh_pid() {
     let pid = std::process::id();
     PID.store(pid, Ordering::Release);
     if MAIN_PID.load(Ordering::Acquire) != 0 {
+        // SAFETY: `PyThread_get_thread_ident` can be called without the GIL.
         let current = u64::from(unsafe { pyo3::ffi::PyThread_get_thread_ident() });
         MAIN_THREAD.store(current, Ordering::Release);
         MAIN_PID.store(u64::from(pid), Ordering::Release);
@@ -71,6 +77,7 @@ pub(crate) fn on_main_thread() -> bool {
     if MAIN_PID.load(Ordering::Acquire) != u64::from(pid()) {
         return true;
     }
+    // SAFETY: `PyThread_get_thread_ident` can be called without the GIL.
     let current = u64::from(unsafe { pyo3::ffi::PyThread_get_thread_ident() });
     current == MAIN_THREAD.load(Ordering::Acquire)
 }
@@ -111,6 +118,8 @@ pub(crate) fn runtime() -> Result<&'static Runtime, String> {
     let pid = pid();
     let mut current = CURRENT.load(Ordering::Acquire);
     loop {
+        // SAFETY: a runtime stored in `CURRENT` is never freed, so `current` is null or valid. It
+        // was stored with `Release` and loaded with `Acquire`, so this thread sees all of it.
         if let Some(installed) = unsafe { current.as_ref() }
             && installed.pid == pid
         {
@@ -124,8 +133,11 @@ pub(crate) fn runtime() -> Result<&'static Runtime, String> {
             .map_err(|e| format!("cannot start the I/O threads: {e}"))?;
         let new = Box::into_raw(Box::new(ProcessRuntime { pid, runtime }));
         match CURRENT.compare_exchange(current, new, Ordering::AcqRel, Ordering::Acquire) {
+            // SAFETY: `new` is now stored in `CURRENT`, so this runtime is never freed.
             Ok(_) => return Ok(unsafe { &(*new).runtime }),
             Err(installed) => {
+                // SAFETY: `new` comes from `Box::into_raw` and was not stored, so nothing else
+                // points to it.
                 drop(unsafe { Box::from_raw(new) });
                 current = installed;
             }
@@ -304,6 +316,7 @@ pub(crate) fn fork_message(pid: u32) -> String {
 impl<T> Drop for ProcessBound<T> {
     fn drop(&mut self) {
         if self.pid == pid() {
+            // SAFETY: `value` is dropped only here, and nothing uses it afterwards.
             unsafe { ManuallyDrop::drop(&mut self.value) }
         }
     }

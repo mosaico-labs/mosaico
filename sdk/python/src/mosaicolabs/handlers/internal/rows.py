@@ -2,10 +2,11 @@
 Row Conversion to Ontology Objects.
 
 Internal helpers of `Message.get_data()`: they convert the rows of a batch to
-Python values, fix the nested structs stored valid with all their fields null,
-validate each row with the pydantic model of its class, turn validation errors
-of null required fields and unknown enum values into `SchemaError`, and build
-`IMU`, `Image` and `CompressedImage` objects from their hand-written views.
+Python values, turn into `None` the nested structs that are stored as present
+but with all their fields null (except inside lists), validate each row with the
+pydantic model of its class, turn validation errors of null required fields and
+unknown enum values into `SchemaError`, and build `IMU`, `Image` and
+`CompressedImage` objects from their hand-written views.
 """
 
 from __future__ import annotations

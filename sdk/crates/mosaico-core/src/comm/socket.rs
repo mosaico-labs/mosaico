@@ -1,3 +1,5 @@
+//! The TCP sockets of the connections, which collect small writes and send them together.
+
 use std::io::{self, IoSlice};
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};

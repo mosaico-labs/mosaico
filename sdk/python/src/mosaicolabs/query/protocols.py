@@ -11,8 +11,12 @@ class QueryableProtocol(Protocol):
     """
     Structural protocol for classes that integrate into a multi-domain [`Query`][mosaicolabs.query.builders.Query].
 
-    A class implicitly satisfies this protocol if it lists its own expressions via
-    `expressions()`. This protocol ensures that the root
+    It describes the parts of a [`Query`][mosaicolabs.query.builders.Query]: each
+    part lists its expressions with `expressions()`.
+    [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] accepts only
+    instances of the three builders listed below (or of their subclasses): a part
+    of any other class raises `TypeError`, even if it has the members of this
+    protocol. This protocol ensures that the root
     [`Query`][mosaicolabs.query.builders.Query] can orchestrate complex requests
     without knowing the specific internal logic of each sub-query.
 

@@ -1,3 +1,6 @@
+//! The rules that the schema of a new topic must follow: an Int64 `timestamp_ns` column without
+//! nulls, and field names that are valid and not repeated.
+
 use std::collections::HashSet;
 
 use arrow_schema::{DataType, Fields, Schema};

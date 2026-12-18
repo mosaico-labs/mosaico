@@ -16,13 +16,17 @@ use crate::types::data::time::{Time, TimeBuilder, TimeColumns, TimeView};
 ///
 /// Every field is optional, and `Header::default()` leaves them all unset. Most data types
 /// carry an optional header, and so do the values nested in them, such as the vectors of an
-/// [`Imu`].
+/// [`Imu`]. The header timestamp is stored as a field of the data. Messages are ordered by the
+/// timestamp given to [`TopicWriter::push`], which reads return as [`Message::timestamp_ns`],
+/// and time ranges select messages by that timestamp, not by the header timestamp.
 ///
 /// [`Imu`]: crate::Imu
+/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`Message::timestamp_ns`]: mosaico_core::Message::timestamp_ns
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
-    /// When the data was measured, since the epoch (Unix time) or since the start of the
-    /// process (clock time), or `None` if not available.
+    /// When the data was measured, counted from the Unix epoch or from another origin such as
+    /// the start of the process, or `None` if not available.
     pub timestamp: Option<Time>,
     /// Name of the reference frame of the measurement, or `None` if not available.
     pub frame_id: Option<String>,

@@ -155,12 +155,6 @@ class TopicWriter:
         **Do not call this directly.** Use
         [`SequenceWriter.topic_create()`][mosaicolabs.handlers.SequenceWriter.topic_create]
         to obtain a writer.
-
-        Args:
-            core (_core.TopicWriter): The topic writer of the Rust core.
-            ontology (Type[Serializable]): The ontology class of the topic.
-            schema (pa.Schema): The Arrow schema of the topic, `timestamp_ns`
-                first.
         """
         self._core = core
         self._ontology = ontology
@@ -194,8 +188,11 @@ class TopicWriter:
 
         With `Raise` the exception propagates to the session. With `Ignore` the
         error is reported to the server, the exception is suppressed and the
-        writer keeps accepting messages. With `Finalize` the error is reported,
-        the topic is closed and the exception is suppressed. A
+        writer keeps accepting messages. With `Finalize` the topic is finalized
+        with the error, as
+        [`finalize(error)`][mosaicolabs.handlers.TopicWriter.finalize] does: the
+        messages that the writer still buffers are dropped, the error is
+        reported to the server and the exception is suppressed. A
         `KeyboardInterrupt` or `SystemExit` is never suppressed and leaves the
         topic as it is. If the policy cannot be applied, the error is logged and
         the exception propagates.
@@ -264,11 +261,17 @@ class TopicWriter:
     @property
     def last_error(self) -> Optional[str]:
         """
-        The message of the last error of the writer, if any.
+        The message of the error behind the current
+        [`status`][mosaicolabs.handlers.TopicWriter.status].
+
+        While the topic is open, it is set when a push or a flush fails, or when
+        the `with` block of the writer raises an `Exception`, and it is cleared
+        by the next successful push. It is also set when the topic is finalized
+        with an error.
 
         Returns:
-            Optional[str]: The last error message, or `None` if no error has
-                occurred.
+            Optional[str]: The error message, or `None` while the status is
+                `Active` or `Finalized`.
 
         Example:
             ```python
@@ -290,11 +293,18 @@ class TopicWriter:
     @property
     def is_active(self) -> bool:
         """
-        Whether the writer accepts new messages.
+        Whether the topic is still open, that is, not finalized.
+
+        `True` does not guarantee that a push succeeds: after Ctrl+C interrupted
+        the session the pushes raise `StreamClosedError` while the value stays
+        `True`, and after the client is closed or the background upload failed,
+        the value turns `False` only once a call on the writer fails or the
+        session ends.
 
         Returns:
-            bool: `True` if the writer is active, `False` once the topic is
-                finalized, also after an error.
+            bool: `True` until the topic is finalized, also after a call that
+                failed or an error that the topic error policy ignored; `False`
+                once it is finalized, with or without an error.
         """
         return self.status not in _TERMINAL
 
@@ -315,9 +325,9 @@ class TopicWriter:
     @property
     def dropped_record_count(self) -> int:
         """
-        The number of messages dropped because each alone exceeded the message
-        size limit of the server (see
-        [`push()`][mosaicolabs.handlers.TopicWriter.push]). The value is kept
+        The number of messages dropped because each alone was larger than
+        [`max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes]
+        (see [`push()`][mosaicolabs.handlers.TopicWriter.push]). The value is kept
         after the writer is finalized.
 
         Returns:
@@ -359,13 +369,15 @@ class TopicWriter:
         not modified.
 
         Note: Oversized Single Messages
-            A message whose size alone exceeds the message size limit of the
-            server cannot be split: it is dropped and an `InvalidArgumentError`,
-            a `ValueError`, is raised. Inside a `with` block of this writer, the
+            A message that alone is larger than
+            [`max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes]
+            cannot be split: it is dropped and an `InvalidArgumentError`, a
+            `ValueError`, is raised. Inside a `with` block of this writer, the
             error is handled by the topic's
             [`TopicLevelErrorPolicy`][mosaicolabs.enum.TopicLevelErrorPolicy]:
             use `Ignore` to drop such messages and carry on, while `Finalize`
-            closes the topic. The number of dropped messages is available as
+            closes the topic and drops the messages that the writer still
+            buffers. The number of dropped messages is available as
             [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count].
 
         Note: Timestamp Ordering
@@ -383,11 +395,19 @@ class TopicWriter:
             InvalidArgumentError: If `message` is not a `Message`, its data is
                 not of the ontology class of the topic, its timestamp is not an
                 int64 or is lower than the previous one, the message cannot be
-                converted (for example a required field is `None`), or its size
-                alone exceeds the message size limit of the server. The status
+                converted (for example a required field is `None`), or it alone is
+                larger than `MosaicoClient.max_batch_size_bytes`. The status
                 becomes `RaisedException`.
-            StreamClosedError: If the topic is finalized, also after a failed
-                upload.
+            SchemaError: If a required field is `None` and the ontology has fields
+                of some Arrow types, such as maps or timestamps; for the other
+                ontologies this is an `InvalidArgumentError`. The status becomes
+                `RaisedException`.
+            StreamClosedError: If the topic is finalized, its session was
+                interrupted with Ctrl+C, or its client was closed.
+            MosaicoError: If the background upload of the topic failed: the
+                first call after the failure raises the error of the upload
+                (such as `ConnectError` or `ServerError`) and finalizes the topic
+                with `FinalizedWithError`; later calls raise `StreamClosedError`.
 
         Example:
             ```python
@@ -467,8 +487,9 @@ class TopicWriter:
         already in Arrow format (e.g. read from Parquet files): the rows are never
         converted into [`Message`][mosaicolabs.models.core.Message] objects. What
         `push()` buffered is sent first, so the order is kept. The batch is copied
-        at the call, so its buffers can be reused. A batch larger than the server
-        limit is split. A single row larger than it is dropped without an error:
+        at the call, so its buffers can be reused. A batch larger than
+        [`max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes]
+        is split. A single row larger than that limit is dropped without an error:
         it is counted by
         [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count]
         and reported as a topic notification (see
@@ -496,8 +517,12 @@ class TopicWriter:
                 `RaisedException`.
             SchemaError: If `data` does not match the schema of the topic, or a
                 required column holds nulls.
-            StreamClosedError: If the topic is finalized, also after a failed
-                upload.
+            StreamClosedError: If the topic is finalized, its session was
+                interrupted with Ctrl+C, or its client was closed.
+            MosaicoError: If the background upload of the topic failed: the
+                first call after the failure raises the error of the upload
+                (such as `ConnectError` or `ServerError`) and finalizes the topic
+                with `FinalizedWithError`; later calls raise `StreamClosedError`.
 
         Example:
             ```python
@@ -564,11 +589,17 @@ class TopicWriter:
             InvalidArgumentError: If `stream` is not an Arrow stream, or a batch
                 is refused as by `push_batch()`.
             SchemaError: If a batch does not match the schema of the topic.
-            StreamClosedError: If the topic is finalized.
+            StreamClosedError: If the topic is finalized, its session was
+                interrupted with Ctrl+C, or its client was closed.
+            MosaicoError: If the background upload of the topic failed: the
+                first call after the failure raises the error of the upload
+                (such as `ConnectError` or `ServerError`) and finalizes the topic
+                with `FinalizedWithError`; later calls raise `StreamClosedError`.
             Exception: An error raised while reading the stream propagates as it
                 is (a `TopicBatchStreamer` raises `MosaicoError` subclasses,
-                another Arrow stream `pyarrow.ArrowInvalid`), and the status
-                becomes `RaisedException`.
+                another Arrow stream its own errors, such as
+                `pyarrow.ArrowInvalid`), and the status becomes
+                `RaisedException`.
 
         Example:
             ```python
@@ -603,12 +634,15 @@ class TopicWriter:
         """
         Closes the topic before its session ends.
 
-        Without an error, it sends what the topic still holds and finalizes the
-        topic: the status becomes `Finalized`. With an error, it drops the
-        messages not handed over yet, ends the upload and reports the error to
-        the server: the status becomes `FinalizedWithError`. Either way the
-        writer no longer accepts messages. On a topic already finalized it does
-        nothing.
+        Without an error, it sends the messages the writer still buffers and
+        finalizes the topic: the status becomes `Finalized`, or
+        `FinalizedWithError` if the upload fails, in which case the call raises
+        the error of the upload. With an error, it drops the messages the writer
+        still buffers, ends the upload with those already being sent in the
+        background, and reports the error to the server as a notification of the
+        topic: the status becomes `FinalizedWithError`. Either way the call waits
+        for the server to answer, and the writer no longer accepts messages. On a
+        topic already finalized it does nothing.
 
         This is the way to stop one topic, for example a failing sensor, while
         the other topics of the session go on. `_finalize()` is an alias, kept
@@ -654,9 +688,17 @@ class TopicWriter:
         """
         Sends what the topic holds now, without waiting for the flush policy.
 
+        The call returns once the messages are passed to the background upload:
+        it does not wait for the server to store them, so an error of the server
+        surfaces at a later call or when the topic is finalized.
+
         Raises:
-            StreamClosedError: If the topic is finalized, also after a failed
-                upload.
+            StreamClosedError: If the topic is finalized, its session was
+                interrupted with Ctrl+C, or its client was closed.
+            MosaicoError: If the background upload of the topic failed: the
+                first call after the failure raises the error of the upload
+                (such as `ConnectError` or `ServerError`) and finalizes the topic
+                with `FinalizedWithError`; later calls raise `StreamClosedError`.
         """
         self._core.flush()
 
@@ -670,16 +712,22 @@ class TopicWriter:
         Sets when the buffered messages are sent to the server.
 
         The buffered data is sent as soon as one of the limits is reached, and
-        always before it reaches the message size limit of the server, which is
-        the only limit by default. Each call replaces the previous policy. The
-        limits are checked at each push: a topic that receives no more messages
-        keeps its buffer until [`flush()`][mosaicolabs.handlers.TopicWriter.flush],
-        [`finalize()`][mosaicolabs.handlers.TopicWriter.finalize] or the end of
-        the session.
+        always before it reaches
+        [`max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes],
+        which is the only limit by default. Each call replaces the previous
+        policy. The limits are checked when the policy is set and at each push, not
+        on a timer: if the messages already buffered reach one of the new limits,
+        they are sent at once, and a topic that receives no more messages keeps its
+        buffer until [`flush()`][mosaicolabs.handlers.TopicWriter.flush],
+        [`finalize()`][mosaicolabs.handlers.TopicWriter.finalize] without an error,
+        or the end of a session whose `with` block ends without an exception sends
+        it. A `finalize()` with an error, or a session whose block raises, drops it
+        instead.
 
         Args:
             max_bytes (Optional[int]): Send once the buffer holds this many
-                bytes, or `None` for the server limit.
+                bytes, or `None` for `max_batch_size_bytes`; a value above that
+                limit acts as the limit.
             max_rows (Optional[int]): Send once the buffer holds this many rows,
                 or `None` for no row limit.
             max_age (Optional[float]): Send once the oldest buffered message is
@@ -688,7 +736,13 @@ class TopicWriter:
         Raises:
             InvalidArgumentError: If `max_bytes` or `max_rows` is negative or not
                 an int64, or `max_age` is not a positive number of seconds.
-            StreamClosedError: If the topic is finalized.
+            StreamClosedError: If the topic is finalized or its client was
+                closed, or if its session was interrupted with Ctrl+C and
+                messages buffered by `push()` reach one of the new limits.
+            MosaicoError: If the background upload of the topic failed: the
+                first call after the failure raises the error of the upload
+                (such as `ConnectError` or `ServerError`) and finalizes the topic
+                with `FinalizedWithError`; later calls raise `StreamClosedError`.
         """
         self._core.set_flush_policy(
             _optional_int64("max_bytes", max_bytes),

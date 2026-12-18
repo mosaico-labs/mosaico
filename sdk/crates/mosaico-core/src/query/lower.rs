@@ -1,3 +1,6 @@
+//! Converts a query to the filters that the server reads: one to find the matching topics, and one
+//! to find the time intervals that match in a topic.
+
 use std::collections::HashMap;
 use std::fmt::Write;
 

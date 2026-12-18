@@ -199,9 +199,9 @@ class Message(Generic[T]):
             timestamp_ns (int): Ingestion timestamp in nanoseconds (record time).
             data (Any): The ontology object, an instance of a
                 [`Serializable`][mosaicolabs.models.core.Serializable] subclass.
-            _spec (Optional[OntologySpec]): Internal, set by the streamers only:
-                the read spec of a message read from a topic, whose `data` is a
-                view of the row. Its messages are not checked.
+            _spec (Optional[OntologySpec]): Internal: leave it unset. The SDK sets
+                it on the messages it reads from a topic, whose `data` is a view of
+                the row; such messages skip the checks listed under Raises.
 
         Raises:
             InvalidArgumentError: If `data` is not an ontology object, or if
@@ -290,9 +290,10 @@ class Message(Generic[T]):
 
         Args:
             target_type (Optional[Type[Serializable]]): Deprecated: passing it
-                emits a `FutureWarning`. The expected `Serializable` subclass: if
-                the message holds another type, `None` is returned. Use
-                `get_data()` and `isinstance()` instead.
+                emits a `FutureWarning`. The expected `Serializable` subclass:
+                `None` is returned if the ontology class of the message is neither
+                `target_type` nor a subclass of it. Use `get_data()` and
+                `isinstance()` instead.
 
         Returns:
             Optional[Serializable]: The ontology object, or `None` if `target_type`
@@ -351,7 +352,11 @@ class Message(Generic[T]):
         Returns the ontology tag of the message data.
 
         Returns:
-            str: The tag, the name of the ontology class (e.g., "IMU").
+            str: The ontology tag of the data (e.g., "IMU"), as the
+                [`ontology_tag()`][mosaicolabs.models.core.Serializable.ontology_tag]
+                of its ontology class returns it. It is not always the class name:
+                a subclass inherits the tag of its parent, and a class can set its
+                own tag.
         """
         if self._spec is None:
             return getattr(self.data, "__ontology_tag__")
@@ -461,7 +466,7 @@ class Message(Generic[T]):
 
         Note: Pending deprecation
             Each call emits a `PendingDeprecationWarning`: the method is not
-            supported yet and may be deprecated.
+            officially supported, and a future release may deprecate it.
 
         Args:
             row (pd.Series): A single row from a Pandas DataFrame, representing a point in time

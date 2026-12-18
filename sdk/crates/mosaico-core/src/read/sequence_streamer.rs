@@ -1,3 +1,6 @@
+//! The streamers that read several topics merged by timestamp, as windows of Arrow batches or one
+//! row at a time.
+
 use std::any::{Any, TypeId};
 use std::sync::{Arc, OnceLock};
 
@@ -32,8 +35,9 @@ struct Current {
 ///
 /// Opened by [`SequenceHandler::get_window_streamer`] or
 /// [`SequenceHandler::get_window_streamer_for`]. Each [`MergeWindow`] holds the batches that
-/// arrived and the order of their rows, without building rows, for callers that work on
-/// columns. [`SequenceDataStreamer`] gives the same rows one at a time.
+/// arrived since the previous window and the timestamp order of the next rows, which can point
+/// into batches of earlier windows. The streamer builds no rows, which suits callers that work
+/// on columns. [`SequenceDataStreamer`] gives the same rows one at a time.
 ///
 /// The topics are indexed in the order they were given, or in the order of
 /// [`SequenceHandler::topics`] when none was given, and rows with equal timestamps follow
@@ -42,9 +46,9 @@ struct Current {
 /// bounds.
 ///
 /// Each topic is read by its own stream. The streams open together and read ahead in the
-/// background as a [`TopicBatchStreamer`] does, each within a read window that shrinks as
-/// the number of topics grows; [`ConnectOptions::read_window_size`] sets one window for every
-/// stream instead.
+/// background as a [`TopicBatchStreamer`] does, each by one batch and at most one read window
+/// of bytes, which shrinks as the number of topics grows; [`ConnectOptions::read_window_size`]
+/// sets one window for every stream instead.
 ///
 /// At the end of the data, [`Self::next_window`] returns `Ok(None)`, and again at later
 /// calls. An error in any topic closes the whole read. The read is also closed by

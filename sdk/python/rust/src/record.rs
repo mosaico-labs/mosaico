@@ -1,3 +1,6 @@
+//! Converts the Python messages of some types, such as `IMU` and `Image`, to the Rust types of
+//! `mosaico-ontology`, to write them.
+
 use std::str::FromStr;
 
 use mosaico_ontology::{

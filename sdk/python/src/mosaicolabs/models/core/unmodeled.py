@@ -104,13 +104,16 @@ class Unmodeled(
         ontology tag and pyarrow schema.
 
     ### Validation
-    An `Unmodeled` instance that you create validates
+    An `Unmodeled` instance that you create checks
     [`raw_data`][mosaicolabs.models.core.unmodeled.Unmodeled.raw_data] against
-    the class's declared `__msco_pyarrow_struct__` schema at construction time -
-    missing required fields, unknown fields, and nested-object type mismatches
-    all raise a `ValueError` immediately. Values of the wrong type are reported
-    by [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push]. Data read
-    back with
+    the class's `__msco_pyarrow_struct__` schema at construction time, at the
+    top level and in nested objects but not inside lists or maps: a missing
+    required field, an unknown field, or, where the schema expects a nested
+    object, a value that is neither a dict nor `None` raises a `ValueError` at
+    once. Other values that do not match the schema, such as a string in a
+    float field or `None` in a required field, are not checked here:
+    [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push] raises
+    `InvalidArgumentError` or `SchemaError` for them. Data read back with
     [`get_data()`][mosaicolabs.models.core.Message.get_data] already matches the
     schema, so it is not checked again.
 
@@ -138,8 +141,9 @@ class Unmodeled(
         Raises:
             ValueError: If `raw_data` is missing a required field, contains a
                 field not present in the schema, or has a nested field whose
-                value isn't a dict where the schema expects a nested struct.
-                All mismatches found are reported together in one exception.
+                value is neither a dict nor `None` where the schema expects a
+                nested struct. All mismatches found are reported together in
+                one exception.
         """
         super().model_post_init(context)
         if context is _STORED:
@@ -237,8 +241,8 @@ def make_unmodeled_ontology_class(
         class_name (str): The Python class name assigned to the generated class
             (e.g. shown in `repr()` and error messages).
         ontology_tag (Optional[str]): The unique ontology identifier to register the class
-            under. If `None`, it is `class_name` as it is, as for a normal
-            `Serializable` subclass.
+            under. If `None`, the tag is `class_name` itself, with no case conversion,
+            as for a normal `Serializable` subclass.
         serialization_format (SerializationFormat): The storage format of the topics using this
             ontology (see
             [`Serializable.__serialization_format__`][mosaicolabs.models.core.Serializable]).

@@ -49,9 +49,15 @@ class _BaseSessionWriter:
         * [`topic_create()`][mosaicolabs.handlers.SequenceWriter.topic_create]
           works only inside the block; the other methods work once the block has
           started, also after it ends.
-        * Ctrl+C during a call that waits for the server to close something
-          (`topic_create()`, a topic's `finalize()`, the end of the block)
-          interrupts the whole session: it is closed per its error policy.
+        * Ctrl+C during a call that waits for the server (the start of the
+          block, `topic_create()`, a topic's `finalize()`, the end of the block)
+          interrupts the whole session. The call still waits for the answer of
+          the server, then raises `KeyboardInterrupt`; meanwhile the topics stop
+          sending the messages they still buffer, and pushes raise
+          `StreamClosedError`. The session is then closed per its error policy,
+          as when the block raises, unless it was already being finalized. A
+          second Ctrl+C stops the wait at once: the session may then stay open
+          on the server, and an error in the log says so.
     """
 
     def __init__(
@@ -66,12 +72,6 @@ class _BaseSessionWriter:
         [`MosaicoClient.sequence_update()`][mosaicolabs.comm.MosaicoClient.sequence_update]
         or [`SequenceHandler.update()`][mosaicolabs.handlers.SequenceHandler.update]
         to add topics to an existing one.
-
-        Args:
-            client (_core.Client): The connected client of the Rust core.
-            name (str): The name of the sequence.
-            on_error (SessionLevelErrorPolicy): What happens to the session when
-                its `with` block raises.
         """
         self._client = client
         self._name = name
@@ -178,7 +178,9 @@ class _BaseSessionWriter:
         exception, it applies the error policy, the status becomes `Error`, and
         the exception propagates: `Delete` deletes the session, and the sequence
         if this session created it; `Report` reports the error to the server and
-        keeps the data written so far.
+        finalizes the session with the messages that the topic writers had
+        already sent or started to send, dropping those they still buffer (a
+        session without topics is deleted instead).
 
         Args:
             exc_type (Optional[Type[BaseException]]): The type of the exception
@@ -311,15 +313,21 @@ class _BaseSessionWriter:
             requires the `write` permission.
 
         Args:
-            topic_name (str): The name of the new topic: letters, digits, `-`,
-                `_` and `/`, starting with a letter or a digit. It is normalized
-                like a path, so `sensors/imu` becomes `/sensors/imu`.
+            topic_name (str): The name of the new topic: ASCII letters, digits,
+                `-`, `_` and `/`, starting with a letter or a digit. It is
+                normalized like a path, so `sensors/imu` becomes `/sensors/imu`.
             metadata (Optional[Dict[str, Any]]): Topic-specific user metadata, as
-                a dict of JSON values, or `None` for no metadata.
+                a dict of JSON values, or `None` for no metadata. Every key, also
+                in nested dicts and in the dicts inside lists, must be non-empty,
+                must not contain `--`, and may use only ASCII letters, digits,
+                spaces, `_` and `-` (so no `.` or `/`).
             ontology_type (Type[Serializable]): The ontology class of the data,
                 such as `IMU`. `Unmodeled` itself is refused, since it has no
-                fields; the class of a message read from another topic
-                (`msg.ontology_type()`) is accepted.
+                fields. An `Unmodeled` variant, the class made from the schema of
+                a topic that matches no ontology class, is accepted, so the class
+                that `msg.ontology_type()` returns for a message read from
+                another topic can always be passed, for example to copy that
+                topic.
             on_error (TopicLevelErrorPolicy): What the `with` block of the topic
                 writer does when it raises. Defaults to
                 [`TopicLevelErrorPolicy.Raise`][mosaicolabs.enum.TopicLevelErrorPolicy.Raise].
@@ -329,14 +337,18 @@ class _BaseSessionWriter:
 
         Raises:
             RuntimeError: If called outside of the `with` block of the session.
-            InvalidArgumentError: If the name is invalid, the metadata is not a
-                dict, holds NaN or infinity, or holds an invalid key, or
-                `ontology_type` is not an ontology class or is `Unmodeled`.
+            InvalidArgumentError: If the name is invalid; if the metadata is not
+                a dict, holds NaN or infinity, or holds a key that breaks the
+                rules given for `metadata`; or if `ontology_type` is not an
+                ontology class or is `Unmodeled`.
             TypeError: If a metadata value cannot be converted to JSON.
             AlreadyExistsError: If the topic was already created, in this session
                 or in an earlier one.
-            SchemaError: If the schema of the ontology breaks the rules of the
-                server.
+            SchemaError: If a field name of the ontology, also in nested fields,
+                is empty or uses characters other than ASCII letters, digits and
+                `_`, if two fields of the same object have the same name, or if a
+                top-level field is named `timestamp_ns`, the name of the column
+                that holds the timestamps of the messages.
 
         Example:
             ```python

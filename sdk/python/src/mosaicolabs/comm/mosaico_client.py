@@ -161,15 +161,24 @@ class MosaicoClient:
     and runs queries, listings, deletes and notification calls.
 
     Calls are synchronous: while one waits for the server it releases the GIL,
-    and Ctrl+C stops it. Every error is a subclass of `MosaicoError`; besides the
-    errors listed by each method, a call that reaches the server can raise
-    `ConnectError` when the connection fails and `ServerError` when the server
-    fails the request.
+    and Ctrl+C stops it. Most errors are subclasses of
+    [`MosaicoError`][mosaicolabs.errors.MosaicoError]. Python's own errors stay
+    builtins: a value of the wrong Python type raises `TypeError`, a missing TLS
+    certificate file `FileNotFoundError`, a write session used outside its `with`
+    block `RuntimeError`, and a few checks made in Python a plain `ValueError`,
+    such as a [`Query`][mosaicolabs.query.builders.Query] given two parts of the
+    same class. Building an ontology object, as
+    [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] does, can
+    raise pydantic's `ValidationError`. Besides the errors listed by each method,
+    a call that reaches the server can raise `ConnectError` when the connection
+    fails, `PermissionDeniedError` when the API key does not allow the call, and
+    `ServerError` when the server fails the request.
 
     Important: Scope
         * [`close()`][mosaicolabs.comm.MosaicoClient.close] is permanent: it closes
-          every handler and stream opened from the client, and every later call
-          raises `StreamClosedError`.
+          every handler and stream opened from the client, and every later request
+          raises `StreamClosedError`; what was already read, such as the name or
+          the metadata of a handler, stays available.
         * Handlers are not cached: each call to
           [`sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler]
           or [`topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler]
@@ -203,9 +212,6 @@ class MosaicoClient:
         [`connect()`][mosaicolabs.comm.MosaicoClient.connect] or
         [`from_env()`][mosaicolabs.comm.MosaicoClient.from_env] to obtain a
         connected client.
-
-        Args:
-            core (_core.Client): The connected client of the Rust core.
         """
         self._core = core
         self._pid = os.getpid()
@@ -236,7 +242,7 @@ class MosaicoClient:
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
-            requires the `read` permission.
+            requires no permission: any valid API key can connect.
 
         Args:
             host (str): The server host address (e.g., "127.0.0.1" or
@@ -262,18 +268,21 @@ class MosaicoClient:
                 to None.
             api_key (Optional[str]): The API key for authentication. Defaults to
                 None.
-            read_window_size (Optional[int]): The HTTP/2 window of every read
-                stream, in bytes, between 64 KiB and 1 GiB. When the streams of
-                one read would add up to more than 1 GiB, each gets a smaller
-                window. A small window saves memory and slows reads from a
-                distant server. Defaults to None: the client picks the window
-                from the number of topics read at once and the latency to the
-                server.
+            read_window_size (Optional[int]): The HTTP/2 flow-control window of
+                every read stream, in bytes: how much data the server can send on
+                the stream before the client reads it. It must be between 64 KiB
+                and 1 GiB. When the streams of one read would add up to more than
+                1 GiB, each gets a smaller window. A small window saves memory and
+                slows reads from a distant server. Defaults to None: the client
+                picks the window from the number of topics read at once and the
+                latency to the server.
             max_streams_per_connection (Optional[int]): The maximum number of
                 long-lived streams (reads, uploads and queries) on one
                 connection, at least 1. Further streams open more connections.
-                Lower it behind a proxy that limits the streams of a connection
-                below 100. Defaults to None, which means 64.
+                The other calls of the client share the first connection with
+                these streams, so behind a proxy that limits the streams of one
+                connection, keep this value well below that limit: the default
+                suits a limit of 100 or more. Defaults to None, which means 64.
 
         Returns:
             MosaicoClient: A connected client ready for operations.
@@ -283,7 +292,8 @@ class MosaicoClient:
                 if the server certificate is not trusted, for example when
                 `tls_cert_path` is the server certificate instead of the
                 certificate of the CA that signed it.
-            PermissionDeniedError: If the API key is missing, wrong, or lacks the
+            PermissionDeniedError: If the server requires an API key and none is
+                given, or the key is unknown or expired. Connecting needs no
                 permission.
             InvalidArgumentError: If an argument is invalid: a port outside
                 1-65535, a timeout that is not positive, an unknown compression,
@@ -349,7 +359,8 @@ class MosaicoClient:
         Raises:
             ConnectError: If the server cannot be reached within `timeout`, or
                 if the server certificate is not trusted.
-            PermissionDeniedError: If the API key is missing, wrong, or lacks the
+            PermissionDeniedError: If the server requires an API key and none is
+                given, or the key is unknown or expired. Connecting needs no
                 permission.
             InvalidArgumentError: If an argument is invalid, or
                 `MOSAICO_TLS_CERT_FILE` is set but empty, or names a file that
@@ -426,12 +437,13 @@ class MosaicoClient:
         """
         The maximum size (in bytes) of a single `RecordBatch` the client sends.
 
-        It is 10% below the message size limit of the server (see
-        [`info()`][mosaicolabs.comm.MosaicoClient.info]). The
+        It is 10% below the largest message that the server accepts,
+        `config.grpc_max_decode_message_size` in
+        [`info()`][mosaicolabs.comm.MosaicoClient.info], rounded down. The
         [`TopicWriter`][mosaicolabs.handlers.TopicWriter] splits larger batches.
         A single message larger than this limit is dropped: given to
-        [`push()`][mosaicolabs.handlers.TopicWriter.push] it raises a
-        `ValueError`, while a row of
+        [`push()`][mosaicolabs.handlers.TopicWriter.push] it raises an
+        `InvalidArgumentError` (a `ValueError`), while a row of
         [`push_batch()`][mosaicolabs.handlers.TopicWriter.push_batch] is dropped
         without an error and reported as a topic notification.
 
@@ -496,8 +508,9 @@ class MosaicoClient:
         """
         Opens a [`TopicHandler`][mosaicolabs.handlers.TopicHandler] for a topic.
 
-        Two requests, sent together, read the metadata of the topic. The handler
-        keeps them as they are at this call.
+        Reads the metadata of the topic from the server. The handler keeps the
+        metadata as it is at this call: call `topic_handler()` again to see later
+        changes.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -561,28 +574,39 @@ class MosaicoClient:
         starts, and finalized when the block ends.
 
         Important:
-            The writer **must** be used in a `with` block: its methods raise
-            `RuntimeError` outside of it.
+            The writer **must** be used in a `with` block, entered once.
+            `topic_create()` raises `RuntimeError` outside of the block;
+            `topic_writer()`, `topic_writer_exists()`, `list_topic_writers()` and
+            `session_locator` raise it only before the block starts, and keep
+            working after it ends.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `write` permission.
 
         Args:
-            sequence_name (str): The name of the new sequence: letters, digits,
-                `-` and `_`, starting with a letter or a digit.
+            sequence_name (str): The name of the new sequence: ASCII letters,
+                digits, `-` and `_`, starting with a letter or a digit. A `/` is
+                refused even at the ends of the name, where the other methods
+                ignore it.
             metadata (Optional[Dict[str, Any]]): User-defined metadata to attach,
-                as a dict of JSON values, or `None` for no metadata.
+                as a dict of JSON values, or `None` for no metadata. Every key,
+                also in nested dicts and in the dicts inside lists, must be
+                non-empty, must not contain `--`, and may use only ASCII letters,
+                digits, spaces, `_` and `-` (so no `.` or `/`).
             on_error (SessionLevelErrorPolicy): What happens to the sequence when
                 the `with` block raises. Defaults to
                 [`SessionLevelErrorPolicy.Report`][mosaicolabs.enum.SessionLevelErrorPolicy.Report].
 
         Returns:
-            SequenceWriter: The writer of the new sequence.
+            SequenceWriter: The writer of the new sequence. Entering its `with`
+                block raises `AlreadyExistsError` if a sequence with this name
+                already exists.
 
         Raises:
             InvalidArgumentError: If the name is invalid, or the metadata is not
-                a dict, holds NaN or infinity, or holds an invalid key.
+                a dict, holds NaN or infinity, or holds a key that breaks the
+                rules given for `metadata`.
             TypeError: If a metadata value cannot be converted to JSON.
 
         Example:
@@ -629,8 +653,11 @@ class MosaicoClient:
         block of the updater starts, and finalizes it when the block ends.
 
         Important:
-            The updater **must** be used in a `with` block: its methods raise
-            `RuntimeError` outside of it.
+            The updater **must** be used in a `with` block, entered once.
+            `topic_create()` raises `RuntimeError` outside of the block;
+            `topic_writer()`, `topic_writer_exists()`, `list_topic_writers()` and
+            `session_locator` raise it only before the block starts, and keep
+            working after it ends.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -807,7 +834,8 @@ class MosaicoClient:
         removes each session together with its last topic. Then it deletes the
         sequence. These steps are not atomic: if one fails, or a session is
         opened meanwhile, the sequence is left partly emptied and the call can
-        be repeated. The name is read as a path, so `"/run/"` deletes `run`.
+        be repeated. Slashes at the ends of the name are ignored, so `"/run/"`
+        deletes `run`.
 
         With `only_if_empty=True`, the method only asks the server to delete
         the sequence, which fails if the sequence still has sessions, open or
@@ -885,8 +913,12 @@ class MosaicoClient:
         """
         Checks if a sequence exists on the server.
 
-        One request, which checks only that the sequence exists: a sequence
-        whose metadata cannot be read still exists.
+        It sends one request and checks only that the sequence exists: it returns
+        `True` even when the stored metadata of the sequence cannot be decoded, in
+        which case
+        [`sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler], or
+        the [`user_metadata`][mosaicolabs.handlers.SequenceHandler.user_metadata]
+        of its handler, raises `ServerError`.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -909,8 +941,11 @@ class MosaicoClient:
         """
         Checks if a topic exists on the server.
 
-        One request, which checks only that the topic exists: a topic whose
-        metadata cannot be read still exists.
+        It sends one request and checks only that the topic exists: it returns
+        `True` even when the stored metadata of the topic cannot be decoded, in
+        which case [`topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler],
+        or the [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata]
+        of its handler, raises `ServerError`.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -1072,11 +1107,12 @@ class MosaicoClient:
         timeout: Optional[float] = None,
     ) -> QueryResponse:
         """
-        Executes a query against the Mosaico database.
+        Runs a query on the server and returns the matching sequences and topics.
 
         The parts of a query are joined with a logical **AND**. The whole query is
-        checked before any request; a query with nothing to send returns an
-        empty response without a request.
+        checked before any request. A query whose parts hold no condition, such as
+        `QuerySequence()` alone, returns an empty response, not every sequence, and
+        sends no request.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -1096,11 +1132,12 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If no query is given, both the parts and
-                `query` are given, two parts are of the same kind (such as a
-                `QueryTopic` and a subclass of it), the query is invalid, or
-                `timeout` is not positive.
-            ValueError: If a part is given twice, as when building a
-                [`Query`][mosaicolabs.query.builders.Query].
+                `query` are given, two parts of different classes are of the same
+                kind (such as a `QueryTopic` and a subclass of it), the query is
+                invalid, or `timeout` is not positive.
+            ValueError: If two parts are of the same class, such as two
+                `QuerySequence`; [`Query`][mosaicolabs.query.builders.Query]
+                raises the same error.
             TypeError: If a part or `timeout` is of the wrong type.
             QueryTimeoutError: If the query takes longer than `timeout`.
             StreamClosedError: If the client is closed.
@@ -1174,8 +1211,13 @@ class MosaicoClient:
         `StreamClosedError`. A write session still open stops its uploads and is
         left open on the server.
 
-        Closing is permanent: every later call on the client or on its objects
-        raises `StreamClosedError`. Calling `close()` again does nothing.
+        Closing is permanent: every later call that sends a request, or that opens
+        a handler or a stream, raises `StreamClosedError`, on the client and on the
+        handlers, writers and streamers opened from it. What was already read stays
+        available: [`info()`][mosaicolabs.comm.MosaicoClient.info],
+        [`max_batch_size_bytes`][mosaicolabs.comm.MosaicoClient.max_batch_size_bytes],
+        and the properties of a handler that need no request, such as its name or
+        its user metadata. Calling `close()` again does nothing.
 
         Note:
             If using the client as a context manager (via

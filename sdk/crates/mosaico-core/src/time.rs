@@ -1,3 +1,5 @@
+//! Timestamps in nanoseconds, and the time ranges that reads and queries take.
+
 use std::fmt;
 use std::ops::{Range, RangeFrom, RangeFull, RangeTo};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

@@ -1,3 +1,6 @@
+//! Reads batches in the background and joins them when other Python threads keep the GIL busy, so
+//! that each wait for the GIL delivers more data.
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};

@@ -1,3 +1,6 @@
+//! The traits that a data type implements to be read from topics ([`Ontology`]) and written to them
+//! ([`Encode`]), and the messages that typed reads return.
+
 use std::fmt::Display;
 
 use arrow_array::{ArrayRef, RecordBatch};
@@ -208,9 +211,9 @@ pub trait Encode: Ontology {
     /// Returns the approximate size of the value in its Arrow columns, in bytes.
     ///
     /// The writer uses it for the byte limit of its [`crate::FlushPolicy`], and to refuse a
-    /// value that cannot be sent: if the size is larger than the server's message size limit,
-    /// [`crate::TopicWriter::push`] drops the value and fails with
-    /// [`crate::ErrorKind::InvalidArgument`]. See
+    /// value that cannot be sent: if the size is larger than
+    /// [`crate::ServerInfo::max_batch_size_bytes`], [`crate::TopicWriter::push`] drops the value
+    /// and fails with [`crate::ErrorKind::InvalidArgument`]. See
     /// [Records too large](crate::TopicWriter#records-too-large).
     fn size(&self) -> usize;
 

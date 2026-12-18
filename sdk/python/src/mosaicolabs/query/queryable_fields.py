@@ -15,8 +15,10 @@ get `.eq()`), so calling an operator of another data type raises an
 The same holds for the aggregators, which compare a single value computed over
 the whole topic instead of the single samples (e.g. `.max()`, `.mean()`,
 `.count()`): each class only exposes the aggregators of its data type. Boolean
-fields are the exception: they expose `.max()` and `.min()`, but a query that
-aggregates a boolean field is refused (see
+fields also expose `.max()` and `.min()`, but no query can use them:
+[`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an
+[`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a query that
+aggregates a boolean field (see
 [`QueryableBool`][mosaicolabs.query.queryable_fields.QueryableBool]).
 
 Because a `Queryable*` field only needs a fully-qualified, dot-notated path

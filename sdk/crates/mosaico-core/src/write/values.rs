@@ -1,3 +1,6 @@
+//! Records given as lists of values, when their type is known only at run time, and the Arrow
+//! columns built from them.
+
 use std::ops::Range;
 use std::slice::Iter;
 use std::sync::Arc;

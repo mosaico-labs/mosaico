@@ -1,3 +1,5 @@
+//! Builds queries from the values that the Python package passes, and gives it their results.
+
 use std::collections::HashMap;
 use std::time::Duration;
 

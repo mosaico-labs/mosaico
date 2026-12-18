@@ -156,7 +156,8 @@ impl Ontology for Imu {
 /// uses it to turn pushed values into record batches, so most code never needs it.
 /// [`append`](RecordBuilder::append) adds one value, and [`finish`](RecordBuilder::finish)
 /// returns one column per field of [`Encode::fields`], in the same order, and leaves the
-/// builder empty.
+/// builder empty. The builder does not check the values: call [`Encode::check`] first, as
+/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
 #[derive(Default)]
 pub struct ImuBuilder {
     header: OptionalHeader,

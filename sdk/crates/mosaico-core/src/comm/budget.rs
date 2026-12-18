@@ -1,3 +1,6 @@
+//! The limits of the uploads: the size of a message, and the memory that the data waiting to be
+//! sent can take over all the topics of a client.
+
 use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;

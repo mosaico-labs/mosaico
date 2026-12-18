@@ -1,3 +1,6 @@
+//! The user metadata of sequences and topics: the JSON object to attach to them, and the text read
+//! back from the server, which is parsed when it is first needed.
+
 use std::collections::BTreeMap;
 use std::string::FromUtf8Error;
 use std::sync::OnceLock;

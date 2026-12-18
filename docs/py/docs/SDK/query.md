@@ -124,7 +124,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 ```
 
 * **Result Normalization**: `topic.name` returns the relative topic path (e.g., `/sensors/imu`), making it immediately compatible with other SDK methods like [`topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler].
-* **Temporal Windows**: The `clusterize()` called for each `topic` divides in time intervals (or clusters) the overall timerange where the query is satisfied. `clustering_dt_ns` specifies the minimal distance there needs to be between two clusters to be considered distinct. Tuning `clustering_dt_ns` for each `ontology_tag` can be used to filter too close clusters (merging them into a single one) or to handle different sensors' sampling time (`IMU`, `GPS`, `Pose`, ...). Refer to [Temporal Window for Topics and Sequences](#temporal-windows) for more insights about `clusterize()`, `clusterize_all()`, and `intersect()`.
+* **Temporal Windows**: The `clusterize()` called for each `topic` divides in time intervals (or clusters) the overall timerange where the query is satisfied. `clustering_dt_ns` is the largest gap between two consecutive matches of the same cluster: matches further apart start a new cluster. The value `0`, the default, is an exception: it gives a single cluster. Tuning `clustering_dt_ns` for each `ontology_tag` can be used to filter too close clusters (merging them into a single one) or to handle different sensors' sampling time (`IMU`, `GPS`, `Pose`, ...). Refer to [Temporal Window for Topics and Sequences](#temporal-windows) for more insights about `clusterize()`, `clusterize_all()`, and `intersect()`.
 
 ### Restricted Queries (Chaining)
 The `QueryResponse` class enables a powerful mechanism for **iterative search refinement** by allowing you to convert your current results back into a new query builder.
@@ -132,14 +132,17 @@ This approach is essential for resolving complex, multi-modal dependencies where
 
 #### When Chaining is Necessary
 
-In the Mosaico Data Platform, a single `client.query()` call applies a logical **AND** across all provided builders to locate individual **data streams (topics)** that satisfy every condition simultaneously.
-Because a single topic cannot physically represent two different sensor types at once, such as being both a `GPS` sensor and a `String` log, a monolithic query attempting to filter for both on the same stream will inherently return zero results:
+Chaining is needed when the `QueryTopic` part and the other conditions concern different topics of the same sequences: in a single `client.query()` call, every topic of the response satisfies the `QueryTopic` part, and the expressions of the `QueryOntologyCatalog` part are searched only in these topics. Expressions on different ontology tags in one `QueryOntologyCatalog` need no chaining: a sequence matches when each tag has a matching topic in it.
+
+In the example below, the `GPS` condition and the name of the log topic concern two different topics, so a single query with both matches nothing:
 
 ```python
-# AMBIGUOUS: This looks for ONE topic that is BOTH GPS and String
+# MATCHES NOTHING: the GPS condition is searched only in the "/localization/log_string" topics
 response = client.query(
-    QueryOntologyCatalog(GPS.Q.status.status.eq(DGPS_FIX)),
-    QueryOntologyCatalog(String.Q.data.match("*[ERR]*")),
+    QueryOntologyCatalog(
+        GPS.Q.status.status.eq(DGPS_FIX),
+        String.Q.data.match("*[ERR]*"),
+    ),
     QueryTopic().with_name("/localization/log_string")
 )
 
@@ -150,7 +153,7 @@ Chaining resolves this by allowing you to find the correct **Sequence** context 
 | Method | Return Type | Description |
 | --- | --- | --- |
 | [`to_query_sequence()`][mosaicolabs.query.response.QueryResponse.to_query_sequence] | [`QuerySequence`][mosaicolabs.query.builders.QuerySequence] | Returns a query builder pre-filtered to include only the **sequences** present in the response. |
-| [`to_query_topic()`][mosaicolabs.query.response.QueryResponse.to_query_topic] | [`QueryTopic`][mosaicolabs.query.builders.QueryTopic] | Returns a query builder pre-filtered to include only the specific **topics** identified in the response. |
+| [`to_query_topic()`][mosaicolabs.query.response.QueryResponse.to_query_topic] | [`QueryTopic`][mosaicolabs.query.builders.QueryTopic] | Returns a query builder pre-filtered to include only the topics with the **names** found in the response. A name matches in every sequence: combine it with `to_query_sequence()` to stay within the sequences of the response. |
 
 When you invoke these factory methods, the SDK generates a new query expression containing an explicit `$in` filter populated with the identifiers held in the current response. This effectively **"locks" the search domain**, allowing you to apply new criteria to a restricted subset of your data without re-scanning the entire platform catalog.
 
@@ -186,18 +189,19 @@ When a specific set of topics has been identified through a data-driven query (e
 In the next example, we first find all topics of a specific channel from a specific sequence name pattern, and then search specifically within *those* topics for any instances where the data content matches a specific pattern.
 
 ```python
-from mosaicolabs import MosaicoClient, QueryTopic
+from mosaicolabs import MosaicoClient, QueryOntologyCatalog, QuerySequence, QueryTopic, String
 
 with MosaicoClient.connect("localhost", 6726) as client:
     # Broad Search: find the log topic in sequences matching a name pattern
     initial_response = client.query(
             QueryTopic().with_name("/localization/log_string"), # Target a specific log topic
-            QuerySequence().with_name_match("test_winter_2025_")  # Filter by sequence name pattern
+            QuerySequence().with_name_match("test_winter_2025_*")  # Filter by sequence name pattern
         )
 
     # Chaining: Use results to "lock" the domain and find specific log-patterns in those sequences
     if not initial_response.is_empty():
         final_response = client.query(
+            initial_response.to_query_sequence(),           # Stay within the sequences found
             initial_response.to_query_topic(),              # The "locked" topic domain
             QueryOntologyCatalog(String.Q.data.match("*[ERR]*"))  # Filter by content substring
         )
@@ -840,7 +844,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
     qresponse = client.query(query=query)
 
     imu_topic = next(
-        t for item in qresponse for t in item.topics if t.name == "front_imu"
+        t for item in qresponse for t in item.topics if t.name == "/front_imu"
     )
 
     # A tight gap keeps distinct impact events apart
@@ -880,11 +884,11 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
 
     imu_topic = next(
-        t for item in imu_response for t in item.topics if t.name == "front_imu"
+        t for item in imu_response for t in item.topics if t.name == "/front_imu"
     )
 
     for item in temperature_response:
-        # Cherry-pick "front_imu" from one query and correlate it against
+        # Cherry-pick "/front_imu" from one query and correlate it against
         # every topic matched by a *different* query on the same sequence
         clusters = imu_topic.intersect(
             *item.topics,
@@ -897,7 +901,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 
 | Parameter | Method | Effect |
 | --- | --- | --- |
-| `clustering_dt_ns` | `clusterize()` | The minimal gap between two matches for them to be treated as separate clusters. Among positive values, smaller ones produce more, finer-grained clusters (good for counting discrete events) while larger ones merge nearby matches into fewer, broader clusters (good for finding an overall "active" window). `0` is a special case rather than just the smallest gap: it skips clustering entirely and returns a single `[min, max]` cluster spanning every match — this is also the default. |
+| `clustering_dt_ns` | `clusterize()` | The largest gap between two consecutive matches of the same cluster: matches further apart are treated as separate clusters. Among positive values, smaller ones produce more, finer-grained clusters (good for counting discrete events) while larger ones merge nearby matches into fewer, broader clusters (good for finding an overall "active" window). `0` is a special case rather than just the smallest gap: it skips clustering entirely and returns a single `[min, max]` cluster spanning every match — this is also the default. |
 | `timestamp_range` | `clusterize()` | Restricts clustering to a specific window, ignoring matches outside of it. The window includes its start and excludes its end, while a returned cluster includes both of its bounds: to search within a returned cluster `c`, pass `TimestampRange(c.timerange.start, c.timerange.end + 1)`. Available here but not on `clusterize_all()` (introduced in the Sequence section below) or on either `intersect()` variant, since those always operate on each topic's full matched range. |
 | `intersect_dt_ns` | `intersect()` | The maximum distance allowed between two topics' clusters for them to still be considered simultaneous. `0` (default) requires a strict time overlap; increasing it lets you catch causally-related events that don't land at the exact same instant — e.g. a camera flags an obstacle a few hundred milliseconds before the IMU registers the resulting swerve. |
 | `clustering_map` / `override_clustering_dt_ns` | `intersect()` | Assign a different `clustering_dt_ns` per `ontology_tag` (or a single fallback) to each topic before they are compared for overlap — useful when intersecting topics of different sensor types with different sampling characteristics. |
@@ -917,7 +921,7 @@ By default `clustering_dt_ns` is `0` for every topic, so `clusterize_all()` retu
 
 <figure markdown="span">
   ![Sequence-level clusterize_all(): default clustering_dt_ns=0 returns one cluster per topic, a tuned value splits topics with internal gaps](../assets/temporal_windows_clusterize_all.svg)
-  <figcaption>By default (`clustering_dt_ns = 0`) `clusterize_all()` returns one cluster per topic spanning start to end; a smaller, tuned `clustering_dt_ns` splits a topic with internal gaps into several.</figcaption>
+  <figcaption>By default (`clustering_dt_ns = 0`) `clusterize_all()` returns one cluster per topic spanning start to end; a positive `clustering_dt_ns` smaller than the internal gaps of a topic splits it into several.</figcaption>
 </figure>
 
 **Example: profiling each topic on its own with `clusterize_all()`**
@@ -947,7 +951,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 
 #### Sequences intersect
 
-* **`intersect()`** merges every topic's query expressions into a single server-side request and returns one `list[TopicCluster]`: the time windows where **all** matched topics were simultaneously satisfying their respective conditions. Unlike the topic-level `intersect()` above — which only compares the topics you explicitly pass in — this always includes every topic belonging to the item(s) it is called on.
+* **`intersect()`** merges every topic's query expressions into a single server-side request and returns one `list[TopicCluster]`: the time windows where **all** matched topics were simultaneously satisfying their respective conditions. With `intersect_dt_ns` above 0, clusters that are at most that far apart also count: when they do not actually overlap, the window is centered on the gap between them and lasts `intersect_dt_ns` minus the gap, so it may contain no match at all. Unlike the topic-level `intersect()` above — which only compares the topics you explicitly pass in — this always includes every topic belonging to the item(s) it is called on.
 
 <figure markdown="span">
   ![Sequence-level intersect(): every simultaneous window becomes a cluster, intersect_dt_ns bridges near-miss windows across topics](../assets/temporal_windows_intersect.svg)
@@ -972,7 +976,8 @@ with MosaicoClient.connect("localhost", 6726) as client:
     qresponse = client.query(query=query)
 
     for item in qresponse:
-        # A single list of windows where BOTH conditions held simultaneously
+        # A single list of windows where BOTH conditions held simultaneously,
+        # or within 200ms of each other
         correlated_clusters = item.intersect(
             clustering_map={IMU.ontology_tag(): int(1e8), GPS.ontology_tag(): int(5e8)},
             intersect_dt_ns=int(2e8),  # tolerate up to 200ms of drift between sensors

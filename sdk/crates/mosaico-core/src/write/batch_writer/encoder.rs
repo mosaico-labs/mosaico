@@ -1,3 +1,6 @@
+//! Encodes batches as messages within the size limit of the server: it splits the batches that are
+//! too large, and drops a single row that exceeds the limit.
+
 use std::collections::VecDeque;
 
 use arrow_array::cast::AsArray;

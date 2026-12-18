@@ -1,3 +1,6 @@
+//! Writing data: the sessions that add topics to a sequence, and the writers that upload the
+//! records of each topic.
+
 pub(crate) mod batch_writer;
 pub(crate) mod rows;
 pub(crate) mod schema_rules;

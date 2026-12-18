@@ -1,3 +1,6 @@
+//! The error type of the crate, its kinds, and how the errors of gRPC and Arrow Flight are
+//! converted to it.
+
 use std::error::Error as StdError;
 use std::fmt;
 
@@ -32,6 +35,10 @@ pub enum ErrorKind {
     /// a read of a topic that is still being written.
     InvalidArgument,
     /// The server refused the request because it could not authenticate it.
+    ///
+    /// A missing, unknown or expired API key gets [`Self::PermissionDenied`] instead. To detect
+    /// a refused API key, check for both kinds: the errors of
+    /// [`MosaicoClient::connect`](crate::MosaicoClient::connect) list both.
     Unauthenticated,
     /// The server refused the request: the API key is missing, unknown or expired, or it lacks
     /// the permission that the call needs. A malformed API key, such as a mistyped one, gets
@@ -229,18 +236,28 @@ impl Error {
         self.kind
     }
 
-    /// Returns `true` when the failure left a write session open, or a sequence that the
-    /// write created, on the server.
+    /// Returns `true` when the failure left, or may have left, something on the server: a
+    /// write session still open, or a sequence that the write created.
     ///
     /// Only the calls that open or end a write session can set it:
     /// [`MosaicoClient::sequence_create`](crate::MosaicoClient::sequence_create),
     /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update), and the
     /// [`SequenceWriter`](crate::SequenceWriter) methods that end the session. It is `true`
-    /// when the cleanup chosen by the [`SessionLevelErrorPolicy`] failed too, or when the
-    /// request that created the sequence or opened the session was cut; in the second case
-    /// [`Self::left_open_uncertain`] is `true` as well. Remove what stays with
-    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete), which aborts
-    /// the open sessions of the sequence before deleting it.
+    /// when the cleanup after the failure, such as the one chosen by the
+    /// [`SessionLevelErrorPolicy`], failed too, or when the request that created the sequence,
+    /// or the request of [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update)
+    /// that opened the session, was cut by a connection failure or a close
+    /// ([`ErrorKind::Connection`] or [`ErrorKind::Closed`]). [`Self::left_open_uncertain`] is
+    /// `true` as well in the second case, and in the first one when the cleanup request itself
+    /// was cut this way.
+    ///
+    /// When the write created the sequence, with
+    /// [`MosaicoClient::sequence_create`](crate::MosaicoClient::sequence_create), call
+    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete) with
+    /// `only_if_empty` set to `false` to remove what stays: it aborts the open sessions of the
+    /// sequence before deleting it. Do not call it for a session left open by
+    /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update): it would also
+    /// delete the topics that the sequence held before that session.
     ///
     /// [`SessionLevelErrorPolicy`]: crate::SessionLevelErrorPolicy
     #[must_use]
@@ -251,10 +268,11 @@ impl Error {
     /// Returns `true` when the session or the sequence may have been left on the server, but
     /// the client cannot tell.
     ///
-    /// This happens when the request that opened the session or created the sequence, or the
-    /// request of the cleanup, failed with [`ErrorKind::Connection`] or [`ErrorKind::Closed`]:
-    /// the server may or may not have received it. When it returns `true`, [`Self::left_open`]
-    /// returns `true` too.
+    /// This happens when the request that created the sequence, the request of
+    /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update) that opened the
+    /// session, or the request of the cleanup, failed with [`ErrorKind::Connection`] or
+    /// [`ErrorKind::Closed`]: the server may or may not have received it. When it returns
+    /// `true`, [`Self::left_open`] returns `true` too.
     #[must_use]
     pub fn left_open_uncertain(&self) -> bool {
         self.left_open == LeftOpen::Maybe

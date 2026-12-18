@@ -1,9 +1,10 @@
 """
 Helper Utilities.
 
-Provides the checks of sequence names, topic names and metadata keys used by
-the bridges, and the conversion of user metadata between Python dicts and the
-JSON text stored on the server.
+Provides the check of metadata keys used by the bridges, checks of sequence and
+topic names used only by the unit tests (the SDK checks names and metadata with
+the Rust crate), and the conversion of user metadata between Python dicts and
+the JSON text stored on the server.
 """
 
 import json
@@ -157,7 +158,8 @@ def _metadata_json(metadata: Optional[Dict[str, Any]]) -> Optional[str]:
     Converts user metadata to the JSON text sent to the server, and checks it.
 
     The keys are checked with the rules of the server, also inside nested
-    objects and arrays.
+    objects and arrays: every key must be non-empty, must not contain `--`, and
+    may use only ASCII letters, digits, spaces, `_` and `-`.
 
     Args:
         metadata (Optional[Dict[str, Any]]): The metadata, or `None` for none.
@@ -167,7 +169,7 @@ def _metadata_json(metadata: Optional[Dict[str, Any]]) -> Optional[str]:
 
     Raises:
         InvalidArgumentError: If `metadata` is not a dict, holds NaN or
-            infinity, or holds an invalid key.
+            infinity, or holds a key that breaks these rules.
         TypeError: If a value cannot be converted to JSON.
     """
     if metadata is None:

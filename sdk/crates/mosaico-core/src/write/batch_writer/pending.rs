@@ -1,3 +1,6 @@
+//! The batches of a topic that wait to be sent, until they fill a message or reach a limit of the
+//! flush policy.
+
 use std::time::Instant;
 
 use super::Queued;

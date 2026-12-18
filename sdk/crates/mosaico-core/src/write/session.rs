@@ -1,3 +1,6 @@
+//! A write session on the server: how it is opened and ended, what happens to its data after an
+//! error, and the handle that interrupts it.
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,12 +30,14 @@ use crate::write::topic::TopicState;
 /// and then ends the session as usual, for example with [`crate::SequenceWriter::complete`].
 /// An interrupt cannot be undone.
 ///
-/// The interrupt wakes no call that is already waiting. A push waiting for room in the topic's
-/// queue fails only once the upload frees room or ends, so it keeps waiting while the server
-/// does not read the upload, and under [`SessionLevelErrorPolicy::Report`] the end of the
-/// session waits for that push and for the upload. Dropping the future of the push, closing the
-/// client, or [`crate::SequenceWriter::abort`] under [`SessionLevelErrorPolicy::Delete`], which
-/// first cancels the uploads, stops the push.
+/// The interrupt wakes no call that is already waiting. A push that waits for room in the
+/// topic's queue fails only once the upload frees room or ends, so it keeps waiting while the
+/// server does not read the upload. A call that ends the session after the interrupt
+/// ([`crate::SequenceWriter::finish`], [`crate::SequenceWriter::abort`] or
+/// [`crate::SequenceWriter::complete`]) waits for that push and for the upload under
+/// [`SessionLevelErrorPolicy::Report`], while under [`SessionLevelErrorPolicy::Delete`] it
+/// cancels the uploads first, which stops the push. Dropping the future of the push, or closing
+/// the client, stops it too.
 #[derive(Debug, Clone)]
 pub struct Interrupter(Arc<AtomicBool>);
 

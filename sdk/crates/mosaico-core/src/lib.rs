@@ -10,8 +10,10 @@
 //! - A **topic** is one stream of timestamped messages in a sequence, such as `/imu`. Its
 //!   ontology tag names the data type of its messages (e.g. `IMU`). Its data are Apache Arrow
 //!   record batches with a `timestamp_ns` column followed by the fields of that type.
-//! - A **session** is one write to a sequence: [`MosaicoClient::sequence_create`] starts the
-//!   first one, [`MosaicoClient::sequence_update`] adds topics to an existing sequence.
+//! - A **session** is one round of writing to a sequence, in which new topics are created and
+//!   written: [`MosaicoClient::sequence_create`] creates the sequence and opens its first
+//!   session, and [`MosaicoClient::sequence_update`] opens a new session on an existing
+//!   sequence to add topics to it. Once a session is finalized, its topics can no longer change.
 //! - An **ontology type** implements [`Ontology`] to read messages as typed views and [`Encode`]
 //!   to write them. The `mosaico-ontology` crate provides them for the standard data types
 //!   (`Imu`, `Image`, `CompressedImage`, ...).
@@ -22,7 +24,12 @@
 //!
 //! - To write, [`MosaicoClient::sequence_create`] returns a [`SequenceWriter`], which creates
 //!   topics and returns a [`TopicWriter`] for each. Rows are pushed as typed values with
-//!   [`TopicWriter::push`] or as record batches with [`TopicWriter::push_batch`].
+//!   [`TopicWriter::push`] or as record batches with [`TopicWriter::push_batch`]. End the
+//!   session with [`SequenceWriter::finish`], which sends the remaining data and finalizes the
+//!   session so that its data can be read, or with [`SequenceWriter::complete`], which finishes
+//!   the session if your code succeeded and applies the session's [`SessionLevelErrorPolicy`] if
+//!   it failed. A [`SequenceWriter`] dropped without being ended, for example by a `?` that
+//!   returns early, cancels its uploads and leaves the session open on the server.
 //! - To read, [`MosaicoClient::sequence_handler`] returns a [`SequenceHandler`], and its
 //!   [`SequenceHandler::topic_handler`] a [`TopicHandler`]. Handlers give the metadata and open
 //!   streamers: a [`TopicBatchStreamer`] yields record batches, a [`TopicDataStreamer`] typed
@@ -80,8 +87,8 @@
 //!
 //! [`MosaicoClient::close`] closes the client and everything opened from it: their calls then
 //! fail with [`ErrorKind::Closed`], except those that only return what was already read. A
-//! [`TopicWriter`] learns of the close from its upload, so a push made just after it can still
-//! succeed.
+//! [`TopicWriter`] notices the close only when its background upload stops, so a push made just
+//! after the close can still return `Ok`, although its data is not uploaded.
 //! Closing a [`SequenceHandler`] or a [`TopicHandler`] closes the streamers opened from it,
 //! whose calls fail the same way, but the handler itself stays usable for new reads.
 //!

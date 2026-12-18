@@ -1,3 +1,6 @@
+//! The writer of a topic: it checks the pushed records and buffers them, passes them to the upload,
+//! and applies the policy of the topic to the errors.
+
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -96,7 +99,8 @@ pub enum TopicWriterStatus {
 /// message when it is full. Each limit set here makes the writer send what it holds as soon as
 /// that limit is reached. The limits are checked when data is pushed or the policy is set, not
 /// on a timer: when a topic receives no more data, [`TopicWriter::flush`],
-/// [`TopicWriter::finalize`] or the end of the session sends what it holds.
+/// [`TopicWriter::finalize`] without an error, or [`crate::SequenceWriter::finish`] sends what
+/// it holds; [`crate::SequenceWriter::abort`] drops the data that the writer still buffers.
 ///
 /// Build a policy from [`FlushPolicy::default`] with the methods of the same names as the
 /// fields, for example `FlushPolicy::default().max_rows(100)`.
@@ -105,8 +109,8 @@ pub enum TopicWriterStatus {
 pub struct FlushPolicy {
     /// Sends once the held data reaches this many bytes, or `None` for the server's limit.
     ///
-    /// The bytes are an estimate of the size of the Arrow data. A value above the server's
-    /// message size limit acts as that limit.
+    /// The bytes are an estimate of the size of the Arrow data. A value above
+    /// [`crate::ServerInfo::max_batch_size_bytes`] acts as that limit.
     pub max_bytes: Option<usize>,
     /// Sends once the held data reaches this many rows, or `None` for no row limit.
     pub max_rows: Option<usize>,
@@ -162,7 +166,8 @@ impl FlushPolicy {
 /// ([`crate::ServerInfo::max_batch_size_bytes`]) and sends a message when it is full, or
 /// earlier when the memory budget that the topics of a client share runs short.
 /// [`Self::set_flush_policy`] sets earlier limits, [`Self::flush`] sends what the writer holds
-/// at once, and [`Self::finalize`] or the end of the session sends the rest.
+/// at once, and [`Self::finalize`] without an error, or [`crate::SequenceWriter::finish`],
+/// sends the rest.
 ///
 /// The queue of each topic holds at most about four times the server's message size limit,
 /// and all the topics of a client share one memory budget. When either is full, a push waits
@@ -171,9 +176,9 @@ impl FlushPolicy {
 ///
 /// # Records too large
 ///
-/// A record larger than the server's message size limit, even alone, cannot be sent, and
-/// [`Self::dropped_record_count`] counts it. [`Self::push`] and [`Self::push_row`] check their
-/// record at the push: a record too large is dropped and the call fails with
+/// A record larger than [`crate::ServerInfo::max_batch_size_bytes`], even alone, cannot be
+/// sent, and [`Self::dropped_record_count`] counts it. [`Self::push`] and [`Self::push_row`]
+/// check their record at the push: a record too large is dropped and the call fails with
 /// [`crate::ErrorKind::InvalidArgument`], so [`Self::handle_error`] can apply the topic's
 /// [`TopicLevelErrorPolicy`] to it. Every record is checked again when it is encoded in the
 /// background, and so is each row of [`Self::push_batch`]: a record found too large there is
@@ -183,10 +188,10 @@ impl FlushPolicy {
 /// # Errors
 ///
 /// When a push, flush or change of the flush policy fails, the status becomes
-/// [`TopicWriterStatus::Raised`] and the writer goes on accepting data, unless the topic is
-/// finalized or its session interrupted, as described below. [`Self::handle_error`] applies
-/// the topic's [`TopicLevelErrorPolicy`] to an error. Besides their own errors, these calls
-/// fail with:
+/// [`TopicWriterStatus::Raised`] and the writer goes on accepting data, except in the first
+/// two cases below: after them the writer accepts no more data, and [`TopicWriterStatus`]
+/// says which status each one sets. [`Self::handle_error`] applies the topic's
+/// [`TopicLevelErrorPolicy`] to an error. Besides their own errors, these calls fail with:
 /// - [`crate::ErrorKind::Closed`] if the topic is finalized, or if its session was
 ///   interrupted, aborted or dropped, or its client closed;
 /// - the error of the upload, of the kind of its cause, such as
@@ -254,8 +259,9 @@ impl TopicWriter {
         )
     }
 
-    /// Returns the number of records dropped because each was larger than the server's
-    /// message size limit, by a push or in the background, see [`TopicWriter`].
+    /// Returns the number of records dropped because each was larger than
+    /// [`crate::ServerInfo::max_batch_size_bytes`], by a push or in the background, see
+    /// [`TopicWriter`].
     ///
     /// The count is kept after the topic is finalized.
     #[must_use]
@@ -297,9 +303,9 @@ impl TopicWriter {
     /// timestamp pushed before.
     ///
     /// The records that [`Self::push`] and [`Self::push_row`] buffered are sent first, so the
-    /// order is kept. A batch larger than the server's message size limit is split, and a row
-    /// that alone is larger than the limit is dropped, see [`TopicWriter`]. An empty batch adds
-    /// nothing. The call may wait for room in the topic's queue.
+    /// order is kept. A batch larger than [`crate::ServerInfo::max_batch_size_bytes`] is split,
+    /// and a row that alone is larger than that limit is dropped, see [`TopicWriter`]. An empty
+    /// batch adds nothing. The call may wait for room in the topic's queue.
     ///
     /// # Errors
     ///
@@ -330,8 +336,8 @@ impl TopicWriter {
     /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
     /// - [`crate::ErrorKind::InvalidArgument`] if `timestamp_ns` is lower than the last
     ///   timestamp pushed, if the tag or format of `T` differs from the topic's, or if the
-    ///   value alone is larger than the server's message size limit, in which case it is
-    ///   dropped;
+    ///   value alone is larger than [`crate::ServerInfo::max_batch_size_bytes`], in which case
+    ///   it is dropped;
     /// - [`crate::ErrorKind::Schema`] if the schema of `T` does not match the topic schema;
     /// - the error of [`Encode::check`], if it refuses the value.
     pub async fn push<T: Encode>(
@@ -358,7 +364,7 @@ impl TopicWriter {
     /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
     /// - [`crate::ErrorKind::InvalidArgument`] if the batch does not have exactly one row, if
     ///   its timestamp is null or lower than the last timestamp pushed, or if the row alone is
-    ///   larger than the server's message size limit, in which case it is dropped;
+    ///   larger than [`crate::ServerInfo::max_batch_size_bytes`], in which case it is dropped;
     /// - [`crate::ErrorKind::Schema`] if the row does not match the topic schema, has no Int64
     ///   `timestamp_ns` column, or holds a null in a column that does not allow it.
     pub async fn push_row(&self, row: RecordBatch) -> Result<()> {

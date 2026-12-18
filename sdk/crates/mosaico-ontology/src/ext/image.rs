@@ -20,7 +20,8 @@ impl Image {
     /// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument)
     /// if `format` is neither `Png` nor `Raw`, if `pixels.height` or `pixels.stride` is
     /// above `i32::MAX`, or if the PNG cannot be encoded, for example because `pixels.data`
-    /// is not `height * stride` bytes long.
+    /// is not `height * stride` bytes long or is above the size limit of
+    /// [`encode_png`](crate::encode_png).
     ///
     /// # Examples
     ///

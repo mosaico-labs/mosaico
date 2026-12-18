@@ -1,3 +1,6 @@
+//! The communication with the server: the connections, the calls made on them and the protobuf
+//! messages that they carry.
+
 pub(crate) mod action;
 pub(crate) mod budget;
 pub(crate) mod connection;

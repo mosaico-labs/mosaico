@@ -1,3 +1,5 @@
+//! Converts the errors of `mosaico-core` to the exceptions of the Python package.
+
 use std::time::Duration;
 
 use mosaico_core::{Error, ErrorKind};

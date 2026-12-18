@@ -1,3 +1,6 @@
+//! The streamer that reads one topic as Arrow batches, used by all the others, and the handle that
+//! closes a stream from another task or thread.
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -117,15 +120,16 @@ pub(crate) struct ReadInfo {
 /// [`Stream`] with [`Self::into_stream`].
 ///
 /// The streamer reads ahead in the background: it decodes one batch before it is asked for,
-/// and the server sends at most one read window of data beyond that, then waits for the
-/// stream to be read. The client chooses the window, smaller when several topics are read at
-/// once; [`ConnectOptions::read_window_size`] sets one window for every read instead.
+/// and the server sends at most one read window beyond that, then waits for the stream to be
+/// read. The read window is an amount of data in bytes, not a time range: the client chooses
+/// it, smaller when several topics are read at once, and [`ConnectOptions::read_window_size`]
+/// sets it for every stream instead.
 ///
 /// At the end of the data, [`Self::next_batch`] returns `Ok(None)`, and again at later calls.
-/// After an error, [`Self::close`], or a close of a [`CloseHandle`] of the stream, of its topic
-/// handler, of the sequence handler that gave that topic handler or opened the stream, or of
-/// the client, the stream is closed: later calls to [`Self::next_batch`] fail with
-/// [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
+/// The stream is closed after an error, by [`Self::close`] or a [`CloseHandle`] of the stream,
+/// and when one of these is closed: its topic handler, the sequence handler that gave that
+/// topic handler or opened the stream, or the client. Later calls to [`Self::next_batch`] then
+/// fail with [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
 ///
 /// [`TopicHandler::get_batch_streamer`]: crate::TopicHandler::get_batch_streamer
 /// [`SequenceHandler::get_batch_streamers`]: crate::SequenceHandler::get_batch_streamers
