@@ -182,6 +182,9 @@ If an Issue already exists for the change, get assigned to it before you start:
 
 - Comment on the open, unassigned Issue to let everyone know you want to work on it. The first person to comment gets assigned, and **only** the assignee can open a Pull Request for that Issue
 - If the assignee stops working on it, a maintainer unassigns them and the Issue becomes available again
+- If **one week** passes after the assignment and the assignee still hasn't opened a Pull Request, a maintainer may assign the Issue to someone else. If the Issue is urgent, a maintainer takes it over. Otherwise, it goes to the first contributor who asked to work on the Issue after the old assignee
+
+If you open a Pull Request to close an Issue you aren't assigned to, a maintainer will close it. The Pull Request will be reopened if and only if the Issue has no assignee and you write a comment on it asking to be assigned.
 
 If you'd like to contribute but don't know where to start, look for Issues labeled [`good first issue`](https://github.com/mosaico-labs/mosaico/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22).
 
@@ -401,6 +404,13 @@ The author, not the reviewer, resolves the comments of a review:
 
 > [!IMPORTANT]
 > Don't wait for the reviewer to notice your changes: a new review cycle starts **only** when you click **Re-request review**.
+
+#### Final review
+
+The last review of a Pull Request is done by [@cabba](https://github.com/cabba) or [@fdicorato](https://github.com/fdicorato), who decide whether to merge the Pull Request or not. When a Pull Request is ready for this review, it gets the `last review` label. This happens when:
+
+- Another reviewer has approved the Pull Request
+- One of them is the only reviewer
 
 #### Stale Pull Requests
 
