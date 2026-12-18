@@ -30,7 +30,7 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
     assert_eq!(resource["mosaicod.edition"], common::EDITION);
     assert_eq!(resource["service.namespace"], installation_id.to_string());
     assert_eq!(
-        resource["mosaicod.installation_id"],
+        resource["mosaicod.installation.id"],
         installation_id.to_string()
     );
     assert_eq!(resource["service.instance.id"], "7");
@@ -61,7 +61,7 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
     let resource = common::strings(&resource_logs.resource.as_ref().unwrap().attributes);
     let nil = "00000000-0000-0000-0000-000000000000";
     assert_eq!(resource["service.namespace"], nil);
-    assert_eq!(resource["mosaicod.installation_id"], nil);
+    assert_eq!(resource["mosaicod.installation.id"], nil);
 }
 
 #[test]
