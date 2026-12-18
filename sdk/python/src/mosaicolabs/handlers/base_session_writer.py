@@ -178,9 +178,9 @@ class _BaseSessionWriter:
         exception, it applies the error policy, the status becomes `Error`, and
         the exception propagates: `Delete` deletes the session, and the sequence
         if this session created it; `Report` reports the error to the server and
-        finalizes the session with the messages that the topic writers had
-        already sent or started to send, dropping those they still buffer (a
-        session without topics is deleted instead).
+        finalizes the session with the messages pushed until then (a session
+        without topics is deleted instead). After Ctrl+C, the messages not sent
+        yet are dropped.
 
         Args:
             exc_type (Optional[Type[BaseException]]): The type of the exception

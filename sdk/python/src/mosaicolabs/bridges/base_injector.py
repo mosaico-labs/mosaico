@@ -92,9 +92,8 @@ class _UploadTally:
     them with the records the writer put on the wire.
 
     A record is lost when it was offered and never written, whatever the cause: a suppressed
-    error (`Ignore`, `Finalize`), a record still buffered when `Finalize` closed the topic,
-    a record skipped because the topic was already closed or could not be created. It is
-    the single accounting mechanism of every bridge injector.
+    error (`Ignore`, `Finalize`), or a record skipped because the topic was already closed or
+    could not be created. It is the single accounting mechanism of every bridge injector.
     """
 
     def __init__(self) -> None:

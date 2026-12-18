@@ -230,9 +230,8 @@ def test_every_record_rejected(
 
 @pytest.mark.parametrize(
     "policy, expected",
-    # `Ignore` drops the 2 oversized records. `Finalize` closes the topic at the first one:
-    # the small record, still buffered, is discarded, and the last record is skipped
-    [(TopicLevelErrorPolicy.Ignore, 2), (TopicLevelErrorPolicy.Finalize, 3)],
+    # Both drop the oversized record. `Finalize` also closes the topic, so it skips the last one
+    [(TopicLevelErrorPolicy.Ignore, 1), (TopicLevelErrorPolicy.Finalize, 2)],
 )
 @pytest.mark.parametrize("injector_cls, config_cls, topic_attribute", STREAM_BRIDGES)
 def test_lost_records_counted(
@@ -241,7 +240,7 @@ def test_lost_records_counted(
     messages = [
         image_message(0, SMALL),
         image_message(1, OVERSIZED),
-        image_message(2, OVERSIZED),
+        image_message(2, SMALL),
     ]
 
     lost, _ = _lost(
@@ -252,7 +251,7 @@ def test_lost_records_counted(
 
 
 @pytest.mark.parametrize("injector_cls, config_cls, topic_attribute", STREAM_BRIDGES)
-def test_finalize_discards_buffered(
+def test_finalize_sends_buffered(
     tmp_path, server, injector_cls, config_cls, topic_attribute
 ):
     messages = [
@@ -272,7 +271,7 @@ def test_finalize_discards_buffered(
     )
 
     assert writer.status is m.TopicWriterStatus.FinalizedWithError
-    assert lost == {"/topic": 3}
+    assert lost == {"/topic": 1}
 
 
 @pytest.mark.parametrize("injector_cls, config_cls, topic_attribute", STREAM_BRIDGES)

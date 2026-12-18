@@ -52,9 +52,9 @@ pub enum TopicLevelErrorPolicy {
     /// Reports the error and closes the topic, while the other topics go on.
     ///
     /// [`TopicWriter::handle_error`] finalizes the topic with the error, as
-    /// [`TopicWriter::finalize`] does: the data the writer still buffers is dropped, the data
-    /// already handed to the upload is kept in the topic, and the error is sent to the server
-    /// as a notification of the topic. It then returns `true`, or the error of the close.
+    /// [`TopicWriter::finalize`] does: the data pushed until then is kept in the topic, and the
+    /// error is sent to the server as a notification of the topic. It then returns `true`, or
+    /// the error of the close.
     Finalize,
     /// Reports the error and goes on.
     ///
@@ -97,9 +97,9 @@ pub enum TopicWriterStatus {
 /// the server's message size limit ([`crate::ServerInfo::max_batch_size_bytes`]) and sends a
 /// message when it is full. Each limit set here makes the writer send what it holds as soon as
 /// that limit is reached. The limits are checked when data is pushed or the policy is set, not
-/// on a timer: when a topic receives no more data, [`TopicWriter::flush`],
-/// [`TopicWriter::finalize`] without an error, or [`crate::SequenceWriter::finish`] sends what
-/// it holds; [`crate::SequenceWriter::abort`] drops the data that the writer still buffers.
+/// on a timer: when a topic receives no more data, the writer sends what it holds at
+/// [`TopicWriter::flush`], at [`TopicWriter::finalize`] or at the end of the session, unless
+/// the session is aborted with [`crate::SessionLevelErrorPolicy::Delete`].
 ///
 /// Build a policy from [`FlushPolicy::default`] with the methods of the same names as the
 /// fields, for example `FlushPolicy::default().max_rows(100)`.
@@ -165,8 +165,8 @@ impl FlushPolicy {
 /// ([`crate::ServerInfo::max_batch_size_bytes`]) and sends a message when it is full, or
 /// earlier when the memory budget that the topics of a client share runs short.
 /// [`Self::set_flush_policy`] sets earlier limits, [`Self::flush`] sends what the writer holds
-/// at once, and [`Self::finalize`] without an error, or [`crate::SequenceWriter::finish`],
-/// sends the rest.
+/// at once, and [`Self::finalize`] or the end of the session sends the rest. Only a session
+/// aborted with [`crate::SessionLevelErrorPolicy::Delete`] drops it.
 ///
 /// The queue of each topic holds at most about four times the server's message size limit,
 /// and all the topics of a client share one memory budget. When either is full, a push waits
@@ -268,10 +268,9 @@ impl TopicWriter {
     /// Returns the number of records sent to the server so far.
     ///
     /// The upload runs in the background, so a pushed record counts only once it is sent, and
-    /// the count is final once the topic is finalized. A record that was rejected or dropped,
-    /// or that the writer still held when it closed with an error, never counts. The count is
-    /// kept after the topic is finalized, so comparing it with the records pushed tells how
-    /// many were lost, whatever the cause.
+    /// the count is final once the topic is finalized. A record that was rejected, dropped or
+    /// never sent does not count. The count is kept after the topic is finalized, so comparing
+    /// it with the records pushed tells how many were lost, whatever the cause.
     #[must_use]
     pub fn written_record_count(&self) -> u64 {
         self.topic.reporter.written()
@@ -475,13 +474,11 @@ impl TopicWriter {
 
     /// Closes the topic before its session ends.
     ///
-    /// With `error` set to `None`, it sends the data the writer holds and ends the upload: the
-    /// status becomes [`TopicWriterStatus::Finalized`]. With an error message, it drops the
-    /// data the writer still buffers, ends the upload with the data already handed to it, and
-    /// sends the message to the server as a notification of the topic: the status becomes
-    /// [`TopicWriterStatus::FinalizedWithError`]. Either way it waits for the server to answer
-    /// the upload, and the topic no longer accepts data but stays in the session. On a topic
-    /// already finalized it does nothing.
+    /// It sends the data the writer holds, ends the upload and waits for the server to answer
+    /// it. The topic no longer accepts data but stays in the session. With `error` set to
+    /// `None`, the status becomes [`TopicWriterStatus::Finalized`]. An error message is also
+    /// sent to the server as a notification of the topic, and the status becomes
+    /// [`TopicWriterStatus::FinalizedWithError`]. On a topic already finalized it does nothing.
     ///
     /// This stops one topic, for example a failing sensor, while the other topics go on.
     /// [`crate::SequenceWriter::finish`] finalizes the topics still open, so the call is not
@@ -1146,7 +1143,7 @@ impl TopicState {
         };
         let (sent, reason) = match close {
             Close::Finish => (self.send_rows(open, false).await, None),
-            Close::Report(reason) => (Ok(()), Some(reason)),
+            Close::Report(reason) => (self.send_rows(open, false).await, Some(reason)),
             Close::Discard(reason) => {
                 *slot = None;
                 self.set_state(
@@ -1391,6 +1388,36 @@ mod tests {
         let error = writer.push_stream(lost).await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Connection);
         assert_eq!(error.to_string(), "cannot read batch: connection reset");
+    }
+
+    #[tokio::test]
+    async fn error_close_sends_rows() {
+        let (connection, mock) =
+            crate::mock::serve_uploads(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+        let row = batch(vec![Some(1)]);
+        let finalized = writer_on(
+            &connection,
+            &row.schema(),
+            "Empty",
+            TopicLevelErrorPolicy::Raise,
+        );
+        let handled = writer_on(
+            &connection,
+            &row.schema(),
+            "Empty",
+            TopicLevelErrorPolicy::Finalize,
+        );
+        for writer in [&finalized, &handled] {
+            writer.push_row(row.clone()).await.unwrap();
+        }
+        finalized.finalize(Some("camera unplugged")).await.unwrap();
+        assert!(handled.handle_error("camera unplugged").await.unwrap());
+        for writer in [finalized, handled] {
+            assert_eq!(writer.written_record_count(), 1);
+            assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
+            assert_eq!(writer.last_error().as_deref(), Some("camera unplugged"));
+        }
+        assert_eq!(mock.rows(), 2);
     }
 
     async fn wait_for_the_upload_to_fail(writer: &TopicWriter) {
@@ -1844,5 +1871,26 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Schema);
         writer.push(2, &Reading(Some(2))).await.unwrap();
         writer.push(3, &Reading(Some(3))).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn refused_rows_fail_close() {
+        let (connection, _mock) =
+            crate::mock::serve_uploads(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+        let schema = Schema::new(vec![
+            Field::new(TIMESTAMP_COLUMN, DataType::Int64, false),
+            Field::new("value", DataType::Int64, false),
+        ]);
+        let writer = writer_on(
+            &connection,
+            &schema,
+            "Reading",
+            TopicLevelErrorPolicy::Raise,
+        );
+        writer.push(1, &Reading(None)).await.unwrap();
+        let error = writer.finalize(Some("camera unplugged")).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Schema);
+        assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
+        assert_eq!(writer.last_error(), Some(error.to_string()));
     }
 }

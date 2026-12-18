@@ -1,7 +1,7 @@
 import os
 import signal
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import Any, List
 
 import pyarrow as pa
 import pytest
@@ -162,9 +162,7 @@ def test_ignore_policy_keeps_the_other_records(small_server: FakeServer) -> None
     assert b"dropped for topic '/images'" in notes[0]
 
 
-def test_finalize_policy_closes_the_topic_and_discards_unsent_records(
-    small_server: FakeServer,
-) -> None:
+def test_finalize_policy_sends_buffered(small_server: FakeServer) -> None:
     with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
         with client.sequence_create("seq", {}) as seq:
             topic = seq.topic_create(
@@ -178,8 +176,31 @@ def test_finalize_policy_closes_the_topic_and_discards_unsent_records(
                     topic.push(image_message(timestamp_ns, size))
             assert topic.status is m.TopicWriterStatus.FinalizedWithError
     assert topic.dropped_record_count == 1
-    assert topic.written_record_count == 0
-    assert small_server.uploaded_timestamps() == []
+    assert topic.written_record_count == 1
+    assert small_server.uploaded_timestamps() == [0]
+
+
+@pytest.mark.parametrize(
+    "error, sent",
+    [(RuntimeError("boom"), [0, 1]), (KeyboardInterrupt(), [])],
+    ids=["error", "ctrl_c"],
+)
+def test_report_policy_sends_buffered(
+    small_server: FakeServer, error: BaseException, sent: List[int]
+) -> None:
+    small_server.reply("sequence_notification_create", fixed())
+    topics: List[m.TopicWriter] = []
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with pytest.raises(type(error)):
+            with client.sequence_create("seq", {}) as seq:
+                topics.append(seq.topic_create("/images", {}, m.CompressedImage))
+                for timestamp_ns in range(2):
+                    topics[0].push(image_message(timestamp_ns, 10))
+                raise error
+    assert topics[0].status is m.TopicWriterStatus.FinalizedWithError
+    assert topics[0].written_record_count == len(sent)
+    assert small_server.uploaded_timestamps() == sent
+    assert len(small_server.bodies("session_finalize")) == 1
 
 
 def test_written_count_final(small_server: FakeServer) -> None:
