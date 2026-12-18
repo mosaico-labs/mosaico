@@ -144,7 +144,7 @@ def _batch_streamers(
             ontology, as stored in Mosaico.
     """
     streams = seq_handler._core.get_batch_streamers(
-        [topic._core for topic in topics], start_timestamp_ns, end_timestamp_ns
+        [topic.name for topic in topics], start_timestamp_ns, end_timestamp_ns
     )
     try:
         return {

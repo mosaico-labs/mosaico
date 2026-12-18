@@ -307,7 +307,11 @@ class SequenceHandler:
         Args:
             topics (Optional[Sequence[Union[str, TopicHandler[Any]]]]): The topics
                 to read, as names or `TopicHandler` objects of this sequence,
-                mixed. A name is read with the class of its ontology tag, or with
+                mixed. Each must be in
+                [`topics`][mosaicolabs.handlers.SequenceHandler.topics]: to read
+                a topic added after this handler was opened, call
+                [`reload()`][mosaicolabs.handlers.SequenceHandler.reload] first.
+                A name is read with the class of its ontology tag, or with
                 an `Unmodeled` variant when its schema does not match that class;
                 a handler is read with its own
                 [`ontology_type`][mosaicolabs.handlers.TopicHandler.ontology_type],
@@ -327,7 +331,8 @@ class SequenceHandler:
                 `(TopicHandler, Message)` pairs.
 
         Raises:
-            TopicNotFoundError: If a name is not a topic of this sequence.
+            TopicNotFoundError: If a name or a handler is of a topic that is not
+                in [`topics`][mosaicolabs.handlers.SequenceHandler.topics].
             InvalidArgumentError: If `topics` is a single string, holds a value
                 that is neither a name nor a `TopicHandler`, names a topic twice,
                 or holds a handler of another sequence or client; or if a bound

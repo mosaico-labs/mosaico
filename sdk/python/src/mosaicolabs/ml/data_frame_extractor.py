@@ -174,7 +174,7 @@ class DataFrameExtractor:
             or (end is not None and end <= first)
         ):
             return
-        streams = seq._core.get_batch_streamers([h._core for h in handlers], start, end)
+        streams = seq._core.get_batch_streamers([h.name for h in handlers], start, end)
         try:
             schemas = [pa.schema(s.schema) for s in streams]  # pyright: ignore[reportArgumentType]
             streamers = {

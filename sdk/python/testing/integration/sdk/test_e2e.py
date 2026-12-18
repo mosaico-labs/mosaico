@@ -671,7 +671,11 @@ def test_reload(client: m.MosaicoClient, name: str) -> None:
     assert handler.user_metadata is metadata
     with pytest.raises(m.TopicNotFoundError):
         handler.topic_handler("/b", ontology_type=IMU)
+    newer = client.topic_handler(name, "/b", ontology_type=IMU)
+    with pytest.raises(m.TopicNotFoundError, match="reload"):
+        handler.get_data_streamer([newer])
     assert handler.reload() is None
+    assert len(list(handler.get_data_streamer([newer]))) == 20
     assert handler.user_metadata == metadata and handler.user_metadata is not metadata
     assert handler.topics == ["/a", "/b"]
     assert len(handler.sessions) == 2
