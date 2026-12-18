@@ -276,13 +276,11 @@ class LeRobotSequencesExtractor:
             KeyError: If a topic of an episode is missing (see `LeRobotWriter.write_episode`).
         """
         # With the limits of the data files of the config (see `MosaicoToLeRobotLoader`)
-        info = loader.info
+        info = loader.info.with_openable_encoders()
         tasks = loader.tasks
         # The episodes as written: with the data file of each one
         written_episodes: List[LeRobotEpisode] = []
         with LeRobotWriter(info, saving_path, tasks) as writer:
-            # With the fallback encoding of the videos whose encoder cannot be opened
-            info = writer.info
             for streamer in loader:
                 episode = streamer.episode_metadata
                 logger.info(

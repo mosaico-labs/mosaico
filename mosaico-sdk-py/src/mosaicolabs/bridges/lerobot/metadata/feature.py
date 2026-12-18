@@ -179,18 +179,36 @@ class LeRobotFeature:
         return bool(info.get("is_depth_map") or info.get("video.is_depth_map"))
 
     def video_codec(self) -> str:
-        """The encoder of the video, from the `video.codec` of its `info`."""
+        """
+        The encoder of the video, from the `video.codec` of its `info`.
+
+        Raises:
+            ValueError: If the feature is not a video.
+        """
+        if not self.is_video():
+            raise ValueError(f"The `{self.key}` feature is not a video.")
         codec = (self.info or {}).get("video.codec", _VIDEO_CODEC)
         return _VIDEO_CODEC_ALIASES.get(codec, codec)
 
-    def can_open_video_encoder(self, fps: int) -> bool:
+    def with_openable_encoder(self, fps: int) -> "LeRobotFeature":
         """
-        Returns whether PyAV opens the encoder of the video at `fps`, with the size, codec, pixel
-        format and options of its `info`. A depth map without a pixel format cannot be encoded:
-        the default one, `yuv420p`, cannot hold its values. Always `False` for a non-video feature.
+        Returns the feature if it is not a video or if the PyAV of this machine opens its encoder
+        at `fps`; otherwise a copy with the fallback encoding (see `_video_enc_fallback`). This
+        feature is left unchanged.
+
+        Args:
+            fps (int): The frame rate of the dataset, the one the video is encoded at.
         """
-        if not self.is_video():
-            return False
+        if not self.is_video() or self._can_open_video_encoder(fps):
+            return self
+        return self._video_enc_fallback()
+
+    def _can_open_video_encoder(self, fps: int) -> bool:
+        """
+        Returns whether PyAV opens the encoder of the video at `fps` with the size, codec,
+        pixel format and options of its `info`. A depth map without a pixel format cannot be encoded:
+        the default one, `yuv420p`, cannot hold its values.
+        """
         info = self.info or {}
         codec = self.video_codec()
         try:
@@ -208,18 +226,12 @@ class LeRobotFeature:
             return False
         return True
 
-    def video_enc_fallback(self) -> "LeRobotFeature":
+    def _video_enc_fallback(self) -> "LeRobotFeature":
         """
-        Returns the video feature with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set
-        to the fallback encoding: the exported videos fall back to it when their own codec fails to
-        encode. The stream keys and the depth quantization keys are kept. Depth maps and other videos
-        have different fallbacks.
-
-        Raises:
-            ValueError: If the feature is not a video.
+        Returns the video with the encoder keys of its `info` (`_VIDEO_ENCODER_KEYS`) set to the
+        fallback encoding. The stream keys and the depth quantization keys are kept. Depth maps
+        and other videos have different fallbacks.
         """
-        if not self.is_video():
-            raise ValueError(f"The `{self.key}` feature is not a video.")
         if self.info is None:
             return self
         info = {k: v for k, v in self.info.items() if k not in _VIDEO_ENCODER_KEYS}

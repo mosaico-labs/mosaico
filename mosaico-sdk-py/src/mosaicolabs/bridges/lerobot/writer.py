@@ -345,20 +345,8 @@ class LeRobotWriter:
             # silences the SVT-AV1 logs
             os.environ.setdefault("SVT_LOG", "1")
 
-        # The videos whose encoder PyAV cannot open fall back to another one
-        info = replace(
-            info,
-            features=[
-                f
-                if not f.is_video() or f.can_open_video_encoder(info.fps)
-                else f.video_enc_fallback()
-                for f in info.features
-            ],
-        )
         self._info = info
-        """The `info` of the exported dataset, giving the paths of its data and video files, with
-        the fallback encoding of the videos whose encoder cannot be opened (see
-        `LeRobotFeature.can_open_video_encoder`)."""
+        """The `info` of the exported dataset, giving the paths of its data and video files."""
         self._root = root
         """The root folder of the exported dataset."""
         self._features = [f for f in info.features if not f.is_video()]
@@ -650,14 +638,6 @@ class LeRobotWriter:
                 encoder.encode(frame)
 
     # --- Public API --- #
-
-    @property
-    def info(self) -> LeRobotInfo:
-        """
-        The `info` of the dataset as written: the video features whose encoder PyAV cannot open
-        have the fallback encoding (see `LeRobotFeature.video_enc_fallback`).
-        """
-        return self._info
 
     @property
     def schema(self) -> pa.Schema:
