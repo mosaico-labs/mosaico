@@ -1,6 +1,7 @@
 import math
 import sys
 from dataclasses import asdict
+from typing import List
 
 import numpy as np
 import pytest
@@ -508,32 +509,38 @@ class TestIMUAdapter:
 
     @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
     @pytest.mark.parametrize(
-        "accel_flag, gyro_flag, orientation_flag",
+        "accel_cov, gyro_cov",
         [
-            (-1.0, 0.0, 0.0),
-            (0.0, -1.0, 0.0),
-            (-1.0, -1.0, 0.0),
-            (0.0, 0.0, -1.0),
+            ([-1.0] + [0.0] * 8, [0.0] * 9),
+            ([0.0] * 9, [-1.0] * 9),
+            ([-1.0] * 9, [-1.0] + [0.0] * 8),
         ],
     )
     def test_roundtrip_unavailable_measurements(
         self,
         imu_rosmsg: ROSMessage,
         typestore: Typestore,
-        accel_flag: float,
-        gyro_flag: float,
-        orientation_flag: float,
+        accel_cov: List[float],
+        gyro_cov: List[float],
     ):
-        imu_rosmsg.data_field["linear_acceleration_covariance"][0] = accel_flag
-        imu_rosmsg.data_field["angular_velocity_covariance"][0] = gyro_flag
-        imu_rosmsg.data_field["orientation_covariance"][0] = orientation_flag
+        imu_rosmsg.data_field["linear_acceleration_covariance"] = accel_cov.copy()
+        imu_rosmsg.data_field["angular_velocity_covariance"] = gyro_cov.copy()
 
         restored = IMUAdapter.to_ros(IMUAdapter.translate(imu_rosmsg), typestore)
 
-        tail = [0.0] * 8
-        assert restored.linear_acceleration_covariance.tolist() == [accel_flag] + tail
-        assert restored.angular_velocity_covariance.tolist() == [gyro_flag] + tail
-        assert restored.orientation_covariance.tolist() == [orientation_flag] + tail
+        assert restored.linear_acceleration_covariance.tolist() == accel_cov
+        assert restored.angular_velocity_covariance.tolist() == gyro_cov
+
+    def test_unavailable_covariances_are_independent(self, imu_rosmsg: ROSMessage):
+        unavailable = [-1.0] * 9
+        imu_rosmsg.data_field["linear_acceleration_covariance"] = unavailable
+        imu_rosmsg.data_field["angular_velocity_covariance"] = unavailable
+
+        imu = IMUAdapter.from_dict(imu_rosmsg.data_field)
+        imu.acceleration.covariance[0] = 0.0
+
+        assert imu.angular_velocity.covariance[0] == -1.0
+        assert unavailable[0] == -1.0
 
     def test_vectors_without_covariance(self, imu_rosmsg: ROSMessage):
         del imu_rosmsg.data_field["linear_acceleration_covariance"]
@@ -543,17 +550,6 @@ class TestIMUAdapter:
 
         assert imu.acceleration.covariance is None
         assert imu.angular_velocity.covariance is None
-
-    def test_unavailable_measurement_ignores_covariance_tail(
-        self, imu_rosmsg: ROSMessage
-    ):
-        covariance = imu_rosmsg.data_field["linear_acceleration_covariance"]
-        covariance[0] = -1.0
-        covariance[1] = math.nan
-
-        imu = IMUAdapter.translate(imu_rosmsg).get_data(IMU)
-
-        assert imu.acceleration.covariance == [-1.0] + [0.0] * 8
 
     def test_translate_raise_missing_required_key(self, imu_w_cov_rosmsg: ROSMessage):
         data = imu_w_cov_rosmsg.data_field

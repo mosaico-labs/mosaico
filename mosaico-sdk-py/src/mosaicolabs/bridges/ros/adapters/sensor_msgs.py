@@ -670,11 +670,6 @@ class IMUAdapter(ROSAdapterBase[IMU]):
     """
     Adapter for translating ROS Imu messages to Mosaico `IMU`.
 
-    A leading `-1` in a ROS covariance array marks the measurement as
-    unavailable. The adapter keeps this flag for acceleration and angular
-    velocity and sets missing orientation to `None`. An all-zero array means
-    the covariance is unknown.
-
     **Supported ROS Types:**
 
     - [`sensor_msgs/msg/Imu`](https://docs.ros2.org/foxy/api/sensor_msgs/msg/Imu.html)
@@ -712,10 +707,6 @@ class IMUAdapter(ROSAdapterBase[IMU]):
         if not covariance_list:
             return False
         return covariance_list[0] != -1
-
-    @staticmethod
-    def _unavailable_covariance() -> List[float]:
-        return [-1.0] + [0.0] * 8
 
     @classmethod
     def translate(cls, msg: ROSMessage, **kwargs: Any) -> Message:
@@ -782,10 +773,11 @@ class IMUAdapter(ROSAdapterBase[IMU]):
             (accel, ros_data.get("linear_acceleration_covariance")),
             (angular_vel, ros_data.get("angular_velocity_covariance")),
         ):
-            if covariance and not cls._is_data_available(covariance):
-                vector.covariance = cls._unavailable_covariance()
-            elif _is_valid_covariance(covariance):
-                vector.covariance = covariance
+            if covariance and (
+                not cls._is_data_available(covariance)
+                or _is_valid_covariance(covariance)
+            ):
+                vector.covariance = list(covariance)
 
         ms_header = (
             HeaderAdapter.from_dict(ros_data["header"])
@@ -842,8 +834,10 @@ class IMUAdapter(ROSAdapterBase[IMU]):
         # Filling the data
         RosImu = typestore.types["sensor_msgs/msg/Imu"]
 
+        # NOTE: # If you have no estimate for one of the data elements,
+        # please set element 0 of the associated covariance matrix to -1
         imu_orientation = imu_data.orientation or Quaternion(
-            x=0, y=0, z=0, w=0, covariance=cls._unavailable_covariance()
+            x=0, y=0, z=0, w=0, covariance=[-1] * 9
         )
 
         orientation_cov = imu_orientation.covariance or [0.0] * 9
