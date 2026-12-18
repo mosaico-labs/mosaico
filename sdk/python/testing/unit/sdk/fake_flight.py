@@ -8,11 +8,13 @@ import pyarrow.flight as fl
 
 from mosaicolabs import CompressedImage, ImageFormat, Message
 
-from .proto import requests_pb2, responses_pb2, time_pb2
+from .proto import flight_pb2, requests_pb2, responses_pb2, time_pb2
 
 Reply = Callable[[bytes], Iterable[bytes]]
 
 LOOKUPS = ("sequence_info", "sequence_metadata", "topic_info", "topic_metadata")
+
+ROWS = pa.schema([pa.field("timestamp_ns", pa.int64(), nullable=False)])
 
 
 def info_body(max_message_size: int = 64 << 20) -> bytes:
@@ -105,6 +107,21 @@ class FakeServer(fl.FlightServerBase):
             if chunk.data is not None:
                 with self.lock:
                     self.uploads.append(chunk.data)
+
+    def get_flight_info(
+        self, context: Any, descriptor: fl.FlightDescriptor
+    ) -> fl.FlightInfo:
+        locator = flight_pb2.GetFlightInfoCmd.FromString(descriptor.command).locator
+        metadata = flight_pb2.TopicEndpointAppMetadata(
+            locator=locator, time_window=flight_pb2.TopicTimeWindow(row_count=1)
+        )
+        endpoint = fl.FlightEndpoint(
+            locator, [], app_metadata=metadata.SerializeToString()
+        )
+        return fl.FlightInfo(ROWS, descriptor, [endpoint])
+
+    def do_get(self, context: Any, ticket: fl.Ticket) -> fl.FlightDataStream:
+        return fl.GeneratorStream(ROWS, stalled(context))
 
     def uploaded_timestamps(self) -> List[int]:
         with self.lock:
@@ -207,6 +224,13 @@ def not_found(locator: str) -> Any:
         code=responses_pb2.BatchItemError.CODE_NOT_FOUND,
         message=f"{locator} not found",
     )
+
+
+def stalled(context: Any) -> Iterator[pa.RecordBatch]:
+    deadline = time.monotonic() + 10
+    while not context.is_cancelled() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    yield from ()
 
 
 def hang(seconds: float, then: Iterable[bytes] = ()) -> Reply:

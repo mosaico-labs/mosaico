@@ -1,3 +1,6 @@
+//! Converts Python values, such as dicts, lists and models, to the rows of a topic, and checks each
+//! value against the type of its field.
+
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ffi::CStr;
@@ -85,12 +88,14 @@ struct Flag(u8);
 #[repr(transparent)]
 struct Half(u16);
 
+// SAFETY: a `Flag` is a plain byte, so it can hold any element of a buffer with the format `?`.
 unsafe impl Element for Flag {
     fn is_compatible_format(format: &CStr) -> bool {
         type_char(format) == Some(b'?')
     }
 }
 
+// SAFETY: a `Half` is a plain `u16`, so it can hold any element of a buffer with the format `e`.
 unsafe impl Element for Half {
     fn is_compatible_format(format: &CStr) -> bool {
         type_char(format) == Some(b'e')
@@ -190,6 +195,7 @@ fn base_model(py: Python<'_>) -> Models {
 }
 
 fn is_model(value: &Bound<'_, PyAny>, models: Models) -> bool {
+    // SAFETY: `base` and the type of `value` are live type objects.
     models.is_some_and(|base| unsafe {
         pyo3::ffi::PyType_IsSubtype(value.get_type_ptr(), base.as_ptr().cast()) != 0
     })
@@ -204,6 +210,8 @@ pub(crate) fn model_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, Py
 
 fn model_fields<'py>(value: &Bound<'py, PyAny>) -> Result<Bound<'py, PyDict>, Problem> {
     let py = value.py();
+    // SAFETY: `value` is a live object. `PyObject_GenericGetDict` accepts a null context, and
+    // returns a new reference, or null with an exception set.
     unsafe {
         Bound::from_owned_ptr_or_err(
             py,
@@ -789,6 +797,7 @@ fn is_sequence(value: &Bound<'_, PyAny>) -> bool {
     if value.is_instance_of::<PyDict>() || value.is_instance_of::<PyFrozenSet>() {
         return false;
     }
+    // SAFETY: `value` is a live object.
     unsafe { pyo3::ffi::PySequence_Check(value.as_ptr()) == 1 }
 }
 
@@ -814,6 +823,7 @@ fn small_int(value: &Bound<'_, PyAny>) -> Option<i128> {
         return None;
     }
     let mut overflow = 0;
+    // SAFETY: `value` is a live `int`, and `overflow` is valid for writes.
     let n = unsafe { pyo3::ffi::PyLong_AsLongLongAndOverflow(value.as_ptr(), &raw mut overflow) };
     (overflow == 0).then_some(n.into())
 }
@@ -825,13 +835,16 @@ fn small_int(value: &Bound<'_, PyAny>) -> Option<i128> {
 )]
 fn uint_in(value: &Bound<'_, PyAny>, name: &str, max: u64) -> Result<u64, Problem> {
     if value.is_exact_instance_of::<PyInt>() {
+        // SAFETY: `value` is a live `int`.
         let n = unsafe { pyo3::ffi::PyLong_AsUnsignedLongLong(value.as_ptr()) };
+        // SAFETY: `value` is a `Bound`, so the thread is attached to the interpreter.
         if n != u64::MAX || unsafe { pyo3::ffi::PyErr_Occurred().is_null() } {
             if n > max {
                 return Err(Problem::new(format!("value {n} does not fit {name}")));
             }
             return Ok(n);
         }
+        // SAFETY: `value` is a `Bound`, so the thread is attached to the interpreter.
         unsafe { pyo3::ffi::PyErr_Clear() };
     }
     Ok(int_in(value, name, 0, max.into())? as u64)
@@ -856,12 +869,16 @@ fn as_int(value: &Bound<'_, PyAny>) -> Result<i128, Problem> {
         return Err(Problem::new(format!("value {value} is too large")));
     }
     let not_int = || Problem::new(format!("expected an integer, got {}", type_name(value)));
+    // SAFETY: the pointer is the type of `value`, which is a live object.
     let slot =
         unsafe { pyo3::ffi::PyType_GetSlot(value.get_type().as_type_ptr(), pyo3::ffi::Py_nb_int) };
     if slot.is_null() {
         return Err(not_int());
     }
+    // SAFETY: the slot is not null, and `nb_int` is always a `unaryfunc`.
     let convert: pyo3::ffi::unaryfunc = unsafe { std::mem::transmute(slot) };
+    // SAFETY: `convert` belongs to the type of `value`, and returns a new reference, or null with
+    // an exception set.
     let number =
         unsafe { Bound::from_owned_ptr_or_err(py, convert(value.as_ptr())) }.map_err(|e| {
             Problem::or_raised(py, e, |_| {
@@ -946,8 +963,8 @@ fn str_of<'a>(value: &'a Bound<'_, PyAny>) -> Result<Cow<'a, str>, Problem> {
             .map_err(|_| not_utf8());
     }
     if let Ok(bytes) = value.cast::<PyByteArray>() {
-        return std::str::from_utf8(unsafe { bytes.as_bytes() })
-            .map(|text| Cow::Owned(text.to_owned()))
+        return String::from_utf8(bytes.to_vec())
+            .map(Cow::Owned)
             .map_err(|_| not_utf8());
     }
     let bytes = if value.is_instance_of::<PyMemoryView>() {

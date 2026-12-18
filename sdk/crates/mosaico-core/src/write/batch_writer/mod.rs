@@ -1,3 +1,6 @@
+//! The upload of a topic: a background task groups the pushed batches into messages, encodes them
+//! and sends them to the server.
+
 mod encoder;
 mod ipc;
 mod pending;
@@ -358,14 +361,17 @@ impl BatchWriter {
         match conversion {
             Conversion::None => return Ok(batch),
             Conversion::Relabel => {
-                let columns = batch
+                let columns: Option<Vec<_>> = batch
                     .columns()
                     .iter()
                     .zip(schema.fields())
-                    .map(|(column, field)| make_array(relabel(column.to_data(), field.data_type())))
+                    .map(|(column, field)| relabel(column.to_data(), field.data_type()))
+                    .map(|data| data.map(make_array))
                     .collect();
-                return RecordBatch::try_new(schema, columns)
-                    .map_err(|e| Error::schema("cannot relabel columns").with_source(e));
+                if let Some(columns) = columns {
+                    return RecordBatch::try_new(schema, columns)
+                        .map_err(|e| Error::schema("cannot relabel columns").with_source(e));
+                }
             }
             Conversion::Cast => {}
         }
@@ -380,7 +386,7 @@ impl BatchWriter {
         })
         .await
         .map_err(|e| Error::new(ErrorKind::Stream, "conversion task failed").with_source(e))?
-        .map_err(|e| Error::schema("cannot convert view columns").with_source(e))
+        .map_err(|e| Error::schema("cannot convert columns to the topic schema").with_source(e))
     }
 
     pub(crate) fn check_nulls(&self, batch: &RecordBatch) -> Result<()> {
@@ -693,8 +699,8 @@ mod tests {
 
     use arrow_array::cast::AsArray;
     use arrow_array::types::Int64Type;
-    use arrow_array::{ArrayRef, Int64Array};
-    use arrow_schema::Field;
+    use arrow_array::{ArrayRef, Int64Array, new_null_array};
+    use arrow_schema::{Field, FieldRef, UnionMode};
 
     use super::*;
 
@@ -786,6 +792,52 @@ mod tests {
         assert!(!committed);
         assert!(writer.unsent.is_empty());
         assert_eq!(queued(&mut received), (0..full).collect::<Vec<_>>());
+    }
+
+    async fn conform(column: DataType, named: DataType, topic: DataType) -> Result<RecordBatch> {
+        let values = new_null_array(&column, 1);
+        let [column, named, topic] = [column, named, topic]
+            .map(|data_type| Arc::new(Schema::new(vec![Field::new("pose", data_type, true)])));
+        let batch = RecordBatch::try_new(column, vec![values]).unwrap();
+        let (mut writer, _) = idle_writer(80);
+        writer.shapes = vec![shape(topic.field(0).data_type())];
+        writer.schema = topic;
+        writer.conform(batch.with_schema(named).unwrap()).await
+    }
+
+    fn x(unit: Option<&str>) -> Field {
+        let metadata = unit.map(|unit| ("unit".to_owned(), unit.to_owned()));
+        Field::new("x", DataType::Float64, true).with_metadata(metadata.into_iter().collect())
+    }
+
+    #[tokio::test]
+    async fn stricter_column_converted() {
+        let pose = |x: Field| DataType::Struct(vec![x].into());
+        let topic = pose(x(Some("m")));
+        let sent = conform(
+            pose(x(None).with_nullable(false)),
+            pose(x(None)),
+            topic.clone(),
+        );
+        assert_eq!(sent.await.unwrap().column(0).data_type(), &topic);
+    }
+
+    #[tokio::test]
+    async fn shorter_union_refused() {
+        let pose = |x: Field, fields: &[(i8, FieldRef)]| {
+            let union = DataType::Union(fields.iter().cloned().collect(), UnionMode::Sparse);
+            DataType::Struct(vec![x, Field::new("value", union, true)].into())
+        };
+        let fields = [
+            (0, Arc::new(Field::new("a", DataType::Int64, true))),
+            (1, Arc::new(Field::new("b", DataType::Float64, true))),
+        ];
+        let sent = conform(
+            pose(x(None), &fields),
+            pose(x(None), &fields[1..]),
+            pose(x(Some("m")), &fields[1..]),
+        );
+        assert_eq!(sent.await.unwrap_err().kind(), ErrorKind::Schema);
     }
 
     fn outgoing(

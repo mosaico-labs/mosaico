@@ -1,7 +1,11 @@
 import logging
+import signal
+import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
+import pyarrow as pa
 import pytest
 
 import mosaicolabs as m
@@ -94,3 +98,67 @@ def test_message_timestamp() -> None:
             m.InvalidArgumentError, match="'timestamp_ns' must be an int64"
         ):
             m.Message(timestamp_ns=bad, data=imu)  # pyright: ignore[reportArgumentType]
+
+
+@pytest.fixture
+def topic(client: m.MosaicoClient, server: FakeServer) -> m.TopicHandler:
+    server.sequences["seq"] = {"/imu": b""}
+    return client.topic_handler("seq", "/imu")
+
+
+@pytest.fixture
+def reader(topic: m.TopicHandler) -> pa.RecordBatchReader:
+    return pa.RecordBatchReader.from_stream(topic.get_batch_streamer())
+
+
+@contextmanager
+def alarm(handler: Callable[[], object]) -> Iterator[None]:
+    old = signal.signal(signal.SIGALRM, lambda signum, frame: handler())
+    signal.setitimer(signal.ITIMER_REAL, 0.2)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def test_iterate_after_export(topic: m.TopicHandler) -> None:
+    streamer = topic.get_batch_streamer()
+    pa.RecordBatchReader.from_stream(streamer).close()
+    with pytest.raises(m.StreamClosedError, match="exported"):
+        next(streamer)
+
+
+def test_close_in_handler(reader: pa.RecordBatchReader) -> None:
+    with alarm(reader.close), pytest.raises(pa.ArrowInvalid, match="closed"):
+        reader.read_next_batch()
+
+
+def test_close_in_thread(reader: pa.RecordBatchReader) -> None:
+    closer = threading.Timer(0.2, reader.close)
+    closer.start()
+    with pytest.raises(pa.ArrowInvalid, match="closed"):
+        reader.read_next_batch()
+    closer.join()
+
+
+def test_reader_in_use(reader: pa.RecordBatchReader) -> None:
+    def read_then_close() -> None:
+        with alarm(reader.close), pytest.raises(OSError, match="in use"):
+            reader.read_next_batch()
+        reader.close()
+
+    with alarm(read_then_close), pytest.raises(pa.ArrowInvalid, match="closed"):
+        reader.read_next_batch()
+
+
+def test_read_in_handler(topic: m.TopicHandler, reader: pa.RecordBatchReader) -> None:
+    streamer = topic.get_batch_streamer()
+
+    def read_then_close() -> None:
+        with alarm(reader.close), pytest.raises(pa.ArrowInvalid, match="closed"):
+            reader.read_next_batch()
+        streamer.close()
+
+    with alarm(read_then_close), pytest.raises(m.StreamClosedError):
+        next(streamer)

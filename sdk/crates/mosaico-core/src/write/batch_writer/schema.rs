@@ -1,3 +1,6 @@
+//! Adapts the types of the pushed columns to the schema of the topic, and finds the nulls in the
+//! fields that cannot have them.
+
 use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
@@ -120,8 +123,11 @@ pub(crate) enum Conversion {
     Cast,
 }
 
-pub(super) fn relabel(data: ArrayData, expected: &DataType) -> ArrayData {
-    let children = match expected {
+pub(super) fn relabel(data: ArrayData, expected: &DataType) -> Option<ArrayData> {
+    if !data.data_type().equals_datatype(expected) {
+        return None;
+    }
+    let children: Option<Vec<_>> = match expected {
         DataType::Struct(fields) => data
             .child_data()
             .iter()
@@ -141,14 +147,15 @@ pub(super) fn relabel(data: ArrayData, expected: &DataType) -> ArrayData {
             .iter()
             .map(|child| relabel(child.clone(), value))
             .collect(),
-        _ => data.child_data().to_vec(),
+        _ => return (data.data_type() == expected).then_some(data),
     };
-    unsafe {
-        data.into_builder()
-            .data_type(expected.clone())
-            .child_data(children)
-            .build_unchecked()
-    }
+    let data = data
+        .into_builder()
+        .data_type(expected.clone())
+        .child_data(children?);
+    // SAFETY: the two types differ only in metadata and field names, so they have the same layout
+    // and the same nullable fields, and every child now has the type that `expected` gives it.
+    Some(unsafe { data.build_unchecked() })
 }
 
 pub(super) fn shape(data_type: &DataType) -> DataType {
@@ -188,9 +195,10 @@ pub(super) fn shape_of(data_type: &DataType, plain_views: bool) -> DataType {
 #[cfg(test)]
 mod tests {
 
-    use arrow_array::{ArrayRef, Float64Array, Int64Array, StructArray, make_array};
-    use arrow_buffer::Buffer;
-    use arrow_data::ArrayData;
+    use arrow_array::{
+        ArrayRef, FixedSizeListArray, Float64Array, Int64Array, ListArray, RecordBatch,
+        StructArray, new_null_array,
+    };
     use arrow_schema::{DataType, Field, Fields};
 
     use super::*;
@@ -218,19 +226,35 @@ mod tests {
         )
         .into_data();
         let pointer = data.child_data()[0].buffers()[0].as_ptr();
-        let relabelled = relabel(data, &expected);
+        let relabelled = relabel(data, &expected).unwrap();
         assert_eq!(relabelled.data_type(), &expected);
         assert_eq!(relabelled.child_data()[0].buffers()[0].as_ptr(), pointer);
         let views = DataType::Utf8View;
         assert_ne!(shape_of(&views, false), shape_of(&DataType::Utf8, false));
     }
 
+    #[test]
+    fn relabel_checks_children() {
+        let schema = |nullable| {
+            let x = Field::new("x", DataType::Float64, nullable);
+            let pose = DataType::Struct(Fields::from(vec![x]));
+            Arc::new(Schema::new(vec![Field::new("pose", pose, true)]))
+        };
+        let column = new_null_array(schema(false).field(0).data_type(), 1);
+        let batch = RecordBatch::try_new(schema(false), vec![column]).unwrap();
+        let array = StructArray::from(batch.with_schema(schema(true)).unwrap());
+        let expected = array.data_type().clone();
+        assert!(relabel(array.into_data(), &expected).is_none());
+    }
+
     fn pose(x: Vec<Option<f64>>, valid: Option<Vec<bool>>) -> (StructArray, Field) {
-        let fields = Fields::from(vec![Field::new("x", DataType::Float64, false)]);
+        let fields = |nullable| Fields::from(vec![Field::new("x", DataType::Float64, nullable)]);
         let x: ArrayRef = Arc::new(Float64Array::from(x));
-        let nulls = valid.map(NullBuffer::from);
-        let array = unsafe { StructArray::new_unchecked(fields.clone(), vec![x], nulls) };
-        (array, Field::new("pose", DataType::Struct(fields), true))
+        let array = StructArray::new(fields(true), vec![x], valid.map(NullBuffer::from));
+        (
+            array,
+            Field::new("pose", DataType::Struct(fields(false)), true),
+        )
     }
 
     #[test]
@@ -249,17 +273,14 @@ mod tests {
     }
 
     fn items(valid: Option<Vec<bool>>) -> (ArrayRef, Field) {
-        let item = Arc::new(Field::new("item", DataType::Int64, false));
-        let values = Int64Array::from(vec![Some(1), Some(2), None]);
-        let mut data = ArrayData::builder(DataType::List(item.clone()))
-            .len(2)
-            .add_buffer(Buffer::from_slice_ref([0i32, 2, 3]))
-            .add_child_data(values.into_data());
-        if let Some(valid) = valid {
-            data = data.nulls(Some(NullBuffer::from(valid)));
-        }
-        let array = make_array(unsafe { data.build_unchecked() });
-        (array, Field::new("list", DataType::List(item), true))
+        let item = |nullable| Arc::new(Field::new("item", DataType::Int64, nullable));
+        let values = Arc::new(Int64Array::from(vec![Some(1), Some(2), None]));
+        let offsets = OffsetBuffer::from_lengths([2, 1]);
+        let array = ListArray::new(item(true), offsets, values, valid.map(NullBuffer::from));
+        (
+            Arc::new(array),
+            Field::new("list", DataType::List(item(false)), true),
+        )
     }
 
     #[test]
@@ -282,18 +303,13 @@ mod tests {
     }
 
     fn fixed(valid: Option<Vec<bool>>) -> (ArrayRef, Field) {
-        let item = Arc::new(Field::new("item", DataType::Int64, false));
+        let item = |nullable| Arc::new(Field::new("item", DataType::Int64, nullable));
         let values = Int64Array::from(vec![Some(1), Some(2), None, Some(4), Some(5), Some(6)]);
-        let mut data = ArrayData::builder(DataType::FixedSizeList(item.clone(), 2))
-            .len(3)
-            .add_child_data(values.into_data());
-        if let Some(valid) = valid {
-            data = data.nulls(Some(NullBuffer::from(valid)));
-        }
-        let array = make_array(unsafe { data.build_unchecked() });
+        let nulls = valid.map(NullBuffer::from);
+        let array = FixedSizeListArray::new(item(true), 2, Arc::new(values), nulls);
         (
-            array,
-            Field::new("fixed", DataType::FixedSizeList(item, 2), true),
+            Arc::new(array),
+            Field::new("fixed", DataType::FixedSizeList(item(false), 2), true),
         )
     }
 
