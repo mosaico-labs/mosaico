@@ -132,8 +132,9 @@ Options:
     --full-stack-tls            Run full-stack tests with TLS, including the database connection (requires Docker + mosaicod build)
     --full-stack-api-key        Run full-stack tests on API KEY (requires Docker + mosaicod build)
     --full-stack-gzip           Run full-stack tests with gzip compression enabled (requires Docker + mosaicod build)
-    --full-stack-all            Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
+    --full-stack-python         Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
     --full-stack-rust           Run the Rust SDK end-to-end tests (requires Docker + mosaicod build)
+    --full-stack-all            Run all full-stack tests of both SDKs (requires Docker + mosaicod build)
     --all                       Run all tests (default)
     --wheel <path>              Run the Python SDK tests against this wheel instead of the sources. With a folder,
                                 against its wheel for the Python version that uv runs the tests with
@@ -439,7 +440,7 @@ main() {
                 run_selected=true
                 shift
                 ;;
-            --full-stack-all)
+            --full-stack-python)
                 run_full_stack=true
                 run_full_stack_tls=true
                 run_full_stack_gzip=true
@@ -448,6 +449,15 @@ main() {
                 shift
                 ;;
             --full-stack-rust)
+                run_full_stack_rust=true
+                run_selected=true
+                shift
+                ;;
+            --full-stack-all)
+                run_full_stack=true
+                run_full_stack_tls=true
+                run_full_stack_gzip=true
+                run_full_stack_api_key=true
                 run_full_stack_rust=true
                 run_selected=true
                 shift

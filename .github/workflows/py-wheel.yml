@@ -183,7 +183,7 @@ jobs:
         run: |
           # An artifact does not keep the executable permission of its files.
           chmod +x test-mosaicod/mosaicod
-          ./scripts/tests --full-stack-all --wheel dist --mosaicod-bin test-mosaicod/mosaicod
+          ./scripts/tests --full-stack-python --wheel dist --mosaicod-bin test-mosaicod/mosaicod
 
   dist:
     name: Check and collect distribution
