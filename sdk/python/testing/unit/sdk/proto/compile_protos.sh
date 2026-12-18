@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Compiles the shared mosaicod wire-protocol schema (repo-root `proto/mosaico/v1/*.proto`,
-# the same schema `mosaicod-proto`'s Rust build.rs consumes) into Python bindings under
-# `testing/unit/sdk/proto/*_pb2.py`, used only by the fake server of the offline tests.
-# See testing/unit/sdk/proto/README.md for why these are committed.
+# Generates the protobuf bindings of the offline tests, the `*_pb2.py` files in this folder,
+# from the schema shared with mosaicod (repo-root `proto/mosaico/v1/*.proto`, the same files
+# `mosaicod-proto`'s Rust build.rs consumes). Only the tests use them, not the SDK.
+# See README.md for why they are committed.
 #
-# Usage: ./scripts/compile_protos.sh
+# Usage: ./compile_protos.sh
 # Requires `protoc` on PATH (e.g. `apt install protobuf-compiler`).
 #
 # Note: `protoc`'s Python codegen writes cross-file imports as absolute imports matching
@@ -22,15 +22,13 @@ if ! command -v protoc >/dev/null 2>&1; then
   exit 1
 fi
 
-SDK_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SDK_ROOT="$(cd "${OUT_DIR}/../../../.." && pwd)"
 PROTO_ROOT="$(cd "${SDK_ROOT}/../../proto" && pwd)"
 PROTO_DIR="${PROTO_ROOT}/mosaico/v1"
-OUT_DIR="${SDK_ROOT}/testing/unit/sdk/proto"
 
 SCRATCH_DIR="$(mktemp -d)"
 trap 'rm -rf "${SCRATCH_DIR}"' EXIT
-
-mkdir -p "${OUT_DIR}"
 
 proto_files=("${PROTO_DIR}"/*.proto)
 
