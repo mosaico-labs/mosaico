@@ -126,7 +126,15 @@ pub enum SessionLevelErrorPolicy {
     /// [`crate::MosaicoClient::sequence_update`] deletes only the topics it added. With an API
     /// key ([`crate::ConnectOptions::api_key`]), deleting needs a key with the delete
     /// permission: otherwise the session stays open on the server.
+    ///
+    /// [`Self::Abort`] is an alias of this policy.
     Delete,
+}
+
+impl SessionLevelErrorPolicy {
+    /// Alias of [`Self::Delete`].
+    #[allow(non_upper_case_globals, reason = "it is named like the variants")]
+    pub const Abort: Self = Self::Delete;
 }
 
 /// How [`crate::SequenceWriter::finish`] ended a session.
@@ -511,6 +519,14 @@ mod tests {
 
     fn offline_session(policy: SessionLevelErrorPolicy) -> Session {
         Session::offline(policy)
+    }
+
+    #[test]
+    fn abort_is_delete() {
+        assert_eq!(
+            SessionLevelErrorPolicy::Abort,
+            SessionLevelErrorPolicy::Delete
+        );
     }
 
     #[test]
