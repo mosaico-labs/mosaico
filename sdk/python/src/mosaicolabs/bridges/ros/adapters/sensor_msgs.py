@@ -679,10 +679,10 @@ class IMUAdapter(ROSAdapterBase[IMU]):
     """
     Adapter for translating ROS Imu messages to Mosaico `IMU`.
 
-    For angular velocity and linear acceleration, a leading `-1` in the ROS
-    covariance array marks the measurement as unavailable. The adapter keeps
-    this flag and zeros the eight unused entries. An all-zero array means the
-    covariance is unknown.
+    A leading `-1` in a ROS covariance array marks the measurement as
+    unavailable. The adapter keeps this flag for acceleration and angular
+    velocity and sets missing orientation to `None`. An all-zero array means
+    the covariance is unknown.
 
     **Supported ROS Types:**
 
@@ -720,12 +720,14 @@ class IMUAdapter(ROSAdapterBase[IMU]):
 
     @staticmethod
     def _is_data_available(covariance_list: Optional[List[float]]) -> bool:
-        """Checks if an element is provided by the message, e.g. an orientation data is present.
-        this is made by checking if the element 0 of the 9-element ROS covariance list equals -1."""
-        # ROS often uses tp set covariance_list[0]=-1 to tell if a data is provided in the message
+        """Check whether the ROS covariance array indicates an available measurement."""
         if not covariance_list:
             return False
         return covariance_list[0] != -1
+
+    @staticmethod
+    def _unavailable_covariance() -> List[float]:
+        return [-1.0] + [0.0] * 8
 
     @classmethod
     def translate(cls, msg: ROSMessage, **kwargs: Any) -> Message:
@@ -792,8 +794,8 @@ class IMUAdapter(ROSAdapterBase[IMU]):
             (accel, ros_data.get("linear_acceleration_covariance")),
             (angular_vel, ros_data.get("angular_velocity_covariance")),
         ):
-            if covariance and covariance[0] == -1:
-                vector.covariance = [-1.0] + [0.0] * 8
+            if covariance and not cls._is_data_available(covariance):
+                vector.covariance = cls._unavailable_covariance()
             elif _is_valid_covariance(covariance):
                 vector.covariance = covariance
 
@@ -852,10 +854,8 @@ class IMUAdapter(ROSAdapterBase[IMU]):
         # Filling the data
         RosImu = typestore.types["sensor_msgs/msg/Imu"]
 
-        # NOTE: # If you have no estimate for one of the data elements,
-        # please set element 0 of the associated covariance matrix to -1
         imu_orientation = imu_data.orientation or Quaternion(
-            x=0, y=0, z=0, w=0, covariance=[-1] * 9
+            x=0, y=0, z=0, w=0, covariance=cls._unavailable_covariance()
         )
 
         orientation_cov = imu_orientation.covariance or [0.0] * 9

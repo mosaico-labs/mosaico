@@ -508,7 +508,13 @@ class TestIMUAdapter:
 
     @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
     @pytest.mark.parametrize(
-        "accel_flag, gyro_flag", [(-1.0, 0.0), (0.0, -1.0), (-1.0, -1.0)]
+        "accel_flag, gyro_flag, orientation_flag",
+        [
+            (-1.0, 0.0, 0.0),
+            (0.0, -1.0, 0.0),
+            (-1.0, -1.0, 0.0),
+            (0.0, 0.0, -1.0),
+        ],
     )
     def test_roundtrip_unavailable_measurements(
         self,
@@ -516,23 +522,34 @@ class TestIMUAdapter:
         typestore: Typestore,
         accel_flag: float,
         gyro_flag: float,
+        orientation_flag: float,
     ):
         imu_rosmsg.data_field["linear_acceleration_covariance"][0] = accel_flag
         imu_rosmsg.data_field["angular_velocity_covariance"][0] = gyro_flag
+        imu_rosmsg.data_field["orientation_covariance"][0] = orientation_flag
 
         restored = IMUAdapter.to_ros(IMUAdapter.translate(imu_rosmsg), typestore)
 
-        assert (
-            restored.linear_acceleration_covariance.tolist() == [accel_flag] + [0.0] * 8
-        )
-        assert restored.angular_velocity_covariance.tolist() == [gyro_flag] + [0.0] * 8
+        tail = [0.0] * 8
+        assert restored.linear_acceleration_covariance.tolist() == [accel_flag] + tail
+        assert restored.angular_velocity_covariance.tolist() == [gyro_flag] + tail
+        assert restored.orientation_covariance.tolist() == [orientation_flag] + tail
+
+    def test_vectors_without_covariance(self, imu_rosmsg: ROSMessage):
+        del imu_rosmsg.data_field["linear_acceleration_covariance"]
+        del imu_rosmsg.data_field["angular_velocity_covariance"]
+
+        imu = IMUAdapter.from_dict(imu_rosmsg.data_field)
+
+        assert imu.acceleration.covariance is None
+        assert imu.angular_velocity.covariance is None
 
     def test_unavailable_measurement_ignores_covariance_tail(
         self, imu_rosmsg: ROSMessage
     ):
-        imu_rosmsg.data_field["linear_acceleration_covariance"] = [-1.0] + [
-            math.nan
-        ] * 8
+        covariance = imu_rosmsg.data_field["linear_acceleration_covariance"]
+        covariance[0] = -1.0
+        covariance[1] = math.nan
 
         imu = IMUAdapter.translate(imu_rosmsg).get_data(IMU)
 
