@@ -709,7 +709,10 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path, encoding):
     feature = LeRobotFeature(
         VIDEO_KEY, "video", (64, 64, 1), info={**SIZE, "is_depth_map": True, **encoding}
     )
-    info = replace(_video_info(), features=[*FEATURES, feature])
+    # The fallback encoding is the caller's (see `LeRobotInfo.with_openable_encoders`)
+    info = replace(
+        _video_info(), features=[*FEATURES, feature]
+    ).with_openable_encoders()
 
     with LeRobotWriter(info, tmp_path, TASKS) as writer:
         writer.write_episode(_video_streamers([30], lambda _: frame)[0], None)
