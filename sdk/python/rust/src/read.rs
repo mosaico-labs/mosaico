@@ -1,3 +1,6 @@
+//! The Python classes that read data: the handlers of sequences and topics, and the streams of
+//! batches and windows that they open.
+
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
@@ -442,7 +445,7 @@ impl BatchStream {
         };
         let pending = last.filter(|_| count == seen.saturating_add(1));
         let reader = BlockingReader::new(self.schema.clone(), source, pending);
-        stream_capsule(py, Box::new(reader))
+        stream_capsule(py, reader)
     }
 
     fn release(&self) -> PyResult<()> {

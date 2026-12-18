@@ -8,6 +8,7 @@ import pytest
 
 import mosaicolabs as m
 from mosaicolabs import SessionLevelErrorPolicy, SessionStatus, Unmodeled
+from mosaicolabs.models.core.helpers import resolve_ontology_class
 
 from .fake_flight import FakeServer, fixed, image_message, writing_server
 from .proto import responses_pb2
@@ -194,6 +195,36 @@ def test_written_count_final(small_server: FakeServer) -> None:
             )
     assert topic.written_record_count == 4
     assert small_server.uploaded_timestamps() == [0, 1, 2, 3]
+
+
+UNION = pa.UnionArray.from_sparse(
+    pa.array([0, 1, 0, 1, 0, 1], pa.int8()),
+    [pa.array([None, 1, 2, 3, 4, 5], pa.int64()), pa.array(list("abcdef"))],
+)
+VIEWS = pa.array([None, [1], [2, 3]], pa.list_view(pa.int64()))
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pa.ListArray.from_arrays([0, 2, 4, 6], UNION),
+        UNION,
+        pa.ListArray.from_arrays([0, 1, 2, 3], VIEWS),
+        pa.StructArray.from_arrays([VIEWS], ["views"]),
+    ],
+    ids=["union_list", "union", "view_list", "view_struct"],
+)
+def test_push_sliced_batch(small_server: FakeServer, column: pa.Array) -> None:
+    batch = pa.record_batch({"value": column}).slice(1)
+    ontology = resolve_ontology_class(
+        ontology_tag="TestSlicedBatch", schema=pa.struct(list(batch.schema))
+    )
+    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
+        with client.sequence_create("seq", {}) as seq:
+            topic = seq.topic_create("/sliced", {}, ontology)
+            topic.push_batch(pa.array(range(len(batch)), pa.int64()), batch)
+    uploaded = pa.Table.from_batches(small_server.uploads)
+    assert uploaded.column("value").to_pylist() == batch.column("value").to_pylist()
 
 
 class _Doubled:

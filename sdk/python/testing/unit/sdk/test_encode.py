@@ -7,7 +7,18 @@ import warnings
 from collections import OrderedDict
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Set, Tuple, Type, Union, cast
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    Type,
+    Union,
+    cast,
+)
 from unittest.mock import patch
 
 import numpy as np
@@ -398,7 +409,18 @@ def test_conversions() -> None:
             ],
         ),
         (pa.bool_(), [True, 1, 1.0, np.bool_(False)]),
-        (pa.string(), ["é", b"ab", b"\xff", bytearray(b"ab"), np.str_("x"), 1]),
+        (
+            pa.string(),
+            [
+                "é",
+                b"ab",
+                b"\xff",
+                bytearray(b"ab"),
+                bytearray(b"\xff"),
+                np.str_("x"),
+                1,
+            ],
+        ),
         (
             pa.binary(),
             [
@@ -728,6 +750,35 @@ def test_interrupt_import() -> None:
         _core.decode_png_batch(InterruptedExport())
     with pytest.raises(m.InvalidArgumentError, match="expected an Arrow record batch"):
         _core.decode_png_batch(object())
+
+
+class Exported:
+    def __init__(self, batch: pa.RecordBatch) -> None:
+        self.pair = batch.__arrow_c_array__()
+
+    def __arrow_c_schema__(self) -> object:
+        return self.pair[0]
+
+    def __arrow_c_array__(
+        self, requested_schema: object = None
+    ) -> Tuple[object, object]:
+        return self.pair
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        _core.decode_png_batch,
+        _core.to_pylist,
+        lambda batch: _core.encode_rows(batch, [], []),
+    ],
+    ids=["batch", "values", "schema"],
+)
+def test_consumed_schema(read: Callable[[object], object]) -> None:
+    exported = Exported(pa.record_batch({"v": pa.array([1])}))
+    pa.schema(exported)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(m.InvalidArgumentError, match="schema was already consumed"):
+        read(exported)
 
 
 def test_int_arguments() -> None:

@@ -1,7 +1,12 @@
+//! Copies the rows of an Arrow array into new buffers, so that the result shares no memory with the
+//! array that it comes from.
+
 use arrow_buffer::{ArrowNativeType, BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::DataType;
+
+use crate::arrow::ffi::flatten_offsets;
 
 const VIEW_WIDTH: usize = 16;
 
@@ -72,6 +77,8 @@ pub(crate) fn copy(data: &ArrayData) -> ArrayData {
         .nulls(data.nulls().map(copy_nulls))
         .buffers(buffers)
         .child_data(children);
+    // SAFETY: the buffers and nulls are copies of the rows of `data`, moved to offset 0, and the
+    // children are valid arrays with the types and lengths that those rows need.
     unsafe { builder.build_unchecked() }
 }
 
@@ -87,6 +94,7 @@ fn copy_bits(buffer: &Buffer, offset: usize, len: usize) -> Buffer {
 fn copy_nulls(nulls: &NullBuffer) -> NullBuffer {
     let bits = copy_bits(nulls.buffer(), nulls.offset(), nulls.len());
     let bits = BooleanBuffer::new(bits, 0, nulls.len());
+    // SAFETY: `bits` is a copy of the bits of `nulls`, so it has the same number of nulls.
     unsafe { NullBuffer::new_unchecked(bits, nulls.null_count()) }
 }
 
@@ -113,6 +121,7 @@ fn copy_list<O: ArrowNativeType>(data: &ArrayData) -> (Vec<Buffer>, Vec<ArrayDat
 }
 
 fn fallback(data: &ArrayData) -> ArrayData {
+    let data = &flatten_offsets(data, 0, data.len());
     let mut copy = MutableArrayData::new(vec![data], false, data.len());
     copy.extend(0, 0, data.len());
     let copy = copy.freeze();
@@ -160,6 +169,7 @@ fn copy_shared(data: ArrayData) -> ArrayData {
             .collect(),
         _ => data.buffers().to_vec(),
     };
+    // SAFETY: the new buffers and children have the same content as those they replace.
     unsafe {
         data.into_builder()
             .buffers(buffers)

@@ -1,3 +1,5 @@
+//! Converts Arrow data to Python objects, a whole column as a list or one row at a time.
+
 use std::collections::HashSet;
 use std::ffi::c_char;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -75,6 +77,7 @@ impl Objs {
     }
 
     fn is_none(&self, i: usize) -> bool {
+        // SAFETY: `None` always exists.
         self.items[i] == unsafe { ffi::Py_None() }
     }
 }
@@ -83,6 +86,8 @@ impl Drop for Objs {
     fn drop(&mut self) {
         for &obj in &self.items {
             if !obj.is_null() {
+                // SAFETY: `Objs` owns a reference to `obj`, and exists only while the thread is
+                // attached to the interpreter.
                 unsafe { ffi::Py_DECREF(obj) };
             }
         }
@@ -101,6 +106,8 @@ impl Owned {
 
 impl Drop for Owned {
     fn drop(&mut self) {
+        // SAFETY: `Owned` owns this reference, and exists only while the thread is attached to the
+        // interpreter.
         unsafe { ffi::Py_DECREF(self.0) };
     }
 }
@@ -130,6 +137,7 @@ fn plan(py: Python<'_>, data_type: &DataType) -> PyResult<Plan> {
                 if key.is_null() {
                     return Err(PyErr::fetch(py));
                 }
+                // SAFETY: `key` is a new reference, and it is not null.
                 keys.push(unsafe { Bound::from_owned_ptr(py, key) }.unbind());
                 plans.push(plan(py, field.data_type())?);
             }
@@ -147,6 +155,7 @@ fn plan(py: Python<'_>, data_type: &DataType) -> PyResult<Plan> {
 }
 
 fn none() -> Obj {
+    // SAFETY: `None` always exists, and the callers are attached to the interpreter.
     unsafe {
         let obj = ffi::Py_None();
         ffi::Py_INCREF(obj);
@@ -155,6 +164,7 @@ fn none() -> Obj {
 }
 
 fn boolean(value: bool) -> Obj {
+    // SAFETY: `True` and `False` always exist, and the callers are attached to the interpreter.
     unsafe {
         let obj = if value {
             ffi::Py_True()
@@ -167,22 +177,29 @@ fn boolean(value: bool) -> Obj {
 }
 
 fn int(value: i64) -> Obj {
+    // SAFETY: the callers are attached to the interpreter.
     unsafe { ffi::PyLong_FromLongLong(value) }
 }
 
 fn uint(value: u64) -> Obj {
+    // SAFETY: the callers are attached to the interpreter.
     unsafe { ffi::PyLong_FromUnsignedLongLong(value) }
 }
 
 fn float(value: f64) -> Obj {
+    // SAFETY: the callers are attached to the interpreter.
     unsafe { ffi::PyFloat_FromDouble(value) }
 }
 
 fn text(value: &str) -> Obj {
+    // SAFETY: the pointer and the length are those of `value`, and the callers are attached to the
+    // interpreter.
     unsafe { ffi::PyUnicode_FromStringAndSize(value.as_ptr().cast::<c_char>(), ssize(value.len())) }
 }
 
 fn bytes(value: &[u8]) -> Obj {
+    // SAFETY: the pointer and the length are those of `value`, and the callers are attached to the
+    // interpreter.
     unsafe { ffi::PyBytes_FromStringAndSize(value.as_ptr().cast::<c_char>(), ssize(value.len())) }
 }
 
@@ -360,6 +377,7 @@ fn record(
     collapse: bool,
     fix: bool,
 ) -> PyResult<Obj> {
+    // SAFETY: `py` proves that the thread is attached to the interpreter.
     let dict = unsafe { ffi::PyDict_New() };
     if dict.is_null() {
         return Err(PyErr::fetch(py));
@@ -368,8 +386,11 @@ fn record(
     let mut empty = true;
     for ((key, plan), column) in fields.keys.iter().zip(&fields.plans).zip(array.columns()) {
         let value = one(py, column.as_ref(), plan, i, fix)?;
+        // SAFETY: `None` always exists.
         empty &= value == unsafe { ffi::Py_None() };
+        // SAFETY: `dict`, `key` and `value` are live objects.
         let status = unsafe { ffi::PyDict_SetItem(dict.0, key.as_ptr(), value) };
+        // SAFETY: `value` is still owned here, because `PyDict_SetItem` does not take it over.
         unsafe { ffi::Py_DECREF(value) };
         if status < 0 {
             return Err(PyErr::fetch(py));
@@ -382,6 +403,8 @@ fn record(
 }
 
 fn pylist(items: &mut Objs, lo: usize, hi: usize) -> Obj {
+    // SAFETY: the callers are attached to the interpreter, and never pass an item twice, so `take`
+    // moves a reference, never null, into each of the `hi - lo` slots of the new list.
     unsafe {
         let list = ffi::PyList_New(ssize(hi - lo));
         if !list.is_null() {
@@ -500,6 +523,7 @@ fn structs(
             out.push(py, none());
             continue;
         }
+        // SAFETY: `py` proves that the thread is attached to the interpreter.
         let dict = unsafe { ffi::PyDict_New() };
         if dict.is_null() {
             out.push(py, dict);
@@ -509,7 +533,9 @@ fn structs(
         let mut error = None;
         for (key, child) in fields.keys.iter().zip(children.iter_mut()) {
             let value = child.take(k);
+            // SAFETY: `dict`, `key` and `value` are live objects.
             let status = unsafe { ffi::PyDict_SetItem(dict.0, key.as_ptr(), value) };
+            // SAFETY: `value` is still owned here, because `PyDict_SetItem` does not take it over.
             unsafe { ffi::Py_DECREF(value) };
             if status < 0 {
                 error = Some(PyErr::fetch(py));
@@ -543,6 +569,7 @@ fn map(
             out.push(py, none());
             continue;
         }
+        // SAFETY: `py` proves that the thread is attached to the interpreter.
         let dict = unsafe { ffi::PyDict_New() };
         if dict.is_null() {
             out.push(py, dict);
@@ -556,14 +583,18 @@ fn map(
                 break;
             }
             let key = keys.items[i];
+            // SAFETY: `dict` is a live dict.
             let before = unsafe { ffi::PyDict_Size(dict.0) };
             let value = values.take(i);
+            // SAFETY: `dict`, `key` and `value` are live objects.
             let status = unsafe { ffi::PyDict_SetItem(dict.0, key, value) };
+            // SAFETY: `value` is still owned here, because `PyDict_SetItem` does not take it over.
             unsafe { ffi::Py_DECREF(value) };
             if status < 0 {
                 error = Some(PyErr::fetch(py));
                 break;
             }
+            // SAFETY: `dict` is a live dict.
             if unsafe { ffi::PyDict_Size(dict.0) } == before {
                 error = Some(duplicate(py, key));
                 break;
@@ -578,6 +609,7 @@ fn map(
 }
 
 fn duplicate(py: Python<'_>, key: Obj) -> PyErr {
+    // SAFETY: `map`, the only caller, owns a reference to `key`.
     let key = unsafe { Bound::from_borrowed_ptr(py, key) };
     match key.str() {
         Ok(name) => PyKeyError::new_err(format!(
@@ -637,7 +669,14 @@ fn import(values: &Bound<'_, PyAny>) -> PyResult<Option<ArrayRef>> {
     let array = array.cast::<PyCapsule>()?;
     let schema = schema.pointer_checked(Some(c"arrow_schema"))?;
     let array = array.pointer_checked(Some(c"arrow_array"))?;
+    // SAFETY: in the Arrow PyCapsule interface, a capsule named `arrow_schema` holds an
+    // `ArrowSchema`. The capsule is alive until the end of the function.
     let schema = unsafe { schema.cast::<FFI_ArrowSchema>().as_ref() };
+    if schema.release.is_none() {
+        return Err(invalid("the Arrow schema was already consumed"));
+    }
+    // SAFETY: in the Arrow PyCapsule interface, a capsule named `arrow_array` holds an
+    // `ArrowArray`. The empty array left in its place makes this function the only owner.
     let array = unsafe {
         ptr::replace(
             array.cast::<FFI_ArrowArray>().as_ptr(),
@@ -660,6 +699,8 @@ fn decode(array: FFI_ArrowArray, schema: &FFI_ArrowSchema) -> Result<Option<Arra
     if array.is_empty() {
         return Ok(Some(make_array(ArrayData::new_empty(field.data_type()))));
     }
+    // SAFETY: the array comes from the Arrow C data interface, and its schema describes this type.
+    // `arrow-array` 58 also needs aligned offsets and lengths: the arrays the SDK passes have them.
     let data = unsafe { from_ffi_and_data_type(array, field.data_type().clone()) }
         .map_err(|e| e.to_string())?;
     let mut data = flatten_offsets(&data, 0, data.len());
@@ -679,13 +720,17 @@ fn into_list(py: Python<'_>, mut objs: Objs) -> PyResult<Py<PyAny>> {
         return Err(error.clone_ref(py));
     }
     let len = objs.items.len();
+    // SAFETY: `py` proves that the thread is attached to the interpreter.
     let list = unsafe { ffi::PyList_New(ssize(len)) };
     if list.is_null() {
         return Err(PyErr::fetch(py));
     }
     for i in 0..len {
+        // SAFETY: `list` is new and has `len` slots, and each one is filled once, with a reference
+        // that `take` moves out of `objs`.
         unsafe { ffi::PyList_SET_ITEM(list, ssize(i), objs.take(i)) };
     }
+    // SAFETY: `list` is a new reference, and it is not null.
     Ok(unsafe { Bound::from_owned_ptr(py, list) }.unbind())
 }
 
@@ -717,6 +762,7 @@ impl Rows {
         } else {
             record(py, array, &self.fields, row, false, true)?
         };
+        // SAFETY: `obj` is an owned reference, and it is not null.
         Ok(unsafe { Bound::from_owned_ptr(py, obj) }.unbind())
     }
 }
