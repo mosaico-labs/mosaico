@@ -69,8 +69,9 @@ impl Error {
         match self {
             Self::ConnectionTimeout { .. } => true,
             Self::ConnectivityCheckFailed(e) => {
-                // `object_store` reports every failed list request on S3 as `Generic`,
-                // so only the error chain tells a failed request from an error answer.
+                // `object_store` reports a request that got no answer as `Generic`, like an
+                // error answer without its own variant, such as `400 Bad Request`, so only
+                // the error chain tells them apart.
                 std::iter::successors(std::error::Error::source(e), |e| e.source())
                     .any(|e| e.is::<HttpError>())
             }
@@ -758,8 +759,8 @@ mod test {
                 std::io::Error::from(std::io::ErrorKind::ConnectionRefused),
             )),
         };
-        let error_answer = object_store::Error::Generic {
-            store: "S3",
+        let error_answer = object_store::Error::PermissionDenied {
+            path: String::new(),
             source: "403 Forbidden".into(),
         };
 
