@@ -393,6 +393,7 @@ class LeRobotInjector:
                 "length": episode_loader.length,
                 "tasks": episode_loader.tasks,
                 "stats": episode_loader.stats,
+                "extra": episode_loader.extra,
             },
             info=episode_loader._reader._meta.info.to_dict(),
             source_file=self._cfg.file_path.name,

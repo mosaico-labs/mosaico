@@ -192,6 +192,18 @@ def test_schema_metadata_restore_gives_the_fields_back(
     assert LeRobotSchemaMetadata.restore(stored) == fields
 
 
+def test_schema_metadata_restores_the_episode_extra_columns():
+    extra = {"success": True, "operator name": "ana", "score": float("nan")}
+
+    stored = LeRobotSchemaMetadata(episode={"extra": extra}).to_dict()
+
+    assert LeRobotSchemaMetadata.restore(stored)["episode"]["extra"] == {
+        "success": True,
+        "operator name": "ana",
+        "score": None,
+    }
+
+
 def test_schema_metadata_restores_a_feature_prefix_of_another():
     """Nesting merges the stats of `a.b` into those of `a`: restoring splits them back."""
     stats = {"a": {"mean": [1.0]}, "a.b": {"mean": [2.0]}}
@@ -254,6 +266,60 @@ def test_episode_to_row_is_the_opposite_of_from_row():
 
     assert episode.to_row() == row
     assert LeRobotEpisode.from_row(episode.to_row()) == episode
+
+
+def test_episode_keeps_the_columns_lerobot_does_not_define():
+    """Regression test for #1434"""
+    row = {**_episode_row(), "success": True, "operator name": "ana"}
+
+    episode = LeRobotEpisode.from_row(row)
+
+    assert episode.extra == {"success": True, "operator name": "ana"}
+    assert episode.to_row() == row
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "length",
+        "data/chunk_index",
+        "meta/episodes/file_index",
+        "stats/observation.state/mean",
+        "videos/observation.images.front/chunk_index",
+    ],
+)
+def test_episode_rejects_an_extra_column_lerobot_defines(column):
+    episode = LeRobotEpisode.from_row(_episode_row())
+
+    with pytest.raises(ValueError, match="a column that LeRobot defines"):
+        replace(episode, extra={column: 1})
+
+
+def test_episode_with_extra_columns_has_exactly_the_given_columns():
+    episode = replace(
+        LeRobotEpisode.from_row(_episode_row()), extra={"success": True, "score": 0.5}
+    )
+
+    assert episode.with_extra_columns(["license", "success"]).extra == {
+        "license": None,
+        "success": True,
+    }
+    assert episode.extra == {"success": True, "score": 0.5}
+
+
+def test_episode_extra_columns_survive_a_dump_and_load(lerobot_dataset, tmp_path):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    episodes = [
+        replace(e, extra={"success": e.episode_index % 2 == 0, "score": 0.5})
+        for e in meta.episodes_map.values()
+    ]
+
+    LeRobotDatasetMeta.from_data(tmp_path, meta.info, episodes, meta.tasks).dump()
+    reloaded = LeRobotDatasetMeta.load(tmp_path)
+
+    assert [e.extra for e in reloaded.episodes_map.values()] == [
+        e.extra for e in episodes
+    ]
 
 
 def test_episode_requires_its_columns():

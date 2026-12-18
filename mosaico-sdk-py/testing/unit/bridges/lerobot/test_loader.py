@@ -1,4 +1,6 @@
 import json
+from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -6,7 +8,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from mosaicolabs.bridges.lerobot.loader import LeRobotLoader
+import mosaicolabs.bridges.lerobot.loader as loader_module
+from mosaicolabs.bridges.lerobot.loader import LeRobotEpisodeLoader, LeRobotLoader
 from mosaicolabs.bridges.topic_status import TopicStatus
 
 from .config import (
@@ -248,6 +251,39 @@ def test_episode_returns_stats_of_the_accepted_columns_only(lerobot_dataset):
 
     for ep_loader in loader:
         assert set(ep_loader.stats) == {ACTION_COLUMN_NAME}
+
+
+def _with_extra(loader: LeRobotLoader, extra: dict) -> LeRobotEpisodeLoader:
+    ep_loader = next(iter(loader))
+    ep_loader.episode_metadata = replace(ep_loader.episode_metadata, extra=extra)
+    return ep_loader
+
+
+def test_episode_extra_skips_the_keys_the_server_rejects(monkeypatch, loader):
+    warnings = []
+    monkeypatch.setattr(loader_module.logger, "warning", warnings.append)
+    ep_loader = _with_extra(
+        loader, {"success": True, "operator.name": "ana", "info": {"bad/key": 1}}
+    )
+
+    assert ep_loader.extra == {"success": True}
+    assert len(warnings) == 2
+
+
+def test_episode_extra_skips_the_values_json_cannot_store(monkeypatch, loader):
+    warnings = []
+    monkeypatch.setattr(loader_module.logger, "warning", warnings.append)
+    ep_loader = _with_extra(
+        loader,
+        {
+            "recorded_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
+            "raw": b"\x00",
+            "score": 0.5,
+        },
+    )
+
+    assert ep_loader.extra == {"score": 0.5}
+    assert len(warnings) == 2
 
 
 def test_episode_streams_the_video_frames_as_images(lerobot_dataset_factory):

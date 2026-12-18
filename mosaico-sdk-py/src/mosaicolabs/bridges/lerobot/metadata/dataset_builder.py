@@ -5,7 +5,9 @@ source datasets, into the metadata of a single LeRobot dataset.
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
+
+import pyarrow as pa
 
 from mosaicolabs.logging_config import get_logger
 
@@ -25,10 +27,14 @@ class LeRobotDatasetBuilder:
     The first episode sets the reference `info`: every next episode must be compatible with it
     (see `LeRobotInfo.check_compatible`), or `add_episode` raises. Each accepted episode is
     renumbered after the previous ones, without its stats, and `info` is kept consistent with
-    them (totals and `splits`). The new index of each episode is kept by the name of its
-    sequence (`episode_index_by_sequence`). The metadata of the episodes are written to a
-    single episodes file. The data file of each episode is chosen when it is written (see
-    `LeRobotWriter`). The video features, not supported yet, are dropped.
+    them (totals and `splits`). Every accepted episode has the extra columns of all of them:
+    a column that an episode does not have is set to `None` in it, and a value that cannot be
+    stored in the same column as those of the previous episodes, such as a string where they
+    hold integers, is dropped with a warning (see `add_episode`). The new index of each
+    episode is kept by the name of its sequence (`episode_index_by_sequence`). The metadata
+    of the episodes are written to a single episodes file. The data file of each episode is
+    chosen when it is written (see `LeRobotWriter`). The video features, not supported yet,
+    are dropped.
 
     Example:
         ```python
@@ -74,8 +80,14 @@ class LeRobotDatasetBuilder:
 
     @property
     def episodes(self) -> List[LeRobotEpisode]:
-        """The accepted episodes, renumbered in the order they were added."""
-        return list(self._episode_by_sequence.values())
+        """
+        The accepted episodes, renumbered in the order they were added, each with the extra
+        columns of all of them (`None` where it does not have one).
+        """
+        columns = self.extra_columns
+        return [
+            e.with_extra_columns(columns) for e in self._episode_by_sequence.values()
+        ]
 
     @property
     def tasks(self) -> List[str]:
@@ -83,6 +95,15 @@ class LeRobotDatasetBuilder:
         return list(
             dict.fromkeys(
                 task for e in self._episode_by_sequence.values() for task in e.tasks
+            )
+        )
+
+    @property
+    def extra_columns(self) -> List[str]:
+        """The extra columns of the accepted episodes, in the order they first appear."""
+        return list(
+            dict.fromkeys(
+                column for e in self._episode_by_sequence.values() for column in e.extra
             )
         )
 
@@ -97,7 +118,12 @@ class LeRobotDatasetBuilder:
         }
 
     def add_episode(
-        self, sequence_name: str, info: LeRobotInfo, tasks: List[str], length: int
+        self,
+        sequence_name: str,
+        info: LeRobotInfo,
+        tasks: List[str],
+        length: int,
+        extra: Optional[Dict[str, Any]] = None,
     ) -> None:
         """
         Adds the episode of a sequence to the dataset, after the previous ones, renumbered.
@@ -106,7 +132,11 @@ class LeRobotDatasetBuilder:
         its position in the new dataset. Only its `tasks` is taken from its source dataset.
         Its stats are not taken either: those of its source dataset do not apply to the new
         one (it can hold only part of the episode). They are computed from the data of the
-        new dataset instead (see `compute_episode_stats`).
+        new dataset instead (see `compute_episode_stats`). Its `extra` columns are kept: a
+        column that this episode or a previous one does not have is set to `None` in it. A
+        value that cannot be stored in the same `meta/episodes` column as the values of the
+        previous episodes, such as a string where they hold integers, is dropped from this
+        episode with a warning.
 
         The video features are dropped from `info` before comparing it with the one of the
         first episode (see `LeRobotInfo.check_compatible`).
@@ -116,10 +146,14 @@ class LeRobotDatasetBuilder:
             info (LeRobotInfo): The `info` of the source dataset of the episode.
             tasks (List[str]): The natural-language tasks performed in the episode.
             length (int): The number of frames of the episode.
+            extra (Optional[Dict[str, Any]]): The extra columns of the episode row in its
+                source dataset, keyed by column name.
 
         Raises:
             ValueError: If the sequence was already added, its `info` is not compatible with
-                the one of the first episode or length is <= 0. The dataset is left unchanged.
+                the one of the first episode, length is <= 0 or an `extra` column has the name
+                of a column that LeRobot defines (see `LeRobotEpisode.extra`). The dataset is
+                left unchanged.
         """
         if sequence_name in self._episode_by_sequence:
             raise ValueError(f"Sequence '{sequence_name}' has already been added.")
@@ -137,9 +171,7 @@ class LeRobotDatasetBuilder:
 
         info = replace(info, features=[f for f in info.features if not f.is_video()])
 
-        if self._info is None:
-            self._info = info
-        else:
+        if self._info is not None:
             self._info.check_compatible(info)
 
         episode = LeRobotEpisode(
@@ -156,10 +188,34 @@ class LeRobotDatasetBuilder:
             meta_episodes_file_index=0,
             # Computed from the data of the new dataset
             stats={},
+            extra=self._compatible_extra(sequence_name, extra or {}),
         )
 
+        if self._info is None:
+            self._info = info
         self._current_index += length
         self._episode_by_sequence[sequence_name] = episode
+
+    def _compatible_extra(
+        self, sequence_name: str, extra: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        compatible: Dict[str, Any] = {}
+        for column, value in extra.items():
+            values = [
+                e.extra[column]
+                for e in self._episode_by_sequence.values()
+                if column in e.extra
+            ]
+            try:
+                pa.array(values + [value])
+            except (pa.ArrowInvalid, pa.ArrowTypeError) as e:
+                logger.warning(
+                    f"Column '{column}' of the episode of sequence '{sequence_name}' dropped: "
+                    f"its value cannot be stored with those of the previous episodes: {e}"
+                )
+                continue
+            compatible[column] = value
+        return compatible
 
     def build_lerobot_metadata(self, root: Path) -> LeRobotDatasetMeta:
         """
@@ -194,7 +250,10 @@ class LeRobotDatasetBuilder:
             seq_name (str): The name of the sequence.
 
         Returns:
-            Optional[LeRobotEpisode]: The episode, renumbered, or `None` if the sequence was
-                not added or not accepted.
+            Optional[LeRobotEpisode]: The episode, renumbered, with the extra columns of every
+                accepted episode, or `None` if the sequence was not added or not accepted.
         """
-        return self._episode_by_sequence.get(seq_name)
+        episode = self._episode_by_sequence.get(seq_name)
+        return (
+            None if episode is None else episode.with_extra_columns(self.extra_columns)
+        )
