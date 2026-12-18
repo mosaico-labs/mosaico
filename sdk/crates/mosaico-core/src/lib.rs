@@ -84,7 +84,9 @@
 //!
 //! Every call that can fail returns a [`Result`]. Its [`Error`] has an [`ErrorKind`], such as
 //! [`ErrorKind::NotFound`] or [`ErrorKind::InvalidArgument`], and a message that names the
-//! sequence or topic involved when there is one.
+//! sequence or topic involved when there is one. [`Error::other`] turns an error of your own
+//! code into an [`Error`], for the calls that take one: [`SequenceWriter::complete`] and
+//! [`TopicWriter::handle_error`].
 //!
 //! # Closing
 //!
