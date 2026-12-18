@@ -24,7 +24,6 @@ from mosaicolabs.bridges.lerobot.metadata.stats import (
     LeRobotStats,
     _compute_stats,
     _decode_image,
-    _sample_indices,
     _to_matrix,
     compute_episode_stats,
 )
@@ -130,20 +129,6 @@ def _remove_images(root: Path, camera: str, frames: int) -> None:
     images = pc.if_else(is_removed, pa.scalar(None, table[camera].type), table[camera])
     column_index = table.schema.get_field_index(camera)
     pq.write_table(table.set_column(column_index, camera, images), path)
-
-
-# --- _sample_indices ---
-
-
-@pytest.mark.parametrize("length, num_samples", [(50, 50), (1000, 177), (20_000, 1681)])
-def test_sample_indices_as_lerobot(length, num_samples):
-    """The numbers of samples of LeRobot's `estimate_num_samples`, evenly spaced from the
-    first frame to the last."""
-    sampled = _sample_indices(length).to_pylist()
-
-    assert len(sampled) == num_samples
-    assert sampled[0] == 0 and sampled[-1] == length - 1
-    assert sampled == sorted(set(sampled))
 
 
 # --- _decode_image ---
@@ -399,6 +384,52 @@ def test_from_images_of_depth_maps(info):
     assert stats.mean.tolist() == [[[2000.0]]]
 
 
+@pytest.mark.parametrize(
+    "info, codes, expected",
+    [
+        # LeRobot's log quantizer: the lowest and highest codes are depth_min and depth_max
+        ({}, (0, 4095), {"min": 10.0, "max": 10000.0, "mean": 5005.0}),
+        # As LeRobot, codes above 4095 are clipped to depth_max
+        ({}, (4095, 65535), {"min": 10000.0, "max": 10000.0, "mean": 10000.0}),
+        (
+            {
+                "video.depth_min": 0.0,
+                "video.depth_max": 4.095,
+                "video.use_log": False,
+                "depth_unit": "m",
+            },
+            (1000, 3000),
+            {"min": 1.0, "max": 3.0, "mean": 2.0},
+        ),
+    ],
+)
+def test_from_images_of_a_depth_map_video_are_in_its_depth_unit(info, codes, expected):
+    """The frames of a depth-map video hold quantized codes: the stats are of the depth."""
+    feature = LeRobotFeature.from_dict(
+        CAMERA_COLUMN_NAMES[0],
+        {"dtype": "video", "shape": [4, 4, 1], "info": {"is_depth_map": True, **info}},
+    )
+    read = _ImageReader(_images(*(_depth_map(code) for code in codes)))
+
+    stats = LeRobotStats.from_images(feature, read, count=2)
+
+    assert stats is not None
+    for name, value in expected.items():
+        np.testing.assert_allclose(getattr(stats, name).ravel(), [value], rtol=1e-6)
+
+
+def test_from_images_of_a_depth_map_video_rejects_pixels_not_codes():
+    feature = LeRobotFeature.from_dict(
+        CAMERA_COLUMN_NAMES[0],
+        {"dtype": "video", "shape": [4, 4, 1], "info": {"is_depth_map": True}},
+    )
+
+    image = _depth_map(100, np.uint8)
+
+    with pytest.raises(ValueError, match="not the 16-bit codes"):
+        LeRobotStats.from_images(feature, _ImageReader(_images(image)), count=1)
+
+
 def test_from_images_of_float_depth_maps_in_two_passes():
     """Float pixels cannot be counted per value: the images are read twice, the second time
     for the histogram of the quantiles, and the stats are those of all the pixels at once."""
@@ -490,7 +521,9 @@ def test_compute_episode_stats_of_an_episode_sharing_its_data_file(lerobot_datas
     `count` is its length for every feature, the images included."""
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
 
-    stats = compute_episode_stats(meta.get_parquet_file(1), 1, meta.features)
+    stats = compute_episode_stats(
+        meta.get_parquet_file(1), meta.episodes_map[1], meta.features
+    )
 
     assert set(stats) == set(DATA_SCHEMA.names)
     assert all(s["count"] == [EPISODE_LENGTHS[1]] for s in stats.values())
@@ -510,31 +543,67 @@ def test_compute_episode_stats_does_not_depend_on_the_image_batches(
     """Reading the images one at a time gives the same stats as in a single batch."""
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
     in_a_single_batch = compute_episode_stats(
-        meta.get_parquet_file(0), 0, meta.features
+        meta.get_parquet_file(0), meta.episodes_map[0], meta.features
     )
 
     monkeypatch.setattr(stats_module, "_IMAGE_BATCH_SIZE", 1)
-    one_at_a_time = compute_episode_stats(meta.get_parquet_file(0), 0, meta.features)
+    one_at_a_time = compute_episode_stats(
+        meta.get_parquet_file(0), meta.episodes_map[0], meta.features
+    )
 
     assert one_at_a_time == in_a_single_batch
 
 
 def test_compute_episode_stats_leaves_out_the_features_without_stats(lerobot_dataset):
-    """The videos (stored in separate files) and the texts, as LeRobot does."""
+    """The texts, as LeRobot does."""
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
     features = [
         *meta.features,
-        LeRobotFeature.from_dict(
-            "observation.images.side", {"dtype": "video", "shape": [4, 4, 3]}
-        ),
         LeRobotFeature.from_dict(
             "language_instruction", {"dtype": "string", "shape": [1]}
         ),
     ]
 
-    stats = compute_episode_stats(meta.get_parquet_file(0), 0, features)
+    stats = compute_episode_stats(
+        meta.get_parquet_file(0), meta.episodes_map[0], features
+    )
 
     assert set(stats) == set(DATA_SCHEMA.names)
+
+
+def test_compute_episode_stats_of_a_video_needs_its_samples(lerobot_dataset):
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    video = LeRobotFeature.from_dict(
+        "observation.images.side", {"dtype": "video", "shape": [4, 4, 3]}
+    )
+
+    with pytest.raises(ValueError, match="video_samples_path"):
+        compute_episode_stats(
+            meta.get_parquet_file(0), meta.episodes_map[0], [*meta.features, video]
+        )
+
+
+def test_compute_episode_stats_rejects_samples_not_of_the_sampled_frames(
+    lerobot_dataset, tmp_path
+):
+    """A samples file missing a sampled frame of the episode."""
+    meta = LeRobotDatasetMeta.load(lerobot_dataset)
+    episode = meta.episodes_map[0]
+    samples_path = tmp_path / "samples.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "episode_index": pa.array([0] * 2, pa.int64()),
+                "frame_index": pa.array(episode.sampled_frame_indices[:2], pa.int64()),
+            }
+        ),
+        samples_path,
+    )
+
+    with pytest.raises(RuntimeError, match="2 rows in the video samples file"):
+        compute_episode_stats(
+            meta.get_parquet_file(0), episode, meta.features, samples_path
+        )
 
 
 def test_compute_episode_stats_leaves_out_a_camera_without_images(
@@ -544,7 +613,9 @@ def test_compute_episode_stats_leaves_out_a_camera_without_images(
     _remove_images(root, CAMERA_COLUMN_NAMES[0], frames=EPISODE_LENGTHS[0])
     meta = LeRobotDatasetMeta.load(root)
 
-    stats = compute_episode_stats(meta.get_parquet_file(0), 0, meta.features)
+    stats = compute_episode_stats(
+        meta.get_parquet_file(0), meta.episodes_map[0], meta.features
+    )
 
     assert CAMERA_COLUMN_NAMES[0] not in stats
     assert CAMERA_COLUMN_NAMES[1] in stats
@@ -554,5 +625,7 @@ def test_compute_episode_stats_of_an_episode_not_in_the_data_file(lerobot_datase
     """Episode 2 is in the second data file."""
     meta = LeRobotDatasetMeta.load(lerobot_dataset)
 
-    with pytest.raises(RuntimeError, match="Episode 2 has no row"):
-        compute_episode_stats(meta.get_parquet_file(0), 2, meta.features)
+    with pytest.raises(RuntimeError, match="Episode 2 has 0 rows"):
+        compute_episode_stats(
+            meta.get_parquet_file(0), meta.episodes_map[2], meta.features
+        )

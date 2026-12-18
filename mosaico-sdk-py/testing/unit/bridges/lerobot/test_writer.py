@@ -1,6 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
-from typing import List, Optional, Sequence, cast
+from typing import Callable, List, Optional, Sequence, cast
 
 import av
 import numpy as np
@@ -573,20 +573,30 @@ def _video_info(
     )
 
 
+def _black_frame(frame_index: int) -> CompressedImage:
+    """A black 64x64 frame, whatever `frame_index`."""
+    return CompressedImage.from_image(Image.new("RGB", (64, 64)), ImageFormat.PNG)
+
+
+def _indexed_frame(frame_index: int) -> CompressedImage:
+    """A 64x64 frame whose red is `frame_index`: each frame of an episode is its own."""
+    image = Image.new("RGB", (64, 64), (frame_index % 256, 0, 0))
+    return CompressedImage.from_image(image, ImageFormat.PNG)
+
+
 def _video_streamers(
-    lengths: List[int], frame: Optional[CompressedImage] = None
+    lengths: List[int],
+    video_frame: Callable[[int], CompressedImage] = _black_frame,
+    data_type: pa.DataType = pa.binary(),
 ) -> List[LeRobotEpisodeStreamer]:
-    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with `frame`
-    (a black 64x64 one by default) per row."""
-    frame = frame or CompressedImage.from_image(
-        Image.new("RGB", (64, 64)), ImageFormat.PNG
-    )
+    """Consecutive episodes of `lengths` rows, one per frame at 30 FPS, each with a 64x64
+    frame per row, `video_frame(frame_index)`, its `data` as `data_type`."""
     streamers, start = [], 0
     for episode_index, length in enumerate(lengths):
         timeseries = _timeseries_slice([i * 10**9 // 30 for i in range(length)])
-        frames = _camera_batch([frame] * length).append_column(
-            "timestamp_ns", timeseries.column("timestamp_ns")
-        )
+        frames = _camera_batch(
+            [video_frame(i) for i in range(length)], data_type
+        ).append_column("timestamp_ns", timeseries.column("timestamp_ns"))
         streamers.append(
             episode_streamer(
                 {
@@ -679,27 +689,33 @@ def test_close_deletes_the_video_when_its_flush_fails(tmp_path, monkeypatch):
     writer.close()  # nothing left to close
 
 
-def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
-    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, so
-    its depth values survive (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
-    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
-    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
-    feature = LeRobotFeature(
-        VIDEO_KEY,
-        "video",
-        (64, 64, 1),
-        info={
-            **SIZE,
-            "is_depth_map": True,
+@pytest.mark.parametrize(
+    "encoding",
+    [
+        {
             "video.codec": "hevc",
             "video.pix_fmt": "gray12le",
             "video.extra_options": {"x265-params": "lossless=1"},
         },
+        {},
+    ],
+)
+def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path, encoding):
+    """A depth-map video is encoded single-channel in the `video.pix_fmt` of its `info`, or
+    LeRobot's depth-map encoding when its `info` has none, so its depth values survive
+    (lossless 12-bit HEVC, as LeRobot encodes depth maps)."""
+    depth = np.arange(64 * 64, dtype=np.uint16).reshape(64, 64)  # 0..4095, 12 bit
+    frame = CompressedImage.from_image(Image.fromarray(depth), ImageFormat.PNG)
+    feature = LeRobotFeature(
+        VIDEO_KEY, "video", (64, 64, 1), info={**SIZE, "is_depth_map": True, **encoding}
     )
-    info = replace(_video_info(), features=[*FEATURES, feature])
+    # The fallback encoding is the caller's (see `LeRobotInfo.with_openable_encoders`)
+    info = replace(
+        _video_info(), features=[*FEATURES, feature]
+    ).with_openable_encoders()
 
     with LeRobotWriter(info, tmp_path, TASKS) as writer:
-        writer.write_episode(_video_streamers([30], frame)[0], None)
+        writer.write_episode(_video_streamers([30], lambda _: frame)[0], None)
 
     with av.open(str(_video_file(tmp_path, 0, 0))) as container:
         stream = container.streams.video[0]
@@ -707,3 +723,41 @@ def test_write_episode_keeps_the_depth_of_a_depth_map_video(tmp_path):
         frames = [f.to_ndarray(format="gray12le") for f in container.decode(stream)]
     assert len(frames) == 30
     np.testing.assert_array_equal(frames[0], depth)
+
+
+@pytest.mark.parametrize("data_type", [pa.binary(), pa.binary_view()])
+def test_write_episode_writes_the_source_images_of_the_sampled_frames(
+    tmp_path, data_type
+):
+    """With a `video_samples_path`, each sampled frame of each episode is written there once,
+    with the source image as ingested: the frames `compute_episode_stats` samples. Mosaico
+    can stream the images as views (`binary_view`)."""
+    lengths = [150, 30]
+    video_samples_path = tmp_path / "samples.parquet"
+    with LeRobotWriter(
+        _video_info(), tmp_path, TASKS, video_samples_path=video_samples_path
+    ) as writer:
+        for streamer in _video_streamers(lengths, _indexed_frame, data_type):
+            writer.write_episode(streamer, None)
+
+    samples = pq.read_table(video_samples_path)
+    for episode_index, length in enumerate(lengths):
+        episode = samples.filter(
+            pa.compute.equal(samples["episode_index"], episode_index)
+        )
+        frame_index = episode["frame_index"].to_pylist()
+        assert frame_index == _episode(0, 0, length).sampled_frame_indices
+        assert pa.compute.struct_field(episode[VIDEO_KEY], "bytes").to_pylist() == [
+            _indexed_frame(i).data for i in frame_index
+        ]
+    assert samples.num_rows == sum(
+        len(_episode(0, 0, n).sampled_frame_indices) for n in lengths
+    )
+
+
+def test_write_episode_without_a_video_samples_path_writes_no_samples(tmp_path):
+    with LeRobotWriter(_video_info(), tmp_path, TASKS) as writer:
+        for streamer in _video_streamers([30]):
+            writer.write_episode(streamer, None)
+
+    assert sorted(tmp_path.rglob("*.parquet")) == [_data_file(tmp_path, 0, 0)]
