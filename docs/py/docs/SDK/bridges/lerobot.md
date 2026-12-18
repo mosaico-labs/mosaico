@@ -54,6 +54,7 @@ A sequence is **dropped** with a warning, and the export goes on without it, if:
 
 * it does not exist;
 * it has no topics;
+* its user metadata cannot be read from the server;
 * its `_lerobot_` metadata is missing or malformed (e.g. a sequence not ingested by the LeRobot Bridge);
 * it is missing a topic its episode is rebuilt from: `/timeseries`, or the topic of an image or video feature of its `info`;
 * it was already given earlier in the list;

@@ -8,7 +8,7 @@ resolves the metadata of the exported dataset from the `_lerobot_` metadata of t
 """
 
 from dataclasses import replace
-from typing import Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pyarrow as pa
 
@@ -17,7 +17,11 @@ from mosaicolabs.errors import SequenceNotFoundError
 from mosaicolabs.handlers import SequenceHandler, TopicBatchStreamer
 from mosaicolabs.logging_config import get_logger
 
-from ..helpers import _batch_streamers, _dotted_name_to_topic_name
+from ..helpers import (
+    _UNREADABLE_METADATA_ERRORS,
+    _batch_streamers,
+    _dotted_name_to_topic_name,
+)
 from ..loader_base import BaseLoader
 from .metadata import LeRobotEpisode, LeRobotFeature, LeRobotInfo
 from .metadata.dataset_builder import LeRobotDatasetBuilder
@@ -57,7 +61,7 @@ def _check_files_limit(name: str, value: Optional[int]) -> None:
 
 
 def _unpack_sequence(
-    sequence: SequenceHandler,
+    sequence_name: str, user_metadata: Dict[str, Any]
 ) -> Tuple[
     LeRobotInfo,
     List[str],
@@ -66,6 +70,10 @@ def _unpack_sequence(
     Reads the `_lerobot_` metadata of a sequence (see `LeRobotSchemaMetadata.restore`): its
     `info`, and the `tasks` of its episode, as in their source dataset.
 
+    Args:
+        sequence_name (str): The name of the sequence, for the error message.
+        user_metadata (Dict[str, Any]): The user metadata of the sequence.
+
     Returns:
         Tuple[LeRobotInfo, List[str]]: The `info` and the episode tasks.
 
@@ -73,13 +81,13 @@ def _unpack_sequence(
         ValueError: If the `_lerobot_` metadata is missing or malformed.
     """
     try:
-        block = LeRobotSchemaMetadata.restore(sequence.user_metadata)
+        block = LeRobotSchemaMetadata.restore(user_metadata)
         info = LeRobotInfo.from_dict(block["info"])
         ep_tasks = block["episode"]["tasks"]
 
     except (AttributeError, KeyError, TypeError, ValueError) as e:
         raise ValueError(
-            f"Sequence '{sequence.name}' has missing or malformed "
+            f"Sequence '{sequence_name}' has missing or malformed "
             f"'{LeRobotSchemaMetadata.KEY}' metadata: {e!r}"
         ) from e
 
@@ -347,9 +355,11 @@ class MosaicoToLeRobotLoader(BaseLoader):
         Called automatically on first access to any property. For each sequence, in order, the
         `length` of its episode is the number of rows of its topics, from their metadata,
         divided by the number of topics (every topic has one row per frame). No stream is
-        opened: each episode opens its own when iterated (see `LeRobotEpisodeStreamer`). A sequence is dropped with a warning (and its handler closed) if it
-        does not exist, has no topics, has no valid `_lerobot_` metadata, misses a topic of its
-        features or cannot be merged with the previous ones (see `LeRobotDatasetBuilder.add_episode`).
+        opened: each episode opens its own when iterated (see `LeRobotEpisodeStreamer`).
+        A sequence is dropped with a warning (and its handler closed) if it does not exist,
+        has no topics, has user metadata that cannot be read, has no valid `_lerobot_`
+        metadata, misses a topic of its features or cannot be merged with the previous ones
+        (see `LeRobotDatasetBuilder.add_episode`).
         If the resolution fails, the handlers opened so far are closed.
 
         Returns:
@@ -389,7 +399,16 @@ class MosaicoToLeRobotLoader(BaseLoader):
                     continue
 
                 try:
-                    info, ep_tasks = _unpack_sequence(seq_handler)
+                    user_metadata = seq_handler.user_metadata
+                except _UNREADABLE_METADATA_ERRORS as e:
+                    logger.warning(
+                        f"Episode of sequence '{sequence_name}' dropped: {e}"
+                    )
+                    seq_handler.close()
+                    continue
+
+                try:
+                    info, ep_tasks = _unpack_sequence(sequence_name, user_metadata)
                     # The limits of the exported dataset, not those of the source dataset
                     info = replace(
                         info,

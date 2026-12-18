@@ -26,7 +26,11 @@ from mosaicolabs.logging_config import get_logger
 
 from .base_schema_metadata import BaseSchemaMetadata
 from .bridge_adapter_base import BridgeAdapterBase
-from .helpers import _clip_timestamp, _filter_from_list
+from .helpers import (
+    _UNREADABLE_METADATA_ERRORS,
+    _clip_timestamp,
+    _filter_from_list,
+)
 from .topic_status import TopicStatus
 
 # Set the hierarchical logger
@@ -418,7 +422,9 @@ class MosaicoLoader(AdaptedLoader[AdapterT], Generic[AdapterT]):
            logging a warning if clipping occurs.
         3. Applies the topic filter via `_filter_from_list`; topics excluded by it
            are rejected as ``FILTERED``.
-        4. Asks `_resolve_topic` to resolve each surviving topic. Accepted topics
+        4. Reads the user metadata of each surviving topic; a topic whose user metadata
+           cannot be read is rejected as ``UNREADABLE_METADATA``.
+        5. Asks `_resolve_topic` to resolve each topic left. Accepted topics
            are recorded together with their adapter, their native message type, and their
            `SCHEMA_METADATA` block; rejected ones are recorded with the status the
            subclass returned.
@@ -469,7 +475,16 @@ class MosaicoLoader(AdaptedLoader[AdapterT], Generic[AdapterT]):
 
             t_handler = self._seq_handler.topic_handler(t_name)
 
-            # 2) Ask the specialization for an adapter, or the reason there isn't one
+            # 2) Reject the topic if its user metadata cannot be read
+            try:
+                user_metadata = t_handler.user_metadata
+            except _UNREADABLE_METADATA_ERRORS as e:
+                status = TopicStatus.UNREADABLE_METADATA
+                logger.warning(f"Skipping topic '{t_name}': {status.value}. {e}")
+                self._reject(t_name, status)
+                continue
+
+            # 3) Ask the specialization for an adapter, or the reason there isn't one
             resolution = self._resolve_topic(t_handler)
 
             if not resolution.is_accepted:
@@ -492,9 +507,7 @@ class MosaicoLoader(AdaptedLoader[AdapterT], Generic[AdapterT]):
 
             self._topic_cached_adapters[t_name] = resolution.adapter
             self._topic_msgtype[t_name] = resolution.native_msg_type
-            self._topic_metadata[t_name] = self.SCHEMA_METADATA.from_dict(
-                t_handler.user_metadata
-            )
+            self._topic_metadata[t_name] = self.SCHEMA_METADATA.from_dict(user_metadata)
 
         if not self._accepted_topics:
             raise RuntimeError(

@@ -30,7 +30,7 @@ Each direction has its own loader:
 Both loaders share the topic classification logic of the [ROS Bridge](ros.md) loaders, which is what powers `topics`, `rejected_topics`, and `resolve_adapter()` identically on either side.
 
 * **Responsibilities:** decoding (or, for `MosaicoToMCAPLoader`, remote streaming) and channel filtering (supporting glob patterns like `/cam/*`).
-* **Error Handling:** rejected channels are reported with a specific reason (filtered, unavailable schema, unresolved decoder, unresolved adapter, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise accepted channel are skipped and counted rather than raised.
+* **Error Handling:** rejected channels are reported with a specific reason (filtered, unavailable schema, unresolved decoder, unresolved adapter, unreadable metadata, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise accepted channel are skipped and counted rather than raised.
 
 !!! note "Channel names and topic names"
     MCAP channel names become Mosaico topic names with dots replaced by slashes and a leading `/` (e.g. `front_car.imu` becomes `/front_car/imu`). The ingestion options (`channels`, `topic_metadata`, `topics_on_error`, `serialization_formats`) refer to the original channel names, while the extraction `topics` filter refers to the Mosaico topic names. The original channel name is restored on extraction.
@@ -315,7 +315,7 @@ Sequence and topic metadata are populated from a mix of auto-computed and user-s
 * `channel_name` and `channel_encoding`: the original MCAP channel.
 * `source_file`: the name of the MCAP file (`file_path.name`) that first created that topic. Written once per topic, at topic-creation time, regardless of `update_if_exists`.
 
-A topic whose `_mcap_` block is missing one of the schema or channel fields, or holds a value of an unexpected type, is rejected on extraction as `Malformed metadata`.
+A topic whose `_mcap_` block is missing one of the schema or channel fields, or holds a value of an unexpected type, is rejected on extraction as `Malformed metadata`. A topic whose user metadata cannot be read from the server is rejected as `Unreadable metadata`.
 
 `_mcap_` is fully reserved: `topic_metadata` ([Per-Topic Metadata](#per-topic-metadata-topic_metadata) above) is merged in *first*, then the bridge-computed `_mcap_` block is applied on top, so the bridge always wins that key regardless of what `topic_metadata` sets for it. Every other key is fully user-owned.
 

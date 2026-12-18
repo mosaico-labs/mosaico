@@ -28,7 +28,7 @@ Each direction has its own loader:
 Both loaders share the same topic classification logic (accepted / filtered / adapter-unresolved, plus source-specific rejection reasons), which is what powers `topics`, `rejected_topics`, and `resolve_adapter()` identically on either side.
 
 * **Responsibilities:** raw deserialization (or, for `MosaicoToROSLoader`, remote streaming) and topic filtering (supporting glob patterns like `/cam/*`).
-* **Error Handling:** rejected topics are reported with a specific reason (filtered, no adapter, not in typestore, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise-accepted topic are skipped and counted rather than raised.
+* **Error Handling:** rejected topics are reported with a specific reason (filtered, no adapter, not in typestore, unreadable metadata, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise-accepted topic are skipped and counted rather than raised.
 
 !!! note "Typestore setup is the caller's responsibility"
     Neither loader consults the [`ROSTypeRegistry`][mosaicolabs.bridges.ros.ROSTypeRegistry] itself — both take an already-built [`Typestore`](https://ternaris.gitlab.io/rosbags/topics/typesys.html#typestores) as a constructor argument. Resolving `ros_distro`/`custom_msgs` into that `Typestore` is done by [`RosbagInjector`][mosaicolabs.bridges.ros.RosbagInjector] and [`ROSSequenceExtractor`][mosaicolabs.bridges.ros.ROSSequenceExtractor] before they construct a loader — see [The Type Registry](#the-type-registry-rostyperegistry) below.

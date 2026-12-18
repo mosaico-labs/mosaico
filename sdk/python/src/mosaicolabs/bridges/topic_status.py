@@ -10,7 +10,8 @@ class TopicStatus(Enum):
     * **All loaders** (`ROSLoader`, `MosaicoLoader`, `MCAPLoader`, `ULogLoader`, via
       `BaseLoader`): `FILTERED`, `UNRESOLVED_ADAPTER`.
     * **`MosaicoLoader`** only (`MosaicoToROSLoader`, `MosaicoToMCAPLoader`):
-      `MALFORMED_METADATA`, plus `NOT_IN_TYPESTORE` for `MosaicoToROSLoader`.
+      `UNREADABLE_METADATA`, `MALFORMED_METADATA`, plus `NOT_IN_TYPESTORE` for
+      `MosaicoToROSLoader`.
     * **`MCAPLoader`** only: `UNRESOLVED_DECODER`, `UNAVAILABLE_SCHEMA`.
     * **`ULogLoader`** only: `NO_VALID_TIMESTAMP`, `EMPTY_TOPIC`.
 
@@ -21,6 +22,7 @@ class TopicStatus(Enum):
         FILTERED: Enum specifying the Topic has been rejected since user provided a filter that excludes the topic.
         UNRESOLVED_ADAPTER: Enum specifying the Topic has been rejected since it has no Mosaico adapter.
         NOT_IN_TYPESTORE: Enum specifying the Topic has been rejected since it is not present in ROS typestore.
+        UNREADABLE_METADATA: Enum specifying the Topic has been rejected since its user metadata cannot be read from the server.
         MALFORMED_METADATA: Enum specifying the Topic has been rejected since its bridge metadata (``_ros_`` or ``_mcap_``) is malformed.
         UNRESOLVED_DECODER: Enum specifying the Channel has been rejected since its encoding does not have an implemented decoder.
         UNAVAILABLE_SCHEMA: Enum specifying the Channel has been rejected since it does not contain any schema information.
@@ -39,6 +41,9 @@ class TopicStatus(Enum):
 
     NOT_IN_TYPESTORE = "Not in typestore"
     """ Status indicating the Topic has been rejected since it is not present in ROS typestore """
+
+    UNREADABLE_METADATA = "Unreadable metadata"
+    """ Status indicating the Topic has been rejected since its user metadata cannot be read from the server """
 
     MALFORMED_METADATA = "Malformed metadata"
     """ Status indicating the Topic has been rejected since its bridge metadata ('_ros_' or '_mcap_') is malformed """
@@ -63,6 +68,7 @@ def to_color(topic_status: TopicStatus) -> str:
         TopicStatus.FILTERED: "bright_yellow",
         TopicStatus.UNRESOLVED_ADAPTER: "dark_orange",
         TopicStatus.NOT_IN_TYPESTORE: "orange1",
+        TopicStatus.UNREADABLE_METADATA: "red1",
         TopicStatus.MALFORMED_METADATA: "red1",
         TopicStatus.UNRESOLVED_DECODER: "orange1",
         TopicStatus.UNAVAILABLE_SCHEMA: "dark_orange",
