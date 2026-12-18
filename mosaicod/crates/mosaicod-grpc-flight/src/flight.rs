@@ -7,10 +7,10 @@ use arrow_flight::{
 };
 use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use mosaicod_config::default;
-use mosaicod_core as core;
+use mosaicod_core::{self as core, types::authorization::Endpoint};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
-use mosaicod_grpc_common::{self as grpc_common, PublicErrorGrpcExt, ToStatusExt, middleware};
+use mosaicod_grpc_common::{self as grpc_common, PublicErrorGrpcExt, ToStatusExt};
 use mosaicod_hook as hook;
 use mosaicod_marshal as marshal;
 use mosaicod_query as query;
@@ -24,7 +24,6 @@ pub struct Service {
     store: store::StoreRef,
     db: db::Database,
     ts_gw: query::TimeseriesEngineRef,
-    api_key_management: bool,
     /// Semaphore used to controll the maximum number of concurrent writers.
     concurrent_writes_semaphore: Arc<tokio::sync::Semaphore>,
     /// Hands hook events to the worker that delivers them.
@@ -49,16 +48,11 @@ impl Service {
             store,
             db,
             ts_gw,
-            api_key_management: false,
             concurrent_writes_semaphore: Arc::new(tokio::sync::Semaphore::new(
                 default::params().max_concurrent_writes.value.get(),
             )),
             dispatcher,
         })
-    }
-
-    pub fn enable_api_key_manegement(&mut self) {
-        self.api_key_management = true;
     }
 
     pub fn context(&self) -> facade::Context {
@@ -97,16 +91,11 @@ impl Service {
         &self,
         request: Request<FlightDescriptor>,
     ) -> grpc_common::Result<Response<FlightInfo>> {
-        let auth_ctx = middleware::auth_context(&request)?;
-
-        if !auth_ctx.permissions().can_read() {
-            Err(core::Error::unauthorized(
-                "provided API key does not have READ permissions.".to_string(),
-            ))?;
-        }
+        let auth_ctx = grpc_common::auth_context(&request)?;
+        auth_ctx.authorize_call(Endpoint::GetFlightInfo)?;
 
         let desc = request.into_inner();
-        let info = endpoint::get_flight_info(&self.context(), desc).await?;
+        let info = endpoint::get_flight_info(&self.context(), &auth_ctx, desc).await?;
         Ok(Response::new(info))
     }
 
@@ -114,16 +103,11 @@ impl Service {
         &self,
         request: Request<FlightDescriptor>,
     ) -> grpc_common::Result<Response<SchemaResult>> {
-        let auth_ctx = middleware::auth_context(&request)?;
-
-        if !auth_ctx.permissions().can_read() {
-            Err(core::Error::unauthorized(
-                "provided API key does not have READ permissions.".to_string(),
-            ))?;
-        }
+        let auth_ctx = grpc_common::auth_context(&request)?;
+        auth_ctx.authorize_call(Endpoint::GetSchema)?;
 
         let desc = request.into_inner();
-        let schema_result = endpoint::get_schema(&self.context(), desc).await?;
+        let schema_result = endpoint::get_schema(&self.context(), &auth_ctx, desc).await?;
         Ok(Response::new(schema_result))
     }
 
@@ -131,13 +115,8 @@ impl Service {
         &self,
         request: Request<Criteria>,
     ) -> grpc_common::Result<Response<ListFlightsStream>> {
-        let auth_ctx = middleware::auth_context(&request)?;
-
-        if !auth_ctx.permissions().can_read() {
-            Err(core::Error::unauthorized(
-                "provided API key does not have READ permissions.".to_string(),
-            ))?;
-        }
+        let auth_ctx = grpc_common::auth_context(&request)?;
+        auth_ctx.authorize_call(Endpoint::ListFlights)?;
 
         let criteria = request.into_inner();
         let stream = endpoint::list_flights(&self.context(), criteria).await?;
@@ -151,15 +130,11 @@ impl Service {
         &self,
         request: Request<Ticket>,
     ) -> grpc_common::Result<Response<DoGetStream>> {
-        let auth_ctx = middleware::auth_context(&request)?;
-        if !auth_ctx.permissions().can_read() {
-            Err(core::Error::unauthorized(
-                "provided API key does not have READ permissions.".to_string(),
-            ))?;
-        }
+        let auth_ctx = grpc_common::auth_context(&request)?;
+        auth_ctx.authorize_call(Endpoint::DoGet)?;
 
         let ticket = request.into_inner();
-        let data_stream = endpoint::do_get(&self.context(), ticket).await?;
+        let data_stream = endpoint::do_get(&self.context(), &auth_ctx, ticket).await?;
 
         // Map data stream error (flight error) to a tonic one
         let out_stream = data_stream
@@ -173,12 +148,8 @@ impl Service {
         &self,
         request: Request<Streaming<FlightData>>,
     ) -> grpc_common::Result<Response<DoPutStream>> {
-        let auth_ctx = middleware::auth_context(&request)?;
-        if !auth_ctx.permissions().can_write() {
-            Err(core::Error::unauthorized(
-                "provided API key does not have WRITE permissions.".to_string(),
-            ))?;
-        }
+        let auth_ctx = grpc_common::auth_context(&request)?;
+        auth_ctx.authorize_call(Endpoint::DoPut)?;
 
         let stream = request.into_inner();
         let mut decoder = FlightDataDecoder::new(stream.map_err(Into::into));
@@ -189,7 +160,7 @@ impl Service {
             dispatcher: self.dispatcher.clone(),
         };
 
-        endpoint::do_put(ctx, &mut decoder).await?;
+        endpoint::do_put(ctx, &auth_ctx, &mut decoder).await?;
 
         Ok(Response::new(Box::pin(futures::stream::empty())))
     }
@@ -198,7 +169,7 @@ impl Service {
         &self,
         request: Request<FlightAction>,
     ) -> grpc_common::Result<Response<DoActionStream>> {
-        let auth_ctx = middleware::auth_context(&request)?;
+        let auth_ctx = grpc_common::auth_context(&request)?;
 
         let action = request.into_inner();
         let action = marshal::ActionRequest::try_new(action.r#type.as_str(), &action.body)?;
@@ -208,7 +179,7 @@ impl Service {
             dispatcher: self.dispatcher.clone(),
         };
 
-        let stream = endpoint::do_action(&ctx, action, auth_ctx.permissions()).await?;
+        let stream = endpoint::do_action(&ctx, action, &auth_ctx).await?;
 
         // Create the stream from the flight result
         Ok(Response::new(Box::pin(stream)))

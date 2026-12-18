@@ -48,6 +48,11 @@ class ResourceItemError(Exception):
         """Whether the resource does not exist."""
         return self.code == responses_pb2.BatchItemError.CODE_NOT_FOUND
 
+    @property
+    def unauthorized(self) -> bool:
+        """Whether the caller is not allowed to access the resource."""
+        return self.code == responses_pb2.BatchItemError.CODE_UNAUTHORIZED
+
 
 @dataclass(frozen=True)
 class SessionInfo:
