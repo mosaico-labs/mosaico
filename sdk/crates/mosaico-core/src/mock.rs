@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arrow_array::RecordBatch;
+use arrow_flight::decode::FlightRecordBatchStream;
 use arrow_flight::encode::FlightDataEncoderBuilder;
 use arrow_flight::error::FlightError;
 use arrow_flight::flight_service_server::{FlightService, FlightServiceServer};
@@ -14,7 +15,7 @@ use arrow_flight::{
     HandshakeRequest, HandshakeResponse, PollInfo, PutResult, SchemaResult, Ticket,
 };
 use arrow_schema::{DataType, Field, Schema};
-use futures::{Stream, StreamExt};
+use futures::{Stream, StreamExt, TryStreamExt};
 use prost::Message as _;
 use tonic::{Request, Response, Status, Streaming};
 
@@ -40,6 +41,13 @@ pub(crate) enum Reply {
     Slow(Duration, Vec<Vec<u8>>),
 }
 
+#[derive(Clone, Copy)]
+enum Put {
+    Refuse,
+    Stall,
+    Accept,
+}
+
 type Responder = Box<dyn Fn(&str, &[u8]) -> Reply + Send + Sync>;
 type InfoResponder = Box<dyn Fn(&[u8]) -> std::result::Result<FlightInfo, Status> + Send + Sync>;
 
@@ -51,7 +59,8 @@ pub(crate) struct Mock {
     respond: Responder,
     info: Option<InfoResponder>,
     infos: AtomicUsize,
-    stall_put: AtomicBool,
+    put: Mutex<Put>,
+    rows: AtomicUsize,
     stall_get: AtomicBool,
     info_delay: Mutex<Duration>,
 }
@@ -71,6 +80,10 @@ impl Mock {
 
     pub(crate) fn infos(&self) -> usize {
         self.infos.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn rows(&self) -> usize {
+        self.rows.load(Ordering::SeqCst)
     }
 
     pub(crate) fn slow_info(&self, delay: Duration) {
@@ -172,11 +185,23 @@ impl FlightService for Service {
         &self,
         request: Request<Streaming<FlightData>>,
     ) -> std::result::Result<Response<Self::DoPutStream>, Status> {
-        if self.0.stall_put.load(Ordering::SeqCst) {
-            let _unread = request;
-            std::future::pending::<()>().await;
+        let put = *self.0.put.lock().unwrap();
+        match put {
+            Put::Refuse => Err(Status::unimplemented("do_put")),
+            Put::Stall => {
+                let _unread = request;
+                std::future::pending().await
+            }
+            Put::Accept => {
+                let data = request.into_inner().map_err(FlightError::from);
+                let mut batches = FlightRecordBatchStream::new_from_flight_data(data);
+                while let Some(batch) = batches.next().await {
+                    let batch = batch.map_err(|e| Status::internal(e.to_string()))?;
+                    self.0.rows.fetch_add(batch.num_rows(), Ordering::SeqCst);
+                }
+                Ok(Response::new(Box::pin(futures::stream::empty())))
+            }
         }
-        Err(Status::unimplemented("do_put"))
     }
 
     async fn do_exchange(
@@ -245,7 +270,15 @@ pub(crate) async fn serve_stalled(
     respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
 ) -> (Connection, Arc<Mock>) {
     let (connection, mock) = serve(respond).await;
-    mock.stall_put.store(true, Ordering::SeqCst);
+    *mock.put.lock().unwrap() = Put::Stall;
+    (connection, mock)
+}
+
+pub(crate) async fn serve_uploads(
+    respond: impl Fn(&str, &[u8]) -> Reply + Send + Sync + 'static,
+) -> (Connection, Arc<Mock>) {
+    let (connection, mock) = serve(respond).await;
+    *mock.put.lock().unwrap() = Put::Accept;
     (connection, mock)
 }
 
@@ -292,7 +325,8 @@ async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Moc
         respond,
         info,
         infos: AtomicUsize::new(0),
-        stall_put: AtomicBool::new(false),
+        put: Mutex::new(Put::Refuse),
+        rows: AtomicUsize::new(0),
         stall_get: AtomicBool::new(false),
         info_delay: Mutex::new(Duration::ZERO),
     });

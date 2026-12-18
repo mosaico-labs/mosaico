@@ -21,8 +21,8 @@ class SessionLevelErrorPolicy(Enum):
     and [`SequenceHandler.update()`][mosaicolabs.handlers.SequenceHandler.update].
 
     The system will attempt to finalize the session and notify the server of the 
-    specific failure, allowing existing data chunks to remain accessible for 
-    inspection. 
+    specific failure, so the messages pushed before the failure remain accessible
+    for inspection.
 
     Note:
         When the connection is established via the authorization middleware 

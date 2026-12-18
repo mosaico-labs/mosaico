@@ -27,9 +27,8 @@ class SequenceWriter(_BaseSessionWriter):
     finalizes them and the session. If the block raises, the
     [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy] given
     to `sequence_create()` applies: `Delete` deletes the session and the sequence;
-    `Report` reports the error and finalizes the session with the messages that
-    the topic writers had already sent or started to send, while the messages
-    they still buffer are dropped.
+    `Report` reports the error and finalizes the session with the messages pushed
+    until then. After Ctrl+C, the messages not sent yet are dropped.
 
     Important: Usage Pattern
         This class **must** be used within a `with` statement, once. Its

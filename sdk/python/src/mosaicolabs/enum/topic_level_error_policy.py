@@ -12,7 +12,7 @@ class TopicLevelErrorPolicy(Enum):
 
     Finalize = "finalize"
     """
-    Report the error to the server, drop the messages that the writer still buffers
+    Send the messages that the writer still buffers, report the error to the server
     and close the topic (`is_active = False`).
     """
 

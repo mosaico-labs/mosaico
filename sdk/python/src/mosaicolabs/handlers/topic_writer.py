@@ -191,7 +191,7 @@ class TopicWriter:
         writer keeps accepting messages. With `Finalize` the topic is finalized
         with the error, as
         [`finalize(error)`][mosaicolabs.handlers.TopicWriter.finalize] does: the
-        messages that the writer still buffers are dropped, the error is
+        messages that the writer still buffers are sent, the error is
         reported to the server and the exception is suppressed. A
         `KeyboardInterrupt` or `SystemExit` is never suppressed and leaves the
         topic as it is. If the policy cannot be applied, the error is logged and
@@ -345,11 +345,10 @@ class TopicWriter:
 
         The messages are sent in the background, so a pushed message counts
         only once it is sent, and the value is final once the topic is
-        finalized. A message that was rejected or dropped, or that the writer
-        still held when it was closed because of an error, never counts. The
-        value is kept after the writer is finalized, so comparing it with the
-        number of messages pushed tells how many were lost, whatever the cause
-        (see also
+        finalized. A message that was rejected, dropped or never sent does not
+        count. The value is kept after the writer is finalized, so comparing it
+        with the number of messages pushed tells how many were lost, whatever the
+        cause (see also
         [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count],
         which counts only the messages too large to be sent).
 
@@ -634,14 +633,12 @@ class TopicWriter:
         """
         Closes the topic before its session ends.
 
-        Without an error, it sends the messages the writer still buffers and
-        finalizes the topic: the status becomes `Finalized`, or
-        `FinalizedWithError` if the upload fails, in which case the call raises
-        the error of the upload. With an error, it drops the messages the writer
-        still buffers, ends the upload with those already being sent in the
-        background, and reports the error to the server as a notification of the
-        topic: the status becomes `FinalizedWithError`. Either way the call waits
-        for the server to answer, and the writer no longer accepts messages. On a
+        It sends the messages the writer still buffers, ends the upload and waits
+        for the server to answer. The writer no longer accepts messages. Without
+        an error, the status becomes `Finalized`. An error is also reported to the
+        server as a notification of the topic, and the status becomes
+        `FinalizedWithError`. If the upload fails, the status becomes
+        `FinalizedWithError` and the call raises the error of the upload. On a
         topic already finalized it does nothing.
 
         This is the way to stop one topic, for example a failing sensor, while
@@ -719,10 +716,9 @@ class TopicWriter:
         on a timer: if the messages already buffered reach one of the new limits,
         they are sent at once, and a topic that receives no more messages keeps its
         buffer until [`flush()`][mosaicolabs.handlers.TopicWriter.flush],
-        [`finalize()`][mosaicolabs.handlers.TopicWriter.finalize] without an error,
-        or the end of a session whose `with` block ends without an exception sends
-        it. A `finalize()` with an error, or a session whose block raises, drops it
-        instead.
+        [`finalize()`][mosaicolabs.handlers.TopicWriter.finalize] or the end of the
+        session sends it. Ctrl+C, or a session closed by the `Delete` policy, drops
+        it instead.
 
         Args:
             max_bytes (Optional[int]): Send once the buffer holds this many

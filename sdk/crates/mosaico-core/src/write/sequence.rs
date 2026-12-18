@@ -31,6 +31,11 @@ const INTERRUPTED: &str = "interrupted";
 /// - [`Self::abort`], which ends the session with its [`SessionLevelErrorPolicy`];
 /// - [`Self::complete`], which calls one or the other from the outcome of your code.
 ///
+/// Once one of these calls has started, the session ends in the background: dropping the future
+/// of the call, for example with a timeout, stops only the wait. The session is still closed, as
+/// long as the Tokio runtime runs and the client is open. [`crate::MosaicoClient::close`] stops
+/// a close that takes too long, and the session can then stay open on the server.
+///
 /// Dropping the writer without one of them applies no policy: the uploads of its topics are
 /// cancelled, the data not uploaded yet is lost, the pushes on its [`TopicWriter`]s fail with
 /// [`crate::ErrorKind::Closed`], and the session stays open on the server, neither finalized
@@ -62,8 +67,8 @@ const INTERRUPTED: &str = "interrupted";
 /// # }
 /// ```
 ///
-/// Keep the call that ends the session out of the `select!`: if its future is dropped, the
-/// session can stay open on the server.
+/// Keep the call that ends the session out of the `select!`: if `stop` ends your code before
+/// that call, the session stays open on the server.
 ///
 /// # Examples
 ///
@@ -298,7 +303,8 @@ impl SequenceWriter {
     /// [`TopicWriter::finalize`] does; the topics already finalized keep their status. Once
     /// every upload has ended, the session is finalized on the server. If any of this fails,
     /// the session is then closed with its [`SessionLevelErrorPolicy`], and the error is
-    /// returned.
+    /// returned. All of this goes on in the background if the returned future is dropped, see
+    /// [`SequenceWriter`].
     ///
     /// Returns [`SessionStatus::Finalized`], or [`SessionStatus::Discarded`] if the session
     /// has no topic: it is then deleted instead of being finalized, and a sequence created by
@@ -316,6 +322,10 @@ impl SequenceWriter {
     /// [`crate::Error::left_open`] returns `true`: the session, or the sequence, may still be
     /// on the server.
     pub async fn finish(self) -> Result<SessionStatus> {
+        in_background(self.finish_session()).await
+    }
+
+    async fn finish_session(self) -> Result<SessionStatus> {
         if self.session.interrupter().interrupted() {
             return self.close_interrupted(Vec::new()).await;
         }
@@ -392,11 +402,11 @@ impl SequenceWriter {
     /// [`SessionLevelErrorPolicy`].
     ///
     /// `reason` is the cause of the failure. With [`SessionLevelErrorPolicy::Report`], each
-    /// topic still open drops the data its writer still buffers, ends its upload with the data
-    /// already handed to it, and gets `reason` as a notification; the sequence gets one too,
-    /// and the session is finalized with the data uploaded, or deleted if it has no topic.
-    /// With [`SessionLevelErrorPolicy::Delete`], the uploads are cancelled at once and the
-    /// session is deleted, with the sequence if this session created it.
+    /// topic still open sends the data its writer holds, ends its upload and gets `reason` as a
+    /// notification; the sequence gets one too, and the session is finalized, or deleted if it
+    /// has no topic. With [`SessionLevelErrorPolicy::Delete`], the uploads are cancelled at once
+    /// and the session is deleted, with the sequence if this session created it. All of this
+    /// goes on in the background if the returned future is dropped, see [`SequenceWriter`].
     ///
     /// # Errors
     ///
@@ -406,6 +416,11 @@ impl SequenceWriter {
     /// session that was closed but whose notification could not be sent gives an error that
     /// says so, with `left_open` returning `false`.
     pub async fn abort(self, reason: &str) -> Result<()> {
+        let reason = reason.to_owned();
+        in_background(async move { self.abort_session(&reason).await }).await
+    }
+
+    async fn abort_session(self, reason: &str) -> Result<()> {
         let close = if self.session.deletes_on_error() {
             self.session.cancel_uploads();
             Close::Discard(reason)
@@ -430,16 +445,39 @@ impl SequenceWriter {
                 .map(|(topic, _)| topic.report(INTERRUPTED));
             futures::future::join_all(cut).await;
         }
-        match self.abort(INTERRUPTED).await {
+        match self.abort_session(INTERRUPTED).await {
             Err(abort) if abort.left_open() => Err(interrupted_error().left_open_by(&abort)),
             _ => Err(interrupted_error()),
         }
     }
 }
 
+async fn in_background<T: Send + 'static>(
+    close: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    tokio::spawn(close).await.unwrap_or_else(|e| {
+        Err(
+            Error::new(ErrorKind::Stream, "the task that ends the session failed")
+                .with_source(e)
+                .session_left_open(),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
+    use arrow_schema::{DataType, Field, Schema};
+    use futures::FutureExt;
+    use futures::future::BoxFuture;
+    use prost::Message as _;
+
     use super::*;
+    use crate::comm::proto;
+    use crate::mock::{Reply, serve_stalled, serve_uploads};
+    use crate::ontology::TIMESTAMP_COLUMN;
 
     fn offline(policy: SessionLevelErrorPolicy) -> SequenceWriter {
         SequenceWriter {
@@ -448,28 +486,96 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn abort_skips_blocked_push() {
-        use std::time::Duration;
-
-        use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
-        use arrow_schema::{DataType, Field, Schema};
-        use prost::Message as _;
-
-        use crate::comm::proto;
-        use crate::mock::Reply;
-        use crate::ontology::TIMESTAMP_COLUMN;
-
-        let (connection, mock) = crate::mock::serve_stalled(|action, _| match action {
-            "topic_create" => Reply::Bodies(vec![
+    fn answer(action: &str, _: &[u8]) -> Reply {
+        Reply::Bodies(match action {
+            "topic_create" => vec![
                 proto::responses::ResourceUuid {
                     uuid: "u".to_owned(),
                 }
                 .encode_to_vec(),
-            ]),
-            _ => Reply::Bodies(Vec::new()),
+            ],
+            _ => Vec::new(),
         })
-        .await;
+    }
+
+    async fn with_rows(
+        policy: SessionLevelErrorPolicy,
+        connection: Connection,
+    ) -> (SequenceWriter, TopicWriter) {
+        let mut writer = SequenceWriter {
+            session: Session::offline_on(policy, connection),
+            topics: Vec::new(),
+        };
+        let column: ArrayRef = Arc::new(Int64Array::from(vec![1]));
+        let row = RecordBatch::try_from_iter([(TIMESTAMP_COLUMN, column)]).unwrap();
+        let topic = writer
+            .topic_create(
+                "imu",
+                "IMU",
+                Format::Default,
+                row.schema(),
+                None,
+                TopicLevelErrorPolicy::Raise,
+            )
+            .await
+            .unwrap();
+        for _ in 0..3 {
+            topic.push_row(row.clone()).await.unwrap();
+        }
+        (writer, topic)
+    }
+
+    #[tokio::test]
+    async fn abort_sends_rows() {
+        for (policy, interrupted, sent) in [
+            (SessionLevelErrorPolicy::Report, false, 3),
+            (SessionLevelErrorPolicy::Report, true, 0),
+            (SessionLevelErrorPolicy::Delete, false, 0),
+        ] {
+            let (connection, mock) = serve_uploads(answer).await;
+            let (writer, topic) = with_rows(policy, connection).await;
+            if interrupted {
+                writer.session.interrupter().interrupt();
+            }
+            writer.abort("camera unplugged").await.unwrap();
+            assert_eq!(topic.written_record_count(), sent, "{policy:?}");
+            assert_eq!(mock.rows() as u64, sent, "{policy:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn dropped_close_goes_on() {
+        type End = fn(SequenceWriter) -> BoxFuture<'static, bool>;
+        let finish: End = |writer| async { writer.finish().await.is_ok() }.boxed();
+        let complete: End = |writer| async { writer.complete(Ok(())).await.is_ok() }.boxed();
+        let abort: End = |writer| async { writer.abort("stop").await.is_ok() }.boxed();
+        for (policy, end, last) in [
+            (SessionLevelErrorPolicy::Report, finish, "session_finalize"),
+            (
+                SessionLevelErrorPolicy::Report,
+                complete,
+                "session_finalize",
+            ),
+            (SessionLevelErrorPolicy::Report, abort, "session_finalize"),
+            (SessionLevelErrorPolicy::Delete, abort, "sequence_delete"),
+        ] {
+            let (connection, mock) = serve_uploads(answer).await;
+            let (writer, _) = with_rows(policy, connection).await;
+            assert!(end(writer).now_or_never().is_none());
+            let closed = async {
+                while mock.actions().last().is_none_or(|action| action != last) {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), closed)
+                .await
+                .unwrap_or_else(|_| panic!("no {last} in {:?}", mock.actions()));
+        }
+    }
+
+    #[tokio::test]
+    async fn abort_skips_blocked_push() {
+        let (connection, mock) = serve_stalled(answer).await;
         let mut writer = SequenceWriter {
             session: Session::offline_on(SessionLevelErrorPolicy::Delete, connection),
             topics: Vec::new(),

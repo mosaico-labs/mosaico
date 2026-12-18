@@ -105,18 +105,17 @@ pub(crate) struct CreatedTopic {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SessionLevelErrorPolicy {
-    /// Keeps the data already uploaded and reports the error.
+    /// Keeps the data pushed until the failure and reports the error.
     ///
     /// The reason of the failure is sent to the server as a notification of the sequence. On
-    /// abort, each topic still open also gets it as a notification of the topic, and is
-    /// closed: the data already handed to its upload is kept, the data its writer still
-    /// buffers is dropped. The session is then finalized, so that the uploaded data stays
-    /// readable; a session without topics is deleted instead. A topic whose upload failed, or
-    /// whose creation was not confirmed, may be deleted, with a notification of the sequence,
-    /// so that the rest of the session can be finalized; if every topic of the session is
-    /// deleted this way, the session is deleted too. As for [`Self::Delete`], with an API
-    /// key ([`crate::ConnectOptions::api_key`]) these deletions need a key with the delete
-    /// permission: otherwise the session stays open on the server.
+    /// abort, each topic still open sends the data its writer holds, gets the reason as a
+    /// notification of the topic, and is closed. The session is then finalized, so that the
+    /// data becomes readable; a session without topics is deleted instead. A topic whose upload
+    /// failed, or whose creation was not confirmed, may be deleted, with a notification of the
+    /// sequence, so that the rest of the session can be finalized; if every topic of the
+    /// session is deleted this way, the session is deleted too. As for [`Self::Delete`], with
+    /// an API key ([`crate::ConnectOptions::api_key`]) these deletions need a key with the
+    /// delete permission: otherwise the session stays open on the server.
     Report,
     /// Deletes the data of the session.
     ///

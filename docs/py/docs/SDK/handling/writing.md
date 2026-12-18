@@ -20,7 +20,7 @@ Spawning a new sequence writer is done via the [`MosaicoClient.sequence_create()
 **Key Roles:**
 
 * **Lifecycle Management**: It handles the lifecycle of a new sequence resource and related writing Session, ensuring that it is either successfully committed as immutable data. In the event of a failure, the sequence and the written data are handled according to the configured [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy].
-* **Context Safety**: The `SequenceWriter` must be used within a Python `with` block. When the block ends, the writer sends the data that its topics still buffer and finalizes the topics and the session. If the block raises, that buffered data is dropped instead, and the session is handled according to the configured `SessionLevelErrorPolicy`.
+* **Context Safety**: The `SequenceWriter` must be used within a Python `with` block. When the block ends, the writer sends the data that its topics still buffer and finalizes the topics and the session. If the block raises, the session is handled according to the configured `SessionLevelErrorPolicy`: `Report` sends the buffered data before it finalizes the session, `Delete` deletes the session and the sequence. After a Ctrl+C, the data not sent yet is dropped.
 
 ```python
 from mosaicolabs import MosaicoClient, SessionLevelErrorPolicy, TopicLevelErrorPolicy
@@ -181,7 +181,7 @@ When creating a topic via the `SequenceWriter.topic_create` function, users can 
 
 * `TopicLevelErrorPolicy.Raise`: (Default) Raises an exception if an error occurs; this returns the error handling to the `SequenceWriter.on_error` policy.
 * `TopicLevelErrorPolicy.Ignore`: Reports the error to the server and continues the ingestion process.
-* `TopicLevelErrorPolicy.Finalize`: Reports the error to the server and finalizes the topic, dropping the records that the writer still buffers, but does not interrupt the ingestion process.
+* `TopicLevelErrorPolicy.Finalize`: Sends the records that the writer still buffers, reports the error to the server and finalizes the topic, but does not interrupt the ingestion process.
 
 ## `SequenceUpdater`
 ??? question "API Reference"
@@ -194,7 +194,7 @@ Spawning a new sequence updater is done via the [`SequenceHandler.update()`][mos
 **Key Roles:**
 
 * **Lifecycle Management**: It handles the lifecycle of a new writing Session on an existing sequence and ensures that it is either successfully committed as immutable data or, in the event of a failure, cleaned up according to the configured [`SessionLevelErrorPolicy`][mosaicolabs.enum.SessionLevelErrorPolicy].
-* **Context Safety**: The `SequenceUpdater` must be used within a Python `with` block. When the block ends, the updater sends the data that its topics still buffer and finalizes the topics and the writing Session. If the block raises, that buffered data is dropped instead, and the Session is handled according to the configured `SessionLevelErrorPolicy`.
+* **Context Safety**: The `SequenceUpdater` must be used within a Python `with` block. When the block ends, the updater sends the data that its topics still buffer and finalizes the topics and the writing Session. If the block raises, the Session is handled according to the configured `SessionLevelErrorPolicy`: `Report` sends the buffered data before it finalizes the Session, `Delete` deletes the Session with its topics. After a Ctrl+C, the data not sent yet is dropped.
 
 ```python
 from mosaicolabs import MosaicoClient, SessionLevelErrorPolicy
