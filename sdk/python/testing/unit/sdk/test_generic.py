@@ -13,9 +13,14 @@ from mosaicolabs import (
     GPS,
     IMU,
     CameraInfo,
+    CompressedImage,
     Header,
+    Image,
+    ImageFormat,
     Message,
     MosaicoField,
+    Point3d,
+    Pose,
     Quaternion,
     Serializable,
     SerializationFormat,
@@ -225,6 +230,7 @@ def test_registered_sweep() -> None:
         ]
         for sparse, served in ((False, False), (True, False), (False, True)):
             spec, batch, views = read(ontology, rows, sparse, served)
+            _, _, dense = read(ontology, rows)
             for i in range(19 if sparse else len(rows)):
                 expected, theirs = outcome(lambda: today(ontology, batch, i))
                 got, ours = outcome(lambda: spec.build(views[i]))
@@ -234,10 +240,13 @@ def test_registered_sweep() -> None:
                         ontology.__name__,
                         i,
                     )
-                    try:
-                        same_view(views[i], got)
-                    except m.SchemaError:
-                        pass
+                    same_view(views[i], got)
+                    equal, error = outcome(lambda: views[i] == dense[i])
+                    assert equal or (i % 2 and "null in required" in str(error)), (
+                        ontology.__name__,
+                        i,
+                        error,
+                    )
                     same += 1
                 elif isinstance(theirs, TypeError):
                     assert ours is None or isinstance(
@@ -477,6 +486,134 @@ def test_unmodeled_views() -> None:
         m.SchemaError, match="null in required field label at timestamp_ns=1"
     ):
         blank.label
+
+
+def test_view_equality() -> None:
+    vector = Vector3d(x=1.0, y=2.0, z=3.0, covariance=[1.0] * 9)
+    still = IMU(acceleration=vector, angular_velocity=vector)
+    turned = IMU(
+        acceleration=vector, angular_velocity=Vector3d(x=1.0, y=2.0, z=float("nan"))
+    )
+    rows = [still.model_dump(), turned.model_dump()]
+    _, _, (a, nan) = read(IMU, rows)
+    _, _, (b, other_nan) = read(IMU, rows)
+    assert a == b and not a != b
+    assert a != nan and a.acceleration == nan.acceleration
+    assert a.angular_velocity != nan.angular_velocity
+    assert nan != other_nan and nan == type(nan)(nan._c, nan._i)
+    assert a != still and a != None  # noqa: E711
+    with pytest.raises(TypeError, match="unhashable"):
+        hash(a)
+
+
+def test_nested_view_equality() -> None:
+    point = Point3d(x=1.0, y=2.0, z=3.0)
+    _, _, (top,) = read(Point3d, [point.model_dump()])
+    _, _, (gps,) = read(GPS, [GPS(position=point).model_dump()])
+    pose = Pose(position=point, orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0))
+    _, _, (posed,) = read(Pose, [pose.model_dump()])
+    assert top == gps.position and gps.position == posed.position
+    _, _, (vector,) = read(Vector3d, [point.model_dump()])
+    assert top != vector and vector != top
+
+
+class Rig(Serializable):
+    imu: IMU = MosaicoField(description="Inertial sensor.")
+    image: Image = MosaicoField(description="Raw image.")
+    photo: CompressedImage = MosaicoField(description="Compressed image.")
+
+
+def test_nested_sensor_equality() -> None:
+    vector = Vector3d(x=1.0, y=2.0, z=3.0)
+    rig = Rig(
+        imu=IMU(acceleration=vector, angular_velocity=vector),
+        image=Image.from_linear_pixels(b"ab", 2, 1, 2, "mono8"),
+        photo=CompressedImage(data=b"ab", format=ImageFormat.JPEG),
+    )
+    _, _, (view,) = read(Rig, [rig.model_dump()])
+    for name in Rig.model_fields:
+        part = getattr(rig, name)
+        _, _, (top,) = read(type(part), [part.model_dump()])
+        assert getattr(view, name) == top, name
+
+
+def test_typed_and_plain() -> None:
+    time = Time(seconds=1, nanoseconds=2)
+    row = IMU(
+        header=Header(frame_id="f"),
+        acceleration=Vector3d(x=1.0, y=2.0, z=3.0, header=Header(timestamp=time)),
+        angular_velocity=Vector3d(x=1.0, y=2.0, z=3.0),
+        orientation=Quaternion(x=0.0, y=0.0, z=0.0, w=1.0),
+    ).model_dump()
+    schema = pa.struct(list(IMU.__msco_pyarrow_struct__))
+    plain = resolve_ontology_class(ontology_tag="TestPlainImu", schema=schema)
+    _, _, (a,) = read(IMU, [row])
+    _, _, (b,) = read(plain, [row])
+    assert a.acceleration.header.timestamp != b.acceleration.header.timestamp
+    for name in ("header", "angular_velocity", "orientation"):
+        assert getattr(a, name) != getattr(b, name), name
+
+
+def test_null_field_equality() -> None:
+    _, _, (a, b) = read(Vector3d, [{"x": 1.0, "y": 2.0}] * 2)
+    assert a == a
+    with pytest.raises(m.SchemaError, match="null in required field z"):
+        a == b
+
+
+def test_map_order_ignored() -> None:
+    tags = pa.map_(pa.string(), pa.int64())
+    schema = pa.struct([pa.field(name, tags) for name in ("tags", "_tags")])
+    maps = resolve_ontology_class(ontology_tag="TestMapOrder", schema=schema)
+    pairs = [("a", 1), ("b", 2)]
+    rows = [{"tags": p, "_tags": p} for p in (pairs, pairs[::-1])]
+    _, _, (a, b) = read(maps, rows)
+    assert a == b
+
+
+def test_plain_struct_equality() -> None:
+    x, y, hidden = (pa.field(n, pa.int64()) for n in ("x", "y", "_hidden"))
+    schema = pa.struct(
+        [
+            pa.field("a", pa.struct([x, y])),
+            pa.field("b", pa.struct([y, x])),
+            pa.field("c", pa.struct([x])),
+            pa.field("d", pa.struct([x, y, hidden])),
+        ]
+    )
+    point = {"x": 1, "y": 2, "_hidden": 3}
+    row = {f.name: {g.name: point[g.name] for g in f.type} for f in schema}
+    (view,), (other,) = (
+        read(resolve_ontology_class(ontology_tag=tag, schema=schema), [row])[2]
+        for tag in ("TestStructs", "TestOtherStructs")
+    )
+    assert view.a == view.b and view.a == other.a
+    assert view.a != view.c and view.a != view.d
+    assert view != other
+
+
+def test_unmodeled_equality() -> None:
+    row = {
+        "points": [{"x": 1.5, "_hidden": 7}],
+        "blob": b"ab",
+        "raw_data": "text",
+        "_private": 9,
+        "tags": [("a", 1)],
+        "label": "l",
+    }
+    changes = [
+        {"points": [{"x": 1.5, "_hidden": 8}]},
+        {"blob": b"b"},
+        {"raw_data": None},
+        {"_private": 8},
+        {"tags": [("a", 2)]},
+        {"label": "m"},
+    ]
+    _, _, (view, *changed) = read(TICKS, [row, *({**row, **c} for c in changes)])
+    _, _, (same,) = read(TICKS, [row])
+    assert view == same
+    for change, other in zip(changes, changed):
+        assert view != other, change
 
 
 def test_imu_extra_fields() -> None:

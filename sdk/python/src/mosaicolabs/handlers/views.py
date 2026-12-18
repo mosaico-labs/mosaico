@@ -22,11 +22,14 @@ Scope limits of a view:
 - It has the fields of the model but not its methods (`model_dump`,
   `to_pillow`, ...): call them on `msg.get_data()`. `TimeView` is the exception, with
   the time conversions of `Time`.
-- It has no `==`: compare the objects of `msg.get_data()`.
+- `==` compares the fields of two views of the same type. A view is never equal to
+  an ontology object: compare the object that `msg.get_data()` returns instead.
+  Views cannot be hashed.
 - A required field that is null raises
-  [`SchemaError`][mosaicolabs.errors.SchemaError] when it is read.
-- It keeps the columns of its batch in memory as long as it is referenced: store the
-  objects of `get_data()` to keep rows.
+  [`SchemaError`][mosaicolabs.errors.SchemaError] when it is read, also by `==`.
+- It keeps all the columns of its batch in memory for as long as it is referenced,
+  and so does the message that holds it: to keep rows after reading them, keep the
+  objects that `msg.get_data()` returns instead.
 
 Printing a view shows its fields, binary fields as their length. Views are built by
 the streamers: do not build them by hand.
@@ -63,15 +66,12 @@ class TimeView(_View):
     """
 
     __slots__ = ("_c", "_i")
+    _MODEL = Time
     _FIELDS = tuple(Time.model_fields)
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -79,7 +79,8 @@ class TimeView(_View):
     @property
     def seconds(self) -> int:
         """
-        Seconds since the epoch (Unix time) or since the process start (clock time).
+        Whole seconds since the Unix epoch, or since another origin such as the
+        start of the process.
 
         Returns:
             int: The seconds of the time.
@@ -141,9 +142,8 @@ class TimeView(_View):
         Converts the time to a total of milliseconds.
 
         Returns:
-            int: The total milliseconds, as
-                [`Time.to_milliseconds()`][mosaicolabs.models.data.time.Time.to_milliseconds]
-                computes them.
+            int: The total milliseconds. The part of `nanoseconds` below one
+                millisecond is dropped.
 
         Raises:
             SchemaError: If `seconds` or `nanoseconds` is null.
@@ -176,15 +176,12 @@ class HeaderView(_View):
     """
 
     __slots__ = ("_c", "_i")
+    _MODEL = Header
     _FIELDS = tuple(Header.model_fields)
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -233,11 +230,7 @@ class _VectorView(_View):
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -321,10 +314,12 @@ class _VectorView(_View):
     @property
     def covariance_type(self) -> Optional[int]:
         """
-        The kind of the covariance matrix, as its enum value.
+        The covariance type: an integer code for how the covariance matrix is
+        parameterized, whose values are defined by the application or the data
+        source.
 
         Returns:
-            Optional[int]: The kind of the matrix, or `None` when it is null.
+            Optional[int]: The code, or `None` when it is null.
         """
         return self._c.covariance_type[self._i]
 
@@ -339,6 +334,7 @@ class Vector3dView(_VectorView):
     """
 
     __slots__ = ()
+    _MODEL = Vector3d
     _FIELDS = tuple(Vector3d.model_fields)
 
 
@@ -352,6 +348,7 @@ class QuaternionView(_VectorView):
     """
 
     __slots__ = ()
+    _MODEL = Quaternion
     _FIELDS = tuple(Quaternion.model_fields)
 
     @property
@@ -382,15 +379,12 @@ class IMUView(_View):
     """
 
     __slots__ = ("_c", "_i")
+    _MODEL = IMU
     _FIELDS = tuple(IMU.model_fields)
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -462,16 +456,13 @@ class ImageView(_View):
     """
 
     __slots__ = ("_c", "_i")
+    _MODEL = Image
     _FIELDS = tuple(Image.model_fields)
     _BINARY = frozenset({"data"})
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -495,9 +486,10 @@ class ImageView(_View):
         """
         The image buffer, in the format given by `format`.
 
-        Reading it copies the bytes of the row. The last bytes read in a batch are
-        kept, so reading `data` again, or `get_data()` after it, gives the same
-        `bytes` object.
+        Reading it copies the bytes of the row. The batch keeps the last value it
+        copied, so reading `data` of the same row again right away, or calling
+        `get_data()` right after, reuses the same `bytes` object instead of copying
+        the bytes again.
 
         Returns:
             bytes: The image buffer.
@@ -596,16 +588,13 @@ class CompressedImageView(_View):
     """
 
     __slots__ = ("_c", "_i")
+    _MODEL = CompressedImage
     _FIELDS = tuple(CompressedImage.model_fields)
     _BINARY = frozenset({"data"})
 
     def __init__(self, columns: Columns, row: int) -> None:
         """
-        Internal constructor: views are built by the streamers.
-
-        Args:
-            columns (Columns): The columns of the batch that holds the row.
-            row (int): The index of the row in the batch.
+        Internal constructor: views are built by the streamers; do not create them.
         """
         self._c = columns
         self._i = row
@@ -629,9 +618,10 @@ class CompressedImageView(_View):
         """
         The compressed image, in the format given by `format`.
 
-        Reading it copies the bytes of the row. The last bytes read in a batch are
-        kept, so reading `data` again, or `get_data()` after it, gives the same
-        `bytes` object.
+        Reading it copies the bytes of the row. The batch keeps the last value it
+        copied, so reading `data` of the same row again right away, or calling
+        `get_data()` right after, reuses the same `bytes` object instead of copying
+        the bytes again.
 
         Returns:
             bytes: The compressed image.

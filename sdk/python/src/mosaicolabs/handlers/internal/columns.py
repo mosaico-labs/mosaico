@@ -113,7 +113,7 @@ class Columns:
         last = self._last
         if last is not None and last[0] == name and last[1] == row:
             return last[2]
-        value = self._field(name)[row].as_py()
+        value = self._field(name)[row].as_py(maps_as_pydicts="strict")
         self._last = (name, row, value)
         return value
 
@@ -429,8 +429,26 @@ class _View:
     __slots__ = ()
     _c: Columns
     _i: int
+    _MODEL: ClassVar[Optional[type]] = None
     _FIELDS: ClassVar[Tuple[str, ...]] = ()
+    _HIDDEN: ClassVar[Tuple[str, ...]] = ()
     _BINARY: ClassVar[FrozenSet[str]] = frozenset()
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _View):
+            return NotImplemented
+        if self._c is other._c and self._i == other._i:
+            return True
+        return (
+            self._MODEL is other._MODEL
+            and set(self._FIELDS) == set(other._FIELDS)
+            and set(self._HIDDEN) == set(other._HIDDEN)
+            and all(getattr(self, f) == getattr(other, f) for f in self._FIELDS)
+            and all(
+                self._c._scalar(f, self._i) == other._c._scalar(f, other._i)
+                for f in self._HIDDEN
+            )
+        )
 
     def __repr__(self) -> str:
         parts: List[str] = []

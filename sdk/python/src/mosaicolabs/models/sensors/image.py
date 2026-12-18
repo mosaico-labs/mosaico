@@ -132,6 +132,23 @@ _BGR_CHANNEL_ORDER: dict = {
 
 _DEFAULT_IMG_FORMAT = ImageFormat.PNG
 
+_PILLOW_FORMATS: Dict[ImageFormat, str] = {
+    ImageFormat.PNG: "PNG",
+    ImageFormat.JPEG: "JPEG",
+    ImageFormat.JPG: "JPEG",
+    ImageFormat.TIFF: "TIFF",
+}
+
+
+def _pillow_format(format: ImageFormat) -> str:
+    name = _PILLOW_FORMATS.get(format)
+    if name is None:
+        supported = ", ".join(f"'{f.value}'" for f in _PILLOW_FORMATS)
+        raise ValueError(
+            f"'{format.value}' is not one of the supported formats: {supported}"
+        )
+    return name
+
 
 class Image(
     Serializable,
@@ -409,8 +426,8 @@ class Image(
         - `Image_Width` = `Stride` (The full row stride in bytes)
 
         This guarantees that every bit of the original memory (including padding) is
-        preserved losslessly. The PNG is encoded in Rust, for speed, by the codec of
-        [`mosaicolabs.images`][mosaicolabs.images].
+        preserved losslessly. The PNG is encoded by
+        [`encode_png`][mosaicolabs.images.encode_png].
 
         Args:
             data (Union[Buffer, np.ndarray, Iterable[int]]): The raw image bytes
@@ -425,8 +442,9 @@ class Image(
             format (ImageFormat): Target container ('raw' or 'png'). An empty image
                 (no bytes, `height` or `stride` 0) is always stored as 'raw'. If the
                 PNG cannot be encoded, for example when the size of `data` is not
-                `height * stride`, a warning is logged and the image is stored as
-                'raw', with `data` unchanged.
+                `height * stride` or is above the limit of
+                [`encode_png`][mosaicolabs.images.encode_png], a warning is logged and
+                the image is stored as 'raw', with `data` unchanged.
 
         Returns:
             Image: An instantiated object.
@@ -481,7 +499,9 @@ class Image(
             List[int]: A list of uint8 integers representing the raw memory.
 
         Raises:
-            InvalidArgumentError: If the data is not a valid PNG.
+            InvalidArgumentError: If the data is not a valid PNG, or if the image
+                is above Pillow's size limit of 178,956,970 pixels (see
+                [`decode_png`][mosaicolabs.images.decode_png]).
         """
         if self.format == ImageFormat.RAW:
             return list(self.data)
@@ -585,7 +605,9 @@ class Image(
             pil_image (PILImage.Image): Source image.
             target_encoding (Optional[str]): Target pixel format (e.g., "bgr8").
             output_format (Optional[ImageFormat]): Target container ('raw' or
-                'png'). Defaults to 'png' if None.
+                'png'). Defaults to 'png' if None. An image that cannot be stored
+                as 'png' is stored as 'raw', as in
+                [`from_linear_pixels`][mosaicolabs.models.sensors.Image.from_linear_pixels].
 
         Returns:
             Image: Populated data object.
@@ -791,8 +813,9 @@ class _StatelessDefaultCodec:
     """
     Standard codec implementation using the Pillow (PIL) library.
 
-    Does not make any check on format values: if encoding/deconding fails,
-    the function returns None
+    `decode` ignores the format. `encode` accepts only the formats that Pillow can
+    save: 'png', 'jpeg', 'jpg' and 'tiff'. Both log the error and return None when
+    they fail.
     """
 
     def decode(
@@ -813,7 +836,7 @@ class _StatelessDefaultCodec:
         """Encodes image using PIL.Image.save."""
         buf = io.BytesIO()
         try:
-            image.save(buf, format=format.value.upper(), **kwargs)
+            image.save(buf, format=_pillow_format(format), **kwargs)
             return buf.getvalue()
         except Exception as e:
             logger.error(f"_DefaultCodec encode error: '{e}'")
@@ -1036,9 +1059,12 @@ class CompressedImage(
         """
         Factory method to create a CompressedImage from a PIL Image.
 
-        NOTE: The image is encoded with Pillow, so only stateless formats
-        ('png', 'jpeg', ...) are supported. If dealing with a stateful compressed image,
-        the conversion must be made via user defined encoding algorithms.
+        NOTE: The image is encoded with Pillow, so only 'png', 'jpeg', 'jpg' (the same
+        encoding as 'jpeg') and 'tiff' work. Encode the stateful formats ('h264',
+        'hevc') with your own encoder. 'raw' is refused because a `CompressedImage`
+        does not hold the size and the encoding needed to read raw pixels: store them
+        in an [`Image`][mosaicolabs.models.sensors.Image], with
+        [`Image.from_pillow`][mosaicolabs.models.sensors.Image.from_pillow].
 
         Args:
             image (PILImage.Image): The source Pillow image.
@@ -1050,15 +1076,15 @@ class CompressedImage(
             CompressedImage: A new instance containing the compressed bytes.
 
         Raises:
-            RuntimeError: If Pillow cannot encode the image in `format`, for
-                example a stateful format such as 'h264'. The error of Pillow is
+            RuntimeError: If the image cannot be encoded in `format`: always for
+                'raw', 'h264' and 'hevc', and for an image mode that the format does
+                not support (for example RGBA as 'jpeg'). The original error is
                 chained as the cause.
         """
         fmt_lower = format.value.lower()
-        pil_format = format.value.upper()
         buf = io.BytesIO()
         try:
-            image.save(buf, format=pil_format, **kwargs)
+            image.save(buf, format=_pillow_format(format), **kwargs)
         except Exception as e:
             raise RuntimeError(
                 f"Failed to create CompressedImage (format: '{fmt_lower}'): {e}"
