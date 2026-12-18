@@ -98,7 +98,7 @@ impl UsageReporter {
                 KeyValue::new("service.version", default::version()),
                 KeyValue::new("mosaicod.edition", config.edition),
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
-                KeyValue::new("mosaicod.installation_id", installation_id),
+                KeyValue::new("mosaicod.installation.id", installation_id),
             ])
             .build();
 
