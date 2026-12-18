@@ -607,6 +607,12 @@ pub async fn notify(
     ntype: types::NotificationType,
     msg: &str,
 ) -> Result<types::Notification<types::TopicLocator>> {
+    if msg.contains('\0') {
+        Err(core::Error::bad_request(
+            "notification message cannot contain a NUL character".to_owned(),
+        ))?;
+    }
+
     let mut cx = context.db.connection();
 
     let notification_record = db::topic_notification_create(&mut cx, locator, ntype, msg)

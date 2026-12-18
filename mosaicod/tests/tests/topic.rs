@@ -80,6 +80,21 @@ async fn test_topic_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<(
         tonic::Code::InvalidArgument
     );
 
+    // Create topic with a NUL character in a metadata value should give an InvalidArgument
+    // error, since the database cannot store it.
+    assert_eq!(
+        actions::topic_create(
+            &mut client,
+            &session_uuid,
+            "test_sequence/my_topic",
+            r#"{"note": "a\u0000b"}"#
+        )
+        .await
+        .unwrap_err()
+        .code(),
+        tonic::Code::InvalidArgument
+    );
+
     // Create topic with an out-of-range serialization_format (not representable by the
     // `Format` enum) should give an InvalidArgument error.
     assert_eq!(
@@ -857,6 +872,17 @@ async fn test_topic_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
     )
     .await
     .unwrap();
+
+    // A NUL character cannot be stored by the database.
+    let err = actions::topic_notification_create(
+        &mut client,
+        topic_name,
+        types::NotificationType::Error.to_string(),
+        "a\0b".to_string(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
 
     server.shutdown().await;
 }
