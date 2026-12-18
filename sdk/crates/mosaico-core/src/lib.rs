@@ -9,7 +9,10 @@
 //!   metadata and a set of topics.
 //! - A **topic** is one stream of timestamped messages in a sequence, such as `/imu`. Its
 //!   ontology tag names the data type of its messages (e.g. `IMU`). Its data are Apache Arrow
-//!   record batches with a `timestamp_ns` column followed by the fields of that type.
+//!   record batches with a `timestamp_ns` column followed by the fields of that type. Every
+//!   method that takes a topic name normalizes it first: the normalized form starts with one `/`
+//!   and has no empty segment, no `.` segment and no trailing `/`, so `imu`, `/imu/` and `./imu`
+//!   all name the topic `/imu`. `..` segments are kept as they are.
 //! - A **session** is one round of writing to a sequence, in which new topics are created and
 //!   written: [`MosaicoClient::sequence_create`] creates the sequence and opens its first
 //!   session, and [`MosaicoClient::sequence_update`] opens a new session on an existing

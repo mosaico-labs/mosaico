@@ -39,8 +39,31 @@ const INTERRUPTED: &str = "interrupted";
 /// a session whatever the outcome.
 ///
 /// One task drives the session: [`Self::topic_create`] takes `&mut self`, and the methods that
-/// end the session take `self`. The [`TopicWriter`]s can be moved to other tasks, and
-/// [`Self::interrupter`] stops the session from another task or thread.
+/// end the session take `self`. The [`TopicWriter`]s can be moved to other tasks.
+///
+/// # Stopping early
+///
+/// To stop a recording before its end, for example on Ctrl+C, stop your code and then end the
+/// session as usual: the data pushed until then is kept. Here `record_run` stands for your
+/// code, which creates the topics and pushes the data, and `stop` for the future that ends the
+/// recording, such as `tokio::signal::ctrl_c()`:
+///
+/// ```rust,no_run
+/// # use mosaico_core::{Result, SequenceWriter};
+/// # async fn record_run(_: &mut SequenceWriter) -> Result<()> {
+/// #     Ok(())
+/// # }
+/// # async fn example(mut writer: SequenceWriter, stop: impl Future<Output = ()>) -> Result<()> {
+/// let result = tokio::select! {
+///     result = record_run(&mut writer) => result,
+///     _ = stop => Ok(()),
+/// };
+/// writer.complete(result).await
+/// # }
+/// ```
+///
+/// Keep the call that ends the session out of the `select!`: if its future is dropped, the
+/// session can stay open on the server.
 ///
 /// # Examples
 ///
@@ -140,6 +163,7 @@ impl SequenceWriter {
 
     /// Returns a handle that interrupts the session from another task or thread, see
     /// [`Interrupter`].
+    #[doc(hidden)]
     pub fn interrupter(&self) -> Interrupter {
         self.session.interrupter().clone()
     }
@@ -147,10 +171,10 @@ impl SequenceWriter {
     /// Creates a topic in the sequence and returns its writer.
     ///
     /// The topic is created on the server at once, with `ontology_tag`, `format` and
-    /// `metadata`, and its upload starts in the background. `topic_name` is normalized with
-    /// [`crate::topic_name`], so `imu` becomes `/imu`; after its leading `/`, the normalized
-    /// name must begin with an ASCII letter or digit and hold only ASCII letters, digits, `-`,
-    /// `_` and `/`. A topic name can be created only once in a sequence.
+    /// `metadata`, and its upload starts in the background. `topic_name` is
+    /// [normalized](crate#concepts), so `imu` becomes `/imu`; after its leading `/`, the
+    /// normalized name must begin with an ASCII letter or digit and hold only ASCII letters,
+    /// digits, `-`, `_` and `/`. A topic name can be created only once in a sequence.
     ///
     /// `schema` is the Arrow schema of every record of the topic. It needs a non-nullable
     /// Int64 `timestamp_ns` column, field names made only of ASCII letters, digits and `_`,
@@ -169,7 +193,7 @@ impl SequenceWriter {
     ///
     /// # Errors
     ///
-    /// - [`crate::ErrorKind::Closed`] if the session was interrupted.
+    /// - [`crate::ErrorKind::Closed`] if the client is closed.
     /// - [`crate::ErrorKind::InvalidArgument`] if `topic_name` is not a valid name.
     /// - [`crate::ErrorKind::AlreadyExists`] if the topic was already created, in this session
     ///   or in an earlier one.
@@ -246,10 +270,10 @@ impl SequenceWriter {
 
     /// Returns a new handle to a topic created earlier in this session.
     ///
-    /// `topic_name` is normalized with [`crate::topic_name`], so `imu` and `/imu` name the same
-    /// topic. The handle is a clone of the writer that [`Self::topic_create`] returned and
-    /// shares its state. It is returned also for a topic that is already finalized, whose
-    /// pushes then fail with [`crate::ErrorKind::Closed`].
+    /// `topic_name` is [normalized](crate#concepts), so `imu` and `/imu` name the same topic.
+    /// The handle is a clone of the writer that [`Self::topic_create`] returned and shares its
+    /// state. It is returned also for a topic that is already finalized, whose pushes then fail
+    /// with [`crate::ErrorKind::Closed`].
     ///
     /// # Errors
     ///
@@ -286,7 +310,7 @@ impl SequenceWriter {
     ///   its cause.
     /// - [`crate::ErrorKind::FailedPrecondition`] if the server refuses to finalize the
     ///   session.
-    /// - [`crate::ErrorKind::Closed`] if the session was interrupted, see [`Interrupter`].
+    /// - [`crate::ErrorKind::Closed`] if the client is closed.
     ///
     /// If the error policy could not close the session either, the message says so and
     /// [`crate::Error::left_open`] returns `true`: the session, or the sequence, may still be

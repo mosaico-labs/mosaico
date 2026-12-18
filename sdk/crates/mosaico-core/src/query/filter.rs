@@ -67,9 +67,9 @@ named!(
     ///   upper bound, which must not be smaller.
     /// - [`Self::In`]: a non-empty list of numbers, texts or booleans.
     /// - [`Self::Match`]: a non-empty text pattern, see [`Condition::match_`].
-    /// - [`Self::Ex`] and [`Self::Nex`]: no value. A value given with them through
-    ///   [`Condition::new`] is ignored, but a text that contains a NUL character is still
-    ///   refused.
+    /// - [`Self::Ex`] and [`Self::Nex`]: no value, and only on user metadata. A value given with
+    ///   them through [`Condition::new`] is ignored, but a text that contains a NUL character is
+    ///   still refused.
     ///
     /// User metadata adds a few limits, listed on [`QuerySequence::with_user_metadata`], and
     /// aggregated data fields others, listed on [`AggregatedField`]. These rules are checked by
@@ -100,9 +100,9 @@ named!(
     In = "in" => In,
     /// Matching the text pattern of the value (`match`).
     Match = "match" => Match,
-    /// The field or the user-metadata key exists (`ex`).
+    /// The user-metadata key exists (`ex`).
     Ex = "ex" => Ex,
-    /// The field or the user-metadata key does not exist (`nex`).
+    /// The user-metadata key does not exist (`nex`).
     Nex = "nex" => Nex,
 );
 
@@ -368,8 +368,10 @@ impl Condition {
         Self::one(Operator::Match, Value::Text(pattern.into()))
     }
 
-    /// Builds a condition that holds when the field exists, if `exists` is `true`, or when it
-    /// doesn't, if `exists` is `false`.
+    /// Builds a condition that holds when the user-metadata key exists, if `exists` is `true`,
+    /// or when it doesn't, if `exists` is `false`.
+    ///
+    /// It applies only to user metadata: [`Query::check`] refuses it on a data field.
     #[must_use]
     pub fn ex(exists: bool) -> Self {
         let op = if exists { Operator::Ex } else { Operator::Nex };
@@ -377,12 +379,6 @@ impl Condition {
             op,
             operand: Operand::None,
         }
-    }
-
-    /// Returns the operator of the condition.
-    #[must_use]
-    pub fn operator(&self) -> Operator {
-        self.op
     }
 
     pub(crate) fn to_proto(&self) -> proto::query::Condition {
@@ -505,13 +501,6 @@ impl QueryableField {
         }
     }
 
-    /// Builds an expression that holds when the data of the topic have the field, if `exists`
-    /// is `true`, or don't have it, if `exists` is `false`.
-    #[must_use]
-    pub fn ex(self, exists: bool) -> QueryExpression {
-        self.expression(Condition::ex(exists))
-    }
-
     /// Aggregates the field to its greatest value over the topic, see [`Aggregator::Max`].
     #[must_use]
     pub fn max(self) -> AggregatedField {
@@ -602,10 +591,8 @@ impl QueryableField {
 /// - with a list value, except the list of [`Self::in_`] and the bounds of [`Self::between`]
 ///   and [`Self::outside`], whose elements follow the same rules.
 ///
-/// There is no `ex` method: an expression built with [`QueryExpression::new`] that pairs an
-/// aggregator with [`Operator::Ex`] or [`Operator::Nex`] is refused too. The server refuses the
-/// aggregators that don't suit the type of the field, such as [`Aggregator::Mean`] on a text
-/// field.
+/// The server refuses the aggregators that don't suit the type of the field, such as
+/// [`Aggregator::Mean`] on a text field.
 #[derive(Debug, Clone)]
 pub struct AggregatedField {
     path: String,
@@ -613,12 +600,6 @@ pub struct AggregatedField {
 }
 
 impl AggregatedField {
-    /// Returns the aggregator applied to the field.
-    #[must_use]
-    pub fn aggregator(&self) -> Aggregator {
-        self.aggregator
-    }
-
     fn expression(self, condition: Condition) -> QueryExpression {
         QueryExpression {
             field: self.path,
@@ -658,24 +639,6 @@ impl QueryExpression {
             aggregator,
             condition,
         }
-    }
-
-    /// Returns the path of the field, such as `IMU.acceleration.x`.
-    #[must_use]
-    pub fn field(&self) -> &str {
-        &self.field
-    }
-
-    /// Returns the aggregator, or `None` when the condition compares each sample.
-    #[must_use]
-    pub fn aggregator(&self) -> Option<Aggregator> {
-        self.aggregator
-    }
-
-    /// Returns the condition.
-    #[must_use]
-    pub fn condition(&self) -> &Condition {
-        &self.condition
     }
 }
 
@@ -826,8 +789,8 @@ catalog_part!(
     /// [`QuerySequence`]. A topic name matches in every sequence: add a [`QuerySequence`] to the
     /// query to choose the sequences.
     ///
-    /// Names are normalized as by [`crate::topic_name`] before they are sent, so `imu`, `/imu`
-    /// and `/imu/` all name the topic `/imu`. Since topic names start with `/`, a pattern of
+    /// Names are [normalized](crate#concepts) before they are sent, so `imu`, `/imu` and `/imu/`
+    /// all name the topic `/imu`. Since topic names start with `/`, a pattern of
     /// [`Self::with_name_match`] whose first character can't match `/`, such as `cam*`, is sent
     /// with a `/` in front of it, as `/cam*`; the 256-byte limit counts that `/`.
     QueryTopic,
@@ -875,12 +838,6 @@ impl QueryOntologyCatalog {
     pub fn with_expression(mut self, expression: QueryExpression) -> Self {
         self.expressions.push(expression);
         self
-    }
-
-    /// Returns the expressions, in the order they were added.
-    #[must_use]
-    pub fn expressions(&self) -> &[QueryExpression] {
-        &self.expressions
     }
 }
 
@@ -987,6 +944,7 @@ impl Query {
     ///   [`QuerySequence::with_user_metadata`];
     /// - a creation time range without bounds, or whose start isn't before its end;
     /// - a data field path that doesn't have the form described on [`QueryableField`];
+    /// - a [`Condition::ex`] on a data field;
     /// - an aggregated expression refused as described on [`AggregatedField`].
     ///
     /// # Examples
@@ -1068,9 +1026,9 @@ mod tests {
                     .with_expression(QueryableField::new("IMU.acceleration.z").max().lt(40)),
             );
         let catalog = query.ontology.as_ref().unwrap();
-        assert_eq!(catalog.expressions().len(), 2);
-        assert_eq!(catalog.expressions()[1].aggregator(), Some(Aggregator::Max));
-        assert_eq!(catalog.expressions()[1].condition(), &Condition::lt(40_i64));
+        assert_eq!(catalog.expressions.len(), 2);
+        assert_eq!(catalog.expressions[1].aggregator, Some(Aggregator::Max));
+        assert_eq!(catalog.expressions[1].condition, Condition::lt(40_i64));
         assert_eq!(query.topic.as_ref().unwrap().entries.len(), 2);
         assert_eq!(query.repeated, None);
     }

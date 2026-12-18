@@ -732,7 +732,12 @@ impl Connection {
 
     pub(crate) async fn get_flight_info(&self, descriptor: FlightDescriptor) -> Result<FlightInfo> {
         self.call(async {
-            let response = self.client.clone().get_flight_info(descriptor).await?;
+            let response = self
+                .client
+                .clone()
+                .get_flight_info(descriptor)
+                .await
+                .map_err(Error::from_status)?;
             Ok(response.into_inner())
         })
         .await
@@ -740,7 +745,13 @@ impl Connection {
 
     pub(crate) async fn get_schema(&self, descriptor: FlightDescriptor) -> Result<Schema> {
         let response = self
-            .call(async { Ok(self.client.clone().get_schema(descriptor).await?) })
+            .call(async {
+                self.client
+                    .clone()
+                    .get_schema(descriptor)
+                    .await
+                    .map_err(Error::from_status)
+            })
             .await?;
         Schema::try_from(&response.into_inner())
             .map_err(|e| Error::new(ErrorKind::Protocol, "invalid schema response").with_source(e))
@@ -748,7 +759,12 @@ impl Connection {
 
     pub(crate) async fn do_get(&self, ticket: Ticket) -> Result<Streaming<FlightData>> {
         self.call(async {
-            let response = self.client.clone().do_get(ticket).await?;
+            let response = self
+                .client
+                .clone()
+                .do_get(ticket)
+                .await
+                .map_err(Error::from_status)?;
             Ok(response.into_inner())
         })
         .await
@@ -759,7 +775,12 @@ impl Connection {
         data: impl Stream<Item = FlightData> + Send + 'static,
     ) -> Result<Streaming<PutResult>> {
         self.call(async {
-            let response = self.client.clone().do_put(data).await?;
+            let response = self
+                .client
+                .clone()
+                .do_put(data)
+                .await
+                .map_err(Error::from_status)?;
             Ok(response.into_inner())
         })
         .await
@@ -767,10 +788,15 @@ impl Connection {
 
     pub(crate) async fn list_flights(&self, criteria: Criteria) -> Result<Vec<FlightInfo>> {
         self.call(async {
-            let response = self.client.clone().list_flights(criteria).await?;
+            let response = self
+                .client
+                .clone()
+                .list_flights(criteria)
+                .await
+                .map_err(Error::from_status)?;
             let mut stream = response.into_inner();
             let mut infos = Vec::new();
-            while let Some(info) = stream.message().await? {
+            while let Some(info) = stream.message().await.map_err(Error::from_status)? {
                 infos.push(info);
             }
             Ok(infos)
@@ -1032,10 +1058,13 @@ async fn each_body<T>(
     body: Vec<u8>,
     mut each: impl FnMut(Bytes) -> Result<T>,
 ) -> Result<Vec<T>> {
-    let response = client.do_action(Action::new(action.as_str(), body)).await?;
+    let response = client
+        .do_action(Action::new(action.as_str(), body))
+        .await
+        .map_err(Error::from_status)?;
     let mut results = response.into_inner();
     let mut items = Vec::new();
-    while let Some(result) = results.message().await? {
+    while let Some(result) = results.message().await.map_err(Error::from_status)? {
         items.push(each(result.body)?);
     }
     Ok(items)
@@ -1783,7 +1812,7 @@ mod tests {
         let failure = |problem: CertificateError| {
             let tls = rustls::Error::InvalidCertificate(problem);
             let io = std::io::Error::new(std::io::ErrorKind::InvalidData, tls);
-            Error::from(Status::from_error(Box::new(io)))
+            Error::from_status(Status::from_error(Box::new(io)))
         };
         let issuer = failure(CertificateError::UnknownIssuer);
         let problem = invalid_certificate(&issuer).unwrap();
@@ -1802,7 +1831,7 @@ mod tests {
             certificate_hint(invalid_certificate(&expired).unwrap(), true),
             None
         );
-        let refused = Error::from(Status::unavailable("refused"));
+        let refused = Error::from_status(Status::unavailable("refused"));
         assert!(invalid_certificate(&refused).is_none());
     }
 

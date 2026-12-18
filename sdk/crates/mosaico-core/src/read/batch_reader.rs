@@ -94,7 +94,7 @@ impl Drop for BatchReader {
 
 async fn read_schema(decoder: &mut FlightDataDecoder) -> Result<SchemaRef> {
     while let Some(data) = decoder.next().await {
-        if let DecodedPayload::Schema(schema) = data?.payload {
+        if let DecodedPayload::Schema(schema) = data.map_err(Error::from_flight)?.payload {
             return Ok(schema);
         }
     }
@@ -121,7 +121,7 @@ async fn forward_batches(
             Ok(DecodedPayload::Schema(_)) => {
                 Err(Error::new(ErrorKind::Protocol, "schema changed mid-stream"))
             }
-            Err(e) => Err(Error::from(e)),
+            Err(e) => Err(Error::from_flight(e)),
         };
         let failed = item.is_err();
         permit.send(item);

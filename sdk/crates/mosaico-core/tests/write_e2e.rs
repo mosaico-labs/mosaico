@@ -114,10 +114,10 @@ async fn write_blob(writer: &mut mosaico_core::SequenceWriter, topic: &str, batc
 }
 
 async fn rows(handler: &mosaico_core::SequenceHandler, topics: &[&str]) -> usize {
-    let mut streamer = handler.get_window_streamer(topics, ..).await.unwrap();
+    let mut streamer = handler.get_data_streamer(topics, ..).await.unwrap();
     let mut rows = 0;
-    while let Some(window) = streamer.next_window().await.unwrap() {
-        rows += window.order.len();
+    while streamer.next().await.unwrap().is_some() {
+        rows += 1;
     }
     rows
 }

@@ -72,12 +72,12 @@ pub struct SkippedTopic {
 /// [`Self::timestamp_ns_max`]; the other topics stay readable.
 ///
 /// The handler gives the [`TopicHandler`] of each topic with [`Self::topic_handler`], without
-/// a request to the server. It reads several topics at once, merged in timestamp order, with
-/// [`Self::get_data_streamer`] (one row at a time) or [`Self::get_window_streamer`] (windows
-/// of Arrow batches). Reads take a time range with the start included and the end excluded:
-/// `..` reads everything, and `t0..t1` reads from `t0` to just before `t1`, given as
-/// [`Timestamp`]s or as `i64` nanoseconds. Streams are independent: several can be open at
-/// the same time.
+/// a request to the server. It reads several topics at once with [`Self::get_data_streamer`],
+/// as rows merged in timestamp order, or with [`Self::get_batch_streamers`], as one stream of
+/// Arrow batches for each topic. Reads take a time range with the start included and the end
+/// excluded: `..` reads everything, and `t0..t1` reads from `t0` to just before `t1`, given as
+/// [`Timestamp`]s or as `i64` nanoseconds. Streams are independent: several can be open at the
+/// same time.
 ///
 /// [`Self::close`] closes every stream opened from the handler, from its clones and from the
 /// topic handlers they gave, and the handler stays usable for new reads. Closing the client
@@ -295,10 +295,10 @@ impl SequenceHandler {
 
     /// Returns the handler of a topic of the sequence, without a request to the server.
     ///
-    /// The name is normalized with [`crate::topic_name`], so `imu`, `/imu` and `/imu/` name the
-    /// same topic. Every call for a topic returns a clone of the same handler, the one that the
-    /// reads of this sequence handler use for that topic, so closing it also stops the reads of
-    /// this sequence handler that include the topic: see [`TopicHandler::close`].
+    /// The name is [normalized](crate#concepts), so `imu`, `/imu` and `/imu/` name the same
+    /// topic. Every call for a topic returns a clone of the same handler, the one that the reads
+    /// of this sequence handler use for that topic, so closing it also stops the reads of this
+    /// sequence handler that include the topic: see [`TopicHandler::close`].
     ///
     /// # Errors
     ///
@@ -379,66 +379,16 @@ impl SequenceHandler {
         topics: &[&str],
         range: impl Into<TimestampRange>,
     ) -> Result<SequenceDataStreamer> {
-        let windows = self.get_window_streamer(topics, range).await?;
-        Ok(SequenceDataStreamer::from_windows(windows))
-    }
-
-    /// Opens a read of several topics of the sequence, merged in timestamp order, as windows
-    /// of Arrow batches.
-    ///
-    /// Works as [`Self::get_data_streamer`], but each call to
-    /// [`SequenceWindowStreamer::next_window`] gives a [`crate::MergeWindow`]: the batches that
-    /// arrived since the previous window and the timestamp order of the next rows. The order
-    /// can point into batches given by earlier windows, so keep the latest batch of each topic,
-    /// as the example does. The read builds no rows, which suits callers that work on columns.
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Self::get_data_streamer`] does.
-    ///
-    /// # Examples
-    ///
-    /// Walking the rows in timestamp order, with the latest batch of each topic and the index of
-    /// its next row:
-    ///
-    /// ```rust,no_run
-    /// # async fn example() -> mosaico_core::Result<()> {
-    /// use mosaico_core::{ConnectOptions, MosaicoClient, WindowBatch};
-    ///
-    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
-    /// let sequence = client.sequence_handler("mission_alpha").await?;
-    /// let mut windows = sequence.get_window_streamer(&[], ..).await?;
-    /// let mut current: Vec<Option<(WindowBatch, usize)>> = vec![None; windows.topics().len()];
-    /// while let Some(window) = windows.next_window().await? {
-    ///     for batch in window.batches {
-    ///         let topic = usize::from(batch.topic);
-    ///         current[topic] = Some((batch, 0));
-    ///     }
-    ///     for topic in window.order {
-    ///         let topic = usize::from(topic);
-    ///         let (batch, row) = current[topic].as_mut().expect("the batch came first");
-    ///         let name = windows.topics()[topic].name();
-    ///         println!("{name} at {} ns", batch.timestamps.value(*row));
-    ///         *row += 1;
-    ///     }
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn get_window_streamer(
-        &self,
-        topics: &[&str],
-        range: impl Into<TimestampRange>,
-    ) -> Result<SequenceWindowStreamer> {
-        let range = range.into();
         let topics = topics
             .iter()
             .map(|name| self.topic_handler(name))
             .collect::<Result<Vec<_>>>()?;
-        self.window_streamer(topics, range).await
+        let windows = self.window_streamer(topics, range.into()).await?;
+        Ok(SequenceDataStreamer::from_windows(windows))
     }
 
-    /// Opens the read of [`Self::get_window_streamer`] from topic handlers in place of names.
+    /// Opens the read of [`Self::get_data_streamer`] as windows of Arrow batches, from topic
+    /// handlers in place of names.
     ///
     /// It is not part of the public API: it serves the Python package, where a merged read also
     /// takes handlers opened with [`crate::MosaicoClient::topic_handler`]. They must be of this
@@ -760,7 +710,7 @@ mod tests {
             TimestampRange::from(..),
             TimestampRange::new(Some(Timestamp::from_ns(1)), None),
         ] {
-            let mut stream = seq.get_window_streamer(&[], range).await.unwrap();
+            let mut stream = seq.get_window_streamer_for(vec![], range).await.unwrap();
             assert_eq!(stream.topics().len(), 2);
             assert_eq!(stream.msg_count(), 0);
             assert_eq!(stream.timestamp_ns_min(), None);

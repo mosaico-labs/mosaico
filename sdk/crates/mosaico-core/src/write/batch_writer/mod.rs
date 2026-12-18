@@ -685,7 +685,12 @@ async fn upload(connection: Connection, outgoing: Outgoing) -> Result<()> {
         Some((data, outgoing))
     });
     let mut results = connection.do_put(stream).await?;
-    while results.message().await?.is_some() {}
+    while results
+        .message()
+        .await
+        .map_err(Error::from_status)?
+        .is_some()
+    {}
     Ok(())
 }
 

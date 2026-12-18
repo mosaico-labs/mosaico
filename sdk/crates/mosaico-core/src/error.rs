@@ -59,8 +59,7 @@ pub enum ErrorKind {
     /// [`TopicWriter`](crate::TopicWriter) say `the write session was closed` when its client
     /// was closed or its [`SequenceWriter`](crate::SequenceWriter) dropped, and
     /// `topic '/imu' is finalized`, possibly followed by a cause, once the topic is finalized.
-    /// A write session stopped through its [`Interrupter`](crate::Interrupter) fails with this
-    /// kind too. A request cut this way may or may not have reached the server.
+    /// A request cut by a close may or may not have reached the server.
     Closed,
     /// A data stream failed in the client, for example a batch that cannot be decoded or
     /// encoded, or a background task of a read or of an upload that failed.
@@ -83,8 +82,7 @@ pub enum ErrorKind {
 ///
 /// [`Error::kind`] tells the causes apart. The [`Display`](fmt::Display) form is a message for
 /// people, followed by the root cause of the failure when the message does not already hold
-/// it, and [`source`](StdError::source) returns the underlying error, such as the gRPC status
-/// sent by the server.
+/// it, and [`source`](StdError::source) returns the underlying error.
 ///
 /// When a write fails, the cleanup that the [`SessionLevelErrorPolicy`] asks for can fail too
 /// and leave a write session, or a sequence just created, on the server: [`Error::left_open`]
@@ -300,8 +298,8 @@ impl StdError for Error {
     }
 }
 
-impl From<Status> for Error {
-    fn from(status: Status) -> Self {
+impl Error {
+    pub(crate) fn from_status(status: Status) -> Self {
         let kind = match status.code() {
             _ if status.source().is_some() => ErrorKind::Connection,
             Code::Unavailable => ErrorKind::Connection,
@@ -314,15 +312,13 @@ impl From<Status> for Error {
             Code::Cancelled => ErrorKind::Cancelled,
             _ => ErrorKind::Server,
         };
-        Error::new(kind, status_text(&status)).with_source(status)
+        Self::new(kind, status_text(&status)).with_source(status)
     }
-}
 
-impl From<FlightError> for Error {
-    fn from(error: FlightError) -> Self {
+    pub(crate) fn from_flight(error: FlightError) -> Self {
         match error {
-            FlightError::Tonic(status) => Error::from(*status),
-            other => Error::new(ErrorKind::Stream, other.to_string()).with_source(other),
+            FlightError::Tonic(status) => Self::from_status(*status),
+            other => Self::new(ErrorKind::Stream, other.to_string()).with_source(other),
         }
     }
 }
@@ -369,7 +365,7 @@ mod tests {
             Status::unknown("io"),
             Status::cancelled("timeout"),
         ] {
-            let error = Error::from(with_source(status));
+            let error = Error::from_status(with_source(status));
             assert_eq!(error.kind(), ErrorKind::Connection);
         }
     }
@@ -384,7 +380,7 @@ mod tests {
             (Status::unavailable("x"), ErrorKind::Connection),
         ];
         for (status, kind) in cases {
-            assert_eq!(Error::from(status).kind(), kind);
+            assert_eq!(Error::from_status(status).kind(), kind);
         }
     }
 }

@@ -38,6 +38,7 @@ use crate::write::topic::TopicState;
 /// [`SessionLevelErrorPolicy::Report`], while under [`SessionLevelErrorPolicy::Delete`] it
 /// cancels the uploads first, which stops the push. Dropping the future of the push, or closing
 /// the client, stops it too.
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 pub struct Interrupter(Arc<AtomicBool>);
 
@@ -89,9 +90,8 @@ pub(crate) struct CreatedTopic {
 /// [`crate::MosaicoClient::sequence_update`]. It applies when
 /// [`crate::SequenceWriter::abort`] is called, when [`crate::SequenceWriter::complete`] gets
 /// an error, and when [`crate::SequenceWriter::finish`] fails, for example because the upload
-/// of a topic failed or the session was interrupted. A session that finishes without error is
-/// finalized whatever its policy, or discarded if it has no topic (see
-/// [`SessionStatus::Discarded`]).
+/// of a topic failed. A session that finishes without error is finalized whatever its policy,
+/// or discarded if it has no topic (see [`SessionStatus::Discarded`]).
 ///
 /// Dropping a [`crate::SequenceWriter`] without ending it applies no policy: the uploads of its
 /// topics are cancelled and nothing is finalized, deleted or reported, so the session stays

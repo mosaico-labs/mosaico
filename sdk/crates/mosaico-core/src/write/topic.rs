@@ -68,10 +68,9 @@ pub enum TopicLevelErrorPolicy {
 ///
 /// Only [`Self::Finalized`] and [`Self::FinalizedWithError`] are final. In the other states
 /// the topic is open, and the next successful push sets [`Self::Active`] again. An open topic
-/// can still refuse data: after an interrupt of its session (see [`crate::Interrupter`]) every
-/// push fails with [`crate::ErrorKind::Closed`] and sets [`Self::Raised`], and after its client
-/// is closed or its session dropped, the status becomes [`Self::FinalizedWithError`] only when
-/// a later call fails. [`TopicWriter::last_error`] gives the message behind the error states.
+/// can still refuse data: after its client is closed or its session dropped, the status becomes
+/// [`Self::FinalizedWithError`] only when a later call fails. [`TopicWriter::last_error`] gives
+/// the message behind the error states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TopicWriterStatus {
@@ -192,8 +191,8 @@ impl FlushPolicy {
 /// two cases below: after them the writer accepts no more data, and [`TopicWriterStatus`]
 /// says which status each one sets. [`Self::handle_error`] applies the topic's
 /// [`TopicLevelErrorPolicy`] to an error. Besides their own errors, these calls fail with:
-/// - [`crate::ErrorKind::Closed`] if the topic is finalized, or if its session was
-///   interrupted, aborted or dropped, or its client closed;
+/// - [`crate::ErrorKind::Closed`] if the topic is finalized, or if its session was aborted or
+///   dropped, or its client closed;
 /// - the error of the upload, of the kind of its cause, such as
 ///   [`crate::ErrorKind::Connection`] or [`crate::ErrorKind::Server`], when the upload failed
 ///   in the background. That call finalizes the topic with
@@ -231,8 +230,7 @@ impl TopicWriter {
         Self { topic }
     }
 
-    /// Returns the name of the topic, in the normalized form of [`crate::topic_name`], such as
-    /// `/imu`.
+    /// Returns the [normalized](crate#concepts) name of the topic, such as `/imu`.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.topic.reporter.name
@@ -247,10 +245,8 @@ impl TopicWriter {
     /// Returns whether the topic is open: `false` from the moment it starts to close, with or
     /// without an error.
     ///
-    /// It reads only the [`TopicWriterStatus`]. After an interrupt of the session (see
-    /// [`crate::Interrupter`]) it stays `true` while every push fails with
-    /// [`crate::ErrorKind::Closed`], and after the client is closed or the session dropped it
-    /// turns `false` only when a later call on the writer fails.
+    /// It reads only the [`TopicWriterStatus`]: after the client is closed or the session
+    /// dropped, it turns `false` only when a later call on the writer fails.
     #[must_use]
     pub fn is_active(&self) -> bool {
         !matches!(
@@ -421,8 +417,7 @@ impl TopicWriter {
     /// On a topic already finalized it applies no policy, and returns `true` under
     /// [`TopicLevelErrorPolicy::Ignore`] and `false` under the other policies. Stop pushing
     /// once [`Self::is_active`] returns `false` or a push fails with
-    /// [`crate::ErrorKind::Closed`], as the example does: after an interrupt of the session,
-    /// every push fails with that kind while [`Self::is_active`] stays `true`.
+    /// [`crate::ErrorKind::Closed`], as the example does.
     ///
     /// # Errors
     ///
@@ -501,8 +496,7 @@ impl TopicWriter {
     ///
     /// - The error of the upload, of the kind of its cause, if the upload failed; the status
     ///   becomes [`TopicWriterStatus::FinalizedWithError`].
-    /// - [`crate::ErrorKind::Closed`] if the session was interrupted or dropped, or its client
-    ///   closed.
+    /// - [`crate::ErrorKind::Closed`] if the session was dropped or its client closed.
     /// - [`crate::ErrorKind::Schema`] if the records that [`Self::push`] buffered do not make a
     ///   batch of the topic schema, as described on [`TopicWriter`].
     pub async fn finalize(&self, error: Option<&str>) -> Result<()> {

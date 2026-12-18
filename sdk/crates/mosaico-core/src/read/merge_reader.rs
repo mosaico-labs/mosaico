@@ -44,6 +44,7 @@ pub(crate) fn check_topic_count(topics: usize) -> Result<()> {
 ///
 /// [`SequenceWindowStreamer::next_window`]: crate::SequenceWindowStreamer::next_window
 /// [`SequenceWindowStreamer::topics`]: crate::SequenceWindowStreamer::topics
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MergeWindow {
@@ -56,6 +57,7 @@ pub struct MergeWindow {
 }
 
 /// A batch of one topic, as it arrives in a [`MergeWindow`].
+#[doc(hidden)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct WindowBatch {
