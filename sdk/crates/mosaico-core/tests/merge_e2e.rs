@@ -223,21 +223,6 @@ async fn ties_follow_topics() {
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs mosaicod on MOSAICO_PORT"]
-async fn merge_by_handlers() {
-    let (client, seq, name) = sequence().await;
-    let order = ["/slow", "/fast"];
-    let handlers = order
-        .iter()
-        .map(|topic| seq.topic_handler(topic).unwrap())
-        .collect();
-    let mut stream = seq.get_data_streamer_for(handlers, ..).await.unwrap();
-    let rows = collect(&mut stream).await.unwrap();
-    assert_eq!(rows, expected(&order, None, None));
-    cleanup(&client, &name).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs mosaicod on MOSAICO_PORT"]
 async fn ranged_merge() {
     let (client, seq, name) = sequence().await;
     let (start, end) = (T0 + 95, T0 + 405);

@@ -167,12 +167,6 @@ impl Scope {
         token
     }
 
-    pub(crate) fn linked_token(&self, other: &Scope) -> Arc<Token> {
-        let link = self.named_token(Some(other.0.name));
-        other.link(&link);
-        Token::new(Some(link), None)
-    }
-
     fn link(&self, token: &Arc<Token>) {
         let mut linked = self.linked();
         if linked.len() == linked.capacity() {
@@ -281,49 +275,18 @@ mod tests {
         assert!(!topics[0].is_closed());
     }
 
-    #[tokio::test]
-    async fn linked_token_closes() {
-        let root = Scope::root();
-        let sequence = root.child("sequence handler");
-        let topic = root.child("topic handler");
-        let stream = topic.linked_token(&sequence);
-        let (waited, ()) = tokio::join!(
-            stream.run_until_closed(std::future::pending::<()>()),
-            async {
-                tokio::task::yield_now().await;
-                sequence.clone().close();
-            }
-        );
-        assert!(waited.is_none());
-        assert_eq!(
-            stream.closed("stream").to_string(),
-            "sequence handler closed"
-        );
-        let stream = topic.linked_token(&sequence);
-        assert!(!stream.is_closed());
-        topic.close();
-        assert_eq!(stream.closed("stream").to_string(), "topic handler closed");
-        let stream = topic.linked_token(&sequence);
-        assert!(!stream.is_closed());
-        root.close();
-        assert_eq!(stream.closed("stream").to_string(), "client closed");
-        assert!(topic.linked_token(&sequence).is_closed());
-    }
-
     #[test]
     fn dead_links_pruned() {
-        let root = Scope::root();
-        let sequence = root.child("sequence handler");
-        let topic = root.child("topic handler");
-        let kept = topic.linked_token(&sequence);
+        let topic = Scope::root().child("topic handler");
+        let kept = Scope::closed_by_any([&topic], "topic handler");
         for _ in 0..1000 {
-            drop(topic.linked_token(&sequence));
+            drop(Scope::closed_by_any([&topic], "topic handler"));
         }
-        let links = sequence.linked().len();
+        let links = topic.linked().len();
         assert!(links < 16, "{links} links kept");
-        sequence.close();
+        topic.close();
         assert!(kept.is_closed());
-        assert!(sequence.linked().is_empty());
-        assert!(!sequence.token().is_closed());
+        assert!(topic.linked().is_empty());
+        assert!(!topic.token().is_closed());
     }
 }

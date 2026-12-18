@@ -50,12 +50,10 @@ use crate::time::{Timestamp, TimestampRange};
 ///
 /// [`Self::close`] closes every stream opened from the handler or its clones, and the handler
 /// stays usable for new reads. Closing the client closes them too, and so does closing the
-/// sequence handler that gave the handler, or the one whose
-/// [`SequenceHandler::get_batch_streamers_for`] opened the stream.
+/// sequence handler that gave the handler.
 ///
 /// [`MosaicoClient::topic_handler`]: crate::MosaicoClient::topic_handler
 /// [`SequenceHandler::topic_handler`]: crate::SequenceHandler::topic_handler
-/// [`SequenceHandler::get_batch_streamers_for`]: crate::SequenceHandler::get_batch_streamers_for
 #[derive(Clone)]
 pub struct TopicHandler {
     connection: Connection,
@@ -355,7 +353,7 @@ impl TopicHandler {
         range: impl Into<TimestampRange>,
     ) -> Result<TopicBatchStreamer> {
         let plan = self
-            .read_plan(self.read_token(None), range.into(), false)
+            .read_plan(self.scope.token(), range.into(), false)
             .await?;
         if plan.writing {
             return Err(Error::new(
@@ -375,13 +373,6 @@ impl TopicHandler {
 
     pub(crate) fn scope(&self) -> &Scope {
         &self.scope
-    }
-
-    pub(crate) fn read_token(&self, linked: Option<&Scope>) -> Arc<Token> {
-        match linked {
-            Some(linked) => self.scope.linked_token(linked),
-            None => self.scope.token(),
-        }
     }
 
     pub(crate) async fn read_plan(
@@ -897,10 +888,7 @@ mod tests {
             .await;
             let topic = from_info(&connection, info(1, at_open));
             let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-            let plan = topic
-                .read_plan(topic.read_token(None), range, false)
-                .await
-                .unwrap();
+            let plan = topic.read_plan(topic.token(), range, false).await.unwrap();
             assert_eq!(plan.writing, now.is_none());
             assert_eq!(*sent.lock().unwrap(), expected, "{at_open:?} {now:?}");
         }
@@ -1003,7 +991,7 @@ mod tests {
         for range in [TimestampRange::from(..), TimestampRange::from(..), ranged] {
             assert!(
                 topic
-                    .read_plan(topic.read_token(None), range, false)
+                    .read_plan(topic.token(), range, false)
                     .await
                     .unwrap()
                     .has_data()
@@ -1019,7 +1007,7 @@ mod tests {
         for range in [TimestampRange::from(..), ranged] {
             assert!(
                 !topic
-                    .read_plan(topic.read_token(None), range, false)
+                    .read_plan(topic.token(), range, false)
                     .await
                     .unwrap()
                     .has_data()
@@ -1083,7 +1071,7 @@ mod tests {
         let schema = topic.ontology_schema();
         let metadata = topic.user_metadata();
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-        let plan = topic.read_plan(topic.read_token(None), range, false);
+        let plan = topic.read_plan(topic.token(), range, false);
         let (schema, metadata, plan, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
             futures::future::join4(schema, metadata, plan, close),

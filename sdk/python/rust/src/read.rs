@@ -106,16 +106,16 @@ impl SequenceHandler {
     fn get_batch_streamers(
         &self,
         py: Python<'_>,
-        topics: Vec<Bound<'_, PyAny>>,
+        topics: Vec<String>,
         start_timestamp_ns: Option<i64>,
         end_timestamp_ns: Option<i64>,
         join: bool,
     ) -> PyResult<Vec<BatchStream>> {
         let handler = self.0.get()?;
-        let selected = selected(&topics)?;
+        let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
         let streamers = run(
             py,
-            handler.get_batch_streamers_for(selected, range(start_timestamp_ns, end_timestamp_ns)),
+            handler.get_batch_streamers(&topics, range(start_timestamp_ns, end_timestamp_ns)),
         )?;
         Ok(streamers
             .into_iter()

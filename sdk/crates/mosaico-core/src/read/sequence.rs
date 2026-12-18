@@ -58,8 +58,10 @@ pub struct SkippedTopic {
 ///
 /// Get one with [`crate::MosaicoClient::sequence_handler`]. Opening the handler reads the
 /// metadata of the sequence and of all its topics. The accessors return that snapshot without
-/// further requests, until [`Self::reload`] reads it again. For a topic still
-/// being written at that moment, the counts and sizes are those of the data stored by then.
+/// further requests, until [`Self::reload`] reads it again. The handler reads only the topics of
+/// that snapshot: to read a topic added to the sequence later, reload the handler first. For a
+/// topic still being written when the snapshot was read, the counts and sizes are those of the
+/// data stored by then.
 ///
 /// The user metadata is not part of that snapshot: [`Self::user_metadata`] asks the server for
 /// it when it is first called, and then keeps it. [`TopicHandler::user_metadata`] does the same
@@ -311,19 +313,22 @@ impl SequenceHandler {
             .iter()
             .find(|t| t.name() == topic)
             .cloned()
-            .ok_or_else(|| {
-                if let Some(skipped) = self.skipped.iter().find(|s| s.topic_name == topic) {
-                    return skipped.error.duplicate();
-                }
-                let known = self.topics().collect::<Vec<_>>().join(", ");
-                Error::new(
-                    ErrorKind::NotFound,
-                    format!(
-                        "topic '{}{topic}' not found; topics in the sequence: {known}",
-                        self.name
-                    ),
-                )
-            })
+            .ok_or_else(|| self.unknown_topic(&topic))
+    }
+
+    fn unknown_topic(&self, topic: &str) -> Error {
+        if let Some(skipped) = self.skipped.iter().find(|s| s.topic_name == topic) {
+            return skipped.error.duplicate();
+        }
+        let known = self.topics().collect::<Vec<_>>().join(", ");
+        Error::new(
+            ErrorKind::NotFound,
+            format!(
+                "topic '{}{topic}' not found; topics of the sequence handler: {known} (reload it \
+                 to see newer ones)",
+                self.name
+            ),
+        )
     }
 
     /// Opens a read of several topics of the sequence, merged into one stream of rows in
@@ -341,8 +346,9 @@ impl SequenceHandler {
     ///
     /// # Errors
     ///
-    /// - [`ErrorKind::NotFound`] if a name is not a topic of the sequence, or if a topic no
-    ///   longer exists on the server.
+    /// - [`ErrorKind::NotFound`] if a name is not in [`Self::topics`], also when the topic was
+    ///   added to the sequence after its metadata was read, or if a topic no longer exists on the
+    ///   server.
     /// - [`ErrorKind::InvalidArgument`] if a topic is named twice, if more than 65,536 topics
     ///   would be read, or if the start of `range` is not before its end.
     /// - [`ErrorKind::Closed`] if the client is closed, or if this handler or the handler of a
@@ -374,28 +380,6 @@ impl SequenceHandler {
         range: impl Into<TimestampRange>,
     ) -> Result<SequenceDataStreamer> {
         let windows = self.get_window_streamer(topics, range).await?;
-        Ok(SequenceDataStreamer::from_windows(windows))
-    }
-
-    /// Opens a read of the given topic handlers, merged into one stream of rows in timestamp
-    /// order.
-    ///
-    /// Works as [`Self::get_data_streamer`], with topic handlers in place of names: rows with
-    /// equal timestamps follow the order of `topics`, and an empty `topics` reads every topic
-    /// of [`Self::topics`]. The handlers must be topics of this sequence, opened by the same
-    /// client or one of its clones, from a sequence handler or with
-    /// [`crate::MosaicoClient::topic_handler`].
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Self::get_data_streamer`] does, and with [`ErrorKind::InvalidArgument`] if a
-    /// handler is of another sequence or of another client, or if a topic is given twice.
-    pub async fn get_data_streamer_for(
-        &self,
-        topics: Vec<TopicHandler>,
-        range: impl Into<TimestampRange>,
-    ) -> Result<SequenceDataStreamer> {
-        let windows = self.get_window_streamer_for(topics, range).await?;
         Ok(SequenceDataStreamer::from_windows(windows))
     }
 
@@ -454,15 +438,12 @@ impl SequenceHandler {
         self.window_streamer(topics, range).await
     }
 
-    /// Opens a read of the given topic handlers, merged in timestamp order, as windows of
-    /// Arrow batches.
+    /// Opens the read of [`Self::get_window_streamer`] from topic handlers in place of names.
     ///
-    /// Works as [`Self::get_window_streamer`], with topic handlers in place of names, as in
-    /// [`Self::get_data_streamer_for`].
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Self::get_data_streamer_for`] does.
+    /// It is not part of the public API: it serves the Python package, where a merged read also
+    /// takes handlers opened with [`crate::MosaicoClient::topic_handler`]. They must be of this
+    /// sequence and client, and of topics in [`Self::topics`].
+    #[doc(hidden)]
     pub async fn get_window_streamer_for(
         &self,
         topics: Vec<TopicHandler>,
@@ -490,45 +471,17 @@ impl SequenceHandler {
         topics: &[&str],
         range: impl Into<TimestampRange>,
     ) -> Result<Vec<TopicBatchStreamer>> {
+        let range = range.into();
         let topics = topics
             .iter()
             .map(|name| self.topic_handler(name))
             .collect::<Result<Vec<_>>>()?;
-        self.get_batch_streamers_for(topics, range).await
-    }
-
-    /// Opens one stream of Arrow record batches for each of the given topic handlers.
-    ///
-    /// Works as [`Self::get_batch_streamers`], with topic handlers in place of names, as in
-    /// [`Self::get_data_streamer_for`]. Each stream closes when its topic handler is closed, as
-    /// one opened by [`TopicHandler::get_batch_streamer`] does, and also when this handler or
-    /// one of its clones is closed, even if the topic handler was opened with
-    /// [`crate::MosaicoClient::topic_handler`].
-    ///
-    /// # Errors
-    ///
-    /// Fails as [`Self::get_data_streamer_for`] does.
-    pub async fn get_batch_streamers_for(
-        &self,
-        topics: Vec<TopicHandler>,
-        range: impl Into<TimestampRange>,
-    ) -> Result<Vec<TopicBatchStreamer>> {
         self.connection.ensure_open()?;
-        let range = range.into();
         range.check()?;
         let topics = self.check(topics)?;
         self.scope
             .token()
-            .run(
-                open_streams(
-                    &self.connection,
-                    &self.name,
-                    &topics,
-                    range,
-                    Some(&self.scope),
-                ),
-                "sequence handler",
-            )
+            .run(self.open_streams(&topics, range), "sequence handler")
             .await
     }
 
@@ -542,10 +495,7 @@ impl SequenceHandler {
         let topics = self.check(topics)?;
         let token = self.scope.token();
         let streams = token
-            .run(
-                open_streams(&self.connection, &self.name, &topics, range, None),
-                "sequence handler",
-            )
+            .run(self.open_streams(&topics, range), "sequence handler")
             .await?;
         SequenceWindowStreamer::new(topics, streams, WINDOW_ROWS, token)
     }
@@ -597,6 +547,7 @@ impl SequenceHandler {
             return Ok(self.topics.clone());
         }
         check_topic_count(topics.len())?;
+        let known: HashSet<&str> = self.topics().collect();
         let mut seen = HashSet::with_capacity(topics.len());
         for topic in &topics {
             if topic.sequence_name() != self.name {
@@ -620,6 +571,9 @@ impl SequenceHandler {
                     ),
                 ));
             }
+            if !known.contains(topic.name()) {
+                return Err(self.unknown_topic(topic.name()));
+            }
             if !seen.insert(topic.name()) {
                 return Err(Error::new(
                     ErrorKind::InvalidArgument,
@@ -629,114 +583,109 @@ impl SequenceHandler {
         }
         Ok(topics)
     }
-}
 
-async fn open_streams(
-    connection: &Connection,
-    sequence: &str,
-    topics: &[TopicHandler],
-    range: TimestampRange,
-    linked: Option<&Scope>,
-) -> Result<Vec<TopicBatchStreamer>> {
-    let tokens: Vec<_> = topics.iter().map(|t| t.read_token(linked)).collect();
-    let ranged = !range.is_all();
-    let lookups = Box::pin(async {
-        let writing = writing_topics(connection, topics).await?;
-        if !ranged {
-            read_whole(connection, sequence, topics).await?;
-        }
-        Ok(writing)
-    });
-    let writing = Scope::closed_by_any(topics.iter().map(TopicHandler::scope), "topic handler")
-        .run(lookups, "topic handler")
-        .await?;
-    let calls: Vec<_> = topics
-        .iter()
-        .zip(tokens)
-        .zip(writing)
-        .map(|((t, token), writing)| {
-            t.read_plan(token, range, writing)
-                .map_err(|e| from_topic(e, t))
-        })
-        .collect();
-    let plans: Vec<_> = stream::iter(calls)
-        .buffered(INFO_CALLS)
-        .try_collect()
-        .await?;
-    let plans: Vec<_> = plans
-        .into_iter()
-        .map(|p| if ranged { p.skip_if_empty() } else { p })
-        .collect();
-    let groups = connection
-        .readers(plans.iter().filter(|p| p.has_data()).count())
-        .await;
-    let mut slots = groups
-        .iter()
-        .flat_map(|group| std::iter::repeat_n(group, group.leased_streams()));
-    let opens: Vec<_> = topics
-        .iter()
-        .zip(plans)
-        .map(|(t, plan)| {
-            let reader = if plan.has_data() {
-                slots.next().unwrap_or(connection)
-            } else {
-                connection
-            };
-            t.open_plan(reader, plan).map_err(|e| from_topic(e, t))
-        })
-        .collect();
-    try_join_all(opens).await
-}
-
-async fn writing_topics(connection: &Connection, topics: &[TopicHandler]) -> Result<Vec<bool>> {
-    let unknown: Vec<String> = topics
-        .iter()
-        .filter(|t| !t.known_finalized())
-        .map(TopicHandler::locator)
-        .collect();
-    let mut infos = topic_infos(connection, &unknown).await?;
-    topics
-        .iter()
-        .map(|topic| {
-            let locator = topic.locator();
-            let Some(info) = infos.remove(&locator) else {
-                return Ok(false);
-            };
-            let chunks = info.and_then(|info| topic.learned(&info)).map_err(|e| {
-                from_topic(
-                    e.or_not_found(|| format!("topic '{locator}' not found")),
-                    topic,
-                )
-            })?;
-            Ok(chunks.is_none())
-        })
-        .collect()
-}
-
-async fn read_whole(
-    connection: &Connection,
-    sequence: &str,
-    topics: &[TopicHandler],
-) -> Result<()> {
-    let mut missing: HashMap<String, &TopicHandler> = topics
-        .iter()
-        .filter(|t| t.needs_whole_read())
-        .map(|t| (t.locator(), t))
-        .collect();
-    if missing.len() < 2 {
-        return Ok(());
+    async fn open_streams(
+        &self,
+        topics: &[TopicHandler],
+        range: TimestampRange,
+    ) -> Result<Vec<TopicBatchStreamer>> {
+        let tokens: Vec<_> = topics.iter().map(|t| t.scope().token()).collect();
+        let ranged = !range.is_all();
+        let lookups = Box::pin(async {
+            let writing = self.writing_topics(topics).await?;
+            if !ranged {
+                self.read_whole(topics).await?;
+            }
+            Ok(writing)
+        });
+        let writing = Scope::closed_by_any(topics.iter().map(TopicHandler::scope), "topic handler")
+            .run(lookups, "topic handler")
+            .await?;
+        let calls: Vec<_> = topics
+            .iter()
+            .zip(tokens)
+            .zip(writing)
+            .map(|((t, token), writing)| {
+                t.read_plan(token, range, writing)
+                    .map_err(|e| from_topic(e, t))
+            })
+            .collect();
+        let plans: Vec<_> = stream::iter(calls)
+            .buffered(INFO_CALLS)
+            .try_collect()
+            .await?;
+        let plans: Vec<_> = plans
+            .into_iter()
+            .map(|p| if ranged { p.skip_if_empty() } else { p })
+            .collect();
+        let groups = self
+            .connection
+            .readers(plans.iter().filter(|p| p.has_data()).count())
+            .await;
+        let mut slots = groups
+            .iter()
+            .flat_map(|group| std::iter::repeat_n(group, group.leased_streams()));
+        let opens: Vec<_> = topics
+            .iter()
+            .zip(plans)
+            .map(|(t, plan)| {
+                let reader = if plan.has_data() {
+                    slots.next().unwrap_or(&self.connection)
+                } else {
+                    &self.connection
+                };
+                t.open_plan(reader, plan).map_err(|e| from_topic(e, t))
+            })
+            .collect();
+        try_join_all(opens).await
     }
-    let info = flight_info(connection, sequence, None)
-        .await
-        .map_err(|e| e.or_not_found(|| format!("sequence '{sequence}' not found")))?;
-    for endpoint in &info.endpoint {
-        if let Ok((locator, read)) = endpoint_read(endpoint)
-            && let Some(topic) = missing.remove(&locator)
-        {
-            topic.keep_whole_read(read);
-        }
+
+    async fn writing_topics(&self, topics: &[TopicHandler]) -> Result<Vec<bool>> {
+        let unknown: Vec<String> = topics
+            .iter()
+            .filter(|t| !t.known_finalized())
+            .map(TopicHandler::locator)
+            .collect();
+        let mut infos = topic_infos(&self.connection, &unknown).await?;
+        topics
+            .iter()
+            .map(|topic| {
+                let locator = topic.locator();
+                let Some(info) = infos.remove(&locator) else {
+                    return Ok(false);
+                };
+                let chunks = info.and_then(|info| topic.learned(&info)).map_err(|e| {
+                    from_topic(
+                        e.or_not_found(|| format!("topic '{locator}' not found")),
+                        topic,
+                    )
+                })?;
+                Ok(chunks.is_none())
+            })
+            .collect()
     }
-    Ok(())
+
+    async fn read_whole(&self, topics: &[TopicHandler]) -> Result<()> {
+        let mut missing: HashMap<String, &TopicHandler> = topics
+            .iter()
+            .filter(|t| t.needs_whole_read())
+            .map(|t| (t.locator(), t))
+            .collect();
+        if missing.len() < 2 {
+            return Ok(());
+        }
+        let info = flight_info(&self.connection, &self.name, None)
+            .await
+            .map_err(|e| e.or_not_found(|| format!("sequence '{}' not found", self.name)))?;
+        for endpoint in &info.endpoint {
+            if let Ok((locator, read)) = endpoint_read(endpoint)
+                && let Some(topic) = missing.remove(&locator)
+            {
+                topic.keep_whole_read(read);
+            }
+        }
+        Ok(())
+    }
 }
 
 fn from_topic(error: Error, topic: &TopicHandler) -> Error {
@@ -779,6 +728,11 @@ mod tests {
             topics,
             skipped: Arc::default(),
         }
+    }
+
+    fn outside(connection: &Connection, name: &str) -> TopicHandler {
+        let scope = connection.scope().child("topic handler");
+        TopicHandler::offline(connection, scope, "seq", name, "Value")
     }
 
     fn names(topics: &[TopicHandler]) -> Vec<&str> {
@@ -824,10 +778,7 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let seq = offline_on(connection, &names);
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-        let streams = seq
-            .get_batch_streamers_for(Vec::new(), range)
-            .await
-            .unwrap();
+        let streams = seq.get_batch_streamers(&[], range).await.unwrap();
         assert_eq!(streams.len(), 40);
         assert_eq!(mock.lookups().len(), 1);
         assert_eq!(mock.infos(), 40);
@@ -846,7 +797,7 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let seq = offline_on(connection, &names);
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-        let opening = seq.get_batch_streamers_for(Vec::new(), range);
+        let opening = seq.get_batch_streamers(&[], range);
         let close = async {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
             seq.topics[24].close();
@@ -866,7 +817,7 @@ mod tests {
     async fn topic_close_stops_lookup() {
         let (port, _mock) = spawn_mock(|_, _| Reply::Hang).await;
         let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a", "/b"]);
-        let opening = seq.get_batch_streamers_for(Vec::new(), ..);
+        let opening = seq.get_batch_streamers(&[], ..);
         let close = async {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
             seq.topics[1].close();
@@ -887,10 +838,10 @@ mod tests {
             connection.with_min_window(1 << 20),
             &["/a", "/b", "/c", "/d"],
         );
-        let _ = seq.get_batch_streamers_for(Vec::new(), ..).await;
+        let _ = seq.get_batch_streamers(&[], ..).await;
         assert_eq!(seq.connection.reader_windows(), [4 << 20]);
-        let twice = vec![seq.topics[0].clone(), seq.topics[0].clone()];
-        let error = seq.get_batch_streamers_for(twice, ..).await.err().unwrap();
+        let twice = seq.get_batch_streamers(&["/a", "a"], ..).await;
+        let error = twice.err().unwrap();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
     }
 
@@ -918,9 +869,9 @@ mod tests {
         .await;
         let seq = offline_on(connection, &["/a", "/b", "/c"]);
         for _ in 0..2 {
-            let _ = seq.get_batch_streamers_for(Vec::new(), ..).await;
+            let _ = seq.get_batch_streamers(&[], ..).await;
         }
-        let _ = seq.get_batch_streamers_for(Vec::new(), 1..5).await;
+        let _ = seq.get_batch_streamers(&[], 1..5).await;
         let mut asked = asked.lock().unwrap().clone();
         asked.sort();
         let expected = [
@@ -1137,18 +1088,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn data_streamer_for_handlers() {
+    async fn newer_topic_refused() {
+        let seq = offline(&["/a", "/b"]);
+        let known = seq.check(vec![outside(&seq.connection, "/b")]).unwrap();
+        assert_eq!(names(&known), ["/b"]);
+        let newer = outside(&seq.connection, "/new");
+        let error = seq.check(vec![newer]).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        let named = seq.topic_handler("/new").unwrap_err();
+        assert_eq!(error.to_string(), named.to_string());
+        assert!(error.to_string().contains("reload"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn window_streamer_for_handlers() {
         let seq = offline(&["/a"]);
         let other = offline(&["/b"]);
         let error = seq
-            .get_data_streamer_for(other.topics.clone(), ..)
+            .get_window_streamer_for(other.topics.clone(), ..)
             .await
             .err()
             .unwrap();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
         seq.connection.scope().close();
         let error = seq
-            .get_data_streamer_for(seq.topics.clone(), ..)
+            .get_window_streamer_for(seq.topics.clone(), ..)
             .await
             .err()
             .unwrap();
@@ -1171,15 +1135,8 @@ mod tests {
             let _socket = listener.accept().await;
             std::future::pending::<()>().await;
         });
-        let seq = offline_on(Connection::offline_at(1 << 20, port), &[]);
-        let connection = &seq.connection;
-        let external = TopicHandler::offline(
-            connection,
-            connection.scope().child("topic handler"),
-            "seq",
-            "/a",
-            "Value",
-        );
+        let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a"]);
+        let external = outside(&seq.connection, "/a");
         let opening = seq.get_window_streamer_for(vec![external], ..);
         let metadata = seq.user_metadata();
         let close = async {
@@ -1201,24 +1158,16 @@ mod tests {
     async fn outside_topic() -> (SequenceHandler, TopicHandler) {
         let (connection, mock) = serve_stored(Some(2), 7).await;
         mock.stall_get();
-        let seq = offline_on(connection, &[]);
-        let connection = &seq.connection;
-        let topic = TopicHandler::offline(
-            connection,
-            connection.scope().child("topic handler"),
-            "seq",
-            "/a",
-            "Value",
-        );
+        let seq = offline_on(connection, &["/a"]);
+        let topic = outside(&seq.connection, "/a");
         (seq, topic)
     }
 
     #[tokio::test]
     async fn close_stops_outside_streams() {
         let (seq, topic) = outside_topic().await;
-        let mut streams = seq.get_batch_streamers_for(vec![topic], ..).await.unwrap();
-        let mut stream = streams.remove(0);
-        let waiting = tokio::spawn(async move { stream.next_batch().await.map(|b| b.is_some()) });
+        let mut stream = seq.get_window_streamer_for(vec![topic], ..).await.unwrap();
+        let waiting = tokio::spawn(async move { stream.next_window().await.map(|w| w.is_some()) });
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         assert!(!waiting.is_finished());
         seq.clone().close();
@@ -1235,18 +1184,18 @@ mod tests {
     async fn outside_topic_close_stops() {
         let (seq, topic) = outside_topic().await;
         seq.close();
-        let mut streams = seq
-            .get_batch_streamers_for(vec![topic.clone()], ..)
+        let mut stream = seq
+            .get_window_streamer_for(vec![topic.clone()], ..)
             .await
             .unwrap();
-        assert!(!streams[0].close_handle().is_closed());
+        assert!(!stream.close_handles()[0].is_closed());
         topic.close();
-        let error = streams[0].next_batch().await.unwrap_err();
+        let error = stream.next_window().await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Closed);
         assert_eq!(error.to_string(), "topic handler closed");
-        let mut streams = seq.get_batch_streamers_for(vec![topic], ..).await.unwrap();
+        let mut stream = seq.get_window_streamer_for(vec![topic], ..).await.unwrap();
         seq.connection.close();
-        let error = streams[0].next_batch().await.unwrap_err();
+        let error = stream.next_window().await.unwrap_err();
         assert_eq!(error.to_string(), "client closed");
     }
 

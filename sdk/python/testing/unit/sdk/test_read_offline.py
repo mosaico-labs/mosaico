@@ -108,6 +108,19 @@ def test_metadata_after_close(client: m.MosaicoClient, server: FakeServer) -> No
             handler.user_metadata
 
 
+def test_merge_newer_topic(client: m.MosaicoClient, server: FakeServer) -> None:
+    server.sequences["seq"] = {"/a": b""}
+    sequence = client.sequence_handler("seq")
+    server.sequences["seq"] = {"/a": b"", "/new": b""}
+    for topic in ("/new", client.topic_handler("seq", "/new")):
+        with pytest.raises(m.TopicNotFoundError, match="'seq/new' not found.*reload"):
+            sequence.get_data_streamer([topic])
+    sequence.reload()
+    for topic in ("/new", client.topic_handler("seq", "/new")):
+        with sequence.get_data_streamer([topic]) as stream:
+            assert [t.name for t in stream.topics] == ["/new"]
+
+
 def test_default_ontology_type(client: m.MosaicoClient, server: FakeServer) -> None:
     server.sequences["seq"] = {"/imu": b""}
     for handler in (

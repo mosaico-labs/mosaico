@@ -76,7 +76,7 @@ class SequenceHandler:
     def topic_handler(self, topic: str) -> TopicHandler: ...
     def get_batch_streamers(
         self,
-        topics: List[TopicHandler],
+        topics: List[str],
         start_timestamp_ns: Optional[int] = None,
         end_timestamp_ns: Optional[int] = None,
         join: bool = False,

@@ -33,11 +33,10 @@ struct Current {
 /// A read of several topics of a sequence, merged in timestamp order, as windows of Arrow
 /// batches.
 ///
-/// Opened by [`SequenceHandler::get_window_streamer`] or
-/// [`SequenceHandler::get_window_streamer_for`]. Each [`MergeWindow`] holds the batches that
-/// arrived since the previous window and the timestamp order of the next rows, which can point
-/// into batches of earlier windows. The streamer builds no rows, which suits callers that work
-/// on columns. [`SequenceDataStreamer`] gives the same rows one at a time.
+/// Opened by [`SequenceHandler::get_window_streamer`]. Each [`MergeWindow`] holds the batches
+/// that arrived since the previous window and the timestamp order of the next rows, which can
+/// point into batches of earlier windows. The streamer builds no rows, which suits callers that
+/// work on columns. [`SequenceDataStreamer`] gives the same rows one at a time.
 ///
 /// The topics are indexed in the order they were given, or in the order of
 /// [`SequenceHandler::topics`] when none was given, and rows with equal timestamps follow
@@ -58,7 +57,6 @@ struct Current {
 /// also stops the read.
 ///
 /// [`SequenceHandler::get_window_streamer`]: crate::SequenceHandler::get_window_streamer
-/// [`SequenceHandler::get_window_streamer_for`]: crate::SequenceHandler::get_window_streamer_for
 /// [`SequenceHandler::topics`]: crate::SequenceHandler::topics
 /// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
 pub struct SequenceWindowStreamer {
@@ -190,8 +188,7 @@ impl SequenceWindowStreamer {
 
 /// A read of several topics of a sequence, merged into one stream of rows in timestamp order.
 ///
-/// Opened by [`SequenceHandler::get_data_streamer`] or
-/// [`SequenceHandler::get_data_streamer_for`]. Each call to [`Self::next`] returns a
+/// Opened by [`SequenceHandler::get_data_streamer`]. Each call to [`Self::next`] returns a
 /// [`RowRef`]: the timestamp of the row, the handler of its topic and its place in an Arrow
 /// batch, with a typed view from [`RowRef::view`]. Rows with equal timestamps follow the
 /// order of [`Self::topics`], and the rows of one topic keep their order.
@@ -200,7 +197,6 @@ impl SequenceWindowStreamer {
 /// bounds, read-ahead limits and closing rules.
 ///
 /// [`SequenceHandler::get_data_streamer`]: crate::SequenceHandler::get_data_streamer
-/// [`SequenceHandler::get_data_streamer_for`]: crate::SequenceHandler::get_data_streamer_for
 pub struct SequenceDataStreamer {
     windows: SequenceWindowStreamer,
     current: Vec<Option<Current>>,
