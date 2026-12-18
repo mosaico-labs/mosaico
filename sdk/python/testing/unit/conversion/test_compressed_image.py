@@ -4,6 +4,7 @@ from PIL import Image as PILImage
 
 # Import your classes
 from mosaicolabs.models.sensors import CompressedImage, ImageFormat
+from mosaicolabs.models.sensors.image import _StatelessDefaultCodec
 
 
 # Helper to create a dummy image
@@ -19,7 +20,8 @@ def create_test_image(width=100, height=100, color=(255, 0, 0)):
 
 
 @pytest.mark.parametrize(
-    "format", [ImageFormat.JPEG, ImageFormat.PNG, ImageFormat.TIFF]
+    "format",
+    [ImageFormat.JPEG, ImageFormat.JPG, ImageFormat.PNG, ImageFormat.TIFF],
 )
 def test_compressed_image_round_trip_standard(format):
     """
@@ -36,7 +38,7 @@ def test_compressed_image_round_trip_standard(format):
     # Verify the bytes start with correct magic numbers (basic check)
     if format == ImageFormat.PNG:
         assert compressed_msg.data.startswith(b"\x89PNG")
-    elif format == ImageFormat.JPEG:
+    elif format in (ImageFormat.JPEG, ImageFormat.JPG):
         # JPEG start of image marker FF D8
         assert compressed_msg.data.startswith(b"\xff\xd8")
     elif format == ImageFormat.TIFF:
@@ -84,7 +86,18 @@ def test_corrupted_data_decoding():
     assert result is None
 
 
-def test_from_image_error_chained():
-    with pytest.raises(RuntimeError, match="format: 'h264'") as info:
-        CompressedImage.from_image(create_test_image(2, 2), format=ImageFormat.H264)
+@pytest.mark.parametrize(
+    "format", [ImageFormat.RAW, ImageFormat.H264, ImageFormat.HEVC]
+)
+def test_from_image_error_chained(format):
+    name = format.value
+    with pytest.raises(
+        RuntimeError, match=f"format: '{name}'.*'{name}' is not .*'png', 'jpeg'"
+    ) as info:
+        CompressedImage.from_image(create_test_image(2, 2), format=format)
     assert info.value.__cause__ is not None
+
+
+def test_default_codec_jpg():
+    data = _StatelessDefaultCodec().encode(create_test_image(2, 2), ImageFormat.JPG)
+    assert data is not None and data.startswith(b"\xff\xd8")

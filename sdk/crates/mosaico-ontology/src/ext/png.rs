@@ -18,9 +18,9 @@ const MAX_PIXELS: usize = 178_956_970;
 ///
 /// The buffer is `height` rows of `stride` bytes each. The encoders treat every byte as one
 /// 8-bit grayscale pixel, so the PNG is `stride` pixels wide and `height` pixels tall
-/// whatever the pixel format. Decoding it gives back the same bytes, if the buffer holds at
-/// most 178,956,970 bytes: [`decode_png`] refuses larger images. Available with the `png`
-/// crate feature.
+/// whatever the pixel format, and decoding it gives back the same bytes. They refuse a
+/// buffer of more than 178,956,970 bytes, the size limit of [`decode_png`]. Available with
+/// the `png` crate feature.
 #[derive(Debug, Clone, Copy)]
 pub struct Pixels<'a> {
     /// The image bytes, row after row: `height * stride` of them.
@@ -34,16 +34,15 @@ pub struct Pixels<'a> {
 /// Encodes a raw image buffer as a PNG.
 ///
 /// Returns an 8-bit grayscale PNG that is `pixels.stride` pixels wide and `pixels.height`
-/// pixels tall. [`decode_png`] gives back exactly the bytes of `pixels.data` from it, if
-/// `pixels.data` holds at most 178,956,970 bytes: a larger image is encoded, but
-/// [`decode_png`] refuses it. It is how [`Image`](crate::Image) stores its pixels in
+/// pixels tall. [`decode_png`] gives back exactly the bytes of `pixels.data` from it. It is
+/// how [`Image`](crate::Image) stores its pixels in
 /// [`ImageFormat::Png`](crate::ImageFormat::Png). Available with the `png` crate feature.
 ///
 /// # Errors
 ///
 /// Fails with [`ErrorKind::InvalidArgument`](mosaico_core::ErrorKind::InvalidArgument) if
-/// `pixels.data` is not `height * stride` bytes long, if the image is empty, or if the PNG
-/// encoder fails.
+/// `pixels.data` is not `height * stride` bytes long, if the image is empty or holds more than
+/// 178,956,970 bytes, the most that [`decode_png`] accepts, or if the PNG encoder fails.
 pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>> {
     let expected = pixels.height as usize * pixels.stride as usize;
     if pixels.data.len() != expected {
@@ -58,6 +57,11 @@ pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>> {
         return Err(Error::invalid_argument(
             "an empty image cannot be encoded as PNG".to_owned(),
         ));
+    }
+    if expected > MAX_PIXELS {
+        return Err(Error::invalid_argument(format!(
+            "image of {expected} bytes is too large to encode as PNG: the limit is {MAX_PIXELS} bytes"
+        )));
     }
     let mut out = Vec::with_capacity(expected / 2);
     let mut encoder = Encoder::new(&mut out, pixels.stride, pixels.height);
@@ -75,10 +79,11 @@ pub fn encode_png(pixels: Pixels<'_>) -> Result<Vec<u8>> {
 /// Each image is encoded as [`encode_png`] does. Returns an Arrow `Binary` array with one
 /// PNG per image, in the order given. Available with the `png` crate feature.
 ///
-/// The parallel PNG helpers share one pool of threads per process. Rayon chooses their
-/// number, normally one per logical CPU, unless the `MOSAICO_PNG_THREADS` environment
-/// variable sets a positive number; the variable is read when the pool starts, at the first
-/// parallel call.
+/// The parallel PNG helpers share one pool of threads per process. Its size is the positive
+/// number in the `MOSAICO_PNG_THREADS` environment variable, if set; otherwise Rayon's default:
+/// the `RAYON_NUM_THREADS` environment variable if it holds a positive number, else one thread
+/// per logical CPU available to the process. The variables are read when the pool starts, at
+/// the first parallel call.
 ///
 /// # Errors
 ///
@@ -177,6 +182,8 @@ fn pool() -> Result<&'static ThreadPool> {
     let pid = std::process::id();
     let mut current = CURRENT.load(Ordering::Acquire);
     loop {
+        // SAFETY: a pool stored in `CURRENT` is never freed, so `current` is null or valid. It was
+        // stored with `Release` and loaded with `Acquire`, so this thread sees all of it.
         if let Some(installed) = unsafe { current.as_ref() }
             && installed.pid == pid
         {
@@ -189,8 +196,11 @@ fn pool() -> Result<&'static ThreadPool> {
             .map_err(|e| Error::invalid_argument(format!("cannot start the PNG threads: {e}")))?;
         let new = Box::into_raw(Box::new(ProcessPool { pid, pool }));
         match CURRENT.compare_exchange(current, new, Ordering::AcqRel, Ordering::Acquire) {
+            // SAFETY: `new` is now stored in `CURRENT`, so this pool is never freed.
             Ok(_) => return Ok(unsafe { &(*new).pool }),
             Err(installed) => {
+                // SAFETY: `new` comes from `Box::into_raw` and was not stored, so nothing else
+                // points to it.
                 drop(unsafe { Box::from_raw(new) });
                 current = installed;
             }
@@ -262,7 +272,7 @@ pub fn encode_png_batch(batch: &RecordBatch) -> Result<RecordBatch> {
 /// Decodes a PNG back to raw image bytes, row after row.
 ///
 /// From a PNG made by [`encode_png`] it returns exactly the bytes that were encoded. Other
-/// PNGs give the bytes that Pillow gives for them:
+/// PNGs give the same pixel values as Pillow:
 ///
 /// - bit depths below 8 are expanded to one byte per pixel, with grayscale scaled to 0-255;
 /// - palette images give their palette indices, not colors;
@@ -868,6 +878,20 @@ mod tests {
             assert_eq!(out.column(0).data_type(), &DataType::Binary);
             assert_eq!(out.column(1).data_type(), &DataType::Utf8);
         }
+    }
+
+    #[test]
+    fn encode_size_limit() {
+        let data = vec![0; MAX_PIXELS + 1];
+        let e = encode_png(Pixels {
+            data: &data,
+            height: 1,
+            stride: data.len() as u32,
+        })
+        .map(drop)
+        .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidArgument);
+        assert!(e.to_string().contains("too large"), "{e}");
     }
 
     #[test]

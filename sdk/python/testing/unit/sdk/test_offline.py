@@ -575,6 +575,19 @@ def test_png_empty_image() -> None:
         m.encode_png(b"", height=0, stride=0)
 
 
+def test_png_size_limit() -> None:
+    largest = bytes(178_956_970)
+    png = m.encode_png(largest, height=1, stride=len(largest))
+    assert m.decode_png(png) == largest
+    data = largest + b"\0"
+    with pytest.raises(m.InvalidArgumentError, match="too large"):
+        m.encode_png(data, height=1, stride=len(data))
+    image = Image.from_linear_pixels(
+        data, stride=len(data), height=1, width=len(data), encoding="mono8"
+    )
+    assert image.format is ImageFormat.RAW and image.data is data
+
+
 def test_png_decoding() -> None:
     import io
 

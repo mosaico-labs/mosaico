@@ -102,7 +102,9 @@ def _generic_spec(ontology: Type[Serializable]) -> OntologySpec:
     name = ontology.__name__
     if issubclass(ontology, Unmodeled):
         optional = frozenset(_nullable(struct, ""))
-        view = _view_class(f"{name}View", struct, None, optional, "", name, raw=True)
+        view = _view_class(
+            f"{name}View", struct, ontology, optional, "", name, raw=True
+        )
         build = _unmodeled(ontology, struct)
     else:
         optional = frozenset(_optional(ontology, ""))
@@ -136,10 +138,12 @@ def _view_class(
 ) -> Type[GenericView]:
     ns: Dict[str, Any] = {"__slots__": ()}
     fields: List[str] = []
+    hidden: List[str] = []
     binary: List[str] = []
     known = {} if model is None else model.model_fields
     for f in struct:
         if f.name.startswith("_") or (raw and f.name == "raw_data"):
+            hidden.append(f.name)
             continue
         p = f"{path}.{f.name}" if path else f.name
         info = known.get(f.name)
@@ -150,7 +154,9 @@ def _view_class(
             binary.append(f.name)
     if raw:
         ns["raw_data"] = property(_raw_data(struct))
+    ns["_MODEL"] = model
     ns["_FIELDS"] = tuple(fields)
+    ns["_HIDDEN"] = tuple(hidden)
     ns["_BINARY"] = frozenset(binary)
     return type(name, (GenericView,), ns)
 
