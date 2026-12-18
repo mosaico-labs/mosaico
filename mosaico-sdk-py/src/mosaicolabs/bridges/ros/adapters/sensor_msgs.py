@@ -703,9 +703,7 @@ class IMUAdapter(ROSAdapterBase[IMU]):
 
     @staticmethod
     def _is_data_available(covariance_list: Optional[List[float]]) -> bool:
-        """Checks if an element is provided by the message, e.g. an orientation data is present.
-        this is made by checking if the element 0 of the 9-element ROS covariance list equals -1."""
-        # ROS often uses tp set covariance_list[0]=-1 to tell if a data is provided in the message
+        """Check whether the ROS covariance array indicates an available measurement."""
         if not covariance_list:
             return False
         return covariance_list[0] != -1
@@ -771,16 +769,15 @@ class IMUAdapter(ROSAdapterBase[IMU]):
         if orientation and _is_valid_covariance(ros_orientation_cov):
             orientation.covariance = ros_orientation_cov
 
-        # Optional Field Conversions (Covariance)
-        ros_acc_cov = ros_data.get("linear_acceleration_covariance")
-        if _is_valid_covariance(ros_acc_cov):
-            # ROS covariance is a 9-element array (row-major 3x3).
-            # Vector9d is assumed to take these 9 elements directly.
-            accel.covariance = ros_acc_cov
-
-        ros_ang_vel_cov = ros_data.get("angular_velocity_covariance")
-        if _is_valid_covariance(ros_ang_vel_cov):
-            angular_vel.covariance = ros_ang_vel_cov
+        for vector, covariance in (
+            (accel, ros_data.get("linear_acceleration_covariance")),
+            (angular_vel, ros_data.get("angular_velocity_covariance")),
+        ):
+            if covariance and (
+                not cls._is_data_available(covariance)
+                or _is_valid_covariance(covariance)
+            ):
+                vector.covariance = list(covariance)
 
         ms_header = (
             HeaderAdapter.from_dict(ros_data["header"])
