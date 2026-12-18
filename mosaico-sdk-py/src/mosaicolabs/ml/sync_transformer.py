@@ -143,6 +143,11 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             )
         tstamp_grid = self._generate_grid(X=X)
         if len(tstamp_grid) == 0:
+            # No output tick in this chunk, but its samples are still the
+            # newest ones: carry them over so the next chunk does not fill
+            # from an older value.
+            for col in [c for c in X.columns if c != self._timestamp_column]:
+                self._cache_last_value(X, col)
             return pd.DataFrame()
 
         dense_df = pd.DataFrame({self._timestamp_column: tstamp_grid})
@@ -159,8 +164,11 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
                 dense_df[col] = np.full(len(tstamp_grid), None)
                 continue
 
-            # Cache the final state of this chunk for the next iteration
-            self._last_values[col] = (int(s_ts[-1]), s_val[-1])
+            # Cache the final state of this chunk for the next iteration.
+            # This must stay after _prepare_data: that call prepends the
+            # value cached by the previous chunk, so updating the cache
+            # first would prepend this chunk's last sample instead.
+            self._cache_last_value(X, col)
 
             # Delegate the mathematical resampling to the selected policy
             dense_df[col] = self._policy.apply(tstamp_grid, s_ts, s_val)
@@ -197,6 +205,21 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             self._tick += len(grid)
 
         return grid
+
+    def _cache_last_value(self, X: pd.DataFrame, col: str) -> None:
+        """
+        Records the last non-null sample of a column for the next chunk.
+
+        A column with no non-null sample in this chunk keeps its previous
+        carried value: an empty chunk or a chunk of only nulls must not
+        overwrite the cache with null.
+        """
+        ts_col = self._timestamp_column
+        valid = np.flatnonzero((X[col].notna() & X[ts_col].notna()).to_numpy())
+        if len(valid) == 0:
+            return  # keep the previous cached value
+        i = valid[-1]
+        self._last_values[col] = (int(X[ts_col].iat[i]), X[col].iat[i])
 
     def _prepare_data(
         self, col_name: str, samples: pd.DataFrame
