@@ -458,7 +458,9 @@ class MosaicoClient:
         sequence.
 
         Reads the metadata of the sequence, then the metadata of all its
-        topics. The handler keeps them as they are at this call.
+        topics. The handler keeps them as they are at this call. The user metadata
+        is not read here: the handler reads it at the first access to its
+        [`user_metadata`][mosaicolabs.handlers.SequenceHandler.user_metadata].
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -510,7 +512,9 @@ class MosaicoClient:
 
         Reads the metadata of the topic from the server. The handler keeps the
         metadata as it is at this call: call `topic_handler()` again to see later
-        changes.
+        changes. The user metadata is not read here: the handler reads it at the
+        first access to its
+        [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata].
 
         Note:
             If using the Authorization middleware (via an API-Key), this method

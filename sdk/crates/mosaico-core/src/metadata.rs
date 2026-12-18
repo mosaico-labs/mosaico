@@ -363,7 +363,7 @@ fn kind(value: &Value) -> &'static str {
 
 type Parsed = std::result::Result<Option<UserMetadata>, String>;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct StoredMetadata {
     json: Option<String>,
     parsed: OnceLock<Parsed>,
@@ -408,10 +408,7 @@ fn parse_stored(text: &str) -> Parsed {
             raw: BTreeMap::new(),
         })),
         Ok(Value::Null) => Ok(None),
-        Ok(other) => Err(format!(
-            "is {}, not a JSON object; user_metadata_json() returns it as stored",
-            kind(&other)
-        )),
+        Ok(other) => Err(format!("is {}, not a JSON object", kind(&other))),
         Err(e) => Err(format!("is not valid JSON: {e}")),
     }
 }

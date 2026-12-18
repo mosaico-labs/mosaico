@@ -2,9 +2,9 @@
 //! several topics at once.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use futures::future::{try_join, try_join_all};
+use futures::future::try_join_all;
 use futures::{StreamExt, TryFutureExt, TryStreamExt, stream};
 use serde::de::DeserializeOwned;
 
@@ -49,7 +49,8 @@ pub struct SessionInfo {
 pub struct SkippedTopic {
     /// The name of the topic, such as `/imu`.
     pub topic_name: String,
-    /// Why the topic could not be read, such as metadata that the client cannot decode.
+    /// Why the topic could not be read, for example because it was deleted while the handler was
+    /// being opened.
     pub error: Error,
 }
 
@@ -59,6 +60,10 @@ pub struct SkippedTopic {
 /// metadata of the sequence and of all its topics. The accessors return that snapshot without
 /// further requests, until [`Self::reload`] reads it again. For a topic still
 /// being written at that moment, the counts and sizes are those of the data stored by then.
+///
+/// The user metadata is not part of that snapshot: [`Self::user_metadata`] asks the server for
+/// it when it is first called, and then keeps it. [`TopicHandler::user_metadata`] does the same
+/// for each topic.
 ///
 /// A topic whose metadata cannot be read is listed in [`Self::skipped_topics`] and left out of
 /// [`Self::topics`], [`Self::total_size_bytes`], [`Self::timestamp_ns_min`] and
@@ -81,7 +86,7 @@ pub struct SequenceHandler {
     scope: Scope,
     name: String,
     created_timestamp: Timestamp,
-    metadata: Arc<StoredMetadata>,
+    metadata: Arc<OnceLock<StoredMetadata>>,
     sessions: Vec<SessionInfo>,
     topics: Vec<TopicHandler>,
     skipped: Arc<[SkippedTopic]>,
@@ -109,22 +114,9 @@ impl SequenceHandler {
     }
 
     async fn fetch(connection: &Connection, scope: Scope, name: &str) -> Result<Self> {
-        let locators = [name.to_owned()];
-        let (mut infos, mut metadata) = try_join(
-            sequence_infos(connection, &locators),
-            user_metadata(connection, ActionKind::SequenceMetadata, &locators),
-        )
-        .await?;
-        let not_found = |e: Error| e.or_not_found(|| format!("sequence '{name}' not found"));
-        let info = take(&mut infos, name).map_err(not_found)?;
-        let metadata = StoredMetadata::from_wire(take(&mut metadata, name).map_err(not_found)?)
-            .map_err(|e| {
-                Error::new(
-                    ErrorKind::Protocol,
-                    format!("sequence '{name}': user metadata is not UTF-8"),
-                )
-                .with_source(e)
-            })?;
+        let mut infos = sequence_infos(connection, &[name.to_owned()]).await?;
+        let info = take(&mut infos, name)
+            .map_err(|e| e.or_not_found(|| format!("sequence '{name}' not found")))?;
         let mut seen = HashSet::new();
         let mut locators: Vec<String> = Vec::new();
         let mut sessions = Vec::with_capacity(info.sessions.len());
@@ -148,11 +140,7 @@ impl SequenceHandler {
                 locked: session.completed_at_ns.is_some(),
             });
         }
-        let (mut infos, mut topic_metadata) = try_join(
-            topic_infos(connection, &locators),
-            user_metadata(connection, ActionKind::TopicMetadata, &locators),
-        )
-        .await?;
+        let mut infos = topic_infos(connection, &locators).await?;
         let mut topics = Vec::with_capacity(locators.len());
         let mut skipped = Vec::new();
         for locator in &locators {
@@ -162,7 +150,6 @@ impl SequenceHandler {
                 name,
                 locator,
                 take(&mut infos, locator),
-                take(&mut topic_metadata, locator),
             ) {
                 Ok(topic) => topics.push(topic),
                 Err(error) => skipped.push(SkippedTopic {
@@ -177,7 +164,7 @@ impl SequenceHandler {
             scope,
             name: name.to_owned(),
             created_timestamp: Timestamp::from_ns(info.created_at_ns),
-            metadata: Arc::new(metadata),
+            metadata: Arc::default(),
             sessions,
             topics,
             skipped: skipped.into(),
@@ -196,37 +183,62 @@ impl SequenceHandler {
 
     /// Returns the user metadata of the sequence, given when it was created.
     ///
-    /// The metadata is parsed at the first call and kept. Returns `Ok(None)` when the sequence
-    /// has no metadata.
+    /// The first call asks the server, and then the metadata is kept for this handler and all
+    /// its clones, until [`Self::reload`]: it stays available after the client is closed. A
+    /// request that fails is not kept, so the next call asks again. Returns `Ok(None)` when the
+    /// sequence has no metadata.
     ///
     /// # Errors
     ///
-    /// Fails with [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
-    /// [`Self::user_metadata_json`] still returns it as stored.
-    pub fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
-        self.metadata.get(|| format!("sequence '{}'", self.name))
+    /// - [`ErrorKind::Closed`] if the server must be asked and the client is closed, or if this
+    ///   handler is closed during the call.
+    /// - [`ErrorKind::NotFound`] if the server must be asked and the sequence no longer exists.
+    /// - [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
+    ///   [`Self::user_metadata_json`] still returns it as stored.
+    /// - Any error of the server or the connection, for example
+    ///   [`ErrorKind::PermissionDenied`].
+    pub async fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
+        self.stored_metadata()
+            .await?
+            .get(|| format!("sequence '{}'", self.name))
     }
 
     /// Deserializes the user metadata of the sequence into a `T`.
     ///
-    /// Returns `Ok(None)` when the sequence has no metadata.
+    /// The metadata is read as by [`Self::user_metadata`]. Returns `Ok(None)` when the sequence
+    /// has no metadata.
     ///
     /// # Errors
     ///
-    /// Fails with [`ErrorKind::Protocol`] as [`Self::user_metadata`] does, and with
-    /// [`ErrorKind::Schema`] if the metadata does not match `T`.
-    pub fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
-        self.user_metadata()?
+    /// Fails as [`Self::user_metadata`] does, and with [`ErrorKind::Schema`] if the metadata does
+    /// not match `T`.
+    pub async fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+        self.user_metadata()
+            .await?
             .map(UserMetadata::deserialize_as)
             .transpose()
     }
 
     /// Returns the user metadata of the sequence as JSON text, as stored on the server.
     ///
-    /// Returns `None` when the sequence has no metadata. The text is not parsed, so it is
-    /// available even when [`Self::user_metadata`] fails.
-    pub fn user_metadata_json(&self) -> Option<&str> {
-        self.metadata.json()
+    /// The metadata is read as by [`Self::user_metadata`], but the text is not parsed, so it is
+    /// returned even when it is not a JSON object. Returns `Ok(None)` when the sequence has no
+    /// metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::user_metadata`] does, except for metadata that is not a JSON object.
+    pub async fn user_metadata_json(&self) -> Result<Option<&str>> {
+        Ok(self.stored_metadata().await?.json())
+    }
+
+    async fn stored_metadata(&self) -> Result<&StoredMetadata> {
+        if let Some(metadata) = self.metadata.get() {
+            return Ok(metadata);
+        }
+        let read = user_metadata(&self.connection, ActionKind::SequenceMetadata, &self.name);
+        let metadata = self.scope.token().run(read, "sequence handler").await?;
+        Ok(self.metadata.get_or_init(|| metadata))
     }
 
     /// Returns the write sessions of the sequence: the one that created it and those of later
@@ -543,9 +555,10 @@ impl SequenceHandler {
     ///
     /// Use it to see changes made after the handler was opened, such as the topics added by an
     /// update. The topics, sessions, metadata and skipped topics of this handler are replaced,
-    /// and so are the topic handlers that [`Self::topic_handler`] gives. Streams opened before
-    /// keep running, and [`Self::close`] still closes them. Topic handlers taken before, and
-    /// clones of this handler, keep their old values. On an error, the handler is unchanged.
+    /// and so are the topic handlers that [`Self::topic_handler`] gives. The user metadata is
+    /// read again when it is next needed. Streams opened before keep running, and
+    /// [`Self::close`] still closes them. Topic handlers taken before, and clones of this
+    /// handler, keep their old values. On an error, the handler is unchanged.
     ///
     /// # Errors
     ///
@@ -742,7 +755,7 @@ mod tests {
 
     use super::*;
     use crate::comm::proto;
-    use crate::mock::{Reply, endpoint, serve_stored, serve_topics, spawn_mock, stored};
+    use crate::mock::{Reply, endpoint, serve, serve_stored, serve_topics, spawn_mock, stored};
 
     fn offline(names: &[&str]) -> SequenceHandler {
         offline_on(Connection::offline(1 << 20), names)
@@ -932,35 +945,32 @@ mod tests {
         assert_eq!(names(&seq.select(&["c", "/a"]).unwrap()), ["/c", "/a"]);
     }
 
+    fn sequence_of(body: &[u8], topics: &[&str]) -> Reply {
+        crate::mock::sequence_infos(body, |_| {
+            Some(proto::responses::SequenceInfo {
+                created_at_ns: 1,
+                sessions: vec![proto::responses::SessionInfo {
+                    locator: "seq:1".to_owned(),
+                    created_at_ns: 1,
+                    completed_at_ns: Some(2),
+                    topics: topics.iter().map(|topic| (*topic).to_owned()).collect(),
+                }],
+            })
+        })
+    }
+
     #[tokio::test]
     async fn unreadable_topic_skipped() {
-        let (port, _mock) = spawn_mock(|action, body| match action {
-            "sequence_info" => crate::mock::sequence_infos(body, |_| {
-                Some(proto::responses::SequenceInfo {
-                    created_at_ns: 1,
-                    sessions: vec![proto::responses::SessionInfo {
-                        locator: "seq:1".to_owned(),
-                        created_at_ns: 1,
-                        completed_at_ns: Some(2),
-                        topics: ["seq/b", "seq/gone", "seq/bin", "seq/a"]
-                            .map(str::to_owned)
-                            .to_vec(),
-                    }],
-                })
-            }),
-            "sequence_metadata" => crate::mock::user_metadata(body, |_| Some(Vec::new())),
-            "topic_info" => crate::mock::topic_infos(body, |locator| {
-                (locator != "seq/gone").then(|| stored(Some(2), 7))
-            }),
-            "topic_metadata" => crate::mock::user_metadata(body, |locator| match locator {
+        let (connection, _mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &["seq/b", "seq/gone", "seq/bare", "seq/a"]),
+            "topic_info" => crate::mock::topic_infos(body, |locator| match locator {
                 "seq/gone" => None,
-                "seq/bin" => Some(vec![0xff]),
-                _ => Some(Vec::new()),
+                "seq/bare" => Some(proto::responses::TopicInfo::default()),
+                _ => Some(stored(Some(2), 7)),
             }),
             _ => Reply::Refuse(Status::unimplemented(action.to_owned())),
         })
         .await;
-        let connection = Connection::offline_at(1 << 20, port);
         let seq = SequenceHandler::open(&connection, "seq").await.unwrap();
         assert_eq!(seq.topics().collect::<Vec<_>>(), ["/a", "/b"]);
         assert!(seq.sessions()[0].locked);
@@ -974,26 +984,94 @@ mod tests {
             skipped,
             [
                 ("/gone", ErrorKind::NotFound),
-                ("/bin", ErrorKind::Protocol)
+                ("/bare", ErrorKind::Protocol)
             ]
         );
         assert_eq!(
             seq.skipped_topics()[0].error.to_string(),
             "topic 'seq/gone' not found"
         );
-        let utf8 = "topic 'seq/bin': user metadata is not UTF-8";
-        assert!(seq.skipped_topics()[1].error.to_string().starts_with(utf8));
-        for name in ["bin", "/bin"] {
+        let bare = "topic 'seq/bare': info without data_info";
+        assert_eq!(seq.skipped_topics()[1].error.to_string(), bare);
+        for name in ["bare", "/bare"] {
             let error = seq.topic_handler(name).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Protocol);
-            assert!(error.to_string().starts_with(utf8), "{error}");
+            assert_eq!(error.to_string(), bare);
         }
-        let error = seq.select(&["/a", "/bin"]).err().unwrap();
+        let error = seq.select(&["/a", "/bare"]).err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Protocol);
         assert_eq!(
             seq.topic_handler("/x").unwrap_err().kind(),
             ErrorKind::NotFound
         );
+    }
+
+    #[tokio::test]
+    async fn metadata_read_on_demand() {
+        let (connection, mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &["seq/a", "seq/bin"]),
+            "topic_info" => crate::mock::topic_infos(body, |_| Some(stored(Some(2), 7))),
+            _ => crate::mock::user_metadata(body, |locator| match locator {
+                "seq/bin" => Some(vec![0xff]),
+                _ => Some(format!(r#"{{"of": "{locator}"}}"#).into_bytes()),
+            }),
+        })
+        .await;
+        let lookup = |action: &str, locators: &[&str]| {
+            let locators = locators.iter().map(|l| (*l).to_owned()).collect();
+            (action.to_owned(), locators)
+        };
+        let opened = [
+            lookup("sequence_info", &["seq"]),
+            lookup("topic_info", &["seq/a", "seq/bin"]),
+        ];
+        let mut seq = SequenceHandler::open(&connection, "seq").await.unwrap();
+        assert_eq!(seq.topics().collect::<Vec<_>>(), ["/a", "/bin"]);
+        assert!(seq.skipped_topics().is_empty());
+        let topics = [seq.topic_handler("a"), seq.topic_handler("a")].map(Result::unwrap);
+        assert_eq!(mock.lookups(), opened);
+        for _ in 0..2 {
+            let json = seq.user_metadata_json().await.unwrap();
+            assert_eq!(json, Some(r#"{"of": "seq"}"#));
+            for topic in &topics {
+                let json = topic.user_metadata_json().await.unwrap();
+                assert_eq!(json, Some(r#"{"of": "seq/a"}"#));
+            }
+        }
+        let bin = seq.topic_handler("bin").unwrap();
+        let error = bin.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Protocol);
+        let read = [
+            lookup("sequence_metadata", &["seq"]),
+            lookup("topic_metadata", &["seq/a"]),
+            lookup("topic_metadata", &["seq/bin"]),
+        ];
+        assert_eq!(mock.lookups()[2..], read);
+        let before = seq.clone();
+        seq.reload().await.unwrap();
+        assert_eq!(mock.lookups()[5..], opened);
+        assert!(seq.user_metadata().await.unwrap().is_some());
+        assert_eq!(mock.lookups()[7..], read[..1]);
+        let unread = seq.topic_handler("a").unwrap();
+        connection.close();
+        assert!(seq.user_metadata().await.unwrap().is_some());
+        assert!(before.user_metadata().await.unwrap().is_some());
+        let error = unread.user_metadata().await.unwrap_err();
+        assert_eq!(error.to_string(), "client closed");
+    }
+
+    #[tokio::test]
+    async fn metadata_errors_name_sequence() {
+        let (connection, _mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &[]),
+            "topic_info" => crate::mock::topic_infos(body, |_| None),
+            _ => crate::mock::user_metadata(body, |_| None),
+        })
+        .await;
+        let seq = SequenceHandler::open(&connection, "seq").await.unwrap();
+        let error = seq.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "sequence 'seq' not found");
     }
 
     #[tokio::test]
@@ -1103,19 +1181,21 @@ mod tests {
             "Value",
         );
         let opening = seq.get_window_streamer_for(vec![external], ..);
+        let metadata = seq.user_metadata();
         let close = async {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             seq.close();
         };
-        let (opened, ()) = tokio::time::timeout(
+        let (opened, metadata, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            futures::future::join(opening, close),
+            futures::future::join3(opening, metadata, close),
         )
         .await
         .unwrap();
-        let error = opened.err().unwrap();
-        assert_eq!(error.kind(), ErrorKind::Closed);
-        assert_eq!(error.to_string(), "sequence handler closed");
+        for error in [opened.err().unwrap(), metadata.unwrap_err()] {
+            assert_eq!(error.kind(), ErrorKind::Closed);
+            assert_eq!(error.to_string(), "sequence handler closed");
+        }
     }
 
     async fn outside_topic() -> (SequenceHandler, TopicHandler) {

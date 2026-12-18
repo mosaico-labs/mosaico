@@ -25,7 +25,7 @@ Represents a complete recording session. It provides a holistic view, allowing y
 
 Spawning a new sequence handler is done via the [`MosaicoClient.sequence_handler()`][mosaicolabs.comm.MosaicoClient.sequence_handler] factory method, which raises a [`SequenceNotFoundError`][mosaicolabs.errors.SequenceNotFoundError] if the sequence does not exist.
 
-The handler reads the metadata once, when it is created. To read it again, for example after new topics were added, call [`SequenceHandler.reload()`][mosaicolabs.handlers.SequenceHandler.reload]: it updates the handler in place and returns `None`.
+The handler reads the metadata once, when it is created. To read it again, for example after new topics were added, call [`SequenceHandler.reload()`][mosaicolabs.handlers.SequenceHandler.reload]: it updates the handler in place and returns `None`. The user metadata is read separately: the handler asks the server for it when you first access [`user_metadata`][mosaicolabs.handlers.SequenceHandler.user_metadata], and then keeps it.
 
 This example demonstrates how to use a Sequence handler to inspect metadata.
 
@@ -54,7 +54,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 
 Represents a specific data channel within a sequence (e.g., a single IMU or Camera). It provides granular system info, such as the specific ontology model used and the data volume of that individual stream.
 
-Spawning a new topic handler is done via the [`MosaicoClient.topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler] factory method, or via [`SequenceHandler.topic_handler()`][mosaicolabs.handlers.SequenceHandler.topic_handler] factory method. Both raise a [`TopicNotFoundError`][mosaicolabs.errors.TopicNotFoundError] if the topic does not exist.
+Spawning a new topic handler is done via the [`MosaicoClient.topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler] factory method, or via [`SequenceHandler.topic_handler()`][mosaicolabs.handlers.SequenceHandler.topic_handler] factory method. Both raise a [`TopicNotFoundError`][mosaicolabs.errors.TopicNotFoundError] if the topic does not exist. As for a sequence, the handler reads the [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata] when you first access it: one request for each topic.
 
 Both factories also take an optional `ontology_type`, the ontology class the topic is expected to hold (e.g. `ontology_type=IMU`). The handler checks it against the topic and raises an [`OntologyMismatchError`][mosaicolabs.errors.OntologyMismatchError] if the topic holds another type; type checkers then know the class that the messages of the topic hold. Without it, the handler uses the class registered for the ontology tag of the topic, or an [`Unmodeled`][mosaicolabs.models.core.unmodeled.Unmodeled] class built from the topic schema when the tag has none; [`TopicHandler.ontology_type`][mosaicolabs.handlers.TopicHandler.ontology_type] tells which one.
 
