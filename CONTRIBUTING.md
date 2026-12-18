@@ -296,7 +296,6 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 
 ```bash
 ./scripts/tests --full-stack-all
-./scripts/tests --full-stack-rust
 ```
 
 Run `./scripts/tests --help` for the other test suites.

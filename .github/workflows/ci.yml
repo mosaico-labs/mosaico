@@ -65,7 +65,7 @@ jobs:
 
       - name: Integration Tests
         run: |
-          ./scripts/tests --full-stack-all
+          ./scripts/tests --full-stack-python
 
   rust-e2e-tests:
     name: "Rust SDK end-to-end tests"
