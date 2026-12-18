@@ -13,6 +13,7 @@ rust-version = "1.95"
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 similar_names = "allow"
+undocumented_unsafe_blocks = "warn"
 
 [workspace.dependencies]
 arrow-array = "58"
@@ -28,7 +29,7 @@ bytes = "1.9"
 half = "2"
 png = "0.18"
 rayon = "1"
-tonic = { version = "0.14", default-features = false, features = ["channel", "tls-ring", "tls-native-roots", "gzip"] }
+tonic = { version = "0.14.9", default-features = false, features = ["channel", "tls-ring", "tls-native-roots", "gzip"] }
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 prost = "0.14"
 mosaicod-proto = { path = "../mosaicod/crates/mosaicod-proto" }

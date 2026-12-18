@@ -1,3 +1,6 @@
+//! The connection to the server: the options that open it, the calls that it makes, and how the
+//! data streams are spread over several gRPC connections.
+
 use std::error::Error as StdError;
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -156,8 +159,10 @@ pub struct ConnectOptions {
     /// The largest number of long-lived streams (reads, uploads and queries) on one
     /// connection, or `None` (the default) for 64.
     ///
-    /// Further streams open more connections. It must be at least 1. Lower it behind a proxy
-    /// that allows fewer streams on one connection.
+    /// Further streams open more connections. It must be at least 1. The other calls of the
+    /// client share the first connection with these streams, so behind a proxy that limits the
+    /// streams of one connection, keep this value well below that limit: the default suits a
+    /// limit of 100 or more.
     pub max_streams_per_connection: Option<u32>,
 }
 
@@ -364,11 +369,12 @@ impl ServerInfo {
     /// Returns the largest size, in bytes, of one encoded record batch that the client sends.
     ///
     /// It is 10% below [`ServerConfig::grpc_max_decode_message_size`], rounded down. A
-    /// [`TopicWriter`](crate::TopicWriter) splits larger batches, and drops a record that is
-    /// larger than this limit on its own: [`TopicWriter::push`](crate::TopicWriter::push) and
-    /// [`TopicWriter::push_row`](crate::TopicWriter::push_row) then fail with
-    /// [`ErrorKind::InvalidArgument`], while a record found
-    /// too large in the background, such as a row of
+    /// [`TopicWriter`](crate::TopicWriter) splits larger batches. A record that alone is larger
+    /// than this limit cannot be sent and is dropped.
+    /// [`TopicWriter::push`](crate::TopicWriter::push) and
+    /// [`TopicWriter::push_row`](crate::TopicWriter::push_row) check their record when they are
+    /// called, and fail with [`ErrorKind::InvalidArgument`] if it is too large. A record found
+    /// too large only when the writer encodes it for upload, such as a row of
     /// [`TopicWriter::push_batch`](crate::TopicWriter::push_batch), is dropped without an error
     /// and reported in a notification of the topic. See
     /// [Records too large](crate::TopicWriter#records-too-large).
@@ -1251,6 +1257,7 @@ fn configure(endpoint: Endpoint, connect_timeout: Duration, keepalive: Duration)
         .initial_stream_window_size(STREAM_WINDOW)
         .initial_connection_window_size(CONNECTION_WINDOW)
         .max_frame_size(MAX_FRAME_SIZE)
+        .http2_max_local_error_reset_streams(None)
 }
 
 fn to_usize(size: u64) -> usize {
@@ -1285,6 +1292,9 @@ fn compressed(client: Client, compression: Compression) -> Client {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
     use super::*;
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
@@ -1545,7 +1555,7 @@ mod tests {
         assert_eq!(connection.lane_streams(), [0, 0, 0]);
     }
 
-    async fn limited_server(listener: tokio::net::TcpListener, limit: u32) {
+    async fn limited_server(listener: TcpListener, limit: u32) {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             tokio::spawn(async move {
@@ -1600,7 +1610,7 @@ mod tests {
 
     #[tokio::test]
     async fn stream_limit_no_hang() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(limited_server(listener, 8));
         let connection = Connection::offline_at(1 << 20, port)
@@ -1617,7 +1627,7 @@ mod tests {
 
     #[tokio::test]
     async fn close_cancels_rpc() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(limited_server(listener, 8));
         let connection = Connection::offline_at(1 << 20, port);
@@ -1645,24 +1655,44 @@ mod tests {
         out
     }
 
-    async fn count_idle_pings(listener: tokio::net::TcpListener, want: usize) -> usize {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    async fn accept_h2(listener: TcpListener) -> TcpStream {
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut preface = [0u8; 24];
         socket.read_exact(&mut preface).await.unwrap();
         socket.write_all(&frame(4, 0, 0, &[])).await.unwrap();
+        socket
+    }
+
+    async fn read_frame(socket: &mut TcpStream) -> std::io::Result<(u8, u8, u32, Vec<u8>)> {
+        let mut head = [0u8; 9];
+        socket.read_exact(&mut head).await?;
+        let len = usize::from(head[0]) << 16 | usize::from(head[1]) << 8 | usize::from(head[2]);
+        let mut body = vec![0; len];
+        socket.read_exact(&mut body).await?;
+        let stream = u32::from_be_bytes([head[5], head[6], head[7], head[8]]) & 0x7fff_ffff;
+        Ok((head[3], head[4], stream, body))
+    }
+
+    fn configured_client(port: u16, keepalive: Duration) -> Client {
+        let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
+        let endpoint = configure(endpoint, Duration::from_secs(1), keepalive);
+        flight_client(
+            open_channel(&endpoint),
+            &ApiKey(None),
+            &ServerInfo::with_limit(1 << 20),
+            Compression::None,
+        )
+    }
+
+    async fn count_idle_pings(listener: TcpListener, want: usize) -> usize {
+        let mut socket = accept_h2(listener).await;
         let mut open = 0usize;
         let mut pings = 0;
         while pings < want {
-            let mut head = [0u8; 9];
-            if socket.read_exact(&mut head).await.is_err() {
+            let Ok((kind, flags, stream, body)) = read_frame(&mut socket).await else {
                 break;
-            }
-            let len = usize::from(head[0]) << 16 | usize::from(head[1]) << 8 | usize::from(head[2]);
-            let mut body = vec![0; len];
-            socket.read_exact(&mut body).await.unwrap();
-            let stream = u32::from_be_bytes([head[5], head[6], head[7], head[8]]) & 0x7fff_ffff;
-            match (head[3], head[4] & 1) {
+            };
+            match (kind, flags & 1) {
                 (4, 0) => socket.write_all(&frame(4, 1, 0, &[])).await.unwrap(),
                 (1, _) => {
                     open += 1;
@@ -1684,18 +1714,10 @@ mod tests {
 
     #[tokio::test]
     async fn idle_keepalive_pings() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(count_idle_pings(listener, 3));
-        let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
-        let endpoint = configure(endpoint, Duration::from_secs(1), Duration::from_millis(50));
-        let info = ServerInfo::with_limit(1 << 20);
-        let mut client = flight_client(
-            open_channel(&endpoint),
-            &ApiKey(None),
-            &info,
-            Compression::None,
-        );
+        let mut client = configured_client(port, Duration::from_millis(50));
         let refused = client
             .get_flight_info(FlightDescriptor::new_cmd(Vec::new()))
             .await;
@@ -1705,6 +1727,42 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(pings, 3);
+    }
+
+    async fn late_data_server(listener: TcpListener) {
+        let mut socket = accept_h2(listener).await;
+        while let Ok((kind, flags, stream, body)) = read_frame(&mut socket).await {
+            let message = frame(0, 0, stream, &[0; 5]);
+            let reply = match (kind, flags & 1) {
+                (1, _) => [frame(1, 4, stream, &[0x88]), message].concat(),
+                (3, _) => message.repeat(50),
+                (4, 0) => frame(4, 1, 0, &[]),
+                (6, 0) => frame(6, 1, 0, &body),
+                _ => continue,
+            };
+            if socket.write_all(&reply).await.is_err() {
+                break;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn late_data_ignored() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(late_data_server(listener));
+        let mut client = configured_client(port, KEEPALIVE_INTERVAL);
+        let reads = async {
+            for _ in 0..200 {
+                let mut data = client.do_get(Ticket::new("t")).await?.into_inner();
+                data.message().await?;
+            }
+            Ok::<(), Status>(())
+        };
+        tokio::time::timeout(Duration::from_secs(10), reads)
+            .await
+            .expect("the connection was replaced")
+            .unwrap();
     }
 
     #[test]
