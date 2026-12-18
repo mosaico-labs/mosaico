@@ -513,7 +513,7 @@ jobs:
       # release is marked as latest, which `releases/latest` download links point to.
       - name: Create GitHub release
         if: ${{ !inputs.dry_run }}
-        uses: softprops/action-gh-release@v3.0.5
+        uses: softprops/action-gh-release@v3.0.6
         with:
           body_path: release-notes.md
           files: dist/*
