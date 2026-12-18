@@ -7,7 +7,7 @@ Topic's metadata in the platform catalog. It is used primarily for inspection
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from mosaicolabs.enum.serialization_format import SerializationFormat
 
@@ -28,7 +28,7 @@ class Topic:
         instance.
 
     ### Querying with **Query Builders**
-    Querying Topic specific attributes (like `user_metadata` or `name`) can be made using the
+    Querying topics by their attributes (like `name`) can be made using the
     [QueryTopic()][mosaicolabs.query.builders.QueryTopic] query builder.
 
     Example:
@@ -54,37 +54,6 @@ class Topic:
 
         1. Find all the topics which name matches the pattern
         2. Query the (key, value) in the `user_metadata` JSON
-    """
-
-    user_metadata: Dict[str, Any]
-    """
-    Custom user-defined key-value pairs associated with the entity.
-
-    ### Querying with **Query Builders**
-    Querying the `user_metadata` attribute can be made using the
-    [`QueryTopic.with_user_metadata()`][mosaicolabs.query.builders.QueryTopic.with_user_metadata] query builder.
-
-    Example:
-        ```python
-        from mosaicolabs import MosaicoClient, QueryTopic
-
-        with MosaicoClient.connect("localhost", 6726) as client:
-            # Filter for a specific data value (using constructor)
-            qresponse = client.query(
-                QueryTopic()
-                .with_user_metadata("update_rate_hz", gt=100) # (1)!
-                .with_user_metadata("interface.type", eq="canbus")
-            )
-
-            # Inspect the response
-            if qresponse is not None:
-                # Results are automatically grouped by Sequence for easier data management
-                for item in qresponse:
-                    print(f"Sequence: {item.sequence.name}")
-                    print(f"Topics: {[topic.name for topic in item.topics]}")
-        ```
-
-        1. Query the (key, value) in the `user_metadata` JSON
     """
 
     name: str

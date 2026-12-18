@@ -8,7 +8,6 @@ its reads: message streamers, batch streamers, Arrow tables and DataFrames.
 
 from __future__ import annotations
 
-import functools
 from collections.abc import Callable
 from typing import Any, Dict, Generic, Literal, Optional, Tuple, Type, TypeVar
 
@@ -83,9 +82,12 @@ class TopicHandler(Generic[T]):
 
     Opening a handler reads the metadata of the topic once: its properties are a
     snapshot of that moment, so a topic still being written keeps the values it
-    had then (open a new handler to see newer ones). The handler opens the reads
-    of the topic, each within an optional time window, start included and end
-    excluded:
+    had then (open a new handler to see newer ones). The
+    [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata] and the
+    [`ontology_schema`][mosaicolabs.handlers.TopicHandler.ontology_schema] are not
+    part of that snapshot: the handler reads them from the server at the first
+    access. The handler opens the reads of the topic, each within an optional time
+    window, start included and end excluded:
 
     * [`get_data_streamer()`][mosaicolabs.handlers.TopicHandler.get_data_streamer]:
       one [`Message`][mosaicolabs.models.core.Message] per row, whose `data` is a
@@ -121,6 +123,7 @@ class TopicHandler(Generic[T]):
         self._ontology = ontology
         self._explicit = explicit
         self._resolved: Optional[Type[Serializable]] = None
+        self._metadata: Optional[Dict[str, Any]] = None
 
     def __repr__(self) -> str:
         """
@@ -209,20 +212,58 @@ class TopicHandler(Generic[T]):
             self._resolved = resolved
         return resolved  # pyright: ignore[reportReturnType]
 
-    @functools.cached_property
+    @property
     def user_metadata(self) -> Dict[str, Any]:
         """
         The user-defined metadata of the topic, given at its creation.
 
-        It is read with the rest of the metadata and parsed on first access.
+        The first access reads it from the server. The handler then keeps it, also
+        after the client is closed.
+
+        Note:
+            If using the Authorization middleware (via an API-Key), the first
+            access requires the `read` permission.
 
         Returns:
             Dict[str, Any]: The user metadata, or `{}` when there is none.
 
         Raises:
+            TopicNotFoundError: If the topic no longer exists at the first access.
+            StreamClosedError: If the client of the handler is closed before the
+                first access.
             ServerError: If the stored metadata is not a JSON object.
+
+        ### Querying with **Query Builders**
+        Querying topics by their user metadata can be made using the
+        [`QueryTopic.with_user_metadata()`][mosaicolabs.query.builders.QueryTopic.with_user_metadata]
+        query builder.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient, QueryTopic
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                # Filter for a specific data value (using constructor)
+                qresponse = client.query(
+                    QueryTopic()
+                    .with_user_metadata("update_rate_hz", gt=100) # (1)!
+                    .with_user_metadata("interface.type", eq="canbus")
+                )
+
+                # Inspect the response
+                if qresponse is not None:
+                    # Results are automatically grouped by Sequence for easier data management
+                    for item in qresponse:
+                        print(f"Sequence: {item.sequence.name}")
+                        print(f"Topics: {[topic.name for topic in item.topics]}")
+            ```
+
+            1. Query the (key, value) in the `user_metadata` JSON
         """
-        return _user_metadata(self._core.user_metadata)
+        value = self._metadata
+        if value is None:
+            value = self._metadata = _user_metadata(self._core.user_metadata())
+        return value
 
     @property
     def timestamp_ns_min(self) -> Optional[int]:

@@ -6,7 +6,6 @@ use std::sync::{Arc, OnceLock};
 use arrow_array::RecordBatch;
 use arrow_flight::{FlightDescriptor, FlightEndpoint, FlightInfo, Ticket};
 use arrow_schema::{Fields, SchemaRef};
-use futures::future::try_join;
 use prost::Message;
 use serde::de::DeserializeOwned;
 
@@ -32,6 +31,10 @@ use crate::time::{Timestamp, TimestampRange};
 /// The accessors return that snapshot without further requests. For a topic still being
 /// written when its metadata was read, the counts and sizes are those of the data stored by
 /// then, and the time bounds are `None`; take a new handler to see newer values.
+///
+/// The user metadata and the Arrow fields of the data are not part of that snapshot:
+/// [`Self::user_metadata`] and [`Self::ontology_schema`] ask the server for them when they are
+/// first called, and then keep them.
 ///
 /// The handler opens the reads of the topic, each over a time range with the start included
 /// and the end excluded:
@@ -60,7 +63,7 @@ pub struct TopicHandler {
     sequence: String,
     name: String,
     ontology_tag: String,
-    metadata: Arc<StoredMetadata>,
+    metadata: Arc<OnceLock<StoredMetadata>>,
     created_timestamp: Timestamp,
     completed_timestamp: Option<Timestamp>,
     serialization_format: i32,
@@ -92,20 +95,13 @@ impl TopicHandler {
     pub(crate) async fn open(connection: &Connection, sequence: &str, name: &str) -> Result<Self> {
         let sequence = sequence_name(sequence)?;
         let locator = topic_locator(sequence, name)?;
-        let locators = [locator];
-        let (mut infos, mut metadata) = try_join(
-            topic_infos(connection, &locators),
-            user_metadata(connection, ActionKind::TopicMetadata, &locators),
-        )
-        .await?;
-        let [locator] = locators;
+        let mut infos = topic_infos(connection, std::slice::from_ref(&locator)).await?;
         Self::from_info(
             connection,
             connection.scope().child("topic handler"),
             sequence,
             &locator,
             take(&mut infos, &locator),
-            take(&mut metadata, &locator),
         )
     }
 
@@ -115,12 +111,8 @@ impl TopicHandler {
         sequence: &str,
         locator: &str,
         info: Result<proto::responses::TopicInfo>,
-        metadata: Result<Vec<u8>>,
     ) -> Result<Self> {
-        let not_found = |e: Error| e.or_not_found(|| format!("topic '{locator}' not found"));
-        let info = info.map_err(not_found)?;
-        let metadata = StoredMetadata::from_wire(metadata.map_err(not_found)?)
-            .map_err(|e| protocol(locator, "user metadata is not UTF-8").with_source(e))?;
+        let info = info.map_err(|e| e.or_not_found(|| format!("topic '{locator}' not found")))?;
         let name = topic_in_sequence(locator, sequence)?;
         let data = data_info(locator, info.data_info)?;
         let final_chunks = match info.completed_at_ns {
@@ -133,7 +125,7 @@ impl TopicHandler {
             sequence: sequence.to_owned(),
             name,
             ontology_tag: info.ontology_tag,
-            metadata: Arc::new(metadata),
+            metadata: Arc::default(),
             created_timestamp: Timestamp::from_ns(info.created_at_ns),
             completed_timestamp: info.completed_at_ns.map(Timestamp::from_ns),
             serialization_format: info.serialization_format,
@@ -166,37 +158,62 @@ impl TopicHandler {
 
     /// Returns the user metadata of the topic, given when it was created.
     ///
-    /// The metadata is parsed at the first call and kept. Returns `Ok(None)` when the topic
-    /// has no metadata.
+    /// The first call asks the server, and then the metadata is kept for this handler and all
+    /// its clones: it stays available after the client is closed. A request that fails is not
+    /// kept, so the next call asks again. Returns `Ok(None)` when the topic has no metadata.
     ///
     /// # Errors
     ///
-    /// Fails with [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
-    /// [`Self::user_metadata_json`] still returns it as stored.
-    pub fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
-        self.metadata.get(|| format!("topic '{}'", self.locator()))
+    /// - [`ErrorKind::Closed`] if the server must be asked and the client is closed, or if this
+    ///   handler is closed during the call.
+    /// - [`ErrorKind::NotFound`] if the server must be asked and the topic no longer exists.
+    /// - [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
+    ///   [`Self::user_metadata_json`] still returns it as stored.
+    /// - Any error of the server or the connection, for example
+    ///   [`ErrorKind::PermissionDenied`].
+    pub async fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
+        self.stored_metadata()
+            .await?
+            .get(|| format!("topic '{}'", self.locator()))
     }
 
     /// Deserializes the user metadata of the topic into a `T`.
     ///
-    /// Returns `Ok(None)` when the topic has no metadata.
+    /// The metadata is read as by [`Self::user_metadata`]. Returns `Ok(None)` when the topic has
+    /// no metadata.
     ///
     /// # Errors
     ///
-    /// Fails with [`ErrorKind::Protocol`] as [`Self::user_metadata`] does, and with
-    /// [`ErrorKind::Schema`] if the metadata does not match `T`.
-    pub fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
-        self.user_metadata()?
+    /// Fails as [`Self::user_metadata`] does, and with [`ErrorKind::Schema`] if the metadata does
+    /// not match `T`.
+    pub async fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+        self.user_metadata()
+            .await?
             .map(UserMetadata::deserialize_as)
             .transpose()
     }
 
     /// Returns the user metadata of the topic as JSON text, as stored on the server.
     ///
-    /// Returns `None` when the topic has no metadata. The text is not parsed, so it is
-    /// available even when [`Self::user_metadata`] fails.
-    pub fn user_metadata_json(&self) -> Option<&str> {
-        self.metadata.json()
+    /// The metadata is read as by [`Self::user_metadata`], but the text is not parsed, so it is
+    /// returned even when it is not a JSON object. Returns `Ok(None)` when the topic has no
+    /// metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::user_metadata`] does, except for metadata that is not a JSON object.
+    pub async fn user_metadata_json(&self) -> Result<Option<&str>> {
+        Ok(self.stored_metadata().await?.json())
+    }
+
+    async fn stored_metadata(&self) -> Result<&StoredMetadata> {
+        if let Some(metadata) = self.metadata.get() {
+            return Ok(metadata);
+        }
+        let locator = self.locator();
+        let read = user_metadata(&self.connection, ActionKind::TopicMetadata, &locator);
+        let metadata = self.scope.token().run(read, "topic handler").await?;
+        Ok(self.metadata.get_or_init(|| metadata))
     }
 
     /// Returns the lowest timestamp of the topic.
@@ -268,9 +285,8 @@ impl TopicHandler {
 
     /// Returns the Arrow fields of the topic data, without the `timestamp_ns` column.
     ///
-    /// Unlike the other accessors, it asks the server at the first call, and then keeps the
-    /// result. A topic with no data has no fields: that result is not kept, so the next call
-    /// asks again.
+    /// The first call asks the server, and then the result is kept. A topic with no data has no
+    /// fields: that result is not kept, so the next call asks again.
     ///
     /// # Errors
     ///
@@ -732,12 +748,17 @@ impl TopicHandler {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use arrow_schema::{DataType, Field};
+    use futures::FutureExt;
     use prost::Message;
+    use tonic::Status;
 
     use super::*;
-    use crate::mock::{serve_stored, serve_topics, stored};
+    use crate::mock::{
+        Mock, Reply, serve, serve_stored, serve_topics, stored, topic_infos, user_metadata,
+    };
 
     fn info(format: i32, completed: Option<i64>) -> proto::responses::TopicInfo {
         proto::responses::TopicInfo {
@@ -765,13 +786,33 @@ mod tests {
             "seq",
             "seq/imu",
             Ok(info),
-            Ok(Vec::new()),
         )
         .unwrap()
     }
 
+    async fn serve_metadata(
+        metadata: impl Fn(usize, &[u8]) -> Reply + Send + Sync + 'static,
+    ) -> (TopicHandler, Arc<Mock>) {
+        let asked = AtomicUsize::new(0);
+        let (connection, mock) = serve(move |action, body| match action {
+            "topic_info" => topic_infos(body, |_| Some(stored(Some(13), 7))),
+            _ => metadata(asked.fetch_add(1, Ordering::SeqCst), body),
+        })
+        .await;
+        let topic = TopicHandler::open(&connection, "seq", "imu").await.unwrap();
+        (topic, mock)
+    }
+
+    fn metadata_lookups(mock: &Mock) -> usize {
+        let lookups = mock.lookups();
+        lookups
+            .iter()
+            .filter(|(action, locators)| action == "topic_metadata" && *locators == ["seq/imu"])
+            .count()
+    }
+
     #[tokio::test]
-    async fn metadata_at_open() {
+    async fn info_at_open() {
         let connection = Connection::offline(1 << 20);
         let format = proto::core::Format::Image as i32;
         let topic = from_info(&connection, info(format, Some(13)));
@@ -873,17 +914,75 @@ mod tests {
             .unwrap();
         assert_eq!(topic.sequence_name(), "seq");
         assert_eq!(topic.locator(), "seq/imu");
-        let mut lookups = mock.lookups();
-        lookups.sort();
-        let asked = vec!["seq/imu".to_owned()];
         assert_eq!(
-            lookups,
-            [
-                ("topic_info".to_owned(), asked.clone()),
-                ("topic_metadata".to_owned(), asked)
-            ]
+            mock.lookups(),
+            [("topic_info".to_owned(), vec!["seq/imu".to_owned()])]
         );
         assert_eq!(mock.infos(), 0);
+    }
+
+    #[tokio::test]
+    async fn metadata_read_once() {
+        let json = r#"{"rate": 100}"#;
+        let (topic, mock) =
+            serve_metadata(move |_, body| user_metadata(body, |_| Some(json.into()))).await;
+        assert_eq!(metadata_lookups(&mock), 0);
+        let clone = topic.clone();
+        for handler in [&topic, &clone, &topic] {
+            let metadata = handler.user_metadata().await.unwrap().unwrap();
+            assert_eq!(metadata.get("rate"), Some(&serde_json::json!(100)));
+            let text = handler.user_metadata_json().await.unwrap();
+            assert_eq!(text, Some(json));
+        }
+        assert_eq!(metadata_lookups(&mock), 1);
+        let unread = TopicHandler::open(&topic.connection, "seq", "imu")
+            .await
+            .unwrap();
+        topic.connection.close();
+        assert_eq!(clone.user_metadata_json().await.unwrap(), Some(json));
+        let error = unread.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "client closed");
+        assert_eq!(metadata_lookups(&mock), 1);
+    }
+
+    #[tokio::test]
+    async fn paused_read_blocks_none() {
+        let (topic, _mock) = serve_metadata(|_, body| user_metadata(body, |_| None)).await;
+        let mut paused = std::pin::pin!(topic.user_metadata());
+        assert!(paused.as_mut().now_or_never().is_none());
+        let wait = std::time::Duration::from_secs(5);
+        let other = tokio::time::timeout(wait, topic.user_metadata()).await;
+        assert_eq!(other.unwrap().unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(paused.await.unwrap_err().kind(), ErrorKind::NotFound);
+    }
+
+    #[tokio::test]
+    async fn metadata_error_not_kept() {
+        let (topic, mock) = serve_metadata(|asked, body| match asked {
+            0 => Reply::Refuse(Status::permission_denied("read permission required")),
+            1 => user_metadata(body, |_| None),
+            2 => user_metadata(body, |_| Some(vec![0xff])),
+            3 => user_metadata(body, |_| Some(b"[1]".to_vec())),
+            _ => unreachable!(),
+        })
+        .await;
+        let error = topic.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        let error = topic.user_metadata_json().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "topic 'seq/imu' not found");
+        let error = topic.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Protocol);
+        let utf8 = "topic 'seq/imu': user metadata is not UTF-8";
+        assert!(error.to_string().starts_with(utf8), "{error}");
+        for _ in 0..2 {
+            let error = topic.user_metadata().await.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Protocol);
+            assert!(error.to_string().contains("not a JSON object"), "{error}");
+        }
+        assert_eq!(topic.user_metadata_json().await.unwrap(), Some("[1]"));
+        assert_eq!(metadata_lookups(&mock), 4);
     }
 
     #[tokio::test]
@@ -982,15 +1081,17 @@ mod tests {
             topic.close();
         };
         let schema = topic.ontology_schema();
+        let metadata = topic.user_metadata();
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
         let plan = topic.read_plan(topic.read_token(None), range, false);
-        let (schema, plan, ()) = tokio::time::timeout(
+        let (schema, metadata, plan, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            futures::future::join3(schema, plan, close),
+            futures::future::join4(schema, metadata, plan, close),
         )
         .await
         .unwrap();
         assert_eq!(schema.unwrap_err().to_string(), "topic handler closed");
+        assert_eq!(metadata.unwrap_err().to_string(), "topic handler closed");
         assert_eq!(plan.err().unwrap().to_string(), "topic handler closed");
     }
 }

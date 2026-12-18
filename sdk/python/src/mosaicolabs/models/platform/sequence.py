@@ -6,7 +6,7 @@ Sequence's platform_metadata. A Sequence is a logical grouping of multiple Topic
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import List
 
 from .session import Session
 
@@ -28,7 +28,7 @@ class Sequence:
         instance.
 
     ### Querying with **Query Builders**
-    Querying Sequence specific attributes (like `user_metadata` or `name`) can be made using the
+    Querying sequences by their attributes (like `name`) can be made using the
     [QuerySequence()][mosaicolabs.query.builders.QuerySequence] query builder.
 
     Example:
@@ -54,40 +54,6 @@ class Sequence:
 
         1. Find all the sequences which name matches the pattern
         2. Query the (key, value) in the `user_metadata` JSON
-    """
-
-    user_metadata: Dict[str, Any]
-    """
-    Custom user-defined key-value pairs associated with the entity.
-
-    ### Querying with **Query Builders**
-    The `user_metadata` attribute is queryable when constructing a [`QuerySequence`][mosaicolabs.query.QuerySequence]
-    via the convenience method:
-
-    * [`QuerySequence.with_user_metadata()`][mosaicolabs.query.builders.QuerySequence.with_user_metadata]
-
-    Example:
-        ```python
-        from mosaicolabs import MosaicoClient, Sequence, QuerySequence
-
-        with MosaicoClient.connect("localhost", 6726) as client:
-            # Filter for a specific data value (using constructor)
-            qresponse = client.query(
-                QuerySequence()
-                .with_user_metadata("project", eq="Apollo") # (1)!
-                .with_user_metadata("vehicle.software_stack.planning", eq="plan-4.1.7")
-            )
-
-            # Inspect the response
-            if qresponse is not None:
-                # Results are automatically grouped by Sequence for easier data management
-                for item in qresponse:
-                    print(f"Sequence: {item.sequence.name}")
-                    print(f"Topics: {[topic.name for topic in item.topics]}")
-        ```
-
-        1. Query the (key, value) in the `user_metadata` JSON
-
     """
 
     created_timestamp: int

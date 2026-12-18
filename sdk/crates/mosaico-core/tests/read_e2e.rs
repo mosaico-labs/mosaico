@@ -248,27 +248,26 @@ async fn topic_metadata_roundtrip() {
     let direct = client.topic_handler(&sequence, "/rig").await.unwrap();
     let seq = client.sequence_handler(&sequence).await.unwrap();
     let listed = seq.topic_handler("rig").unwrap();
+    let listed_plain = seq.topic_handler("/plain").unwrap();
     let plain = client.topic_handler(&sequence, "/plain").await.unwrap();
-    let _ = client.sequence_delete(&sequence, false).await;
+    let unread = client.topic_handler(&sequence, "/rig").await.unwrap();
     for topic in [&direct, &listed] {
-        assert_eq!(topic.user_metadata().unwrap(), Some(&metadata));
-        let typed = topic.user_metadata_as::<Rig>().unwrap().unwrap();
+        assert_eq!(topic.user_metadata().await.unwrap(), Some(&metadata));
+        let typed = topic.user_metadata_as::<Rig>().await.unwrap().unwrap();
         assert_eq!(typed.rate, 1000);
         assert_eq!(typed.axes, ["x", "y", "z"]);
         assert_eq!(typed.gains, Gains { p: 0.1, i: 2.5 });
-        let json = topic.user_metadata_json().unwrap();
+        let json = topic.user_metadata_json().await.unwrap().unwrap();
         assert_eq!(UserMetadata::from_json(json).unwrap(), metadata);
     }
-    assert_eq!(plain.user_metadata().unwrap(), None);
-    assert_eq!(plain.user_metadata_as::<Rig>().unwrap(), None);
-    assert_eq!(plain.user_metadata_json(), None);
-    assert_eq!(
-        seq.topic_handler("/plain")
-            .unwrap()
-            .user_metadata()
-            .unwrap(),
-        None
-    );
+    assert_eq!(plain.user_metadata().await.unwrap(), None);
+    assert_eq!(plain.user_metadata_as::<Rig>().await.unwrap(), None);
+    assert_eq!(plain.user_metadata_json().await.unwrap(), None);
+    assert_eq!(listed_plain.user_metadata().await.unwrap(), None);
+    let _ = client.sequence_delete(&sequence, false).await;
+    assert_eq!(direct.user_metadata().await.unwrap(), Some(&metadata));
+    let gone = unread.user_metadata().await.unwrap_err();
+    assert_eq!(gone.kind(), ErrorKind::NotFound);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -282,14 +281,18 @@ async fn sequence_metadata_typed() {
     let empty = unique("rust_e2e_sequence_no_metadata");
     write(&client, &empty).await;
     let bare = client.sequence_handler(&empty).await.unwrap();
+    let unread = client.sequence_handler(&sequence).await.unwrap();
+    assert_eq!(seq.user_metadata().await.unwrap(), Some(&metadata));
+    let typed = seq.user_metadata_as::<Rig>().await.unwrap().unwrap();
+    assert_eq!(typed.gains, Gains { p: 0.1, i: 2.5 });
+    let mismatch = seq.user_metadata_as::<Gains>().await.unwrap_err();
+    assert_eq!(mismatch.kind(), ErrorKind::Schema);
+    assert_eq!(bare.user_metadata().await.unwrap(), None);
     let _ = client.sequence_delete(&sequence, false).await;
     let _ = client.sequence_delete(&empty, false).await;
-    assert_eq!(seq.user_metadata().unwrap(), Some(&metadata));
-    let typed = seq.user_metadata_as::<Rig>().unwrap().unwrap();
-    assert_eq!(typed.gains, Gains { p: 0.1, i: 2.5 });
-    let mismatch = seq.user_metadata_as::<Gains>().unwrap_err();
-    assert_eq!(mismatch.kind(), ErrorKind::Schema);
-    assert_eq!(bare.user_metadata().unwrap(), None);
+    assert_eq!(seq.user_metadata().await.unwrap(), Some(&metadata));
+    let gone = unread.user_metadata().await.unwrap_err();
+    assert_eq!(gone.kind(), ErrorKind::NotFound);
     assert!(seq.created_timestamp() > Timestamp::from_ns(T0));
     let session = &seq.sessions()[0];
     assert!(session.completed_timestamp >= Some(session.created_timestamp));

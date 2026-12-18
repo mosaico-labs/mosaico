@@ -1,5 +1,5 @@
-//! Requests for the metadata of many sequences or topics at once, split into calls that are not too
-//! large for the server.
+//! Requests for the metadata of sequences and topics, split into calls that are not too large for
+//! the server.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,6 +13,7 @@ use crate::comm::proto::responses::{
     BatchItemError, batch_item_error, sequence_info_item, topic_info_item, user_metadata_item,
 };
 use crate::error::{Error, ErrorKind, Result};
+use crate::metadata::StoredMetadata;
 use crate::read::topic::INFO_CALLS;
 
 /// The most locators that the server accepts in one info or metadata request.
@@ -73,12 +74,12 @@ pub(crate) async fn topic_infos(
 pub(crate) async fn user_metadata(
     connection: &Connection,
     action: ActionKind,
-    locators: &[String],
-) -> Result<Items<Vec<u8>>> {
-    batch(
+    locator: &str,
+) -> Result<StoredMetadata> {
+    let mut items = batch(
         connection,
         action,
-        locators,
+        &[locator.to_owned()],
         |list: proto::responses::UserMetadataList| {
             list.items
                 .into_iter()
@@ -92,7 +93,17 @@ pub(crate) async fn user_metadata(
                 .collect()
         },
     )
-    .await
+    .await?;
+    let owner = resource(action);
+    let bytes = take(&mut items, locator)
+        .map_err(|e| e.or_not_found(|| format!("{owner} '{locator}' not found")))?;
+    StoredMetadata::from_wire(bytes).map_err(|e| {
+        Error::new(
+            ErrorKind::Protocol,
+            format!("{owner} '{locator}': user metadata is not UTF-8"),
+        )
+        .with_source(e)
+    })
 }
 
 pub(crate) fn take<T>(items: &mut Items<T>, locator: &str) -> Result<T> {
@@ -131,7 +142,7 @@ async fn batch<R: Message + Default, T>(
     for (locator, result) in lists.into_iter().flat_map(items) {
         let result = match result {
             Some(Ok(value)) => Ok(value),
-            Some(Err(error)) => Err(item_error(error)),
+            Some(Err(error)) => Err(item_error(action, &locator, &error)),
             None => Err(Error::new(
                 ErrorKind::Protocol,
                 format!("'{action}' answer for '{locator}' without a result"),
@@ -148,13 +159,21 @@ async fn batch<R: Message + Default, T>(
     Ok(found)
 }
 
-fn item_error(error: BatchItemError) -> Error {
+fn resource(action: ActionKind) -> &'static str {
+    match action {
+        ActionKind::TopicInfo | ActionKind::TopicMetadata => "topic",
+        _ => "sequence",
+    }
+}
+
+fn item_error(action: ActionKind, locator: &str, error: &BatchItemError) -> Error {
     let kind = match error.code() {
         batch_item_error::Code::NotFound => ErrorKind::NotFound,
         batch_item_error::Code::InvalidArgument => ErrorKind::InvalidArgument,
         batch_item_error::Code::Unspecified => ErrorKind::Protocol,
     };
-    Error::new(kind, error.message)
+    let owner = resource(action);
+    Error::new(kind, format!("{owner} '{locator}': {}", error.message))
 }
 
 #[cfg(test)]
@@ -187,14 +206,15 @@ mod tests {
                 .into_iter()
                 .map(|locator| {
                     let code = match locator.as_str() {
-                        "missing" => batch_item_error::Code::NotFound,
-                        "bad" => batch_item_error::Code::InvalidArgument,
-                        _ => batch_item_error::Code::Unspecified,
+                        "missing" => batch_item_error::Code::NotFound.into(),
+                        "bad" => batch_item_error::Code::InvalidArgument.into(),
+                        "unset" => batch_item_error::Code::Unspecified.into(),
+                        _ => 99,
                     };
                     proto::responses::SequenceInfoItem {
                         locator,
                         result: Some(sequence_info_item::Result::Error(BatchItemError {
-                            code: code.into(),
+                            code,
                             message: "why".to_owned(),
                         })),
                     }
@@ -205,18 +225,19 @@ mod tests {
             ])
         })
         .await;
-        let asked = ["missing", "bad", "odd"].map(str::to_owned);
+        let asked = ["missing", "bad", "unset", "new"].map(str::to_owned);
         let mut items = sequence_infos(&connection, &asked).await.unwrap();
-        let kinds: Vec<ErrorKind> = asked
-            .iter()
-            .map(|locator| take(&mut items, locator).unwrap_err().kind())
-            .collect();
+        let errors = asked.each_ref().map(|locator| {
+            let error = take(&mut items, locator).unwrap_err();
+            (error.kind(), error.to_string())
+        });
         assert_eq!(
-            kinds,
+            errors,
             [
-                ErrorKind::NotFound,
-                ErrorKind::InvalidArgument,
-                ErrorKind::Protocol
+                (ErrorKind::NotFound, "sequence 'missing': why".to_owned()),
+                (ErrorKind::InvalidArgument, "sequence 'bad': why".to_owned()),
+                (ErrorKind::Protocol, "sequence 'unset': why".to_owned()),
+                (ErrorKind::Protocol, "sequence 'new': why".to_owned()),
             ]
         );
     }
@@ -229,13 +250,9 @@ mod tests {
             ])
         })
         .await;
-        let error = user_metadata(
-            &connection,
-            ActionKind::TopicMetadata,
-            &["seq/a".to_owned()],
-        )
-        .await
-        .unwrap_err();
+        let error = user_metadata(&connection, ActionKind::TopicMetadata, "seq/a")
+            .await
+            .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Protocol);
         assert_eq!(error.to_string(), "'topic_metadata' answer without 'seq/a'");
     }

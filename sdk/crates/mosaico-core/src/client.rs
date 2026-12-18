@@ -104,7 +104,8 @@ impl Notification {
 /// and topics ([`Self::sequence_handler`], [`Self::topic_handler`]) and the writers that create
 /// or update sequences ([`Self::sequence_create`], [`Self::sequence_update`]), and it runs
 /// listings, queries, deletes and notification calls. Nothing is cached: each handler reads the
-/// current metadata from the server when it is opened.
+/// current metadata from the server when it is opened, and the user metadata when it is first
+/// asked for.
 ///
 /// Every method that talks to the server is `async` and must run inside a Tokio runtime.
 /// Several calls can run at the same time, from any task. Cloning the client is cheap: the
@@ -199,10 +200,11 @@ impl MosaicoClient {
     /// Closing is permanent and applies to every clone of the client. The calls still waiting
     /// for the server end with [`ErrorKind::Closed`], also in other tasks, and so does every
     /// later call of the client and of the handlers, writers and streamers opened from it.
-    /// Methods that only return what was already read, such as the name or the metadata of a
-    /// handler, keep working. A [`TopicWriter`](crate::TopicWriter) notices the close only when
-    /// its background upload stops, so a push made just after the close can still return `Ok`,
-    /// although its data is not uploaded.
+    /// Methods that only return what was already read, such as the name of a handler or the
+    /// user metadata that it has already returned, keep working. A
+    /// [`TopicWriter`](crate::TopicWriter) notices the close only when its background upload
+    /// stops, so a push made just after the close can still return `Ok`, although its data is
+    /// not uploaded.
     ///
     /// A write session that is still open stops its uploads and is left open on the server,
     /// because the client can no longer finalize or abort it. [`Self::sequence_delete`], from a
@@ -217,10 +219,12 @@ impl MosaicoClient {
     ///
     /// Two rounds of requests read the metadata of the sequence, then the metadata of all its
     /// topics, and the handler keeps them as they are at this call:
-    /// [`SequenceHandler::reload`] reads them again. Slashes at the ends of the name are
-    /// ignored, so `/run/` opens `run`. A topic whose metadata cannot be read, because it
-    /// cannot be decoded or the topic was deleted meanwhile, does not fail the call: it is
-    /// listed by [`SequenceHandler::skipped_topics`] instead.
+    /// [`SequenceHandler::reload`] reads them again. The user metadata is not read here:
+    /// [`SequenceHandler::user_metadata`] and [`TopicHandler::user_metadata`] read it when they
+    /// are first called. Slashes at the ends of the name are ignored, so `/run/` opens `run`. A
+    /// topic whose metadata cannot be read, because it cannot be decoded or the topic was
+    /// deleted meanwhile, does not fail the call: it is listed by
+    /// [`SequenceHandler::skipped_topics`] instead.
     ///
     /// # Errors
     ///
@@ -233,10 +237,11 @@ impl MosaicoClient {
 
     /// Opens a [`TopicHandler`] to inspect and read one topic of a sequence.
     ///
-    /// Two requests, sent together, read the metadata of the topic, and the handler keeps them
-    /// as they are at this call. Slashes at the ends of the sequence name are ignored, and the
-    /// topic name is normalized with [`topic_name`](crate::topic_name), so `imu` and `/imu/`
-    /// open the same topic.
+    /// One request reads the metadata of the topic, and the handler keeps it as it is at this
+    /// call. The user metadata is not read here: [`TopicHandler::user_metadata`] reads it when it
+    /// is first called. Slashes at the ends of the sequence name are ignored, and the topic name
+    /// is normalized with [`topic_name`](crate::topic_name), so `imu` and `/imu/` open the same
+    /// topic.
     ///
     /// # Errors
     ///
@@ -759,7 +764,7 @@ mod tests {
         assert_eq!(mock.lookups().len(), 4);
         let error = client.sequence_exists("odd").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        assert_eq!(error.to_string(), "not a sequence");
+        assert_eq!(error.to_string(), "sequence 'odd': not a sequence");
         let error = client.sequence_exists("secret").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     }

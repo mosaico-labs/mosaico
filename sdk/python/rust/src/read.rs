@@ -37,11 +37,14 @@ impl SequenceHandler {
         Ok(self.0.get()?.created_timestamp().as_ns())
     }
 
-    #[getter]
-    fn user_metadata(&self) -> PyResult<Option<String>> {
+    fn user_metadata(&self, py: Python<'_>) -> PyResult<Option<String>> {
         let handler = self.0.get()?;
-        handler.user_metadata().map_err(to_py)?;
-        Ok(handler.user_metadata_json().map(str::to_owned))
+        let read = async {
+            handler.user_metadata().await?;
+            let json = handler.user_metadata_json().await?;
+            Ok(json.map(str::to_owned))
+        };
+        wait(py, read)?.map_err(sequence_error)
     }
 
     #[getter]
@@ -187,11 +190,13 @@ impl TopicHandler {
         Ok(self.0.get()?.ontology_tag().to_owned())
     }
 
-    #[getter]
-    fn user_metadata(&self) -> PyResult<Option<String>> {
+    fn user_metadata(&self, py: Python<'_>) -> PyResult<Option<String>> {
         let handler = self.0.get()?;
-        handler.user_metadata().map_err(to_py)?;
-        Ok(handler.user_metadata_json().map(str::to_owned))
+        run(py, async {
+            handler.user_metadata().await?;
+            let json = handler.user_metadata_json().await?;
+            Ok(json.map(str::to_owned))
+        })
     }
 
     #[getter]

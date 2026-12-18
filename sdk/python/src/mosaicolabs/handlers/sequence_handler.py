@@ -40,8 +40,11 @@ class SequenceHandler:
 
     Opening a handler reads the metadata of the sequence and of all its topics:
     its properties are a snapshot of that moment, until
-    [`reload()`][mosaicolabs.handlers.SequenceHandler.reload]. The handler opens
-    the [`TopicHandler`][mosaicolabs.handlers.TopicHandler] of each topic without
+    [`reload()`][mosaicolabs.handlers.SequenceHandler.reload]. The
+    [`user_metadata`][mosaicolabs.handlers.SequenceHandler.user_metadata] is not
+    part of that snapshot: the handler reads it from the server at the first
+    access. The handler opens the
+    [`TopicHandler`][mosaicolabs.handlers.TopicHandler] of each topic without
     further requests, reads several topics at once in time order with
     [`get_data_streamer()`][mosaicolabs.handlers.SequenceHandler.get_data_streamer],
     and adds topics with [`update()`][mosaicolabs.handlers.SequenceHandler.update].
@@ -120,19 +123,56 @@ class SequenceHandler:
         """
         The user-defined metadata of the sequence, given at its creation.
 
-        It is read with the rest of the metadata and parsed on first access.
+        The first access reads it from the server. The handler then keeps it, also
+        after the client is closed, until
+        [`reload()`][mosaicolabs.handlers.SequenceHandler.reload].
+
+        Note:
+            If using the Authorization middleware (via an API-Key), the first
+            access requires the `read` permission.
 
         Returns:
             Dict[str, Any]: The user metadata, or `{}` when there is none.
 
         Raises:
+            SequenceNotFoundError: If the sequence no longer exists at the first
+                access.
+            StreamClosedError: If the client of the handler is closed before the
+                first access.
             ServerError: If the stored metadata is not a JSON object.
+
+        ### Querying with **Query Builders**
+        Querying sequences by their user metadata can be made using the
+        [`QuerySequence.with_user_metadata()`][mosaicolabs.query.builders.QuerySequence.with_user_metadata]
+        query builder.
+
+        Example:
+            ```python
+            from mosaicolabs import MosaicoClient, QuerySequence
+
+            with MosaicoClient.connect("localhost", 6726) as client:
+                # Filter for a specific data value (using constructor)
+                qresponse = client.query(
+                    QuerySequence()
+                    .with_user_metadata("project", eq="Apollo") # (1)!
+                    .with_user_metadata("vehicle.software_stack.planning", eq="plan-4.1.7")
+                )
+
+                # Inspect the response
+                if qresponse is not None:
+                    # Results are automatically grouped by Sequence for easier data management
+                    for item in qresponse:
+                        print(f"Sequence: {item.sequence.name}")
+                        print(f"Topics: {[topic.name for topic in item.topics]}")
+            ```
+
+            1. Query the (key, value) in the `user_metadata` JSON
         """
         core = self._core
         cached = self._metadata
         if cached is not None and cached[0] is core:
             return cached[1]
-        value = _user_metadata(core.user_metadata)
+        value = _user_metadata(core.user_metadata())
         self._metadata = (core, value)
         return value
 
@@ -405,7 +445,8 @@ class SequenceHandler:
         Use it to see the latest state, e.g. after a
         [sequence update][mosaicolabs.handlers.SequenceHandler.update]: the
         topics, the sessions, the metadata and the snapshots of the topics are
-        replaced. Streams opened before keep running, and
+        replaced. The user metadata is read again at its next access. Streams
+        opened before keep running, and
         [`close()`][mosaicolabs.handlers.SequenceHandler.close] still closes
         them. Topic handlers taken before keep their old values: take them again
         to see the new ones. On an error nothing changes.

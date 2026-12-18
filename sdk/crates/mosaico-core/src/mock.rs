@@ -256,7 +256,6 @@ pub(crate) async fn serve_topics(
     let (port, mock) = spawn(
         Box::new(move |action, body| match action {
             "topic_info" => topic_infos(body, &topic),
-            "topic_metadata" => user_metadata(body, |locator| topic(locator).map(|_| Vec::new())),
             _ => Reply::Refuse(Status::unimplemented(action.to_owned())),
         }),
         Some(Box::new(info)),
