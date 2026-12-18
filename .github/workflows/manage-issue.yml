@@ -1,0 +1,167 @@
+name: Manage issue
+
+on:
+  issues:
+    types: [opened]
+
+# The minimum permissions required to label, comment on, close and set the
+# fields of issues
+permissions:
+  issues: write
+
+jobs:
+  manage-issue:
+    name: "Manage issue"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare the issue for triage
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const issue = context.payload.issue
+
+            // Skip the issues that bots open, such as the reports of our
+            // scheduled workflows: they don't follow a form and need no triage
+            if (issue.user.type === 'Bot') return
+
+            const target = {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+            }
+
+            // The API version of the issue field endpoints, which set the
+            // priority
+            const apiVersion = { 'X-GitHub-Api-Version': '2026-03-10' }
+
+            // The ID of the Priority field, which is defined for the whole
+            // organization. The ID is public information, not a secret, so it
+            // can stay in this file. Workflows can't list the organization's
+            // fields, so print it with
+            // `gh api /orgs/mosaico-labs/issue-fields --jq '.[] | select(.name == "Priority") | .id'`
+            // and update it if the field is ever recreated
+            const PRIORITY_FIELD_ID = 34526566
+
+            // For each form, the sections of its required fields, which every
+            // issue opened with it has, and the choices of its Components
+            // field. Optional fields may be missing. Keep them in sync with
+            // `.github/ISSUE_TEMPLATE/`
+            const forms = {
+              Bug: {
+                sections: ['Components', 'What happens', 'How to reproduce', 'What you expected'],
+                components: ['mosaicod', 'Python SDK', 'CLI'],
+              },
+              Feature: {
+                sections: ['Components', 'Use case', 'Proposal'],
+                components: ['mosaicod', 'Python SDK', 'CLI'],
+              },
+              Task: {
+                sections: ['Components', 'What needs to be done', 'Why'],
+                components: ['mosaicod', 'Python SDK', 'CLI', 'CI', 'Documentation'],
+              },
+            }
+
+            // The labels of each choice in the Components field
+            const componentLabels = {
+              'mosaicod': ['mosaicod', 'rust'],
+              'Python SDK': ['sdk', 'python'],
+              'CLI': ['cli', 'python'],
+              'CI': ['ci'],
+              'Documentation': ['documentation'],
+            }
+
+            // Read the body line by line. A line like `### Components` starts
+            // a section, and the lines below it, up to the next heading, are
+            // its text. E.g. `{ 'Components': 'mosaicod, CI', ... }`
+            const sections = {}
+            let heading = null
+            for (const line of (issue.body ?? '').split(/\r?\n/)) {
+              if (line.startsWith('### ')) {
+                heading = line.slice(4).trim()
+                sections[heading] = ''
+              } else if (heading) {
+                sections[heading] += line + '\n'
+              }
+            }
+
+            // The components chosen in the body, e.g. `mosaicod, CI` gives
+            // `mosaicod` and `CI`
+            const components = (sections['Components'] ?? '').split(',').map(component => component.trim())
+
+            // The type of the form the body follows: it has all the sections
+            // of the form, and only chooses components the form offers
+            const type = Object.keys(forms).find(name =>
+              forms[name].sections.every(heading => heading in sections) &&
+              components.every(component => forms[name].components.includes(component)))
+
+            // Close the issue when it does not follow any form
+            if (!type) {
+              await github.rest.issues.createComment({
+                ...target,
+                body:
+                  `Thanks for the Issue, @${issue.user.login}! ` +
+                  'It does not follow one of our forms, so we closed it: ' +
+                  'some of the sections of the form are missing, or it chooses a component the form does not offer. ' +
+                  'Please open it again from https://github.com/mosaico-labs/mosaico/issues/new/choose, ' +
+                  'as described in [Opening Issues](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#opening-issues).',
+              })
+              await github.rest.issues.update({ ...target, state: 'closed', state_reason: 'not_planned' })
+              return
+            }
+
+            // The labels of the components, e.g. `mosaicod`, `rust` and
+            // `ci`. The Set keeps each label once, e.g. `python` for
+            // `Python SDK, CLI`
+            const labels = new Set(components.flatMap(component => componentLabels[component]))
+
+            // Set the type of the form, unless the issue already has one
+            if (!issue.type) {
+              await github.rest.issues.update({ ...target, type })
+            }
+
+            // Add the labels of the components, unless the issue already has
+            // labels
+            if (issue.labels.length === 0) {
+              await github.rest.issues.addLabels({ ...target, labels: [...labels] })
+            }
+
+            // Authors with write access to the repository are maintainers,
+            // whose issues need no triage. We ask for the permission instead
+            // of trusting the author association, because GitHub hides
+            // private organization membership and reports past contributors
+            // as CONTRIBUTOR
+            const { data: permission } = await github.rest.repos.getCollaboratorPermissionLevel({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              username: issue.user.login,
+            })
+
+            // Issues from contributors wait for a maintainer to triage them
+            if (!['admin', 'maintain', 'write'].includes(permission.role_name)) {
+              await github.rest.issues.addLabels({ ...target, labels: ['triage'] })
+            }
+
+            // Set the priority last: if this step fails, the issue still keeps
+            // its type and labels
+            //
+            // A maintainer may have chosen a priority when opening the issue,
+            // but the event that started this workflow doesn't carry the
+            // issue's fields, so we ask the API for them
+            const { data: values } = await github.request('GET /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', {
+              ...target,
+              headers: apiVersion,
+            })
+
+            // Keep the priority if the issue already has one
+            if (values.some(value => value.issue_field_id === PRIORITY_FIELD_ID)) {
+              core.info('The issue already has a priority, nothing to do')
+              return
+            }
+
+            // Otherwise the issue starts with the Medium priority, and a
+            // maintainer changes it during triage if needed
+            await github.request('POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values', {
+              ...target,
+              issue_field_values: [{ field_id: PRIORITY_FIELD_ID, value: 'Medium' }],
+              headers: apiVersion,
+            })
