@@ -90,7 +90,10 @@ async fn merge_typed_views() {
     writer.finish().await.unwrap();
 
     let seq = client.sequence_handler(&name).await.unwrap();
-    let mut stream = seq.get_data_streamer(&["/cam", "/imu"], ..).await.unwrap();
+    let mut stream = seq
+        .get_data_streamer(Some(&["/cam", "/imu"]), ..)
+        .await
+        .unwrap();
     assert_eq!(stream.msg_count(), (IMU_ROWS + FRAMES) as u64);
     let (mut imus, mut frames, mut last) = (0, 0, i64::MIN);
     let mut previous_topic = String::new();
