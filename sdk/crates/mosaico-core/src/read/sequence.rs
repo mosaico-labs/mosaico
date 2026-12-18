@@ -47,8 +47,8 @@ pub struct SessionInfo {
 #[derive(Debug)]
 #[non_exhaustive]
 pub struct SkippedTopic {
-    /// The name of the topic, such as `/imu`, or `None` if the name itself could not be read.
-    pub topic_name: Option<String>,
+    /// The name of the topic, such as `/imu`.
+    pub topic_name: String,
     /// Why the topic could not be read, such as metadata that the client cannot decode.
     pub error: Error,
 }
@@ -166,7 +166,7 @@ impl SequenceHandler {
             ) {
                 Ok(topic) => topics.push(topic),
                 Err(error) => skipped.push(SkippedTopic {
-                    topic_name: topic_in_sequence(locator, name).ok(),
+                    topic_name: topic_in_sequence(locator, name)?,
                     error,
                 }),
             }
@@ -300,11 +300,7 @@ impl SequenceHandler {
             .find(|t| t.name() == topic)
             .cloned()
             .ok_or_else(|| {
-                if let Some(skipped) = self
-                    .skipped
-                    .iter()
-                    .find(|s| s.topic_name.as_deref() == Some(topic.as_str()))
-                {
+                if let Some(skipped) = self.skipped.iter().find(|s| s.topic_name == topic) {
                     return skipped.error.duplicate();
                 }
                 let known = self.topics().collect::<Vec<_>>().join(", ");
@@ -972,13 +968,13 @@ mod tests {
         let skipped: Vec<_> = seq
             .skipped_topics()
             .iter()
-            .map(|s| (s.topic_name.as_deref(), s.error.kind()))
+            .map(|s| (s.topic_name.as_str(), s.error.kind()))
             .collect();
         assert_eq!(
             skipped,
             [
-                (Some("/gone"), ErrorKind::NotFound),
-                (Some("/bin"), ErrorKind::Protocol)
+                ("/gone", ErrorKind::NotFound),
+                ("/bin", ErrorKind::Protocol)
             ]
         );
         assert_eq!(
