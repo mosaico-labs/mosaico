@@ -369,20 +369,26 @@ impl SequenceWriter {
     ///
     /// # Examples
     ///
-    /// Here `record_run` stands for your code, which creates the topics and pushes the data:
+    /// Here `record_run` stands for your code, which creates the topics and pushes the data.
+    /// [`Error::other`] turns an error that does not come from the SDK, such as a file that
+    /// cannot be read, into the [`Error`] that this method takes:
     ///
     /// ```rust,no_run
     /// # use mosaico_core::{MosaicoClient, Result, SequenceWriter};
-    /// # async fn record_run(_: &mut SequenceWriter) -> Result<u64> {
+    /// # async fn record_run(_: &mut SequenceWriter, _: &str) -> Result<u64> {
     /// #     Ok(0)
     /// # }
     /// # async fn example(client: MosaicoClient) -> Result<()> {
-    /// use mosaico_core::SessionLevelErrorPolicy;
+    /// use mosaico_core::{Error, SessionLevelErrorPolicy};
     ///
     /// let mut writer = client
     ///     .sequence_create("run_042", None, SessionLevelErrorPolicy::Report)
     ///     .await?;
-    /// let result = record_run(&mut writer).await;
+    /// let result = async {
+    ///     let settings = std::fs::read_to_string("robot.json").map_err(Error::other)?;
+    ///     record_run(&mut writer, &settings).await
+    /// }
+    /// .await;
     /// let records = writer.complete(result).await?;
     /// # Ok(())
     /// # }
@@ -466,6 +472,7 @@ async fn in_background<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error as _;
     use std::time::Duration;
 
     use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
@@ -498,31 +505,88 @@ mod tests {
         })
     }
 
-    async fn with_rows(
+    fn row(timestamp_ns: i64) -> RecordBatch {
+        let column: ArrayRef = Arc::new(Int64Array::from(vec![timestamp_ns]));
+        RecordBatch::try_from_iter([(TIMESTAMP_COLUMN, column)]).unwrap()
+    }
+
+    async fn with_topic(
         policy: SessionLevelErrorPolicy,
+        on_error: TopicLevelErrorPolicy,
         connection: Connection,
     ) -> (SequenceWriter, TopicWriter) {
         let mut writer = SequenceWriter {
             session: Session::offline_on(policy, connection),
             topics: Vec::new(),
         };
-        let column: ArrayRef = Arc::new(Int64Array::from(vec![1]));
-        let row = RecordBatch::try_from_iter([(TIMESTAMP_COLUMN, column)]).unwrap();
         let topic = writer
             .topic_create(
                 "imu",
                 "IMU",
                 Format::Default,
-                row.schema(),
+                row(1).schema(),
                 None,
-                TopicLevelErrorPolicy::Raise,
+                on_error,
             )
             .await
             .unwrap();
+        (writer, topic)
+    }
+
+    async fn with_rows(
+        policy: SessionLevelErrorPolicy,
+        connection: Connection,
+    ) -> (SequenceWriter, TopicWriter) {
+        let (writer, topic) = with_topic(policy, TopicLevelErrorPolicy::Raise, connection).await;
         for _ in 0..3 {
-            topic.push_row(row.clone()).await.unwrap();
+            topic.push_row(row(1)).await.unwrap();
         }
         (writer, topic)
+    }
+
+    async fn feed(topic: &TopicWriter, timestamps: [i64; 4]) -> Result<()> {
+        for timestamp_ns in timestamps {
+            if let Err(error) = topic.push_row(row(timestamp_ns)).await
+                && topic.handle_error(error).await?.is_break()
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn late_record_outcomes() {
+        for (on_error, written, last) in [
+            (TopicLevelErrorPolicy::Raise, 0, "sequence_delete"),
+            (TopicLevelErrorPolicy::Ignore, 3, "session_finalize"),
+            (TopicLevelErrorPolicy::Finalize, 2, "session_finalize"),
+        ] {
+            let (connection, mock) = serve_uploads(answer).await;
+            let (writer, topic) =
+                with_topic(SessionLevelErrorPolicy::Delete, on_error, connection).await;
+            let fed = feed(&topic, [1, 2, 1, 3]).await;
+            let completed = writer.complete(fed).await;
+            assert_eq!(mock.actions().last().unwrap(), last, "{on_error:?}");
+            assert_eq!(completed.is_ok(), last == "session_finalize");
+            assert_eq!(topic.written_record_count(), written, "{on_error:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn interrupt_stops_feeding() {
+        for policy in [
+            SessionLevelErrorPolicy::Report,
+            SessionLevelErrorPolicy::Delete,
+        ] {
+            let (connection, mock) = serve_uploads(answer).await;
+            let (writer, topic) =
+                with_topic(policy, TopicLevelErrorPolicy::Ignore, connection).await;
+            writer.session.interrupter().interrupt();
+            let error = feed(&topic, [1, 2, 3, 4]).await.unwrap_err();
+            assert_eq!(error.to_string(), interrupted_error().to_string());
+            assert_eq!(mock.actions(), ["topic_create"], "{policy:?}");
+        }
     }
 
     #[tokio::test]
@@ -662,9 +726,11 @@ mod tests {
             SessionLevelErrorPolicy::Report,
             SessionLevelErrorPolicy::Delete,
         ] {
-            let failed: Result<()> = Err(Error::invalid_argument("camera unplugged"));
+            let unplugged = std::io::Error::other("camera unplugged");
+            let failed: Result<()> = Err(Error::other(unplugged));
             let error = offline(policy).complete(failed).await.unwrap_err();
-            assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+            assert_eq!(error.kind(), ErrorKind::Other);
+            assert!(error.source().unwrap().is::<std::io::Error>());
             assert!(error.left_open() && error.left_open_uncertain());
             assert!(
                 error

@@ -76,6 +76,12 @@ pub enum ErrorKind {
     /// The server failed the request for a cause that no other kind covers, such as an
     /// internal error of the server or a feature that it does not support.
     Server,
+    /// An error of your own code, given to the SDK with [`Error::other`].
+    ///
+    /// No failure of the SDK or of the server has this kind: a call returns it only to give
+    /// such an error back, as [`SequenceWriter::complete`](crate::SequenceWriter::complete)
+    /// does.
+    Other,
 }
 
 /// The error of every fallible call of the SDK.
@@ -226,6 +232,37 @@ impl Error {
     /// SDK.
     pub fn invalid_argument(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::InvalidArgument, message)
+    }
+
+    /// Turns an error of your own code into an [`Error`] of kind [`ErrorKind::Other`], with the
+    /// original error as its [`source`](StdError::source).
+    ///
+    /// It takes an error of any type that is `Send` and `Sync`, a boxed error or a text. Use it
+    /// for the calls that take an [`Error`]:
+    /// [`SequenceWriter::complete`](crate::SequenceWriter::complete) and
+    /// [`TopicWriter::handle_error`](crate::TopicWriter::handle_error). An [`Error`] is returned
+    /// unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::error::Error as _;
+    ///
+    /// use mosaico_core::{Error, ErrorKind};
+    ///
+    /// let error = std::fs::read("missing.csv").map_err(Error::other).unwrap_err();
+    /// assert_eq!(error.kind(), ErrorKind::Other);
+    /// assert!(error.source().is_some_and(|source| source.is::<std::io::Error>()));
+    /// ```
+    pub fn other(error: impl Into<Box<dyn StdError + Send + Sync>>) -> Self {
+        match error.into().downcast::<Self>() {
+            Ok(error) => *error,
+            Err(source) => {
+                let mut error = Self::new(ErrorKind::Other, source.to_string());
+                error.source = Some(source);
+                error
+            }
+        }
     }
 
     /// Returns the cause of the error.
@@ -382,5 +419,27 @@ mod tests {
         for (status, kind) in cases {
             assert_eq!(Error::from_status(status).kind(), kind);
         }
+    }
+
+    #[test]
+    fn other_keeps_cause() {
+        let unplugged = || std::io::Error::other("camera unplugged");
+        let boxed: Box<dyn StdError + Send + Sync> = Box::new(unplugged());
+        for error in [Error::other(unplugged()), Error::other(boxed)] {
+            assert_eq!(error.kind(), ErrorKind::Other);
+            assert_eq!(error.to_string(), "camera unplugged");
+            assert!(error.source().unwrap().is::<std::io::Error>());
+        }
+        let text = Error::other("camera unplugged");
+        assert_eq!(text.to_string(), "camera unplugged");
+    }
+
+    #[test]
+    fn other_returns_sdk_error() {
+        let lost = Error::new(ErrorKind::Connection, "connection reset").session_left_open();
+        let error = Error::other(lost);
+        assert_eq!(error.kind(), ErrorKind::Connection);
+        assert!(error.left_open());
+        assert!(error.source().is_none());
     }
 }

@@ -3,14 +3,15 @@
     reason = "the tests build sample values from small loop counters"
 )]
 
+use std::error::Error as _;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use mosaico_core::{
-    ConnectOptions, Error, Format, MosaicoClient, SequenceOrder, SessionLevelErrorPolicy,
-    SessionStatus, Timestamp, TopicLevelErrorPolicy, TopicWriterStatus,
+    ConnectOptions, Error, ErrorKind, Format, MosaicoClient, SequenceOrder,
+    SessionLevelErrorPolicy, SessionStatus, Timestamp, TopicLevelErrorPolicy, TopicWriterStatus,
 };
 
 const ROW_BYTES: usize = 4 << 20;
@@ -190,6 +191,91 @@ async fn empty_session_discarded() {
     assert_eq!(updated.unwrap(), SessionStatus::Discarded);
     assert_eq!(left.unwrap(), (0, 0));
     deleted.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs mosaicod on MOSAICO_PORT"]
+async fn late_batch_policies() {
+    let client = client().await;
+    let sequence = unique("rust_e2e_late_batch");
+    let policies = [
+        ("/ignored", TopicLevelErrorPolicy::Ignore),
+        ("/finalized", TopicLevelErrorPolicy::Finalize),
+    ];
+    let mut writer = client
+        .sequence_create(&sequence, None, SessionLevelErrorPolicy::Delete)
+        .await
+        .unwrap();
+    let fed = async {
+        for (name, policy) in policies {
+            let topic = writer
+                .topic_create(name, "Blob", Format::Default, schema(), None, policy)
+                .await?;
+            for index in [0, 2, 1, 3] {
+                if let Err(error) = topic.push_batch(batch(index, b"x")).await
+                    && topic.handle_error(error).await?.is_break()
+                {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+    .await;
+    let completed = writer.complete(fed).await;
+    let stored = async {
+        let handler = client.sequence_handler(&sequence).await?;
+        let mut stored = Vec::new();
+        for (name, _) in policies {
+            let notes = client.list_topic_notifications(&sequence, name).await?;
+            stored.push((rows(&handler, Some(&[name])).await, notes));
+        }
+        Ok::<_, Error>(stored)
+    }
+    .await;
+    let _ = client.sequence_delete(&sequence, false).await;
+    completed.unwrap();
+    let stored = stored.unwrap();
+    assert_eq!(stored[0].0, 3 * ROWS_PER_BATCH);
+    assert_eq!(stored[1].0, 2 * ROWS_PER_BATCH);
+    for (_, notes) in stored {
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].message.contains("must be non-decreasing"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs mosaicod on MOSAICO_PORT"]
+async fn own_error_deletes_sequence() {
+    let client = client().await;
+    let sequence = unique("rust_e2e_own_error");
+    let mut writer = client
+        .sequence_create(&sequence, None, SessionLevelErrorPolicy::Delete)
+        .await
+        .unwrap();
+    let fed = async {
+        let topic = writer
+            .topic_create(
+                "/blob",
+                "Blob",
+                Format::Default,
+                schema(),
+                None,
+                TopicLevelErrorPolicy::Raise,
+            )
+            .await?;
+        topic.push_batch(batch(0, b"x")).await?;
+        let unplugged = Error::other(std::io::Error::other("camera unplugged"));
+        topic.handle_error(unplugged).await
+    }
+    .await;
+    let error = writer.complete(fed).await.unwrap_err();
+    let left = client.sequence_handler(&sequence).await.err();
+    let _ = client.sequence_delete(&sequence, false).await;
+    assert_eq!(error.kind(), ErrorKind::Other);
+    assert_eq!(error.to_string(), "camera unplugged");
+    assert!(error.source().unwrap().is::<std::io::Error>());
+    assert_eq!(left.map(|e| e.kind()), Some(ErrorKind::NotFound));
 }
 
 async fn create_three(client: &MosaicoClient, prefix: &str) -> Vec<String> {

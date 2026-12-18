@@ -456,9 +456,9 @@ impl TopicWriter {
         let writer = self.0.get()?;
         let _entered = enter(self.2.id())?;
         if self.3 != TopicLevelErrorPolicy::Finalize {
-            return run(py, writer.handle_error(reason));
+            return run(py, writer.suppress_error(reason));
         }
-        match wait_closing(py, writer.handle_error(reason), &self.2)? {
+        match wait_closing(py, writer.suppress_error(reason), &self.2)? {
             Closing::Done(result) => result.map_err(to_py),
             Closing::Interrupted(Err(error), signal) => Err(interrupted(py, signal, error, to_py)),
             Closing::Interrupted(Ok(_), signal) | Closing::Abandoned(signal) => Err(signal),

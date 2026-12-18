@@ -1,6 +1,7 @@
 //! The writer of a topic: it checks the pushed records and buffers them, passes them to the upload,
 //! and applies the policy of the topic to the errors.
 
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StateLock, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -44,8 +45,8 @@ use crate::write::values::Row;
 pub enum TopicLevelErrorPolicy {
     /// Passes the error on to the session.
     ///
-    /// [`TopicWriter::handle_error`] sets the status to [`TopicWriterStatus::Raised`] and
-    /// returns `false`, so your code returns the error, for example to
+    /// [`TopicWriter::handle_error`] sets the status to [`TopicWriterStatus::Raised`] and gives
+    /// the error back, so that your code returns it, for example to
     /// [`crate::SequenceWriter::complete`], where the session policy applies. The topic stays
     /// open.
     Raise,
@@ -53,14 +54,14 @@ pub enum TopicLevelErrorPolicy {
     ///
     /// [`TopicWriter::handle_error`] finalizes the topic with the error, as
     /// [`TopicWriter::finalize`] does: the data pushed until then is kept in the topic, and the
-    /// error is sent to the server as a notification of the topic. It then returns `true`, or
-    /// the error of the close.
+    /// error is sent to the server as a notification of the topic. It then returns
+    /// [`ControlFlow::Break`], or the error of the close.
     Finalize,
     /// Reports the error and goes on.
     ///
     /// [`TopicWriter::handle_error`] sends the error to the server as a notification of the
-    /// topic, sets the status to [`TopicWriterStatus::IgnoredLastError`] and returns `true`.
-    /// The topic stays open and keeps accepting data.
+    /// topic, sets the status to [`TopicWriterStatus::IgnoredLastError`] and returns
+    /// [`ControlFlow::Continue`]. The topic stays open and keeps accepting data.
     Ignore,
 }
 
@@ -399,77 +400,88 @@ impl TopicWriter {
     }
 
     /// Applies the topic's [`TopicLevelErrorPolicy`] to an error of the code that feeds the
-    /// topic, and returns whether the caller can go on.
+    /// topic, and tells that code how to go on.
     ///
-    /// Call it when the work for this topic fails, with the error message as `reason`. It
-    /// returns `true` when the policy absorbed the error, so the session can go on with the
-    /// other topics, and `false` when the caller should return its error, for example to
-    /// [`crate::SequenceWriter::complete`]:
-    /// - [`TopicLevelErrorPolicy::Raise`] sets the status to [`TopicWriterStatus::Raised`] and
-    ///   returns `false`;
-    /// - [`TopicLevelErrorPolicy::Ignore`] sends `reason` to the server as a notification of
-    ///   the topic, sets the status to [`TopicWriterStatus::IgnoredLastError`] and returns
-    ///   `true`; the topic keeps accepting data;
-    /// - [`TopicLevelErrorPolicy::Finalize`] finalizes the topic with `reason`, as
-    ///   [`Self::finalize`] does, and returns `true`.
-    ///
-    /// On a topic already finalized it applies no policy, and returns `true` under
-    /// [`TopicLevelErrorPolicy::Ignore`] and `false` under the other policies. Stop pushing
-    /// once [`Self::is_active`] returns `false` or a push fails with
-    /// [`crate::ErrorKind::Closed`], as the example does.
+    /// Call it when the work for this topic fails, with the error of a push or with an error of
+    /// your own code that [`Error::other`] turned into an [`Error`]. The outcome is one of:
+    /// - [`ControlFlow::Continue`]: the topic is open, so go on feeding it.
+    ///   [`TopicLevelErrorPolicy::Ignore`] gives it, after sending the error to the server as a
+    ///   notification of the topic and setting the status to
+    ///   [`TopicWriterStatus::IgnoredLastError`];
+    /// - [`ControlFlow::Break`]: the topic is closed, so stop feeding it. The error does not
+    ///   fail the session. [`TopicLevelErrorPolicy::Finalize`] gives it, after finalizing the
+    ///   topic with the error, as [`Self::finalize`] does. A topic that was already closed, for
+    ///   example by another clone of the writer, gives it too, and nothing is sent to the server;
+    /// - an error: the session must fail, so return the error, for example to
+    ///   [`crate::SequenceWriter::complete`]. [`TopicLevelErrorPolicy::Raise`] gives back
+    ///   `error`, after setting the status to [`TopicWriterStatus::Raised`].
     ///
     /// # Errors
     ///
-    /// Under [`TopicLevelErrorPolicy::Finalize`], the errors of [`Self::finalize`]. Under the
-    /// other policies it does not fail.
+    /// - Under [`TopicLevelErrorPolicy::Raise`], `error` itself, unless it only says that the
+    ///   topic was already closed ([`crate::ErrorKind::Closed`]).
+    /// - The error of the upload, if the upload of the topic failed: it fails the session
+    ///   whatever the policy.
+    /// - Under [`TopicLevelErrorPolicy::Finalize`], the errors of [`Self::finalize`].
     ///
     /// # Examples
+    ///
+    /// This loop goes on, stops or fails as the policy of the topic says:
     ///
     /// ```rust,no_run
     /// # async fn example(
     /// #     topic: mosaico_core::TopicWriter,
     /// #     batches: Vec<arrow_array::RecordBatch>,
     /// # ) -> mosaico_core::Result<()> {
-    /// use mosaico_core::ErrorKind;
-    ///
     /// for batch in batches {
-    ///     if !topic.is_active() {
-    ///         break;
-    ///     }
     ///     if let Err(error) = topic.push_batch(batch).await {
-    ///         let closed = error.kind() == ErrorKind::Closed;
-    ///         if closed || !topic.handle_error(&error.to_string()).await? {
-    ///             return Err(error);
+    ///         if topic.handle_error(error).await?.is_break() {
+    ///             break;
     ///         }
     ///     }
     /// }
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn handle_error(&self, reason: &str) -> Result<bool> {
+    pub async fn handle_error(&self, error: Error) -> Result<ControlFlow<()>> {
         let mut guard = self.topic.slot.lock().await;
+        let refused = guard.is_none() && error.kind() == ErrorKind::Closed;
+        if self.topic.on_error == TopicLevelErrorPolicy::Raise && !refused {
+            self.topic
+                .set_state(TopicWriterStatus::Raised, Some(error.to_string()));
+            return Err(error);
+        }
+        if guard.as_ref().is_some_and(|slot| slot.writer.interrupted()) {
+            return Err(interrupted_error());
+        }
+        if let Err(ended) = self.topic.open(&mut guard).await {
+            if ended.kind() != ErrorKind::Closed {
+                return Err(ended);
+            }
+            let failure = self.topic.upload_failure();
+            return failure.map_or(Ok(ControlFlow::Break(())), Err);
+        }
+        self.topic
+            .apply_policy(&mut guard, &error.to_string())
+            .await?;
+        Ok(match *guard {
+            Some(_) => ControlFlow::Continue(()),
+            None => ControlFlow::Break(()),
+        })
+    }
+
+    /// Applies the topic's policy to the exception that ended the `with` block of the writer in
+    /// the Python package, and returns whether the block suppresses it.
+    #[doc(hidden)]
+    pub async fn suppress_error(&self, reason: &str) -> Result<bool> {
+        let mut guard = self.topic.slot.lock().await;
+        let policy = self.topic.on_error;
         if guard.is_none() {
             let _ = self.topic.closed().await;
-            return Ok(self.topic.on_error == TopicLevelErrorPolicy::Ignore);
+            return Ok(policy == TopicLevelErrorPolicy::Ignore);
         }
-        match self.topic.on_error {
-            TopicLevelErrorPolicy::Raise => {
-                self.topic
-                    .set_state(TopicWriterStatus::Raised, Some(reason.to_owned()));
-                Ok(false)
-            }
-            TopicLevelErrorPolicy::Ignore => {
-                self.topic.reporter.report(reason).await;
-                self.topic
-                    .set_state(TopicWriterStatus::IgnoredLastError, Some(reason.to_owned()));
-                Ok(true)
-            }
-            TopicLevelErrorPolicy::Finalize => self
-                .topic
-                .close_slot(&mut guard, Close::Report(reason))
-                .await
-                .map(|()| true),
-        }
+        self.topic.apply_policy(&mut guard, reason).await?;
+        Ok(policy != TopicLevelErrorPolicy::Raise)
     }
 
     /// Closes the topic before its session ends.
@@ -1128,6 +1140,21 @@ impl TopicState {
         self.reporter.report(reason).await;
     }
 
+    async fn apply_policy(&self, slot: &mut Option<Slot>, reason: &str) -> Result<()> {
+        match self.on_error {
+            TopicLevelErrorPolicy::Raise => {
+                self.set_state(TopicWriterStatus::Raised, Some(reason.to_owned()));
+                Ok(())
+            }
+            TopicLevelErrorPolicy::Ignore => {
+                self.report(reason).await;
+                self.set_state(TopicWriterStatus::IgnoredLastError, Some(reason.to_owned()));
+                Ok(())
+            }
+            TopicLevelErrorPolicy::Finalize => self.close_slot(slot, Close::Report(reason)).await,
+        }
+    }
+
     pub(super) async fn close(&self, close: Close<'_>) -> Result<()> {
         let mut guard = self.slot.lock().await;
         self.close_slot(&mut guard, close).await
@@ -1337,7 +1364,7 @@ mod tests {
         ] {
             let writer = offline_writer(policy);
             writer.topic.close(Close::Discard("closed")).await.unwrap();
-            let suppressed = writer.handle_error("late push").await.unwrap();
+            let suppressed = writer.suppress_error("late push").await.unwrap();
             assert_eq!(suppressed, policy == TopicLevelErrorPolicy::Ignore);
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error().as_deref(), Some("closed"));
@@ -1347,10 +1374,10 @@ mod tests {
     #[tokio::test]
     async fn finalize_policy_failed_close() {
         let writer = offline_writer(TopicLevelErrorPolicy::Finalize);
-        let error = writer.handle_error("sensor lost").await.unwrap_err();
+        let error = writer.suppress_error("sensor lost").await.unwrap_err();
         assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
         assert_eq!(writer.last_error(), Some(error.to_string()));
-        assert!(!writer.handle_error("again").await.unwrap());
+        assert!(!writer.suppress_error("again").await.unwrap());
     }
 
     #[tokio::test]
@@ -1411,13 +1438,108 @@ mod tests {
             writer.push_row(row.clone()).await.unwrap();
         }
         finalized.finalize(Some("camera unplugged")).await.unwrap();
-        assert!(handled.handle_error("camera unplugged").await.unwrap());
+        let unplugged = Error::other("camera unplugged");
+        assert!(handled.handle_error(unplugged).await.unwrap().is_break());
         for writer in [finalized, handled] {
             assert_eq!(writer.written_record_count(), 1);
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error().as_deref(), Some("camera unplugged"));
         }
         assert_eq!(mock.rows(), 2);
+    }
+
+    type Outcome = std::result::Result<ControlFlow<()>, ErrorKind>;
+
+    const STOP: Outcome = Ok(ControlFlow::Break(()));
+
+    async fn outcome(writer: &TopicWriter, error: Error) -> Outcome {
+        writer.handle_error(error).await.map_err(|e| e.kind())
+    }
+
+    #[tokio::test]
+    async fn policy_outcomes() {
+        use prost::Message as _;
+
+        let report = "topic 'run/t' failed: camera unplugged";
+        for (policy, expected, status, notes) in [
+            (
+                TopicLevelErrorPolicy::Raise,
+                Err(ErrorKind::Other),
+                TopicWriterStatus::Raised,
+                vec![],
+            ),
+            (
+                TopicLevelErrorPolicy::Ignore,
+                Ok(ControlFlow::Continue(())),
+                TopicWriterStatus::IgnoredLastError,
+                vec![report],
+            ),
+            (
+                TopicLevelErrorPolicy::Finalize,
+                STOP,
+                TopicWriterStatus::FinalizedWithError,
+                vec![report],
+            ),
+        ] {
+            let (connection, mock) =
+                crate::mock::serve_uploads(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+            let writer = writer_on(&connection, &batch(vec![]).schema(), "Empty", policy);
+            let unplugged = Error::other("camera unplugged");
+            assert_eq!(outcome(&writer, unplugged).await, expected);
+            assert_eq!(writer.status(), status);
+            assert_eq!(writer.last_error().as_deref(), Some("camera unplugged"));
+            let sent: Vec<_> = mock
+                .calls()
+                .iter()
+                .map(|(_, body)| {
+                    crate::comm::proto::requests::NotificationCreate::decode(body.as_slice())
+                        .unwrap()
+                        .msg
+                })
+                .collect();
+            assert_eq!(sent, notes);
+        }
+    }
+
+    #[tokio::test]
+    async fn closed_topic_outcomes() {
+        for (policy, own) in [
+            (TopicLevelErrorPolicy::Raise, Err(ErrorKind::Other)),
+            (TopicLevelErrorPolicy::Ignore, STOP),
+            (TopicLevelErrorPolicy::Finalize, STOP),
+        ] {
+            let (connection, mock) =
+                crate::mock::serve_uploads(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+            let row = batch(vec![Some(1)]);
+            let writer = writer_on(&connection, &row.schema(), "Empty", policy);
+            writer.clone().finalize(None).await.unwrap();
+            let refused = writer.push_row(row).await.unwrap_err();
+            assert_eq!(outcome(&writer, refused).await, STOP, "{policy:?}");
+            let unplugged = Error::other("camera unplugged");
+            assert_eq!(outcome(&writer, unplugged).await, own, "{policy:?}");
+            assert_eq!(writer.status(), TopicWriterStatus::Finalized);
+            assert_eq!(mock.actions(), Vec::<String>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn unnoticed_dead_upload() {
+        for policy in [
+            TopicLevelErrorPolicy::Ignore,
+            TopicLevelErrorPolicy::Finalize,
+        ] {
+            let writer = offline_writer(policy);
+            wait_for_the_upload_to_fail(&writer).await;
+            let unplugged = Error::other("camera unplugged");
+            let error = writer.handle_error(unplugged).await.unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .starts_with("the upload of topic '/t' failed: ")
+            );
+            assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
+            assert_eq!(writer.last_error(), Some(error.to_string()));
+        }
     }
 
     async fn wait_for_the_upload_to_fail(writer: &TopicWriter) {
@@ -1461,9 +1583,12 @@ mod tests {
                 format!("topic '/t' is finalized: {error}")
             );
             assert_eq!(
-                writer.handle_error(&again.to_string()).await.unwrap(),
+                writer.suppress_error(&again.to_string()).await.unwrap(),
                 policy == TopicLevelErrorPolicy::Ignore
             );
+            let handled = writer.handle_error(again).await.unwrap_err();
+            assert_eq!(handled.to_string(), error.to_string());
+            assert_eq!(handled.kind(), error.kind());
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error(), Some(error.to_string()));
             assert_eq!(kind(writer.flush().await), ErrorKind::Closed);
