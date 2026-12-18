@@ -22,9 +22,9 @@ If you have a question rather than a change to propose, open a Discussion (see [
 
 ### Opening Issues
 
-[Open an Issue](https://github.com/mosaico-labs/mosaico/issues/new/choose) with one of the three forms: **Bug report**, **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). The form sets the Issue type, adds the `triage` label and asks for the fields described in [Describe the real problem](#describe-the-real-problem).
+[Open an Issue](https://github.com/mosaico-labs/mosaico/issues/new/choose) with one of the three forms: **Bug report**, **Feature request** or **Task** (see [Choose the kind of Issue](#choose-the-kind-of-issue)). The form sets the Issue type and asks for the fields described in [Describe the real problem](#describe-the-real-problem).
 
-Always use one of the forms. Only maintainers can open blank Issues.
+Always open an Issue with one of the forms. If you open it another way, such as with `gh issue create`, give its body the same sections as one of the forms and choose only the **Components** that form offers, otherwise the Issue is closed automatically.
 
 #### Search before opening an Issue
 
@@ -116,11 +116,11 @@ Then describe the work to do. If the Issue has sub-issues, each sub-issue descri
 
 #### How Issues are triaged
 
-When you open an Issue with a form, the form adds the `triage` label to it. This label tells maintainers that nobody has reviewed the Issue yet. A maintainer then analyzes it:
+When a contributor opens an Issue, it gets the `triage` label. This label tells maintainers that nobody has reviewed the Issue yet. A maintainer then analyzes it:
 
 1. Checks that it isn't a duplicate, that it describes the problem well enough to work on it and that its Issue type (Bug, Feature or Task) is right
-2. Starting from what the reporter chose in the form, checks which parts of Mosaico are involved, such as `mosaicod` or the SDK, and adds a label for each of them
-3. Sets its [Priority field](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-and-managing-issue-fields) to Urgent, High, Medium or Low
+2. Checks the labels that the Issue got from the **Components** the reporter chose, such as `mosaicod` or `sdk`, and fixes them if they don't match the parts of Mosaico involved
+3. Reviews its [Priority field](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-and-managing-issue-fields), which starts at Medium for every Issue opened by a person, and changes it to Urgent, High or Low if needed
 4. Removes the `triage` label
 
 During these steps, the maintainer may also:
@@ -129,6 +129,8 @@ During these steps, the maintainer may also:
 - Close the Issue if it's a duplicate, or if it's a question that belongs in a [Discussion](#opening-discussions)
 
 Only maintainers set the priority of an Issue, so please don't ask them to raise or change it.
+
+The reports that our scheduled workflows open, such as the security advisories of our dependencies, skip triage: they get the `security report` label instead.
 
 ### Opening RFCs
 
