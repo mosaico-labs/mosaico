@@ -48,6 +48,7 @@ impl InstanceHeartbeat {
     }
 
     /// Calls `f` on every heartbeat.
+    #[must_use]
     pub fn on_heartbeat(mut self, f: impl Fn() + Send + 'static) -> Self {
         self.on_heartbeat = Some(Box::new(f));
         self
