@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use mosaico_core::{
-    ConnectOptions, Error, ErrorKind, Format, MosaicoClient, SequenceOrder,
+    ConnectOptions, Error, ErrorKind, MosaicoClient, SequenceOrder, SerializationFormat,
     SessionLevelErrorPolicy, SessionStatus, Timestamp, TopicLevelErrorPolicy, TopicWriterStatus,
 };
 
@@ -68,7 +68,7 @@ async fn cancelled_close_finishes_upload() {
         .topic_create(
             "/blob",
             "Blob",
-            Format::Default,
+            SerializationFormat::Default,
             schema(),
             None,
             TopicLevelErrorPolicy::Raise,
@@ -91,7 +91,7 @@ async fn cancelled_close_finishes_upload() {
             .map(Timestamp::as_ns),
         Err(_) => None,
     };
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     assert!(in_window, "the close was not cut while uploading");
     finished.unwrap();
     assert_eq!(last, Some((BATCHES * ROWS_PER_BATCH) as i64 - 1));
@@ -102,7 +102,7 @@ async fn write_blob(writer: &mut mosaico_core::SequenceWriter, topic: &str, batc
         .topic_create(
             topic,
             "Blob",
-            Format::Default,
+            SerializationFormat::Default,
             schema(),
             None,
             TopicLevelErrorPolicy::Raise,
@@ -153,7 +153,7 @@ async fn sequence_reload() {
     let read_held = held.to_arrow(..).await.unwrap().1.len();
     handler.close();
     let closed = early.next_batch().await.err().map(|e| e.kind());
-    client.sequence_delete(&sequence, false).await.unwrap();
+    client.sequence_delete(&sequence).await.unwrap();
     let gone = handler.reload().await.err().map(|e| e.kind());
     assert_eq!(stale, ["/a"]);
     assert_eq!(missing, Some(mosaico_core::ErrorKind::NotFound));
@@ -186,7 +186,7 @@ async fn empty_session_discarded() {
         .sequence_handler(&sequence)
         .await
         .map(|handler| (handler.sessions().len(), handler.topics().count()));
-    let deleted = client.sequence_delete(&sequence, true).await;
+    let deleted = client.sequence_delete_if_empty(&sequence).await;
     assert_eq!(created.unwrap(), SessionStatus::Discarded);
     assert_eq!(updated.unwrap(), SessionStatus::Discarded);
     assert_eq!(left.unwrap(), (0, 0));
@@ -209,7 +209,14 @@ async fn late_batch_policies() {
     let fed = async {
         for (name, policy) in policies {
             let topic = writer
-                .topic_create(name, "Blob", Format::Default, schema(), None, policy)
+                .topic_create(
+                    name,
+                    "Blob",
+                    SerializationFormat::Default,
+                    schema(),
+                    None,
+                    policy,
+                )
                 .await?;
             for index in [0, 2, 1, 3] {
                 if let Err(error) = topic.push_batch(batch(index, b"x")).await
@@ -233,7 +240,7 @@ async fn late_batch_policies() {
         Ok::<_, Error>(stored)
     }
     .await;
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     completed.unwrap();
     let stored = stored.unwrap();
     assert_eq!(stored[0].0, 3 * ROWS_PER_BATCH);
@@ -258,7 +265,7 @@ async fn own_error_deletes_sequence() {
             .topic_create(
                 "/blob",
                 "Blob",
-                Format::Default,
+                SerializationFormat::Default,
                 schema(),
                 None,
                 TopicLevelErrorPolicy::Raise,
@@ -271,7 +278,7 @@ async fn own_error_deletes_sequence() {
     .await;
     let error = writer.complete(fed).await.unwrap_err();
     let left = client.sequence_handler(&sequence).await.err();
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     assert_eq!(error.kind(), ErrorKind::Other);
     assert_eq!(error.to_string(), "camera unplugged");
     assert!(error.source().unwrap().is::<std::io::Error>());
@@ -291,7 +298,7 @@ async fn create_three(client: &MosaicoClient, prefix: &str) -> Vec<String> {
             .topic_create(
                 "/blob",
                 "Blob",
-                Format::Default,
+                SerializationFormat::Default,
                 schema(),
                 None,
                 TopicLevelErrorPolicy::Raise,
@@ -307,7 +314,7 @@ async fn create_three(client: &MosaicoClient, prefix: &str) -> Vec<String> {
 
 async fn cleanup(client: &MosaicoClient, names: &[String]) {
     for name in names {
-        let _ = client.sequence_delete(name, false).await;
+        let _ = client.sequence_delete(name).await;
     }
 }
 

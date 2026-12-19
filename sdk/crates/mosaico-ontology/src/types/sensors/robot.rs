@@ -6,7 +6,7 @@ use arrow_array::{ArrayRef, RecordBatch, StructArray};
 use arrow_schema::{DataType, Fields};
 use mosaico_core::build::{append_list, list_field};
 use mosaico_core::columns::{OptionalStruct, RequiredList, RequiredStringList};
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
@@ -125,6 +125,9 @@ impl<'a> RobotJointView<'a> {
 
 impl Ontology for RobotJoint {
     const TAG: &'static str = "RobotJoint";
+}
+
+impl Decode for RobotJoint {
     type Columns = RobotJointColumns;
     type View<'a> = RobotJointView<'a>;
 
@@ -151,12 +154,12 @@ impl Ontology for RobotJoint {
 /// Collects [`RobotJoint`] values into the Arrow columns of a record batch.
 ///
 /// It is the [`RecordBuilder`] of [`RobotJoint`]: a
-/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
-/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
-/// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
-/// check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does.
 #[derive(Default)]
 pub struct RobotJointBuilder {
     header: OptionalHeader,
@@ -178,19 +181,18 @@ impl RecordBuilder<RobotJoint> for RobotJointBuilder {
         append_list(&mut self.efforts, Some(&value.efforts));
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            Arc::new(self.names.finish()),
-            Arc::new(self.positions.finish()),
-            Arc::new(self.velocities.finish()),
-            Arc::new(self.efforts.finish()),
+            ("header", self.header.finish()),
+            ("names", Arc::new(self.names.finish())),
+            ("positions", Arc::new(self.positions.finish())),
+            ("velocities", Arc::new(self.velocities.finish())),
+            ("efforts", Arc::new(self.efforts.finish())),
         ]
     }
 }
 
 impl Encode for RobotJoint {
-    const FORMAT: Format = Format::Default;
     type Builder = RobotJointBuilder;
 
     fn fields() -> Fields {

@@ -106,8 +106,8 @@ pub enum Compression {
 #[derive(Clone)]
 #[non_exhaustive]
 pub struct ConnectOptions {
-    /// The host name or IPv4 address of the server, such as `localhost`. IPv6 addresses are not
-    /// supported.
+    /// The host name or IPv4 address of the server, such as `localhost`, without a scheme, a port
+    /// or a path. IPv6 addresses are not supported.
     ///
     /// With TLS, the server certificate must be valid for this name: it must appear among the
     /// subject alternative names of the certificate.
@@ -371,7 +371,7 @@ impl ServerInfo {
     /// It is 10% below [`ServerConfig::grpc_max_decode_message_size`], rounded down. A
     /// [`TopicWriter`](crate::TopicWriter) splits larger batches. A record that alone is larger
     /// than this limit cannot be sent and is dropped.
-    /// [`TopicWriter::push`](crate::TopicWriter::push) and
+    /// [`TopicDataWriter::push`](crate::TopicDataWriter::push) and
     /// [`TopicWriter::push_row`](crate::TopicWriter::push_row) check their record when they are
     /// called, and fail with [`ErrorKind::InvalidArgument`] if it is too large. A record found
     /// too large only when the writer encodes it for upload, such as a row of
@@ -520,13 +520,7 @@ impl Connection {
         let tls = options.tls || options.tls_cert.is_some();
         let scheme = if tls { "https" } else { "http" };
         let address = format!("{scheme}://{}:{}", options.host, options.port);
-        let mut endpoint = Endpoint::from_shared(address.clone()).map_err(|e| {
-            Error::new(
-                ErrorKind::InvalidArgument,
-                format!("invalid address {address}"),
-            )
-            .with_source(e)
-        })?;
+        let mut endpoint = endpoint(&address, &options)?;
         if tls {
             let config = ClientTlsConfig::new().domain_name(options.host.clone());
             let config = match &options.tls_cert {
@@ -1277,6 +1271,25 @@ fn certificate_hint(problem: &CertificateError, custom_ca: bool) -> Option<&'sta
     }
 }
 
+fn endpoint(address: &str, options: &ConnectOptions) -> Result<Endpoint> {
+    let invalid = || {
+        Error::invalid_argument(format!(
+            "invalid host '{}': give only a host name or an IPv4 address, such as 'localhost'",
+            options.host
+        ))
+    };
+    let endpoint =
+        Endpoint::from_shared(address.to_owned()).map_err(|e| invalid().with_source(e))?;
+    let uri = endpoint.uri();
+    if options.host.is_empty()
+        || uri.host() != Some(&options.host)
+        || uri.port_u16() != Some(options.port)
+    {
+        return Err(invalid());
+    }
+    Ok(endpoint)
+}
+
 fn configure(endpoint: Endpoint, connect_timeout: Duration, keepalive: Duration) -> Endpoint {
     endpoint
         .connect_timeout(connect_timeout)
@@ -1511,6 +1524,42 @@ mod tests {
         let options = ConnectOptions::new("127.0.0.1", 1).connect_timeout(Duration::ZERO);
         let error = Connection::connect(options).await.err().unwrap();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{error}");
+    }
+
+    #[test]
+    fn plain_hosts_accepted() {
+        for host in [
+            "localhost",
+            "Robot-7.local",
+            "mosaico_server",
+            "127.0.0.1",
+            "[::1]",
+        ] {
+            let options = ConnectOptions::new(host, 6726);
+            endpoint(&format!("http://{host}:6726"), &options).unwrap();
+        }
+    }
+
+    #[test]
+    fn other_hosts_refused() {
+        for host in [
+            "",
+            "http://localhost",
+            "localhost/data",
+            "localhost:80",
+            "user@localhost",
+            "localhost?x",
+            "my host",
+        ] {
+            let options = ConnectOptions::new(host, 6726);
+            let error = endpoint(&format!("http://{host}:6726"), &options).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::InvalidArgument, "{host}: {error}");
+            assert!(
+                error
+                    .to_string()
+                    .starts_with(&format!("invalid host '{host}': "))
+            );
+        }
     }
 
     #[test]

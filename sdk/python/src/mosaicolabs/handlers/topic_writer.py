@@ -346,11 +346,13 @@ class TopicWriter:
         The messages are sent in the background, so a pushed message counts
         only once it is sent, and the value is final once the topic is
         finalized. A message that was rejected, dropped or never sent does not
-        count. The value is kept after the writer is finalized, so comparing it
-        with the number of messages pushed tells how many were lost, whatever the
-        cause (see also
+        count. The value is kept after the writer is finalized: if it was
+        finalized without an error, comparing the value with the number of
+        messages pushed tells how many were lost (see also
         [`dropped_record_count`][mosaicolabs.handlers.TopicWriter.dropped_record_count],
-        which counts only the messages too large to be sent).
+        which counts only the messages too large to be sent). After a failed
+        upload the value does not tell how many of the messages sent the server
+        kept.
 
         Returns:
             int: The number of messages sent.
@@ -638,8 +640,10 @@ class TopicWriter:
         an error, the status becomes `Finalized`. An error is also reported to the
         server as a notification of the topic, and the status becomes
         `FinalizedWithError`. If the upload fails, the status becomes
-        `FinalizedWithError` and the call raises the error of the upload. On a
-        topic already finalized it does nothing.
+        `FinalizedWithError` and the call raises the error of the upload. When the
+        call returns, the server has stored the messages that were sent. On a topic
+        already finalized it sends nothing, and raises an error again if a failure
+        closed the topic.
 
         This is the way to stop one topic, for example a failing sensor, while
         the other topics of the session go on. `_finalize()` is an alias, kept

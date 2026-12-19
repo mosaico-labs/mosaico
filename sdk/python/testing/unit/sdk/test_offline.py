@@ -89,6 +89,9 @@ def test_error_hierarchy() -> None:
 def test_connect_errors() -> None:
     with pytest.raises(m.ConnectError):
         m.MosaicoClient.connect("127.0.0.1", free_port(), timeout=0.5)
+    for host in ("", "http://localhost", "localhost/data", "localhost:6726"):
+        with pytest.raises(m.InvalidArgumentError, match="^invalid host"):
+            m.MosaicoClient.connect(host, 6726)
     with pytest.raises(m.InvalidArgumentError):
         m.MosaicoClient.connect("localhost", 0)
     with pytest.raises(m.InvalidArgumentError):

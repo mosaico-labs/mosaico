@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SchemaLock, PoisonError};
 
 use mosaico_core::{
-    Encode, Error, FlushPolicy, Format, Interrupter, SessionStatus, TopicLevelErrorPolicy,
-    TopicWriterStatus, UserMetadata,
+    Encode, Error, FlushPolicy, Interrupter, SerializationFormat, SessionStatus,
+    TopicLevelErrorPolicy, TopicWriterStatus, UserMetadata,
 };
 use pyo3::exceptions::{PyBaseException, PyException};
 use pyo3::prelude::*;
@@ -142,10 +142,10 @@ fn push_value<T: Encode>(
     }
 }
 
-fn count(name: &str, value: Option<i64>) -> PyResult<Option<usize>> {
+fn count<T: TryFrom<i64>>(name: &str, value: Option<i64>) -> PyResult<Option<T>> {
     value
         .map(|value| {
-            usize::try_from(value).map_err(|_| {
+            T::try_from(value).map_err(|_| {
                 invalid(format!(
                     "{name} must be a non-negative integer, got {value}"
                 ))
@@ -189,9 +189,9 @@ impl SequenceWriter {
         on_error: &str,
     ) -> PyResult<TopicWriter> {
         let format = match format {
-            "default" => Format::Default,
-            "ragged" => Format::Ragged,
-            "image" => Format::Image,
+            "default" => SerializationFormat::Default,
+            "ragged" => SerializationFormat::Ragged,
+            "image" => SerializationFormat::Image,
             other => return Err(invalid(format!("unknown serialization format '{other}'"))),
         };
         let on_error = match on_error {

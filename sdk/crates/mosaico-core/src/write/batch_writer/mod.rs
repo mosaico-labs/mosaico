@@ -14,17 +14,18 @@ use std::time::Instant;
 
 use arrow_array::{Array, RecordBatch, make_array};
 use arrow_flight::{FlightData, FlightDescriptor, SchemaAsIpc};
-use arrow_schema::{DataType, Schema, SchemaRef};
+use arrow_schema::{Schema, SchemaRef};
 use futures::future::Either;
 use prost::Message;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 pub use self::encoder::estimate;
+pub(crate) use self::encoder::slice_bytes;
 use self::encoder::{Encoder, split};
 use self::pending::Pending;
-pub(crate) use self::schema::{Conversion, plain_schema};
-use self::schema::{relabel, shape, shape_of, unmasked_nulls};
+pub(crate) use self::schema::{Conversion, Layout, plain_schema};
+use self::schema::{relabel, unmasked_nulls};
 use crate::comm::budget::{QUEUE_MESSAGES, WriteBudget, target};
 use crate::comm::connection::Connection;
 use crate::comm::proto;
@@ -92,8 +93,7 @@ type Failure = Arc<Mutex<Option<Error>>>;
 
 pub(crate) struct BatchWriter {
     input: Option<mpsc::UnboundedSender<Input>>,
-    schema: SchemaRef,
-    shapes: Vec<DataType>,
+    layout: Arc<Layout>,
     accepted: Option<(SchemaRef, Conversion)>,
     target_bytes: usize,
     queue: Queue,
@@ -117,7 +117,8 @@ impl BatchWriter {
         let limit = reporter.limit();
         let target_bytes = target(limit);
         let options = connection.write_options().clone();
-        let schema = plain_schema(schema);
+        let layout = Arc::new(Layout::new(schema));
+        let schema = layout.schema();
         let descriptor = FlightDescriptor::new_cmd(
             proto::flight::DoPutCmd {
                 locator: reporter.locator().to_owned(),
@@ -126,7 +127,7 @@ impl BatchWriter {
             .encode_to_vec(),
         );
         let header =
-            FlightData::from(SchemaAsIpc::new(&schema, &options)).with_descriptor(descriptor);
+            FlightData::from(SchemaAsIpc::new(schema, &options)).with_descriptor(descriptor);
         let (input, receiver) = mpsc::unbounded_channel();
         let budget = connection.write_budget().clone();
         let pressure = budget.pressure();
@@ -185,15 +186,9 @@ impl BatchWriter {
             }
             closing.close();
         });
-        let shapes = schema
-            .fields()
-            .iter()
-            .map(|field| shape(field.data_type()))
-            .collect();
         Self {
             input: Some(input),
-            schema,
-            shapes,
+            layout,
             accepted: None,
             target_bytes,
             queue,
@@ -205,8 +200,8 @@ impl BatchWriter {
         }
     }
 
-    pub(crate) fn schema(&self) -> &SchemaRef {
-        &self.schema
+    pub(crate) fn layout(&self) -> &Arc<Layout> {
+        &self.layout
     }
 
     pub(crate) fn target_bytes(&self) -> usize {
@@ -343,7 +338,7 @@ impl BatchWriter {
         let conversion = match &self.accepted {
             Some((accepted, conversion)) if Arc::ptr_eq(accepted, &schema) => *conversion,
             _ => {
-                let conversion = self.check_shape(&schema)?;
+                let conversion = self.layout.check(&schema)?;
                 self.accepted = Some((schema, conversion));
                 conversion
             }
@@ -357,7 +352,7 @@ impl BatchWriter {
         batch: RecordBatch,
         conversion: Conversion,
     ) -> Result<RecordBatch> {
-        let schema = self.schema.clone();
+        let schema = self.layout.schema().clone();
         match conversion {
             Conversion::None => return Ok(batch),
             Conversion::Relabel => {
@@ -390,7 +385,7 @@ impl BatchWriter {
     }
 
     pub(crate) fn check_nulls(&self, batch: &RecordBatch) -> Result<()> {
-        for (column, field) in batch.columns().iter().zip(self.schema.fields()) {
+        for (column, field) in batch.columns().iter().zip(self.layout.schema().fields()) {
             if let Some(path) = unmasked_nulls(column.as_ref(), field, None) {
                 return Err(Error::schema(format!(
                     "column '{path}' is not nullable but contains nulls"
@@ -398,40 +393,6 @@ impl BatchWriter {
             }
         }
         Ok(())
-    }
-
-    pub(crate) fn check_shape(&self, schema: &Schema) -> Result<Conversion> {
-        let fields = self.schema.fields();
-        if schema.fields().len() != fields.len() {
-            return Err(Error::schema(format!(
-                "batch has {} columns, topic schema has {}",
-                schema.fields().len(),
-                fields.len()
-            )));
-        }
-        let mut conversion = Conversion::None;
-        for ((actual, expected), expected_shape) in
-            schema.fields().iter().zip(fields).zip(&self.shapes)
-        {
-            if actual.name() != expected.name() || shape(actual.data_type()) != *expected_shape {
-                return Err(Error::schema(format!(
-                    "column '{}' ({}) does not match topic column '{}' ({})",
-                    actual.name(),
-                    actual.data_type(),
-                    expected.name(),
-                    expected.data_type()
-                )));
-            }
-            if actual.data_type() == expected.data_type() {
-                continue;
-            }
-            if shape_of(actual.data_type(), false) == shape_of(expected.data_type(), false) {
-                conversion = conversion.max(Conversion::Relabel);
-            } else {
-                conversion = Conversion::Cast;
-            }
-        }
-        Ok(conversion)
     }
 
     fn input(&self) -> Result<&mpsc::UnboundedSender<Input>> {
@@ -705,7 +666,7 @@ mod tests {
     use arrow_array::cast::AsArray;
     use arrow_array::types::Int64Type;
     use arrow_array::{ArrayRef, Int64Array, new_null_array};
-    use arrow_schema::{Field, FieldRef, UnionMode};
+    use arrow_schema::{DataType, Field, FieldRef, UnionMode};
 
     use super::*;
 
@@ -713,8 +674,11 @@ mod tests {
         let (input, received) = mpsc::unbounded_channel();
         let writer = BatchWriter {
             input: Some(input),
-            schema: Arc::new(Schema::new(vec![Field::new("t", DataType::Int64, false)])),
-            shapes: vec![shape(&DataType::Int64)],
+            layout: Arc::new(Layout::new(&Schema::new(vec![Field::new(
+                "t",
+                DataType::Int64,
+                false,
+            )]))),
             accepted: None,
             target_bytes: target,
             queue: Queue::new(target, Arc::new(WriteBudget::new(1 << 20))),
@@ -805,8 +769,7 @@ mod tests {
             .map(|data_type| Arc::new(Schema::new(vec![Field::new("pose", data_type, true)])));
         let batch = RecordBatch::try_new(column, vec![values]).unwrap();
         let (mut writer, _) = idle_writer(80);
-        writer.shapes = vec![shape(topic.field(0).data_type())];
-        writer.schema = topic;
+        writer.layout = Arc::new(Layout::new(&topic));
         writer.conform(batch.with_schema(named).unwrap()).await
     }
 

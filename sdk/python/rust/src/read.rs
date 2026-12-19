@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicU64;
 
 use arrow_array::RecordBatch;
 use arrow_schema::{Schema, SchemaRef};
-use mosaico_core::{Format, Timestamp, TimestampRange};
+use mosaico_core::{SerializationFormat, Timestamp, TimestampRange};
 use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyList};
 use tokio::sync::Mutex;
@@ -142,7 +142,7 @@ impl SequenceHandler {
         let msg_count = streamer.msg_count();
         let timestamp_ns_min = streamer.timestamp_ns_min().map(Timestamp::as_ns);
         let timestamp_ns_max = streamer.timestamp_ns_max().map(Timestamp::as_ns);
-        let handles = ProcessBound::new(streamer.close_handles());
+        let handle = ProcessBound::new(streamer.close_handle());
         let feed = Feed::new(streamer, join);
         let busy = feed.busy();
         Ok(WindowStream {
@@ -150,7 +150,7 @@ impl SequenceHandler {
             msg_count,
             timestamp_ns_min,
             timestamp_ns_max,
-            handles,
+            handle,
             checked: AtomicU64::new(u64::MAX),
             busy,
             inner: ProcessBound::new(Mutex::new(Delivered::new(feed))),
@@ -232,9 +232,9 @@ impl TopicHandler {
     #[getter]
     fn serialization_format(&self) -> PyResult<&'static str> {
         match self.0.get()?.serialization_format().map_err(to_py)? {
-            Format::Default => Ok("default"),
-            Format::Ragged => Ok("ragged"),
-            Format::Image => Ok("image"),
+            SerializationFormat::Default => Ok("default"),
+            SerializationFormat::Ragged => Ok("ragged"),
+            SerializationFormat::Image => Ok("image"),
             other => Err(ServerError::new_err(format!(
                 "unknown serialization format {other:?}"
             ))),
@@ -472,7 +472,7 @@ pub(crate) struct WindowStream {
     msg_count: u64,
     timestamp_ns_min: Option<i64>,
     timestamp_ns_max: Option<i64>,
-    handles: ProcessBound<Vec<mosaico_core::CloseHandle>>,
+    handle: ProcessBound<mosaico_core::CloseHandle>,
     checked: AtomicU64,
     busy: Busy,
     inner: ProcessBound<Mutex<Delivered<Feed<mosaico_core::SequenceWindowStreamer>, Merged>>>,
@@ -537,17 +537,14 @@ impl WindowStream {
     }
 
     fn is_closed(&self) -> PyResult<bool> {
-        Ok(
-            mosaico_core::CloseHandle::any_closed(self.handles.get()?, &self.checked)
-                && !self.busy.holds_open(),
-        )
+        Ok(self.handle.get()?.closed_since(&self.checked) && !self.busy.holds_open())
     }
 
     fn close(&self) -> PyResult<()> {
-        let Some(handles) = self.handles.here() else {
+        let Some(handle) = self.handle.here() else {
             return Ok(());
         };
-        handles.iter().for_each(mosaico_core::CloseHandle::close);
+        handle.close();
         if let Ok(mut inner) = self.inner.get()?.try_lock() {
             inner.source.close();
             inner.last = None;

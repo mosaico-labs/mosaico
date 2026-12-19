@@ -9,7 +9,7 @@ mod rewrite;
 
 pub use filter::{
     AggregatedField, Aggregator, Condition, Operator, Query, QueryExpression, QueryOntologyCatalog,
-    QueryPart, QuerySequence, QueryTopic, QueryableField, Scalar, Value,
+    QueryPart, QueryScalar, QuerySequence, QueryTopic, QueryValue, QueryableField,
 };
 pub use response::{
     ClusterOptions, IntersectOptions, QueryResponse, QueryResponseItem, QueryResponseItemTopic,

@@ -15,10 +15,11 @@ use crate::comm::action::ActionKind;
 use crate::comm::budget::limits;
 use crate::comm::connection::Connection;
 use crate::error::{Error, ErrorKind, Result};
-use crate::ontology::{Encode, Format, TIMESTAMP_COLUMN};
+use crate::ontology::{Encode, SerializationFormat, TIMESTAMP_COLUMN};
 use crate::time::Timestamp;
-use crate::write::batch_writer::{BatchWriter, estimate};
-use crate::write::rows::{BatchRows, Chunk, Ready, RowBuffer, Rows, ValueRows};
+use crate::write::batch_writer::{BatchWriter, Layout, estimate};
+use crate::write::data_writer::TopicDataWriter;
+use crate::write::rows::{BatchRows, Chunk, Ready, RowBuffer, Rows, ValueRows, record_schema};
 use crate::write::session::interrupted_error;
 use crate::write::values::Row;
 
@@ -67,8 +68,8 @@ pub enum TopicLevelErrorPolicy {
 
 /// The state of a [`TopicWriter`], as [`TopicWriter::status`] returns it.
 ///
-/// Only [`Self::Finalized`] and [`Self::FinalizedWithError`] are final. In the other states
-/// the topic is open, and the next successful push sets [`Self::Active`] again. An open topic
+/// In [`Self::Finalized`] and [`Self::FinalizedWithError`] the topic is closed. In the other
+/// states it is open, and the next successful push sets [`Self::Active`] again. An open topic
 /// can still refuse data: after its client is closed or its session dropped, the status becomes
 /// [`Self::FinalizedWithError`] only when a later call fails. [`TopicWriter::last_error`] gives
 /// the message behind the error states.
@@ -77,8 +78,12 @@ pub enum TopicLevelErrorPolicy {
 pub enum TopicWriterStatus {
     /// The topic is open, and no error happened since its last successful push.
     Active,
-    /// The topic was finalized without an error, by [`TopicWriter::finalize`] without an
+    /// The topic was closed, without an error so far, by [`TopicWriter::finalize`] without an
     /// error or by [`crate::SequenceWriter::finish`]. The writer no longer accepts data.
+    ///
+    /// The writer takes this status as soon as the topic starts to close, and changes it to
+    /// [`Self::FinalizedWithError`] if the upload then fails. Only `Ok` from one of those calls
+    /// means that the server has stored the data.
     Finalized,
     /// The topic was closed because of an error: [`TopicWriter::finalize`] with an error, the
     /// [`TopicLevelErrorPolicy::Finalize`] policy, a failed upload or close, or a session that
@@ -111,7 +116,7 @@ pub struct FlushPolicy {
     ///
     /// The bytes are an estimate of the size of the Arrow data. A value above
     /// [`crate::ServerInfo::max_batch_size_bytes`] acts as that limit.
-    pub max_bytes: Option<usize>,
+    pub max_bytes: Option<u64>,
     /// Sends once the held data reaches this many rows, or `None` for no row limit.
     pub max_rows: Option<usize>,
     /// Sends once the oldest held row has waited this long, or `None` for no age limit.
@@ -121,7 +126,7 @@ pub struct FlushPolicy {
 impl FlushPolicy {
     /// Returns this policy with a limit of `bytes` bytes.
     #[must_use]
-    pub fn max_bytes(mut self, bytes: usize) -> Self {
+    pub fn max_bytes(mut self, bytes: u64) -> Self {
         self.max_bytes = Some(bytes);
         self
     }
@@ -139,18 +144,26 @@ impl FlushPolicy {
         self.max_age = Some(age);
         self
     }
+
+    pub(super) fn byte_limit(&self, target: usize) -> usize {
+        self.max_bytes
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .map_or(target, |bytes| bytes.min(target))
+    }
 }
 
 /// Writes the records of one topic during a write session.
 ///
-/// [`crate::SequenceWriter::topic_create`] and [`crate::SequenceWriter::topic_create_for`]
-/// return a writer, and [`crate::SequenceWriter::topic_writer`] gives it back by name. A writer
-/// is a handle: its clones write the same topic, and dropping one changes nothing. The topic
-/// stays open until [`Self::finalize`] or the end of the session.
+/// [`crate::SequenceWriter::topic_create`] returns a writer, and
+/// [`crate::SequenceWriter::topic_writer`] gives it back by name. A [`TopicDataWriter`], from
+/// [`crate::SequenceWriter::topic_create_for`] or [`Self::typed`], adds typed values to the
+/// topic through a writer like this one. A writer is a handle: its clones write the same topic,
+/// and dropping one changes nothing. The topic stays open until [`Self::finalize`] or the end
+/// of the session.
 ///
-/// [`Self::push`] adds a value of an [`Encode`] type and [`Self::push_row`] a record already in
-/// Arrow; both are buffered and joined with the next records. [`Self::push_batch`] adds a whole
-/// [`RecordBatch`], and [`Self::push_stream`] every batch of a stream.
+/// [`TopicDataWriter::push`] adds a value of an [`Encode`] type and [`Self::push_row`] a record
+/// already in Arrow; both are buffered and joined with the next records. [`Self::push_batch`]
+/// adds a whole [`RecordBatch`], and [`Self::push_stream`] every batch of a stream.
 ///
 /// # Timestamps
 ///
@@ -177,13 +190,13 @@ impl FlushPolicy {
 /// # Records too large
 ///
 /// A record larger than [`crate::ServerInfo::max_batch_size_bytes`], even alone, cannot be
-/// sent, and [`Self::dropped_record_count`] counts it. [`Self::push`] and [`Self::push_row`]
-/// check their record at the push: a record too large is dropped and the call fails with
-/// [`crate::ErrorKind::InvalidArgument`], so [`Self::handle_error`] can apply the topic's
-/// [`TopicLevelErrorPolicy`] to it. Every record is checked again when it is encoded in the
-/// background, and so is each row of [`Self::push_batch`]: a record found too large there is
-/// dropped without an error, the server gets a notification of the topic, and the status does
-/// not change, so the count may grow after a call has returned.
+/// sent, and [`Self::dropped_record_count`] counts it. [`TopicDataWriter::push`] and
+/// [`Self::push_row`] check their record at the push: a record too large is dropped and the
+/// call fails with [`crate::ErrorKind::InvalidArgument`], so [`Self::handle_error`] can apply
+/// the topic's [`TopicLevelErrorPolicy`] to it. Every record is checked again when it is
+/// encoded in the background, and so is each row of [`Self::push_batch`]: a record found too
+/// large there is dropped without an error, the server gets a notification of the topic, and
+/// the status does not change, so the count may grow after a call has returned.
 ///
 /// # Errors
 ///
@@ -199,9 +212,9 @@ impl FlushPolicy {
 ///   in the background. That call finalizes the topic with
 ///   [`TopicWriterStatus::FinalizedWithError`], and the later ones fail with
 ///   [`crate::ErrorKind::Closed`];
-/// - [`crate::ErrorKind::Schema`] if the records that [`Self::push`] buffered do not make a
-///   batch of the topic schema when they are sent, because the builder of their type does not
-///   follow its fields. Those records are dropped.
+/// - [`crate::ErrorKind::Schema`] if the records that [`TopicDataWriter::push`] buffered do not
+///   make a batch of the topic schema when they are sent, because the builder of their type
+///   does not follow its fields. Those records are dropped.
 ///
 /// # Concurrency
 ///
@@ -270,8 +283,10 @@ impl TopicWriter {
     ///
     /// The upload runs in the background, so a pushed record counts only once it is sent, and
     /// the count is final once the topic is finalized. A record that was rejected, dropped or
-    /// never sent does not count. The count is kept after the topic is finalized, so comparing
-    /// it with the records pushed tells how many were lost, whatever the cause.
+    /// never sent does not count. The count is kept after the topic is finalized: if it was
+    /// finalized without an error, comparing the count with the records pushed tells how many
+    /// were lost. After a failed upload the count does not tell how many of the records sent the
+    /// server kept.
     #[must_use]
     pub fn written_record_count(&self) -> u64 {
         self.topic.reporter.written()
@@ -298,10 +313,11 @@ impl TopicWriter {
     /// `timestamp_ns` column must have no nulls and must not decrease, also from the last
     /// timestamp pushed before.
     ///
-    /// The records that [`Self::push`] and [`Self::push_row`] buffered are sent first, so the
-    /// order is kept. A batch larger than [`crate::ServerInfo::max_batch_size_bytes`] is split,
-    /// and a row that alone is larger than that limit is dropped, see [`TopicWriter`]. An empty
-    /// batch adds nothing. The call may wait for room in the topic's queue.
+    /// The records that [`TopicDataWriter::push`] and [`Self::push_row`] buffered are sent
+    /// first, so the order is kept. A batch larger than
+    /// [`crate::ServerInfo::max_batch_size_bytes`] is split, and a row that alone is larger
+    /// than that limit is dropped, see [`TopicWriter`]. An empty batch adds nothing. The call
+    /// may wait for room in the topic's queue.
     ///
     /// # Errors
     ///
@@ -318,24 +334,27 @@ impl TopicWriter {
         self.topic.settle(&mut guard, result).await.map(drop)
     }
 
-    /// Adds one value of type `T` to the topic, with the timestamp `timestamp_ns` in
-    /// nanoseconds.
+    /// Returns a writer that adds values of the type `T` to this topic.
     ///
-    /// `T` must have the ontology tag and the format of the topic, and its schema
-    /// ([`crate::record_schema`]) must match the topic schema, as for a topic created with
-    /// [`crate::SequenceWriter::topic_create_for`]. The value is checked with
-    /// [`Encode::check`] and appended to the writer's buffer, which is sent as described on
-    /// [`TopicWriter`]. The call may wait for room in the topic's queue.
+    /// Use it on a writer found with [`crate::SequenceWriter::topic_writer`], or returned by
+    /// [`crate::SequenceWriter::topic_create`]. `T` must be a type that the topic can hold: its
+    /// tag and its serialization format must be those of the topic, and its schema
+    /// ([`crate::record_schema`]) must match the topic schema, as they do for a topic created
+    /// for `T` with [`crate::SequenceWriter::topic_create_for`].
     ///
     /// # Errors
     ///
-    /// Besides the errors common to the calls of the writer (see [`TopicWriter`]):
-    /// - [`crate::ErrorKind::InvalidArgument`] if `timestamp_ns` is lower than the last
-    ///   timestamp pushed, if the tag or format of `T` differs from the topic's, or if the
-    ///   value alone is larger than [`crate::ServerInfo::max_batch_size_bytes`], in which case
-    ///   it is dropped;
-    /// - [`crate::ErrorKind::Schema`] if the schema of `T` does not match the topic schema;
-    /// - the error of [`Encode::check`], if it refuses the value.
+    /// - [`crate::ErrorKind::InvalidArgument`] if the tag or the format of `T` differs from the
+    ///   topic's.
+    /// - [`crate::ErrorKind::Schema`] if the schema of `T` does not match the topic schema.
+    pub fn typed<T: Encode>(&self) -> Result<TopicDataWriter<T>> {
+        self.topic.check_type::<T>()?;
+        Ok(TopicDataWriter::new(self.clone()))
+    }
+
+    /// Adds one value as [`TopicDataWriter::push`] does, and checks its type as [`Self::typed`]
+    /// does.
+    #[doc(hidden)]
     pub async fn push<T: Encode>(
         &self,
         timestamp_ns: impl Into<Timestamp>,
@@ -352,8 +371,8 @@ impl TopicWriter {
     /// implementation.
     ///
     /// The row is checked as by [`Self::push_batch`], then buffered and joined with the next
-    /// records, as a value of [`Self::push`] is, instead of being queued as a batch of its own.
-    /// The call may wait for room in the topic's queue.
+    /// records, as a value of [`TopicDataWriter::push`] is, instead of being queued as a batch
+    /// of its own. The call may wait for room in the topic's queue.
     ///
     /// # Errors
     ///
@@ -373,7 +392,7 @@ impl TopicWriter {
     /// Adds one record given as a row of values in the order of the topic schema.
     ///
     /// The row is checked against the topic schema before anything is appended, then buffered
-    /// as a value of [`Self::push`] is.
+    /// as a value of [`TopicDataWriter::push`] is.
     #[doc(hidden)]
     pub async fn push_values(&self, timestamp_ns: impl Into<Timestamp>, row: &Row) -> Result<()> {
         let timestamp_ns = timestamp_ns.into().as_ns();
@@ -431,7 +450,7 @@ impl TopicWriter {
     /// ```rust,no_run
     /// # async fn example(
     /// #     topic: mosaico_core::TopicWriter,
-    /// #     batches: Vec<arrow_array::RecordBatch>,
+    /// #     batches: Vec<mosaico_core::arrow_array::RecordBatch>,
     /// # ) -> mosaico_core::Result<()> {
     /// for batch in batches {
     ///     if let Err(error) = topic.push_batch(batch).await {
@@ -490,7 +509,9 @@ impl TopicWriter {
     /// it. The topic no longer accepts data but stays in the session. With `error` set to
     /// `None`, the status becomes [`TopicWriterStatus::Finalized`]. An error message is also
     /// sent to the server as a notification of the topic, and the status becomes
-    /// [`TopicWriterStatus::FinalizedWithError`]. On a topic already finalized it does nothing.
+    /// [`TopicWriterStatus::FinalizedWithError`]. `Ok` means that the server has stored the data
+    /// that was sent. On a topic already finalized the call sends nothing, and fails again if a
+    /// failure closed the topic.
     ///
     /// This stops one topic, for example a failing sensor, while the other topics go on.
     /// [`crate::SequenceWriter::finish`] finalizes the topics still open, so the call is not
@@ -505,15 +526,17 @@ impl TopicWriter {
     ///
     /// - The error of the upload, of the kind of its cause, if the upload failed; the status
     ///   becomes [`TopicWriterStatus::FinalizedWithError`].
-    /// - [`crate::ErrorKind::Closed`] if the session was dropped or its client closed.
-    /// - [`crate::ErrorKind::Schema`] if the records that [`Self::push`] buffered do not make a
-    ///   batch of the topic schema, as described on [`TopicWriter`].
+    /// - [`crate::ErrorKind::Closed`] if the session was dropped, its client closed, or the data
+    ///   of the topic discarded by [`crate::SessionLevelErrorPolicy::Delete`].
+    /// - [`crate::ErrorKind::Schema`] if the records that [`TopicDataWriter::push`] buffered do
+    ///   not make a batch of the topic schema, as described on [`TopicWriter`].
     pub async fn finalize(&self, error: Option<&str>) -> Result<()> {
         let close = match error {
             Some(reason) => Close::Report(reason),
             None => Close::Finish,
         };
-        self.topic.close(close).await
+        self.topic.close(close).await?;
+        self.topic.failure().map_or(Ok(()), Err)
     }
 
     /// Sends the data the writer holds now, without waiting for the flush policy.
@@ -671,7 +694,8 @@ impl Reporter {
 
 pub(super) struct TopicState {
     ontology_tag: String,
-    format: Format,
+    format: SerializationFormat,
+    layout: Arc<Layout>,
     on_error: TopicLevelErrorPolicy,
     reporter: Arc<Reporter>,
     slot: Mutex<Option<Slot>>,
@@ -696,6 +720,7 @@ struct Status {
 struct State {
     status: TopicWriterStatus,
     last_error: Option<String>,
+    failure: Option<ErrorKind>,
 }
 
 impl Status {
@@ -704,6 +729,7 @@ impl Status {
             state: StateLock::new(State {
                 status: TopicWriterStatus::Active,
                 last_error: None,
+                failure: None,
             }),
             dropped: AtomicU64::new(0),
             written: AtomicU64::new(0),
@@ -719,7 +745,19 @@ impl Status {
         if terminal(state.status) && !terminal(status) {
             return;
         }
-        *state = State { status, last_error };
+        *state = State {
+            status,
+            last_error,
+            failure: None,
+        };
+    }
+
+    fn fail(&self, kind: ErrorKind, reason: String) {
+        *self.lock() = State {
+            status: TopicWriterStatus::FinalizedWithError,
+            last_error: Some(reason),
+            failure: Some(kind),
+        };
     }
 
     fn close(&self) {
@@ -728,6 +766,7 @@ impl Status {
             *state = State {
                 status: TopicWriterStatus::Finalized,
                 last_error: None,
+                failure: None,
             };
         }
     }
@@ -740,7 +779,7 @@ impl Status {
 impl TopicState {
     pub(super) fn new(
         ontology_tag: String,
-        format: Format,
+        format: SerializationFormat,
         on_error: TopicLevelErrorPolicy,
         reporter: Arc<Reporter>,
         writer: BatchWriter,
@@ -748,6 +787,7 @@ impl TopicState {
         Self {
             ontology_tag,
             format,
+            layout: writer.layout().clone(),
             on_error,
             reporter,
             slot: Mutex::new(Some(Slot {
@@ -831,11 +871,14 @@ impl TopicState {
             .take();
         if let Some(closing) = closing {
             closing.task.abort();
-            self.set_state(
-                TopicWriterStatus::FinalizedWithError,
-                Some(reason.to_owned()),
-            );
+            self.discarded(reason);
         }
+    }
+
+    fn discarded(&self, reason: &str) {
+        self.reporter
+            .status
+            .fail(ErrorKind::Closed, reason.to_owned());
     }
 
     async fn closed(&self) -> Result<()> {
@@ -866,10 +909,7 @@ impl TopicState {
             Err(cause) => cause,
         };
         let (error, report) = self.upload_error(cause, closing.end_sent.load(Ordering::Relaxed));
-        self.set_state(
-            TopicWriterStatus::FinalizedWithError,
-            Some(error.to_string()),
-        );
+        self.reporter.status.fail(error.kind(), error.to_string());
         if let Some(reason) = report {
             self.reporter.report(&reason).await;
         }
@@ -885,6 +925,15 @@ impl TopicState {
             _ => format!("topic '{}' is finalized", self.reporter.name),
         };
         Error::new(ErrorKind::Closed, message)
+    }
+
+    fn failure(&self) -> Option<Error> {
+        let kind = self.reporter.status.lock().failure?;
+        if kind == ErrorKind::Closed {
+            return Some(self.finalized());
+        }
+        let reason = self.reporter.status.lock().last_error.clone()?;
+        Some(Error::new(kind, reason))
     }
 
     async fn ended(&self) -> Error {
@@ -952,6 +1001,20 @@ impl TopicState {
             .await
     }
 
+    fn check_type<T: Encode>(&self) -> Result<()> {
+        if T::TAG != self.ontology_tag || T::SERIALIZATION_FORMAT != self.format {
+            return Err(Error::invalid_argument(format!(
+                "topic '{}' stores {} ({:?}), not {} ({:?})",
+                self.reporter.name,
+                self.ontology_tag,
+                self.format,
+                T::TAG,
+                T::SERIALIZATION_FORMAT
+            )));
+        }
+        self.layout.check(&record_schema::<T>()).map(drop)
+    }
+
     async fn push_record<T: Encode>(
         &self,
         slot: &mut Slot,
@@ -966,19 +1029,8 @@ impl TopicState {
         let fresh: Option<Box<dyn Rows>> = if reuse {
             None
         } else {
-            if T::TAG != self.ontology_tag || T::FORMAT != self.format {
-                return Err(Error::invalid_argument(format!(
-                    "topic '{}' stores {} ({:?}), not {} ({:?})",
-                    self.reporter.name,
-                    self.ontology_tag,
-                    self.format,
-                    T::TAG,
-                    T::FORMAT
-                )));
-            }
-            let buffer = RowBuffer::<T>::new();
-            slot.writer.check_shape(buffer.schema())?;
-            Some(Box::new(buffer))
+            self.check_type::<T>()?;
+            Some(Box::new(RowBuffer::<T>::new()?))
         };
         value.check()?;
         let size = value.size();
@@ -1010,7 +1062,7 @@ impl TopicState {
         let fresh: Option<Box<dyn Rows>> = if reuse {
             None
         } else {
-            slot.writer.check_shape(&schema)?;
+            self.layout.check(&schema)?;
             Some(Box::new(BatchRows::new(schema)))
         };
         slot.writer.check_nulls(&row)?;
@@ -1033,9 +1085,7 @@ impl TopicState {
         let fresh = if reuse {
             None
         } else {
-            let buffer = ValueRows::new(slot.writer.schema().clone())?;
-            slot.writer.check_shape(buffer.schema())?;
-            Some(buffer)
+            Some(ValueRows::new(self.layout.schema().clone())?)
         };
         let size = match &fresh {
             Some(buffer) => buffer.check(row)?,
@@ -1173,10 +1223,7 @@ impl TopicState {
             Close::Report(reason) => (self.send_rows(open, false).await, Some(reason)),
             Close::Discard(reason) => {
                 *slot = None;
-                self.set_state(
-                    TopicWriterStatus::FinalizedWithError,
-                    Some(reason.to_owned()),
-                );
+                self.discarded(reason);
                 return Ok(());
             }
         };
@@ -1205,10 +1252,7 @@ impl TopicState {
             let _ = report.await;
         }
         if let Err(error) = &result {
-            self.set_state(
-                TopicWriterStatus::FinalizedWithError,
-                Some(error.to_string()),
-            );
+            self.reporter.status.fail(error.kind(), error.to_string());
         }
         result
     }
@@ -1289,7 +1333,7 @@ impl TopicState {
         );
         let topic = Self::new(
             "Empty".to_owned(),
-            Format::Default,
+            SerializationFormat::Default,
             TopicLevelErrorPolicy::Raise,
             reporter,
             writer,
@@ -1306,6 +1350,7 @@ impl TopicState {
 mod tests {
     use std::sync::Arc;
 
+    use arrow_array::builder::BinaryBuilder;
     use arrow_array::{ArrayRef, Int64Array, RecordBatch};
     use arrow_schema::{DataType, Field, Fields, Schema};
 
@@ -1342,7 +1387,13 @@ mod tests {
             Interrupter::new(),
             false,
         );
-        let topic = TopicState::new(tag.to_owned(), Format::Default, on_error, reporter, writer);
+        let topic = TopicState::new(
+            tag.to_owned(),
+            SerializationFormat::Default,
+            on_error,
+            reporter,
+            writer,
+        );
         TopicWriter::new(Arc::new(topic))
     }
 
@@ -1387,7 +1438,9 @@ mod tests {
             let error = writer.finalize(reason).await.unwrap_err();
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error(), Some(error.to_string()));
-            writer.finalize(None).await.unwrap();
+            let again = writer.finalize(None).await.unwrap_err();
+            assert_eq!(again.kind(), error.kind());
+            assert_eq!(again.to_string(), error.to_string());
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error(), Some(error.to_string()));
             let pushed = writer.push_batch(batch(vec![Some(1)])).await;
@@ -1441,6 +1494,7 @@ mod tests {
         let unplugged = Error::other("camera unplugged");
         assert!(handled.handle_error(unplugged).await.unwrap().is_break());
         for writer in [finalized, handled] {
+            writer.finalize(None).await.unwrap();
             assert_eq!(writer.written_record_count(), 1);
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error().as_deref(), Some("camera unplugged"));
@@ -1592,7 +1646,8 @@ mod tests {
             assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
             assert_eq!(writer.last_error(), Some(error.to_string()));
             assert_eq!(kind(writer.flush().await), ErrorKind::Closed);
-            writer.finalize(None).await.unwrap();
+            let finalized = writer.finalize(None).await.unwrap_err();
+            assert_eq!(finalized.to_string(), error.to_string());
         }
     }
 
@@ -1651,7 +1706,21 @@ mod tests {
         assert!(matches!(discarded, Some(Ok(()))));
         assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
         assert_eq!(writer.last_error().as_deref(), Some("deleted"));
-        writer.finalize(None).await.unwrap();
+        let error = writer.finalize(None).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "topic '/t' is finalized: deleted");
+    }
+
+    #[tokio::test]
+    async fn closed_client_fails_finalize() {
+        let (connection, _mock) =
+            crate::mock::serve_stalled(|_, _| crate::mock::Reply::Bodies(Vec::new())).await;
+        let schema = batch(vec![]).schema();
+        let writer = writer_on(&connection, &schema, "Empty", TopicLevelErrorPolicy::Raise);
+        connection.close();
+        for _ in 0..2 {
+            assert_eq!(kind(writer.finalize(None).await), ErrorKind::Closed);
+        }
     }
 
     #[tokio::test]
@@ -1712,13 +1781,14 @@ mod tests {
 
     #[test]
     fn flush_policy_builder() {
+        let limit: u64 = 10;
         let policy = FlushPolicy::default()
-            .max_bytes(10)
+            .max_bytes(limit)
             .max_rows(2)
             .max_age(Duration::from_millis(5));
         assert_eq!(
             (policy.max_bytes, policy.max_rows, policy.max_age),
-            (Some(10), Some(2), Some(Duration::from_millis(5)))
+            (Some(limit), Some(2), Some(Duration::from_millis(5)))
         );
     }
 
@@ -1798,7 +1868,7 @@ mod tests {
     impl<T> RecordBuilder<T> for NoColumns {
         fn append(&mut self, _: &T) {}
 
-        fn finish(&mut self) -> Vec<ArrayRef> {
+        fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
             Vec::new()
         }
     }
@@ -1809,22 +1879,10 @@ mod tests {
 
             impl Ontology for $name {
                 const TAG: &'static str = $tag;
-                type Columns = ();
-                type View<'a> = ();
-
-                fn columns(_: &RecordBatch) -> Result<()> {
-                    Ok(())
-                }
-
-                fn view(_: &(), _: usize) {}
-
-                fn from_view(_: &()) -> Result<Self> {
-                    Ok(Self)
-                }
             }
 
             impl Encode for $name {
-                const FORMAT: Format = $format;
+                const SERIALIZATION_FORMAT: SerializationFormat = $format;
                 type Builder = NoColumns;
 
                 fn fields() -> Fields {
@@ -1842,15 +1900,27 @@ mod tests {
         };
     }
 
-    empty_record!(Empty, "Empty", Format::Default, 8, Ok(()));
-    empty_record!(Other, "Other", Format::Default, 8, Ok(()));
-    empty_record!(HugeOther, "Other", Format::Default, 1 << 21, Ok(()));
-    empty_record!(HugeEmpty, "Empty", Format::Default, 1 << 21, Ok(()));
-    empty_record!(RaggedEmpty, "Empty", Format::Ragged, 8, Ok(()));
+    empty_record!(Empty, "Empty", SerializationFormat::Default, 8, Ok(()));
+    empty_record!(Other, "Other", SerializationFormat::Default, 8, Ok(()));
+    empty_record!(
+        HugeOther,
+        "Other",
+        SerializationFormat::Default,
+        1 << 21,
+        Ok(())
+    );
+    empty_record!(
+        HugeEmpty,
+        "Empty",
+        SerializationFormat::Default,
+        1 << 21,
+        Ok(())
+    );
+    empty_record!(RaggedEmpty, "Empty", SerializationFormat::Ragged, 8, Ok(()));
     empty_record!(
         Invalid,
         "Empty",
-        Format::Default,
+        SerializationFormat::Default,
         8,
         Err(Error::invalid_argument("invalid value"))
     );
@@ -1929,38 +1999,133 @@ mod tests {
             self.0.push(value.0);
         }
 
-        fn finish(&mut self) -> Vec<ArrayRef> {
-            vec![Arc::new(Int64Array::from(std::mem::take(&mut self.0)))]
+        fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
+            let values = Int64Array::from(std::mem::take(&mut self.0));
+            vec![("value", Arc::new(values))]
         }
     }
 
     impl Ontology for Reading {
         const TAG: &'static str = "Reading";
-        type Columns = ();
-        type View<'a> = ();
-
-        fn columns(_: &RecordBatch) -> Result<()> {
-            Ok(())
-        }
-
-        fn view((): &(), _: usize) {}
-
-        fn from_view((): &()) -> Result<Self> {
-            Ok(Self(None))
-        }
     }
 
     impl Encode for Reading {
-        const FORMAT: Format = Format::Default;
         type Builder = ReadingBuilder;
 
         fn fields() -> Fields {
             Fields::from(vec![Field::new("value", DataType::Int64, true)])
         }
+    }
 
-        fn size(&self) -> usize {
-            8
+    struct Unbuilt;
+
+    impl Ontology for Unbuilt {
+        const TAG: &'static str = "Reading";
+    }
+
+    impl Encode for Unbuilt {
+        type Builder = NoColumns;
+
+        fn fields() -> Fields {
+            Reading::fields()
         }
+    }
+
+    struct Blob(Vec<u8>);
+
+    #[derive(Default)]
+    struct BlobBuilder(BinaryBuilder);
+
+    impl RecordBuilder<Blob> for BlobBuilder {
+        fn append(&mut self, value: &Blob) {
+            self.0.append_value(&value.0);
+        }
+
+        fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
+            vec![("data", Arc::new(self.0.finish()))]
+        }
+    }
+
+    impl Ontology for Blob {
+        const TAG: &'static str = "Blob";
+    }
+
+    impl Encode for Blob {
+        type Builder = BlobBuilder;
+
+        fn fields() -> Fields {
+            Fields::from(vec![Field::new("data", DataType::Binary, false)])
+        }
+    }
+
+    #[tokio::test]
+    async fn default_size_checked() {
+        assert_eq!(Reading(Some(1)).size(), 8);
+        assert_eq!(Blob(vec![0; 100]).size(), 100 + 4);
+        let connection = Connection::offline(1 << 20);
+        let schema = crate::record_schema::<Blob>();
+        let writer = writer_on(&connection, &schema, "Blob", TopicLevelErrorPolicy::Raise);
+        writer.push(1, &Blob(vec![0; 100])).await.unwrap();
+        let error = writer.push(2, &Blob(vec![0; 1 << 20])).await;
+        assert_eq!(kind(error), ErrorKind::InvalidArgument);
+        assert_eq!(writer.dropped_record_count(), 1);
+    }
+
+    #[tokio::test]
+    async fn typed_checks_type() {
+        let connection = Connection::offline(1 << 20);
+        let schema = crate::record_schema::<Reading>();
+        let writer = writer_on(
+            &connection,
+            &schema,
+            "Reading",
+            TopicLevelErrorPolicy::Raise,
+        );
+        let error = writer.typed::<Other>().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        assert_eq!(
+            error.to_string(),
+            "topic '/t' stores Reading (Default), not Other (Default)"
+        );
+        let readings = writer.typed::<Reading>().unwrap();
+        readings.push(2, &Reading(Some(2))).await.unwrap();
+        let late = readings.clone().push(1, &Reading(Some(1))).await;
+        assert_eq!(kind(late), ErrorKind::InvalidArgument);
+        assert_eq!(writer.status(), TopicWriterStatus::Raised);
+        assert_eq!(readings.topic_writer().status(), writer.status());
+    }
+
+    #[tokio::test]
+    async fn typed_checks_schema() {
+        let connection = Connection::offline(1 << 20);
+        let writer = writer_on(
+            &connection,
+            &batch(vec![]).schema(),
+            "Reading",
+            TopicLevelErrorPolicy::Raise,
+        );
+        let error = writer.typed::<Reading>().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Schema);
+        assert_eq!(writer.status(), TopicWriterStatus::Active);
+    }
+
+    #[tokio::test]
+    async fn wrong_builder_fails_first() {
+        let connection = Connection::offline(1 << 20);
+        let schema = crate::record_schema::<Reading>();
+        let writer = writer_on(
+            &connection,
+            &schema,
+            "Reading",
+            TopicLevelErrorPolicy::Raise,
+        );
+        let error = writer.push(1, &Unbuilt).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Schema);
+        assert_eq!(
+            error.to_string(),
+            "cannot build 'Reading' records: the builder gives no column 'value'"
+        );
+        writer.push(1, &Reading(Some(1))).await.unwrap();
     }
 
     #[tokio::test]
@@ -2017,5 +2182,8 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Schema);
         assert_eq!(writer.status(), TopicWriterStatus::FinalizedWithError);
         assert_eq!(writer.last_error(), Some(error.to_string()));
+        let again = writer.finalize(None).await.unwrap_err();
+        assert_eq!(again.kind(), ErrorKind::Schema);
+        assert_eq!(again.to_string(), error.to_string());
     }
 }

@@ -17,21 +17,21 @@
 //!   written: [`MosaicoClient::sequence_create`] creates the sequence and opens its first
 //!   session, and [`MosaicoClient::sequence_update`] opens a new session on an existing
 //!   sequence to add topics to it. Once a session is finalized, its topics can no longer change.
-//! - An **ontology type** implements [`Ontology`] to read messages as typed views and [`Encode`]
-//!   to write them. The `mosaico-ontology` crate provides them for the standard data types
-//!   (`Imu`, `Image`, `CompressedImage`, ...).
+//! - An **ontology type** implements [`Ontology`], which gives its tag, [`Decode`] to read
+//!   messages as typed views and [`Encode`] to write them. The `mosaico-ontology` crate
+//!   provides them for the standard data types (`Imu`, `Image`, `CompressedImage`, ...).
 //!
 //! # Getting started
 //!
 //! [`MosaicoClient::connect`] opens a connection with the given [`ConnectOptions`]. Then:
 //!
 //! - To write, [`MosaicoClient::sequence_create`] returns a [`SequenceWriter`], which creates
-//!   topics and returns a [`TopicWriter`] for each. Rows are pushed as typed values with
-//!   [`TopicWriter::push`] or as record batches with [`TopicWriter::push_batch`]. End the
-//!   session with [`SequenceWriter::finish`], which sends the remaining data and finalizes the
-//!   session so that its data can be read, or with [`SequenceWriter::complete`], which finishes
-//!   the session if your code succeeded and applies the session's [`SessionLevelErrorPolicy`] if
-//!   it failed. A [`SequenceWriter`] dropped without being ended, for example by a `?` that
+//!   topics and returns a writer for each: a [`TopicDataWriter`], which takes typed values, or
+//!   a [`TopicWriter`], which takes record batches. End the session with
+//!   [`SequenceWriter::finish`], which sends the remaining data and finalizes the session so
+//!   that its data can be read, or with [`SequenceWriter::complete`], which finishes the
+//!   session if your code succeeded and applies the session's [`SessionLevelErrorPolicy`] if it
+//!   failed. A [`SequenceWriter`] dropped without being ended, for example by a `?` that
 //!   returns early, cancels its uploads and leaves the session open on the server.
 //! - To read, [`MosaicoClient::sequence_handler`] returns a [`SequenceHandler`], and its
 //!   [`SequenceHandler::topic_handler`] a [`TopicHandler`]. Handlers give the metadata and open
@@ -69,6 +69,12 @@
 //!
 //! The documentation of the `mosaico-ontology` crate shows how to write and read typed messages.
 //!
+//! # Arrow
+//!
+//! Record batches, arrays and schemas are types of the `arrow-array` and `arrow-schema` crates.
+//! Import them from [`arrow_array`] and [`arrow_schema`] of this crate, to use the same version
+//! as the methods that take and return them.
+//!
 //! # Runtime
 //!
 //! The API is async and has no blocking variant. Call it from a Tokio runtime with I/O and time
@@ -105,6 +111,10 @@
 //! - The fields of a view are methods that return a [`Result`], since a required field can be
 //!   null in the stored data. The owned copy of a message is [`Message::to_model`], where the
 //!   Python package has `get_data()`.
+//! - A topic created for a type has a [`TopicDataWriter`] that takes only values of that type,
+//!   where the Python `TopicWriter` checks the type of each value when it is pushed.
+//! - [`MosaicoClient::sequence_delete_if_empty`] is the `sequence_delete` of the Python client
+//!   with `only_if_empty=True`.
 //! - Connection settings are methods of [`ConnectOptions`], and the TLS certificate is given as
 //!   PEM bytes instead of a file path.
 //! - The `match` query condition is `match_`, since `match` is a Rust keyword.
@@ -137,30 +147,33 @@ mod scope;
 mod time;
 mod write;
 
+pub use arrow_array;
+pub use arrow_schema;
 pub use client::{MosaicoClient, Notification, NotificationType};
 pub use comm::connection::{Compression, ConnectOptions, SemVerItem, ServerConfig, ServerInfo};
 pub use error::{Error, ErrorKind, Result};
 pub use listing::{PageStart, SequenceCursor, SequenceNames, SequenceOrder, SequencePage};
 pub use locator::{check_sequence_name, topic_name};
 pub use metadata::UserMetadata;
-pub use ontology::{Encode, Format, Message, Ontology, RecordBuilder};
+pub use ontology::{Decode, Encode, Message, Ontology, RecordBuilder, SerializationFormat};
 #[doc(hidden)]
 pub use ontology::{at, build, columns};
 pub use query::{
     AggregatedField, Aggregator, ClusterOptions, Condition, IntersectOptions, Operator, Query,
     QueryExpression, QueryOntologyCatalog, QueryPart, QueryResponse, QueryResponseItem,
-    QueryResponseItemTopic, QuerySequence, QueryTopic, QueryableField, Scalar, TopicCluster, Value,
-    clusterize_topics, intersect_topics,
+    QueryResponseItemTopic, QueryScalar, QuerySequence, QueryTopic, QueryValue, QueryableField,
+    TopicCluster, clusterize_topics, intersect_topics,
 };
 pub use read::data_streamer::TopicDataStreamer;
 pub use read::merge_reader::{MergeWindow, WindowBatch};
-pub use read::sequence::{SequenceHandler, SessionInfo, SkippedTopic};
+pub use read::sequence::{SequenceHandler, Session, SkippedTopic};
 pub use read::sequence_streamer::{RowRef, SequenceDataStreamer, SequenceWindowStreamer};
 pub use read::streamer::{CloseHandle, TopicBatchStreamer};
 pub use read::topic::TopicHandler;
 pub use time::{Timestamp, TimestampRange};
 #[doc(hidden)]
 pub use write::batch_writer::estimate;
+pub use write::data_writer::TopicDataWriter;
 #[doc(hidden)]
 pub use write::rows::RowEncoder;
 pub use write::rows::record_schema;

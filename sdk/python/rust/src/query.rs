@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use mosaico_core::{
     Aggregator, ClusterOptions, Condition, IntersectOptions, Operator, Query, QueryExpression,
-    QueryOntologyCatalog, QueryResponseItemTopic, QuerySequence, QueryTopic, Timestamp,
-    TimestampRange, TopicCluster, Value,
+    QueryOntologyCatalog, QueryResponseItemTopic, QuerySequence, QueryTopic, QueryValue, Timestamp,
+    TimestampRange, TopicCluster,
 };
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
@@ -18,14 +18,6 @@ use crate::runtime::{ProcessBound, run, wait};
 pub(crate) type CatalogEntry<'py> = (String, String, Bound<'py, PyAny>);
 pub(crate) type DataEntry<'py> = (String, Option<String>, String, Bound<'py, PyAny>);
 type ClusterTuple = (u64, i64, i64);
-
-fn operator(name: &str) -> PyResult<Operator> {
-    Operator::from_name(name).ok_or_else(|| invalid(format!("unknown query operator '{name}'")))
-}
-
-fn aggregator(name: &str) -> PyResult<Aggregator> {
-    Aggregator::from_name(name).ok_or_else(|| invalid(format!("unknown aggregator '{name}'")))
-}
 
 fn shown(value: &Bound<'_, PyAny>) -> Option<String> {
     value
@@ -41,52 +33,52 @@ fn unsupported(value: &Bound<'_, PyAny>) -> PyErr {
     })
 }
 
-fn scalar(value: &Bound<'_, PyAny>) -> PyResult<Value> {
+fn scalar(value: &Bound<'_, PyAny>) -> PyResult<QueryValue> {
     if let Ok(flag) = value.cast::<PyBool>() {
-        return Ok(Value::Boolean(flag.is_true()));
+        return Ok(QueryValue::Boolean(flag.is_true()));
     }
     if value.is_instance_of::<PyInt>() {
         return value
             .extract::<i64>()
-            .map(Value::Integer)
+            .map(QueryValue::Integer)
             .map_err(|_| match shown(value) {
                 Some(text) => invalid(format!("integer {text} is outside the int64 range")),
                 None => invalid("integer outside the int64 range"),
             });
     }
     if let Ok(number) = value.cast::<PyFloat>() {
-        return Ok(Value::Float(number.value()));
+        return Ok(QueryValue::Float(number.value()));
     }
     if let Ok(text) = value.cast::<PyString>() {
-        return Ok(Value::Text(text.to_str()?.to_owned()));
+        return Ok(QueryValue::Text(text.to_str()?.to_owned()));
     }
     Err(unsupported(value))
 }
 
-fn array(items: Vec<Value>) -> Option<Value> {
+fn array(items: Vec<QueryValue>) -> Option<QueryValue> {
     macro_rules! collect {
         ($variant:ident) => {
             items
                 .into_iter()
                 .map(|item| match item {
-                    Value::$variant(value) => Some(value),
+                    QueryValue::$variant(value) => Some(value),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()
-                .map(Value::from)
+                .map(QueryValue::from)
         };
     }
     match items.first() {
-        None => Some(Value::IntegerArray(Vec::new())),
-        Some(Value::Integer(_)) => collect!(Integer),
-        Some(Value::Float(_)) => collect!(Float),
-        Some(Value::Text(_)) => collect!(Text),
-        Some(Value::Boolean(_)) => collect!(Boolean),
+        None => Some(QueryValue::IntegerArray(Vec::new())),
+        Some(QueryValue::Integer(_)) => collect!(Integer),
+        Some(QueryValue::Float(_)) => collect!(Float),
+        Some(QueryValue::Text(_)) => collect!(Text),
+        Some(QueryValue::Boolean(_)) => collect!(Boolean),
         Some(_) => None,
     }
 }
 
-fn value(value: &Bound<'_, PyAny>) -> PyResult<Option<Value>> {
+fn value(value: &Bound<'_, PyAny>) -> PyResult<Option<QueryValue>> {
     if value.is_none() {
         return Ok(None);
     }
@@ -107,7 +99,8 @@ fn value(value: &Bound<'_, PyAny>) -> PyResult<Option<Value>> {
 }
 
 fn condition(op: &str, operand: &Bound<'_, PyAny>) -> PyResult<Condition> {
-    Ok(Condition::new(operator(op)?, value(operand)?))
+    let op: Operator = op.parse().map_err(to_py)?;
+    Ok(Condition::new(op, value(operand)?))
 }
 
 pub(crate) fn build(
@@ -133,7 +126,8 @@ pub(crate) fn build(
     if let Some(entries) = ontology {
         let mut part = QueryOntologyCatalog::new();
         for (field, aggregated, op, operand) in &entries {
-            let aggregated = aggregated.as_deref().map(aggregator).transpose()?;
+            let aggregated = aggregated.as_deref().map(str::parse::<Aggregator>);
+            let aggregated = aggregated.transpose().map_err(to_py)?;
             let expression =
                 QueryExpression::new(field.as_str(), aggregated, condition(op, operand)?);
             part = part.with_expression(expression);

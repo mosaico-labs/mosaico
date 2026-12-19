@@ -2,15 +2,16 @@
 //! the conditions that they hold.
 
 use std::borrow::Cow;
+use std::str::FromStr;
 
 use crate::comm::proto;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::time::{Timestamp, TimestampRange};
 
 macro_rules! named {
     (
         $(#[$meta:meta])*
-        $enum:ident, $proto:ident,
+        $enum:ident, $proto:ident, $label:literal,
         $($(#[$variant_meta:meta])* $variant:ident = $name:literal => $code:ident),+ $(,)?
     ) => {
         $(#[$meta])*
@@ -21,20 +22,12 @@ macro_rules! named {
         }
 
         impl $enum {
-            /// Returns the name of the variant in snake case, the one [`Self::from_name`] reads.
-            pub fn name(self) -> &'static str {
+            /// Returns the name of the variant in snake case. Parsing this name gives the variant
+            /// back.
+            #[must_use]
+            pub fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name),+
-                }
-            }
-
-            /// Returns the variant whose snake-case name is `name`, or `None` if there is none.
-            ///
-            /// The comparison is exact and case-sensitive.
-            pub fn from_name(name: &str) -> Option<Self> {
-                match name {
-                    $($name => Some(Self::$variant),)+
-                    _ => None,
                 }
             }
 
@@ -49,13 +42,24 @@ macro_rules! named {
                 [$(Self::$variant),+].into_iter().find(|value| value.to_proto() == code)
             }
         }
+
+        impl FromStr for $enum {
+            type Err = Error;
+
+            fn from_str(name: &str) -> Result<Self> {
+                match name {
+                    $($name => Ok(Self::$variant),)+
+                    _ => Err(Error::invalid_argument(format!("unknown {} '{name}'", $label))),
+                }
+            }
+        }
     };
 }
 
 named!(
     /// The operator of a [`Condition`]: how the value of a field is compared.
     ///
-    /// The operators take these values (see [`Value`]):
+    /// The operators take these values (see [`QueryValue`]):
     ///
     /// - [`Self::Eq`] and [`Self::Neq`]: one number, text or boolean. On a data field they also
     ///   take a list, compared with a whole list field: equal when both have the same length and
@@ -63,23 +67,23 @@ named!(
     /// - [`Self::Lt`], [`Self::Leq`], [`Self::Gt`] and [`Self::Geq`]: one number or text, texts
     ///   in lexicographic order. Booleans and lists are refused.
     /// - [`Self::Between`] and [`Self::Outside`]: a list of exactly two values of the same type,
-    ///   numbers or texts, such as `Value::IntegerArray(vec![1, 5])`: the lower bound, then the
+    ///   numbers or texts, such as `QueryValue::IntegerArray(vec![1, 5])`: the lower bound, then the
     ///   upper bound, which must not be smaller.
     /// - [`Self::In`]: a non-empty list of numbers, texts or booleans.
     /// - [`Self::Match`]: a non-empty text pattern, see [`Condition::match_`].
-    /// - [`Self::Ex`] and [`Self::Nex`]: no value, and only on user metadata. A value given with
-    ///   them through [`Condition::new`] is ignored, but a text that contains a NUL character is
-    ///   still refused.
+    /// - [`Self::Ex`] and [`Self::Nex`]: no value, and only on user metadata.
     ///
     /// User metadata adds a few limits, listed on [`QuerySequence::with_user_metadata`], and
     /// aggregated data fields others, listed on [`AggregatedField`]. These rules are checked by
     /// [`Query::check`]. Whether a value has the type of the data field or of the user-metadata
     /// value it is compared with is left to the server.
     ///
-    /// Each variant has a snake-case name, such as `neq` for [`Self::Neq`], given by
-    /// [`Self::name`] and read by [`Self::from_name`]. The Python package uses the same names.
+    /// Each variant has a snake-case name, such as `neq` for [`Self::Neq`], the same as in the
+    /// Python package. [`Self::as_str`] gives it, and [`str::parse`] turns it back into the
+    /// variant: any other text is an error of kind [`crate::ErrorKind::InvalidArgument`].
     Operator,
     Operator,
+    "query operator",
     /// Equal to the value (`eq`).
     Eq = "eq" => Eq,
     /// Not equal to the value (`neq`).
@@ -125,10 +129,12 @@ named!(
     /// whatever the length of their lists.
     ///
     /// Each variant has a snake-case name, such as `count_valid` for [`Self::CountValid`],
-    /// given by [`Self::name`] and read by [`Self::from_name`]. The Python package uses the
-    /// same names.
+    /// the same as in the Python package. [`Self::as_str`] gives it, and [`str::parse`] turns
+    /// it back into the variant: any other text is an error of kind
+    /// [`crate::ErrorKind::InvalidArgument`].
     Aggregator,
     Aggregator,
+    "aggregator",
     /// The greatest value of the field over the topic (`max`). Texts compare in lexicographic
     /// order.
     Max = "max" => Max,
@@ -163,15 +169,16 @@ named!(
 /// A value compared by a [`Condition`]: one number, text or boolean, or a list of them.
 ///
 /// Values are seldom built by hand: the condition builders take any type that converts into a
-/// `Value`. `i64`, `i32` and `u32` convert into [`Self::Integer`], `f64` and `f32` into
+/// `QueryValue`. `i64`, `i32` and `u32` convert into [`Self::Integer`], `f64` and `f32` into
 /// [`Self::Float`], `String` and `&str` into [`Self::Text`], `bool` into [`Self::Boolean`], and
 /// a [`Timestamp`] into an integer of nanoseconds. A `Vec` or an array of one of these types
-/// converts into the matching list variant, such as [`Self::IntegerArray`].
+/// converts into the matching list variant, such as [`Self::IntegerArray`]. References to these
+/// numbers, texts, booleans and timestamps convert too, alone or in a `Vec`.
 ///
 /// [`Operator`] lists the values each operator takes.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub enum Value {
+pub enum QueryValue {
     /// A signed 64-bit integer.
     Integer(i64),
     /// A 64-bit floating-point number.
@@ -190,7 +197,7 @@ pub enum Value {
     BooleanArray(Vec<bool>),
 }
 
-impl Value {
+impl QueryValue {
     pub(crate) fn to_proto(&self) -> proto::query::Value {
         use proto::query::value::Kind;
         let kind = match self {
@@ -217,43 +224,36 @@ impl Value {
 
 macro_rules! value_from {
     ($variant:ident, $array:ident, $convert:expr, $($source:ty),+) => {$(
-        impl From<$source> for Value {
+        impl From<$source> for QueryValue {
             fn from(value: $source) -> Self {
                 Self::$variant($convert(value))
             }
         }
 
-        impl From<Vec<$source>> for Value {
+        impl From<&$source> for QueryValue {
+            fn from(value: &$source) -> Self {
+                Self::from(<$source>::clone(value))
+            }
+        }
+
+        impl From<Vec<$source>> for QueryValue {
             fn from(values: Vec<$source>) -> Self {
                 Self::$array(values.into_iter().map($convert).collect())
             }
         }
 
-        impl<const N: usize> From<[$source; N]> for Value {
+        impl From<Vec<&$source>> for QueryValue {
+            fn from(values: Vec<&$source>) -> Self {
+                Self::$array(values.into_iter().cloned().map($convert).collect())
+            }
+        }
+
+        impl<const N: usize> From<[$source; N]> for QueryValue {
             fn from(values: [$source; N]) -> Self {
                 Self::$array(values.into_iter().map($convert).collect())
             }
         }
-
-        impl sealed::Sealed for $source {}
-
-        impl Scalar for $source {
-            fn pair(min: Self, max: Self) -> Value {
-                Value::$array(vec![$convert(min), $convert(max)])
-            }
-        }
     )+};
-}
-
-/// A type that can be a bound of [`Condition::between`] and [`Condition::outside`].
-///
-/// It is implemented for `i64`, `i32`, `u32`, `f64`, `f32`, `bool`, `String`, `&str` and
-/// [`Timestamp`], and can't be implemented outside this crate. Both bounds have the same type.
-/// Boolean bounds compile, but [`Query::check`] refuses them: a range takes numbers, texts or
-/// timestamps.
-pub trait Scalar: sealed::Sealed + Into<Value> {
-    #[doc(hidden)]
-    fn pair(min: Self, max: Self) -> Value;
 }
 
 value_from!(Integer, IntegerArray, i64::from, i64, i32, u32);
@@ -262,10 +262,36 @@ value_from!(Boolean, BooleanArray, bool::from, bool);
 value_from!(Text, TextArray, String::from, String, &str);
 value_from!(Integer, IntegerArray, Timestamp::as_ns, Timestamp);
 
+/// A type whose values have an order: one number, text or timestamp.
+///
+/// The methods that compare values by order take it, such as [`Condition::lt`] and
+/// [`Condition::between`], and so do those of [`AggregatedField`]. It is implemented for `i64`,
+/// `i32`, `u32`, `f64`, `f32`, `String`, `&str` and [`Timestamp`], and for references to them. It
+/// can't be implemented outside this crate.
+pub trait QueryScalar: sealed::Sealed + Into<QueryValue> {
+    #[doc(hidden)]
+    fn list(values: Vec<Self>) -> QueryValue;
+}
+
+macro_rules! scalars {
+    ($($source:ty),+) => {$(
+        impl sealed::Sealed for $source {}
+
+        impl QueryScalar for $source {
+            fn list(values: Vec<Self>) -> QueryValue {
+                values.into()
+            }
+        }
+    )+};
+}
+
+scalars!(i64, i32, u32, f64, f32, String, &str, Timestamp);
+scalars!(&i64, &i32, &u32, &f64, &f32, &String, &&str, &Timestamp);
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Operand {
     None,
-    One(Value),
+    One(QueryValue),
 }
 
 /// An operator with the value it compares to, such as "greater than 5".
@@ -274,9 +300,9 @@ pub(crate) enum Operand {
 /// and [`QueryTopic::with_user_metadata`]. On data fields, the methods of [`QueryableField`]
 /// and [`AggregatedField`] build the same conditions into [`QueryExpression`]s.
 ///
-/// The constructors don't check the value against the operator: [`Query::check`] checks the
-/// whole query, and [`crate::MosaicoClient::query`] runs that check before sending anything.
-/// [`Operator`] lists the values each operator takes.
+/// The constructors don't check the values they take: [`Query::check`] checks the whole query,
+/// and [`crate::MosaicoClient::query`] runs that check before sending anything. [`Operator`]
+/// lists the values each operator takes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Condition {
     pub(crate) op: Operator,
@@ -287,16 +313,15 @@ impl Condition {
     /// Builds a condition from an operator and an optional value.
     ///
     /// Unlike the other constructors, it takes any operator with any value, for example when
-    /// both are read at run time with [`Operator::from_name`]. [`Query::check`] refuses the
-    /// combinations that don't fit, such as a missing value with an operator other than
-    /// [`Operator::Ex`] and [`Operator::Nex`]. A value given with these two is ignored, but a
-    /// text that contains a NUL character is still refused.
-    pub fn new(op: Operator, value: Option<Value>) -> Self {
+    /// both are read at run time. [`Query::check`] refuses the combinations that don't fit, such
+    /// as a value with [`Operator::Ex`] or [`Operator::Nex`], or a missing value with any other
+    /// operator.
+    pub fn new(op: Operator, value: Option<QueryValue>) -> Self {
         let operand = value.map_or(Operand::None, Operand::One);
         Self { op, operand }
     }
 
-    fn one(op: Operator, value: Value) -> Self {
+    fn one(op: Operator, value: QueryValue) -> Self {
         Self {
             op,
             operand: Operand::One(value),
@@ -304,34 +329,34 @@ impl Condition {
     }
 
     /// Builds a condition that holds when the value of the field equals `value`.
-    pub fn eq(value: impl Into<Value>) -> Self {
+    pub fn eq(value: impl Into<QueryValue>) -> Self {
         Self::one(Operator::Eq, value.into())
     }
 
     /// Builds a condition that holds when the value of the field differs from `value`.
-    pub fn neq(value: impl Into<Value>) -> Self {
+    pub fn neq(value: impl Into<QueryValue>) -> Self {
         Self::one(Operator::Neq, value.into())
     }
 
     /// Builds a condition that holds when the value of the field is less than `value`.
-    pub fn lt(value: impl Into<Value>) -> Self {
+    pub fn lt(value: impl QueryScalar) -> Self {
         Self::one(Operator::Lt, value.into())
     }
 
     /// Builds a condition that holds when the value of the field is less than or equal to
     /// `value`.
-    pub fn leq(value: impl Into<Value>) -> Self {
+    pub fn leq(value: impl QueryScalar) -> Self {
         Self::one(Operator::Leq, value.into())
     }
 
     /// Builds a condition that holds when the value of the field is greater than `value`.
-    pub fn gt(value: impl Into<Value>) -> Self {
+    pub fn gt(value: impl QueryScalar) -> Self {
         Self::one(Operator::Gt, value.into())
     }
 
     /// Builds a condition that holds when the value of the field is greater than or equal to
     /// `value`.
-    pub fn geq(value: impl Into<Value>) -> Self {
+    pub fn geq(value: impl QueryScalar) -> Self {
         Self::one(Operator::Geq, value.into())
     }
 
@@ -339,22 +364,27 @@ impl Condition {
     /// both included.
     ///
     /// `min` must not be greater than `max`: [`Query::check`] refuses an empty range.
-    pub fn between<T: Scalar>(min: T, max: T) -> Self {
-        Self::one(Operator::Between, T::pair(min, max))
+    pub fn between<T: QueryScalar>(min: T, max: T) -> Self {
+        Self::one(Operator::Between, T::list(vec![min, max]))
     }
 
     /// Builds a condition that holds when the value of the field is less than `min` or
     /// greater than `max`.
     ///
     /// `min` must not be greater than `max`, as in [`Self::between`].
-    pub fn outside<T: Scalar>(min: T, max: T) -> Self {
-        Self::one(Operator::Outside, T::pair(min, max))
+    pub fn outside<T: QueryScalar>(min: T, max: T) -> Self {
+        Self::one(Operator::Outside, T::list(vec![min, max]))
     }
 
     /// Builds a condition that holds when the value of the field equals one of `values`.
     ///
-    /// `values` is a non-empty list, such as `[1, 2, 3]` or `vec!["left", "right"]`.
-    pub fn in_(values: impl Into<Value>) -> Self {
+    /// `values` gives at least one number, text or boolean, all of the same type. It can be an
+    /// array, such as `[1, 2, 3]`, a `&[String]`, a set or any other iterator.
+    pub fn in_<T>(values: impl IntoIterator<Item = T>) -> Self
+    where
+        Vec<T>: Into<QueryValue>,
+    {
+        let values: Vec<T> = values.into_iter().collect();
         Self::one(Operator::In, values.into())
     }
 
@@ -365,7 +395,7 @@ impl Condition {
     /// digit. Any other character matches itself, so a pattern without wildcards matches the
     /// exact text. The pattern must not be empty.
     pub fn match_(pattern: impl Into<String>) -> Self {
-        Self::one(Operator::Match, Value::Text(pattern.into()))
+        Self::one(Operator::Match, QueryValue::Text(pattern.into()))
     }
 
     /// Builds a condition that holds when the user-metadata key exists, if `exists` is `true`,
@@ -394,59 +424,53 @@ impl Condition {
 }
 
 macro_rules! conditions {
-    () => {
+    ($one:path) => {
         /// Builds an expression that holds when the value equals `value`, as
         /// [`Condition::eq`].
-        pub fn eq(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn eq(self, value: impl $one) -> QueryExpression {
             self.expression(Condition::eq(value))
         }
 
         /// Builds an expression that holds when the value differs from `value`, as
         /// [`Condition::neq`].
-        pub fn neq(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn neq(self, value: impl $one) -> QueryExpression {
             self.expression(Condition::neq(value))
         }
 
         /// Builds an expression that holds when the value is less than `value`, as
         /// [`Condition::lt`].
-        pub fn lt(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn lt(self, value: impl QueryScalar) -> QueryExpression {
             self.expression(Condition::lt(value))
         }
 
         /// Builds an expression that holds when the value is less than or equal to `value`,
         /// as [`Condition::leq`].
-        pub fn leq(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn leq(self, value: impl QueryScalar) -> QueryExpression {
             self.expression(Condition::leq(value))
         }
 
         /// Builds an expression that holds when the value is greater than `value`, as
         /// [`Condition::gt`].
-        pub fn gt(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn gt(self, value: impl QueryScalar) -> QueryExpression {
             self.expression(Condition::gt(value))
         }
 
         /// Builds an expression that holds when the value is greater than or equal to
         /// `value`, as [`Condition::geq`].
-        pub fn geq(self, value: impl Into<Value>) -> QueryExpression {
+        pub fn geq(self, value: impl QueryScalar) -> QueryExpression {
             self.expression(Condition::geq(value))
         }
 
         /// Builds an expression that holds when the value is between `min` and `max`, both
         /// included, as [`Condition::between`].
-        pub fn between<T: Scalar>(self, min: T, max: T) -> QueryExpression {
+        pub fn between<T: QueryScalar>(self, min: T, max: T) -> QueryExpression {
             self.expression(Condition::between(min, max))
         }
 
         /// Builds an expression that holds when the value is less than `min` or greater than
         /// `max`, as [`Condition::outside`].
-        pub fn outside<T: Scalar>(self, min: T, max: T) -> QueryExpression {
+        pub fn outside<T: QueryScalar>(self, min: T, max: T) -> QueryExpression {
             self.expression(Condition::outside(min, max))
-        }
-
-        /// Builds an expression that holds when the value equals one of `values`, as
-        /// [`Condition::in_`].
-        pub fn in_(self, values: impl Into<Value>) -> QueryExpression {
-            self.expression(Condition::in_(values))
         }
 
         /// Builds an expression that holds when the value is a text that matches the glob
@@ -570,7 +594,16 @@ impl QueryableField {
         self.aggregated(Aggregator::Rate)
     }
 
-    conditions!();
+    conditions!(Into<QueryValue>);
+
+    /// Builds an expression that holds when the value equals one of `values`, as
+    /// [`Condition::in_`].
+    pub fn in_<T>(self, values: impl IntoIterator<Item = T>) -> QueryExpression
+    where
+        Vec<T>: Into<QueryValue>,
+    {
+        self.expression(Condition::in_(values))
+    }
 }
 
 /// A data field aggregated over each topic, such as the greatest `IMU.acceleration.x`.
@@ -587,9 +620,9 @@ impl QueryableField {
 /// - on a path with a list selector, such as `RobotJoint.positions[?]`;
 /// - with [`Self::match_`], except after [`Aggregator::Max`], [`Aggregator::Min`],
 ///   [`Aggregator::First`] and [`Aggregator::Last`];
-/// - with a boolean value, or with a text value except after those four aggregators;
-/// - with a list value, except the list of [`Self::in_`] and the bounds of [`Self::between`]
-///   and [`Self::outside`], whose elements follow the same rules.
+/// - with a text value, alone or in a list, except after those four aggregators;
+/// - with a boolean value, alone or in a list, or with a list as the value of [`Operator::Eq`] and
+///   [`Operator::Neq`]: the methods below don't take them, but [`QueryExpression::new`] does.
 ///
 /// The server refuses the aggregators that don't suit the type of the field, such as
 /// [`Aggregator::Mean`] on a text field.
@@ -608,7 +641,14 @@ impl AggregatedField {
         }
     }
 
-    conditions!();
+    conditions!(QueryScalar);
+
+    /// Builds an expression that holds when the value equals one of `values`, as
+    /// [`Condition::in_`].
+    pub fn in_<T: QueryScalar>(self, values: impl IntoIterator<Item = T>) -> QueryExpression {
+        let values = T::list(values.into_iter().collect());
+        self.expression(Condition::one(Operator::In, values))
+    }
 }
 
 /// A condition on a data field, or on an aggregate of the field, for a
@@ -626,8 +666,8 @@ pub struct QueryExpression {
 impl QueryExpression {
     /// Builds an expression from the path of a field, an optional aggregator and a condition.
     ///
-    /// It suits expressions read at run time, with [`Operator::from_name`] and
-    /// [`Aggregator::from_name`]. The path follows the form described on [`QueryableField`].
+    /// It suits expressions read at run time, since [`Operator`] and [`Aggregator`] can be
+    /// parsed from their names. The path follows the form described on [`QueryableField`].
     /// Nothing is checked until the query is checked by [`Query::check`].
     pub fn new(
         field: impl Into<String>,
@@ -1009,7 +1049,10 @@ impl QueryPart for QueryOntologyCatalog {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+    use crate::error::ErrorKind;
 
     #[test]
     fn builders() {
@@ -1035,14 +1078,20 @@ mod tests {
 
     #[test]
     fn value_kinds() {
-        assert_eq!(Value::from(3), Value::Integer(3));
-        assert_eq!(Value::from(2.5_f32), Value::Float(2.5));
-        assert_eq!(Value::from([1, 2]), Value::IntegerArray(vec![1, 2]));
+        assert_eq!(QueryValue::from(3), QueryValue::Integer(3));
+        assert_eq!(QueryValue::from(2.5_f32), QueryValue::Float(2.5));
         assert_eq!(
-            Value::from(vec!["a", "b"]),
-            Value::TextArray(vec!["a".into(), "b".into()])
+            QueryValue::from([1, 2]),
+            QueryValue::IntegerArray(vec![1, 2])
         );
-        assert_eq!(Value::from(Timestamp::from_ns(7)), Value::Integer(7));
+        assert_eq!(
+            QueryValue::from(vec!["a", "b"]),
+            QueryValue::TextArray(vec!["a".into(), "b".into()])
+        );
+        assert_eq!(
+            QueryValue::from(Timestamp::from_ns(7)),
+            QueryValue::Integer(7)
+        );
     }
 
     #[test]
@@ -1065,16 +1114,36 @@ mod tests {
     #[test]
     fn names_round_trip() {
         for name in ["eq", "neq", "between", "match", "nex"] {
-            assert_eq!(Operator::from_name(name).map(Operator::name), Some(name));
+            assert_eq!(name.parse::<Operator>().unwrap().as_str(), name);
         }
         for name in ["max", "count_valid", "rate"] {
-            assert_eq!(
-                Aggregator::from_name(name).map(Aggregator::name),
-                Some(name)
-            );
+            assert_eq!(name.parse::<Aggregator>().unwrap().as_str(), name);
         }
-        assert_eq!(Operator::from_name("ne"), None);
-        assert_eq!(Aggregator::from_name("p50"), None);
+        let error = "ne".parse::<Operator>().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        assert_eq!(error.to_string(), "unknown query operator 'ne'");
+        let error = "p50".parse::<Aggregator>().unwrap_err();
+        assert_eq!(error.to_string(), "unknown aggregator 'p50'");
+    }
+
+    #[test]
+    fn borrowed_values() {
+        let name = "a".to_owned();
+        assert_eq!(Condition::eq(&name), Condition::eq("a"));
+        assert_eq!(Condition::lt(&name), Condition::lt("a"));
+        assert_eq!(
+            Condition::between(&name, &name),
+            Condition::between("a", "a")
+        );
+        let names = vec![name, "b".to_owned()];
+        let list = Condition::in_(["a", "b"]);
+        assert_eq!(Condition::in_(&names), list);
+        assert_eq!(Condition::in_(&names[..]), list);
+        assert_eq!(Condition::in_(names.iter().map(String::as_str)), list);
+        assert_eq!(Condition::in_(BTreeSet::from(["b", "a"])), list);
+        assert_eq!(Condition::in_(1..3), Condition::in_([1, 2]));
+        let field = || QueryableField::new("IMU.header.frame_id").max();
+        assert_eq!(field().in_(&names), field().in_(["a", "b"]));
     }
 
     #[test]

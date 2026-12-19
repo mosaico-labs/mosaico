@@ -3,7 +3,7 @@ use arrow_schema::Fields;
 use mosaico_core::at;
 use mosaico_core::build::{StructList, struct_list_field};
 use mosaico_core::columns::RequiredStructList;
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 use crate::types::data::geometry::{Transform, TransformBuilder, TransformColumns, TransformView};
 
@@ -75,6 +75,9 @@ impl<'a> FrameTransformView<'a> {
 
 impl Ontology for FrameTransform {
     const TAG: &'static str = "FrameTransform";
+}
+
+impl Decode for FrameTransform {
     type Columns = FrameTransformColumns;
     type View<'a> = FrameTransformView<'a>;
 
@@ -97,12 +100,12 @@ impl Ontology for FrameTransform {
 /// Collects [`FrameTransform`] values into the Arrow columns of a record batch.
 ///
 /// It is the [`RecordBuilder`] of [`FrameTransform`]: a
-/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
-/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
-/// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
-/// check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does.
 #[derive(Default)]
 pub struct FrameTransformBuilder {
     transforms: StructList<Transform, TransformBuilder>,
@@ -113,13 +116,12 @@ impl RecordBuilder<FrameTransform> for FrameTransformBuilder {
         self.transforms.append(&value.transforms);
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
-        vec![self.transforms.finish()]
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
+        vec![("transforms", self.transforms.finish())]
     }
 }
 
 impl Encode for FrameTransform {
-    const FORMAT: Format = Format::Default;
     type Builder = FrameTransformBuilder;
 
     fn fields() -> Fields {

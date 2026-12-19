@@ -5,18 +5,17 @@ use arrow_array::types::Int64Type;
 use arrow_array::{Array, Int64Array, RecordBatch};
 
 use crate::error::{Error, Result};
-use crate::ontology::{Message, Ontology, TIMESTAMP_COLUMN};
+use crate::ontology::{Decode, Message, TIMESTAMP_COLUMN};
 use crate::read::streamer::{CloseHandle, TopicBatchStreamer};
 use crate::time::Timestamp;
 
-struct Current<T: Ontology> {
+struct Current<T: Decode> {
     timestamps: Int64Array,
     columns: T::Columns,
     row: usize,
 }
 
-/// A stream of the messages of one topic, typed as the [`Ontology`] type `T`, in timestamp
-/// order.
+/// A stream of the messages of one topic, typed as the [`Decode`] type `T`, in timestamp order.
 ///
 /// Opened by [`TopicHandler::get_data_streamer`]. Each call to [`Self::next`] returns a
 /// [`Message`] with the timestamp of a row and a view of the row, of type `T::View`, made
@@ -31,12 +30,12 @@ struct Current<T: Ontology> {
 ///
 /// [`TopicHandler::get_data_streamer`]: crate::TopicHandler::get_data_streamer
 /// [`ErrorKind::Closed`]: crate::ErrorKind::Closed
-pub struct TopicDataStreamer<T: Ontology> {
+pub struct TopicDataStreamer<T: Decode> {
     batches: TopicBatchStreamer,
     current: Option<Current<T>>,
 }
 
-impl<T: Ontology> std::fmt::Debug for TopicDataStreamer<T> {
+impl<T: Decode> std::fmt::Debug for TopicDataStreamer<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TopicDataStreamer")
             .field("ontology_tag", &T::TAG)
@@ -45,10 +44,11 @@ impl<T: Ontology> std::fmt::Debug for TopicDataStreamer<T> {
     }
 }
 
-impl<T: Ontology> TopicDataStreamer<T> {
+impl<T: Decode> TopicDataStreamer<T> {
     pub(crate) fn new(batches: TopicBatchStreamer) -> Result<Self> {
         if !batches.is_finished() {
-            read_batch::<T>(&RecordBatch::new_empty(batches.schema().clone()))?;
+            read_batch::<T>(&RecordBatch::new_empty(batches.schema().clone()))
+                .map_err(|e| batches.named(e))?;
         }
         Ok(Self {
             batches,
@@ -85,7 +85,7 @@ impl<T: Ontology> TopicDataStreamer<T> {
                 Ok(current) => self.current = Some(current),
                 Err(e) => {
                     self.close();
-                    return Err(e);
+                    return Err(self.batches.named(e));
                 }
             }
         }
@@ -145,7 +145,7 @@ pub(crate) fn timestamps(batch: &RecordBatch) -> Result<Int64Array> {
     Ok(timestamps.clone())
 }
 
-fn read_batch<T: Ontology>(batch: &RecordBatch) -> Result<Current<T>> {
+fn read_batch<T: Decode>(batch: &RecordBatch) -> Result<Current<T>> {
     Ok(Current {
         timestamps: timestamps(batch)?,
         columns: T::columns(batch)?,
@@ -161,12 +161,16 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorKind;
+    use crate::ontology::Ontology;
     use crate::read::batch_reader::testing::{Tail, streamer};
 
     struct Value;
 
     impl Ontology for Value {
         const TAG: &'static str = "Value";
+    }
+
+    impl Decode for Value {
         type Columns = Int64Array;
         type View<'a> = i64;
 
@@ -218,6 +222,15 @@ mod tests {
         assert!(stream.next().await.unwrap().is_none());
     }
 
+    #[test]
+    fn messages_cross_tasks() {
+        fn shared<M: Send + Sync>() {}
+        fn check<T: Decode>() {
+            shared::<Message<'static, T>>();
+        }
+        check::<Value>();
+    }
+
     #[tokio::test]
     async fn schema_checked_at_open() {
         let schema: SchemaRef = Arc::new(Schema::new(vec![Field::new(
@@ -228,6 +241,7 @@ mod tests {
         let source = streamer(schema, Vec::new(), Tail::Hang).await;
         let error = TopicDataStreamer::<Value>::new(source).err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Schema);
+        assert_eq!(error.to_string(), "topic 'seq/a': missing field value");
     }
 
     #[tokio::test]
@@ -258,6 +272,10 @@ mod tests {
         );
         let failed = stream.next().await.err().unwrap();
         assert_eq!(failed.kind(), ErrorKind::Schema);
+        assert_eq!(
+            failed.to_string(),
+            "topic 'seq/a': null in column timestamp_ns"
+        );
         let closed = stream.next().await.err().unwrap();
         assert_eq!(closed.kind(), ErrorKind::Closed);
     }

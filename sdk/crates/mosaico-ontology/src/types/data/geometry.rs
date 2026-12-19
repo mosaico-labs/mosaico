@@ -372,12 +372,16 @@ impl<'a> QuaternionView<'a> {
 pub(crate) const COMPONENT_BYTES: usize = 8;
 
 pub(crate) fn extras_size(covariance: Option<&[f64]>, header: Option<&Header>) -> usize {
-    2 + covariance.map_or(0, |c| c.len() * COMPONENT_BYTES + 4) + header_size(header)
+    6 + covariance.map_or(0, |c| c.len() * COMPONENT_BYTES) + header_size(header)
 }
 
 impl Vector3d {
-    pub(crate) fn size(&self) -> usize {
-        3 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
+    pub(crate) fn size(value: Option<&Self>) -> usize {
+        3 * COMPONENT_BYTES
+            + extras_size(
+                value.and_then(|v| v.covariance.as_deref()),
+                value.and_then(|v| v.header.as_ref()),
+            )
     }
 
     pub(crate) fn check(&self) -> Result<()> {
@@ -386,8 +390,12 @@ impl Vector3d {
 }
 
 impl Quaternion {
-    pub(crate) fn size(&self) -> usize {
-        4 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
+    pub(crate) fn size(value: Option<&Self>) -> usize {
+        4 * COMPONENT_BYTES
+            + extras_size(
+                value.and_then(|q| q.covariance.as_deref()),
+                value.and_then(|q| q.header.as_ref()),
+            )
     }
 
     pub(crate) fn check(&self) -> Result<()> {
@@ -422,8 +430,8 @@ impl ExtrasBuilder {
         self.covariance_type.append_option(covariance_type);
     }
 
-    pub(crate) fn finish(&mut self) -> Vec<ArrayRef> {
-        vec![
+    pub(crate) fn finish(&mut self) -> [ArrayRef; 3] {
+        [
             self.header.finish(),
             Arc::new(self.covariance.finish()),
             Arc::new(self.covariance_type.finish()),
@@ -464,7 +472,7 @@ impl StructBuilder<Vector3d> for Vector3dBuilder {
     }
 
     fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
+        let mut columns = Vec::from(self.extras.finish());
         columns.push(Arc::new(self.x.finish()));
         columns.push(Arc::new(self.y.finish()));
         columns.push(Arc::new(self.z.finish()));
@@ -501,7 +509,7 @@ impl StructBuilder<Quaternion> for QuaternionBuilder {
     }
 
     fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
+        let mut columns = Vec::from(self.extras.finish());
         columns.push(Arc::new(self.x.finish()));
         columns.push(Arc::new(self.y.finish()));
         columns.push(Arc::new(self.z.finish()));
@@ -660,8 +668,12 @@ impl<'a> Vector2dView<'a> {
 }
 
 impl Vector2d {
-    pub(crate) fn size(&self) -> usize {
-        2 * COMPONENT_BYTES + extras_size(self.covariance.as_deref(), self.header.as_ref())
+    pub(crate) fn size(value: Option<&Self>) -> usize {
+        2 * COMPONENT_BYTES
+            + extras_size(
+                value.and_then(|v| v.covariance.as_deref()),
+                value.and_then(|v| v.header.as_ref()),
+            )
     }
 
     pub(crate) fn check(&self) -> Result<()> {
@@ -694,7 +706,7 @@ impl StructBuilder<Vector2d> for Vector2dBuilder {
     }
 
     fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
+        let mut columns = Vec::from(self.extras.finish());
         columns.push(Arc::new(self.x.finish()));
         columns.push(Arc::new(self.y.finish()));
         columns
@@ -845,8 +857,9 @@ impl<'a> TransformView<'a> {
 
 impl Transform {
     pub(crate) fn size(&self) -> usize {
-        self.translation.size()
-            + self.rotation.size()
+        Vector3d::size(Some(&self.translation))
+            + Quaternion::size(Some(&self.rotation))
+            + 4
             + self.target_frame_id.as_ref().map_or(0, String::len)
             + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
@@ -890,7 +903,7 @@ impl StructBuilder<Transform> for TransformBuilder {
     }
 
     fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
+        let mut columns = Vec::from(self.extras.finish());
         columns.push(self.translation.finish());
         columns.push(self.rotation.finish());
         columns.push(Arc::new(self.target_frame_id.finish()));
@@ -1025,8 +1038,8 @@ impl<'a> PoseView<'a> {
 
 impl Pose {
     pub(crate) fn size(&self) -> usize {
-        self.position.size()
-            + self.orientation.size()
+        Vector3d::size(Some(&self.position))
+            + Quaternion::size(Some(&self.orientation))
             + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 
@@ -1065,7 +1078,7 @@ impl StructBuilder<Pose> for PoseBuilder {
     }
 
     fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
+        let mut columns = Vec::from(self.extras.finish());
         columns.push(self.position.finish());
         columns.push(self.orientation.finish());
         columns

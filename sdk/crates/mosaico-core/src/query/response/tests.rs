@@ -170,6 +170,21 @@ async fn query_payload() {
 }
 
 #[tokio::test]
+async fn items_by_value() {
+    let (connection, _mock) = serve(|_, _| Reply::Bodies(vec![standard()])).await;
+    let response = QueryResponse::run(&connection, &data_query())
+        .await
+        .unwrap();
+    let items: Vec<QueryResponseItem> = response.into_iter().collect();
+    let topics: Vec<QueryResponseItemTopic> = items
+        .into_iter()
+        .flat_map(QueryResponseItem::into_topics)
+        .collect();
+    let locators: Vec<&str> = topics.iter().map(QueryResponseItemTopic::locator).collect();
+    assert_eq!(locators, ["run_a/imu", "run_b/cam/left", "run_b/imu"]);
+}
+
+#[tokio::test]
 async fn empty_query() {
     let (connection, mock) = serve(|_, _| Reply::Bodies(vec![standard()])).await;
     let response = QueryResponse::run(&connection, &Query::new())

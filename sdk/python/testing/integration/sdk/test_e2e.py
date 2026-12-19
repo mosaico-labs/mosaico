@@ -2894,6 +2894,8 @@ def test_merge_topic_close(client: m.MosaicoClient, name: str) -> None:
     seq = client.sequence_handler(name)
     stream = seq.get_data_streamer(["imu", "image"])
     topic, _ = next(stream)
+    seq.topic_handler("/imu", ontology_type=IMU).close()
+    next(stream)
     topic.close()
     with pytest.raises(m.StreamClosedError):
         next(stream)

@@ -10,22 +10,28 @@ use std::sync::Arc;
 use arrow_array::cast::AsArray;
 use arrow_array::{ArrayRef, BinaryViewArray, RecordBatch, StringViewArray};
 use arrow_schema::{DataType, Field, Schema};
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result, record_schema};
+use mosaico_core::{
+    Decode, Encode, Ontology, RecordBuilder, Result, SerializationFormat, estimate, record_schema,
+};
 use mosaico_ontology::{
     Acceleration, BatteryState, Bytes, CameraInfo, CompressedImage, FrameTransform, Header, Image,
     ImageFormat, Imu, MotionState, Pose, Quaternion, RobotJoint, Roi, StringData, Time, Transform,
     Vector2d, Vector3d, Velocity,
 };
 
-fn round_trip<T: Encode + std::fmt::Debug + PartialEq>(values: &[T]) -> Result<()> {
+fn round_trip<T: Decode + Encode + std::fmt::Debug + PartialEq>(values: &[T]) -> Result<()> {
     let mut builder = T::Builder::default();
     for value in values {
         builder.append(value);
+        size_measured(value);
     }
     let schema = record_schema::<T>();
     let payload: Vec<_> = (1..schema.fields().len()).collect();
     let payload = Arc::new(schema.project(&payload).unwrap());
-    let batch = RecordBatch::try_new(payload, builder.finish()).unwrap();
+    let (names, columns): (Vec<_>, Vec<_>) = builder.finish().into_iter().unzip();
+    let fields = payload.fields().iter().map(|field| field.name().as_str());
+    assert_eq!(names, fields.collect::<Vec<_>>());
+    let batch = RecordBatch::try_new(payload, columns).unwrap();
     assert_eq!(batch.num_rows(), values.len());
     same_rows(&batch, values)?;
     for start in 1..values.len() {
@@ -34,7 +40,22 @@ fn round_trip<T: Encode + std::fmt::Debug + PartialEq>(values: &[T]) -> Result<(
     same_rows(&as_views(&batch), values)
 }
 
-fn same_rows<T: Encode + std::fmt::Debug + PartialEq>(
+fn size_measured<T: Encode>(value: &T) {
+    let rows = 1024;
+    let mut builder = T::Builder::default();
+    for _ in 0..rows {
+        builder.append(value);
+    }
+    let measured = estimate(&RecordBatch::try_from_iter(builder.finish()).unwrap()) / rows;
+    let size = value.size();
+    assert!(
+        size.abs_diff(measured) <= measured / 20,
+        "{} of {size} bytes, measured {measured}",
+        T::TAG
+    );
+}
+
+fn same_rows<T: Decode + std::fmt::Debug + PartialEq>(
     batch: &RecordBatch,
     values: &[T],
 ) -> Result<()> {
@@ -166,8 +187,8 @@ fn record_schema_timestamp_first() {
         ]
     );
     assert!(!schema.field(0).is_nullable());
-    assert_eq!(Image::FORMAT, Format::Image);
-    assert_eq!(Imu::FORMAT, Format::Default);
+    assert_eq!(Image::SERIALIZATION_FORMAT, SerializationFormat::Image);
+    assert_eq!(Imu::SERIALIZATION_FORMAT, SerializationFormat::Default);
 }
 
 fn quaternion() -> Quaternion {

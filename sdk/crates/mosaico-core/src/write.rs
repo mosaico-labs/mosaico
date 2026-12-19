@@ -2,6 +2,7 @@
 //! records of each topic.
 
 pub(crate) mod batch_writer;
+pub(crate) mod data_writer;
 pub(crate) mod rows;
 pub(crate) mod schema_rules;
 pub(crate) mod sequence;

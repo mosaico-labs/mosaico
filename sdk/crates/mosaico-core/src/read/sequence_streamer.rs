@@ -8,7 +8,7 @@ use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::SchemaRef;
 
 use crate::error::{Error, ErrorKind, Result};
-use crate::ontology::Ontology;
+use crate::ontology::{Decode, Message};
 use crate::read::merge_reader::{MergeReader, MergeWindow};
 use crate::read::streamer::{CloseHandle, ReadInfo, TopicBatchStreamer};
 use crate::read::topic::TopicHandler;
@@ -69,12 +69,8 @@ impl SequenceWindowStreamer {
             timestamp_ns_min: infos.iter().filter_map(|i| i.timestamp_ns_min).min(),
             timestamp_ns_max: infos.iter().filter_map(|i| i.timestamp_ns_max).max(),
         };
-        let labels = topics
-            .iter()
-            .map(super::topic::TopicHandler::locator)
-            .collect();
         Ok(Self {
-            reader: MergeReader::with_token(streams, window_rows, token)?.labeled(labels),
+            reader: MergeReader::with_token(streams, window_rows, token)?,
             topics,
             info,
         })
@@ -95,10 +91,10 @@ impl SequenceWindowStreamer {
         self.reader.schemas()
     }
 
-    /// Returns the handles described on [`SequenceDataStreamer::close_handles`].
+    /// Returns a handle that closes this read from another task or thread.
     #[must_use]
-    pub fn close_handles(&self) -> Vec<CloseHandle> {
-        self.reader.close_handles()
+    pub fn close_handle(&self) -> CloseHandle {
+        self.reader.close_handle()
     }
 
     /// Returns the number of rows that the read gives, over all its topics.
@@ -148,7 +144,7 @@ impl SequenceWindowStreamer {
 ///
 /// Opened by [`SequenceHandler::get_data_streamer`]. Each call to [`Self::next`] returns a
 /// [`RowRef`]: the timestamp of the row, the handler of its topic and its place in an Arrow
-/// batch, with a typed view from [`RowRef::view`]. Rows with equal timestamps follow the
+/// batch, with a typed message from [`RowRef::message`]. Rows with equal timestamps follow the
 /// order of [`Self::topics`], and the rows of one topic keep their order. A topic with nothing
 /// to read, because it has no data, is still being written or has no rows in the time range,
 /// gives no rows and adds nothing to the counts and time bounds.
@@ -159,9 +155,9 @@ impl SequenceWindowStreamer {
 /// sets one window for every stream instead.
 ///
 /// At the end of the data, [`Self::next`] returns `Ok(None)`, and again at later calls. An
-/// error in any topic closes the whole read. The read is also closed by [`Self::close`], by any
-/// of its [`Self::close_handles`], and by a close of the sequence handler it was opened from, of
-/// the handler of one of its topics or of the client: later calls to [`Self::next`] then fail
+/// error in any topic closes the whole read. The read is also closed by [`Self::close`], by its
+/// [`Self::close_handle`], and by a close of the client, of the sequence handler it was opened
+/// from or of one of the handlers in [`Self::topics`]: later calls to [`Self::next`] then fail
 /// with [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
 ///
 /// [`SequenceHandler::get_data_streamer`]: crate::SequenceHandler::get_data_streamer
@@ -236,17 +232,14 @@ impl SequenceDataStreamer {
         self.windows.timestamp_ns_max()
     }
 
-    /// Returns handles that close this read from another task or thread.
+    /// Returns a handle that closes this read, with the streams of all its topics, from another
+    /// task or thread.
     ///
-    /// The first handle closes the read and the streams of all its topics at once. Each other
-    /// handle, one for each topic in the order of [`Self::topics`], closes the stream of its
-    /// topic, which stops the whole read: the read closes its other streams at its next call,
-    /// or at once if a call is waiting for data. Either way, a waiting call wakes up and fails
-    /// with [`ErrorKind::Closed`], and so do later calls. The read is closed as soon as any of
-    /// its handles is, so check them all with [`CloseHandle::is_closed`] to know.
+    /// Closing through the handle also wakes up a call to [`Self::next`] that is waiting for
+    /// data.
     #[must_use]
-    pub fn close_handles(&self) -> Vec<CloseHandle> {
-        self.windows.close_handles()
+    pub fn close_handle(&self) -> CloseHandle {
+        self.windows.close_handle()
     }
 
     /// Returns the next row, or `Ok(None)` at the end of the read.
@@ -359,9 +352,9 @@ impl SequenceDataStreamer {
 /// A row of a [`SequenceDataStreamer`]: its timestamp, its topic and its place in an Arrow
 /// batch.
 ///
-/// [`Self::view`] reads the row as an [`Ontology`] type. The row borrows the streamer, so drop
-/// it before the next call to [`SequenceDataStreamer::next`]; clone the batch or the topic
-/// handler to keep them longer.
+/// [`Self::message`] reads the row as a message of a [`Decode`] type. The row borrows the
+/// streamer, so drop it before the next call to [`SequenceDataStreamer::next`]; clone the batch
+/// or the topic handler to keep them longer.
 pub struct RowRef<'a> {
     /// The timestamp of the row.
     pub timestamp_ns: Timestamp,
@@ -399,19 +392,21 @@ impl<'a> RowRef<'a> {
         self.row
     }
 
-    /// Returns a view of the row as `T`, or `Ok(None)` if the topic holds another ontology.
+    /// Returns the row as a message of type `T`, or `Ok(None)` if the topic holds another
+    /// ontology.
     ///
-    /// The view is made only when the ontology tag of the topic equals [`Ontology::TAG`] of
-    /// `T`. The batch of the row is checked against `T` at the first call for one of its rows;
-    /// later calls for rows of the same batch reuse the result, a failure included. A failure
-    /// is an error of this batch only: the read goes on.
+    /// The message is made only when the ontology tag of the topic equals
+    /// [`Ontology::TAG`](crate::Ontology::TAG) of `T`. The batch of the row is checked against
+    /// `T` at the first call for one of its rows; later calls for rows of the same batch reuse
+    /// the result, a failure included. A failure is an error of this batch only: the read goes
+    /// on.
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::Schema`] if the batch does not match `T`; the message names the topic.
     /// - [`ErrorKind::InvalidArgument`] if rows of the same batch were already read as another
     ///   type with the same tag.
-    pub fn view<T: Ontology>(&self) -> Result<Option<T::View<'a>>> {
+    pub fn message<T: Decode>(&self) -> Result<Option<Message<'a, T>>> {
         if self.topic.ontology_tag() != T::TAG {
             return Ok(None);
         }
@@ -443,7 +438,10 @@ impl<'a> RowRef<'a> {
                 ),
             )
         })?;
-        Ok(Some(T::view(columns, self.row)))
+        Ok(Some(Message {
+            timestamp_ns: self.timestamp_ns,
+            data: T::view(columns, self.row),
+        }))
     }
 }
 
@@ -461,13 +459,18 @@ mod tests {
 
     use super::*;
     use crate::comm::connection::Connection;
+    use crate::ontology::Ontology;
     use crate::read::batch_reader::testing::{Tail, delayed, streamer_with};
     use crate::scope::Scope;
 
-    struct Value;
+    #[derive(Debug, PartialEq)]
+    struct Value(i64);
 
     impl Ontology for Value {
         const TAG: &'static str = "Value";
+    }
+
+    impl Decode for Value {
         type Columns = Int64Array;
         type View<'a> = i64;
 
@@ -483,8 +486,8 @@ mod tests {
             columns.value(row)
         }
 
-        fn from_view(_: &i64) -> Result<Self> {
-            Ok(Value)
+        fn from_view(view: &i64) -> Result<Self> {
+            Ok(Value(*view))
         }
     }
 
@@ -492,6 +495,9 @@ mod tests {
 
     impl Ontology for Same {
         const TAG: &'static str = "Value";
+    }
+
+    impl Decode for Same {
         type Columns = Int64Array;
         type View<'a> = i64;
 
@@ -512,6 +518,9 @@ mod tests {
 
     impl Ontology for Twin {
         const TAG: &'static str = "Value";
+    }
+
+    impl Decode for Twin {
         type Columns = ();
         type View<'a> = ();
 
@@ -575,8 +584,10 @@ mod tests {
                 t.tag,
             );
             let batches = t.batches.iter().map(|b| batch(b)).collect();
+            let locator = handler.locator();
+            let token = handler.token();
             streams
-                .push(streamer_with(schema(), batches, Tail::End, t.info, handler.token()).await);
+                .push(streamer_with(&locator, schema(), batches, Tail::End, t.info, token).await);
             handlers.push(handler);
         }
         let streamer = SequenceDataStreamer::with_window(handlers, streams, window_rows).unwrap();
@@ -586,7 +597,7 @@ mod tests {
     async fn collect(streamer: &mut SequenceDataStreamer) -> Vec<(String, i64, Option<i64>)> {
         let mut out = Vec::new();
         while let Some(row) = streamer.next().await.unwrap() {
-            let value = row.view::<Value>().unwrap();
+            let value = row.message::<Value>().unwrap().map(|message| message.data);
             out.push((
                 row.topic().name().to_owned(),
                 row.timestamp_ns.as_ns(),
@@ -630,18 +641,21 @@ mod tests {
         let row = streamer.next().await.unwrap().unwrap();
         assert_eq!(row.row(), 1);
         assert_eq!(row.batch().num_rows(), 2);
-        assert_eq!(row.view::<Value>().unwrap(), Some(20));
-        assert_eq!(row.view::<Value>().unwrap(), Some(20));
+        for _ in 0..2 {
+            let message = row.message::<Value>().unwrap().unwrap();
+            assert_eq!((message.timestamp_ns, message.data), (row.timestamp_ns, 20));
+            assert_eq!(message.to_model().unwrap(), Value(20));
+        }
     }
 
     #[tokio::test]
     async fn same_tag_other_type() {
         let (mut streamer, _scope) = open(vec![topic("/a", "Value", vec![&[1]])], 8).await;
         let row = streamer.next().await.unwrap().unwrap();
-        assert_eq!(row.view::<Value>().unwrap(), Some(10));
-        let error = row.view::<Twin>().unwrap_err();
+        assert_eq!(row.message::<Value>().unwrap().unwrap().data, 10);
+        let error = row.message::<Twin>().unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
-        let error = row.view::<Same>().unwrap_err();
+        let error = row.message::<Same>().unwrap_err();
         assert_eq!(error.kind(), ErrorKind::InvalidArgument);
         assert_eq!(
             error.to_string(),
@@ -671,6 +685,7 @@ mod tests {
         )
         .unwrap();
         let stream = streamer_with(
+            "seq/a",
             only_time,
             vec![batch],
             Tail::End,
@@ -681,31 +696,31 @@ mod tests {
         let mut streamer = SequenceDataStreamer::new(vec![handler], vec![stream]).unwrap();
         let row = streamer.next().await.unwrap().unwrap();
         assert_eq!(row.timestamp_ns, Timestamp::from_ns(1));
-        let first = row.view::<Value>().unwrap_err();
-        let again = row.view::<Value>().unwrap_err();
+        let first = row.message::<Value>().unwrap_err();
+        let again = row.message::<Value>().unwrap_err();
         assert_eq!(first.kind(), ErrorKind::Schema);
         assert_eq!(again.kind(), ErrorKind::Schema);
         assert_eq!(first.to_string(), again.to_string());
         assert!(first.to_string().starts_with("topic 'seq/a': "), "{first}");
         assert_eq!(first.to_string().matches("seq/a").count(), 1);
         assert_eq!(
-            row.view::<Twin>().unwrap_err().kind(),
+            row.message::<Twin>().unwrap_err().kind(),
             ErrorKind::InvalidArgument
         );
         assert_eq!(
-            row.view::<Same>().unwrap_err().kind(),
+            row.message::<Same>().unwrap_err().kind(),
             ErrorKind::InvalidArgument
         );
         let next = streamer.next().await.unwrap().unwrap();
         assert_eq!(next.row(), 1);
         assert_eq!(
-            next.view::<Value>().unwrap_err().to_string(),
+            next.message::<Value>().unwrap_err().to_string(),
             first.to_string()
         );
     }
 
     #[tokio::test]
-    async fn handles_wake_next() {
+    async fn handle_wakes_next() {
         let connection = Connection::offline(1 << 20);
         let scope = Scope::root();
         let handler = TopicHandler::offline(
@@ -722,11 +737,11 @@ mod tests {
         )
         .await;
         let mut streamer = SequenceDataStreamer::new(vec![handler], vec![slow]).unwrap();
-        let handles = streamer.close_handles();
+        let handle = streamer.close_handle();
         let waiting = tokio::spawn(async move { streamer.next().await.map(|r| r.is_some()) });
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         assert!(!waiting.is_finished());
-        handles[0].close();
+        handle.close();
         let ended = tokio::time::timeout(std::time::Duration::from_secs(1), waiting)
             .await
             .unwrap()
@@ -848,6 +863,7 @@ mod tests {
             "Value",
         );
         let fast = streamer_with(
+            "seq/a",
             schema(),
             vec![batch(&[1, 2])],
             Tail::End,

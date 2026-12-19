@@ -3,7 +3,7 @@ use arrow_schema::Fields;
 use mosaico_core::at;
 use mosaico_core::build::{Nested, struct_field};
 use mosaico_core::columns::{OptionalStruct, RequiredStruct};
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 use crate::types::data::geometry::{
     Quaternion, QuaternionBuilder, QuaternionColumns, QuaternionView, Vector3d, Vector3dBuilder,
@@ -17,8 +17,8 @@ use crate::types::data::header::{
 /// orientation estimate.
 ///
 /// It is the model used to write IMU data, for example with
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push); reads give an [`ImuView`] of each
-/// row. It matches the Python class `IMU`, and its topics have the ontology tag `IMU`.
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push); reads give an [`ImuView`] of
+/// each row. It matches the Python class `IMU`, and its topics have the ontology tag `IMU`.
 ///
 /// # Examples
 ///
@@ -123,6 +123,9 @@ impl<'a> ImuView<'a> {
 
 impl Ontology for Imu {
     const TAG: &'static str = "IMU";
+}
+
+impl Decode for Imu {
     type Columns = ImuColumns;
     type View<'a> = ImuView<'a>;
 
@@ -152,12 +155,12 @@ impl Ontology for Imu {
 
 /// Collects [`Imu`] values into the Arrow columns of a record batch.
 ///
-/// It is the [`RecordBuilder`] of [`Imu`]: a [`TopicWriter`](mosaico_core::TopicWriter)
+/// It is the [`RecordBuilder`] of [`Imu`]: a [`TopicDataWriter`](mosaico_core::TopicDataWriter)
 /// uses it to turn pushed values into record batches, so most code never needs it.
 /// [`append`](RecordBuilder::append) adds one value, and [`finish`](RecordBuilder::finish)
-/// returns one column per field of [`Encode::fields`], in the same order, and leaves the
-/// builder empty. The builder does not check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
+/// returns the name and the column of each field of [`Encode::fields`], and leaves the builder
+/// empty. The builder does not check the values: call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does.
 #[derive(Default)]
 pub struct ImuBuilder {
     header: OptionalHeader,
@@ -174,18 +177,17 @@ impl RecordBuilder<Imu> for ImuBuilder {
         self.orientation.append(value.orientation.as_ref());
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            self.acceleration.finish(),
-            self.angular_velocity.finish(),
-            self.orientation.finish(),
+            ("header", self.header.finish()),
+            ("acceleration", self.acceleration.finish()),
+            ("angular_velocity", self.angular_velocity.finish()),
+            ("orientation", self.orientation.finish()),
         ]
     }
 }
 
 impl Encode for Imu {
-    const FORMAT: Format = Format::Default;
     type Builder = ImuBuilder;
 
     fn fields() -> Fields {
@@ -199,9 +201,9 @@ impl Encode for Imu {
 
     fn size(&self) -> usize {
         header_size(self.header.as_ref())
-            + self.acceleration.size()
-            + self.angular_velocity.size()
-            + self.orientation.as_ref().map_or(0, Quaternion::size)
+            + Vector3d::size(Some(&self.acceleration))
+            + Vector3d::size(Some(&self.angular_velocity))
+            + Quaternion::size(self.orientation.as_ref())
     }
 
     fn check(&self) -> Result<()> {

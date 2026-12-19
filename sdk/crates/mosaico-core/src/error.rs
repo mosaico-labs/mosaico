@@ -88,7 +88,8 @@ pub enum ErrorKind {
 ///
 /// [`Error::kind`] tells the causes apart. The [`Display`](fmt::Display) form is a message for
 /// people, followed by the root cause of the failure when the message does not already hold
-/// it, and [`source`](StdError::source) returns the underlying error.
+/// it, and [`source`](StdError::source) returns the underlying error, if there is one: an error
+/// that the server sent has none.
 ///
 /// When a write fails, the cleanup that the [`SessionLevelErrorPolicy`] asks for can fail too
 /// and leave a write session, or a sequence just created, on the server: [`Error::left_open`]
@@ -220,7 +221,7 @@ impl Error {
 
     /// Creates an error of kind [`ErrorKind::Schema`] with the given message.
     ///
-    /// Implementations of [`Ontology`](crate::Ontology) and [`Encode`](crate::Encode) return
+    /// Implementations of [`Decode`](crate::Decode) and [`Encode`](crate::Encode) return
     /// it when data does not match the schema they need.
     pub fn schema(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Schema, message)
@@ -288,9 +289,9 @@ impl Error {
     ///
     /// When the write created the sequence, with
     /// [`MosaicoClient::sequence_create`](crate::MosaicoClient::sequence_create), call
-    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete) with
-    /// `only_if_empty` set to `false` to remove what stays: it aborts the open sessions of the
-    /// sequence before deleting it. Do not call it for a session left open by
+    /// [`MosaicoClient::sequence_delete`](crate::MosaicoClient::sequence_delete) to remove what
+    /// stays: it aborts the open sessions of the sequence before deleting it. Do not call it for
+    /// a session left open by
     /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update): it would also
     /// delete the topics that the sequence held before that session.
     ///
@@ -349,7 +350,12 @@ impl Error {
             Code::Cancelled => ErrorKind::Cancelled,
             _ => ErrorKind::Server,
         };
-        Self::new(kind, status_text(&status)).with_source(status)
+        let error = Self::new(kind, status_text(&status));
+        if status.source().is_some() {
+            error.with_source(status)
+        } else {
+            error
+        }
     }
 
     pub(crate) fn from_flight(error: FlightError) -> Self {
@@ -419,6 +425,18 @@ mod tests {
         for (status, kind) in cases {
             assert_eq!(Error::from_status(status).kind(), kind);
         }
+    }
+
+    #[test]
+    fn server_error_has_no_source() {
+        let refused = Error::from_status(Status::permission_denied("read permission required"));
+        let text = "read permission required (PermissionDenied)";
+        assert_eq!(refused.to_string(), text);
+        assert!(refused.source().is_none());
+        let wrapped = Error::new(refused.kind(), "cannot read batch").with_source(refused);
+        assert_eq!(wrapped.to_string(), format!("cannot read batch: {text}"));
+        let cut = Error::from_status(with_source(Status::unknown("io")));
+        assert!(cut.source().is_some());
     }
 
     #[test]

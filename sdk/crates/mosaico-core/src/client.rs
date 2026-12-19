@@ -164,11 +164,11 @@ impl MosaicoClient {
     ///
     /// - [`ErrorKind::InvalidArgument`] when an option is not valid: a zero or too large
     ///   connect timeout, an API key with characters other than visible ASCII, a read window
-    ///   size or a stream limit out of range, a host that does not form a valid address, a
-    ///   [`tls_cert`](field@ConnectOptions::tls_cert) that holds a malformed PEM block or no
-    ///   valid PEM certificate (such as a certificate in DER format; the message says how to
-    ///   convert it), or other TLS settings that cannot be used. The server also refuses a
-    ///   malformed API key, such as a mistyped one, with this kind.
+    ///   size or a stream limit out of range, a host that is not only a host name or an IPv4
+    ///   address, such as a URL, a [`tls_cert`](field@ConnectOptions::tls_cert) that holds a
+    ///   malformed PEM block or no valid PEM certificate (such as a certificate in DER format;
+    ///   the message says how to convert it), or other TLS settings that cannot be used. The
+    ///   server also refuses a malformed API key, such as a mistyped one, with this kind.
     /// - [`ErrorKind::Connection`] when the server cannot be reached within the connect timeout,
     ///   or when its certificate is not trusted. The message gives the likely cause of a
     ///   certificate problem when it can tell.
@@ -381,36 +381,48 @@ impl MosaicoClient {
 
     /// Permanently deletes a sequence, with all its sessions, topics and data.
     ///
-    /// The server deletes only a sequence that has no sessions. Unless `only_if_empty` is
-    /// `true`, the call first empties the sequence: it aborts every open session, which deletes
-    /// the topics being uploaded, and deletes every topic of the finalized sessions, which
-    /// removes each session together with its last topic. Then it deletes the sequence. These
-    /// steps are not atomic: if one fails, or a session is opened meanwhile, the sequence is left
-    /// partly emptied, and the call can be repeated. Emptying the sequence also needs the `read`
-    /// permission, to list its sessions.
+    /// The server deletes only a sequence that has no sessions, so the call first empties the
+    /// sequence: it aborts every open session, which deletes the topics being uploaded, and
+    /// deletes every topic of the finalized sessions, which removes each session together with
+    /// its last topic. Then it deletes the sequence. These steps are not atomic: if one fails, or
+    /// a session is opened meanwhile, the sequence is left partly emptied, and the call can be
+    /// repeated. Emptying the sequence also needs the `read` permission, to list its sessions.
     ///
-    /// With `only_if_empty` set to `true`, the call only asks the server to delete the sequence,
-    /// which fails if the sequence still has sessions, open or finalized.
-    ///
-    /// Slashes at the ends of the name are ignored, so `/run/` deletes `run`.
+    /// Slashes at the ends of the name are ignored, so `/run/` deletes `run`. To delete a
+    /// sequence only if it holds nothing, use [`Self::sequence_delete_if_empty`].
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends.
     /// - [`ErrorKind::NotFound`] when the sequence does not exist.
-    /// - [`ErrorKind::FailedPrecondition`] when the sequence still has sessions: with
-    ///   `only_if_empty` set to `true`, or when a session was opened or finalized while the
+    /// - [`ErrorKind::FailedPrecondition`] when a session was opened or finalized while the
     ///   sequence was being emptied.
     /// - [`ErrorKind::Protocol`] when the sessions of the sequence cannot be decoded.
-    pub async fn sequence_delete(&self, sequence_name: &str, only_if_empty: bool) -> Result<()> {
+    pub async fn sequence_delete(&self, sequence_name: &str) -> Result<()> {
         let request = sequence_locator(sequence_name)?;
-        if !only_if_empty {
-            self.sequence_empty(&request.locator).await?;
-        }
+        self.sequence_empty(&request.locator).await?;
+        self.delete_empty(&request).await
+    }
+
+    /// Permanently deletes a sequence, only if it has no sessions.
+    ///
+    /// A sequence that still has sessions, open or finalized, is left as it is, and the call
+    /// fails. Slashes at the ends of the name are ignored, as in [`Self::sequence_delete`].
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends.
+    /// - [`ErrorKind::NotFound`] when the sequence does not exist.
+    /// - [`ErrorKind::FailedPrecondition`] when the sequence still has sessions.
+    pub async fn sequence_delete_if_empty(&self, sequence_name: &str) -> Result<()> {
+        self.delete_empty(&sequence_locator(sequence_name)?).await
+    }
+
+    async fn delete_empty(&self, request: &proto::requests::ResourceLocator) -> Result<()> {
         self.connection
-            .action_empty(ActionKind::SequenceDelete, &request)
+            .action_empty(ActionKind::SequenceDelete, request)
             .await
-            .map_err(|e| not_found(e, "sequence", &request))
+            .map_err(|e| not_found(e, "sequence", request))
     }
 
     /// Permanently deletes a topic, with all its data.
@@ -778,7 +790,7 @@ mod tests {
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
             .unwrap();
-        let error = client.sequence_delete("/run", true).await.unwrap_err();
+        let error = client.sequence_delete_if_empty("/run").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotFound);
         assert_eq!(error.to_string(), "sequence 'run' not found");
         let error = client.topic_delete("run", "imu").await.unwrap_err();
@@ -824,7 +836,7 @@ mod tests {
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
             .unwrap();
-        client.sequence_delete("/run/", false).await.unwrap();
+        client.sequence_delete("/run/").await.unwrap();
         let calls: Vec<_> = mock
             .calls()
             .into_iter()
@@ -864,13 +876,13 @@ mod tests {
             lookups,
             [("sequence_info".to_owned(), vec!["run".to_owned()])]
         );
-        client.sequence_delete("run", true).await.unwrap();
+        client.sequence_delete_if_empty("run").await.unwrap();
         assert_eq!(mock.lookups(), lookups);
         assert_eq!(
             mock.actions().last().map(String::as_str),
             Some("sequence_delete")
         );
-        client.sequence_delete("gone", false).await.unwrap();
+        client.sequence_delete("gone").await.unwrap();
         assert_eq!(
             mock.actions().last().map(String::as_str),
             Some("sequence_delete")
@@ -902,7 +914,7 @@ mod tests {
         let client = MosaicoClient::connect(ConnectOptions::new("127.0.0.1", port))
             .await
             .unwrap();
-        client.sequence_delete("run", false).await.unwrap();
+        client.sequence_delete("run").await.unwrap();
         let sent: Vec<_> = mock
             .actions()
             .into_iter()
@@ -918,7 +930,7 @@ mod tests {
             ]
         );
         denied.store(true, Ordering::SeqCst);
-        let error = client.sequence_delete("run", false).await.unwrap_err();
+        let error = client.sequence_delete("run").await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         assert_eq!(
             mock.actions().last().map(String::as_str),

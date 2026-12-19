@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use futures::future::try_join_all;
-use futures::{StreamExt, TryFutureExt, TryStreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream};
 use serde::de::DeserializeOwned;
 
 use crate::comm::action::ActionKind;
@@ -27,7 +27,7 @@ use crate::time::{Timestamp, TimestampRange};
 /// each later update. Each session adds its own topics.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct SessionInfo {
+pub struct Session {
     /// The locator of the session on the server, in the form `sequence_name:session_id`.
     pub locator: String,
     /// When the session was created on the server.
@@ -89,7 +89,7 @@ pub struct SequenceHandler {
     name: String,
     created_timestamp: Timestamp,
     metadata: Arc<OnceLock<StoredMetadata>>,
-    sessions: Vec<SessionInfo>,
+    sessions: Vec<Session>,
     topics: Vec<TopicHandler>,
     skipped: Arc<[SkippedTopic]>,
 }
@@ -134,7 +134,7 @@ impl SequenceHandler {
                     .into_iter()
                     .filter(|locator| seen.insert(locator.clone())),
             );
-            sessions.push(SessionInfo {
+            sessions.push(Session {
                 locator: session.locator,
                 created_timestamp: Timestamp::from_ns(session.created_at_ns),
                 completed_timestamp: session.completed_at_ns.map(Timestamp::from_ns),
@@ -148,7 +148,7 @@ impl SequenceHandler {
         for locator in &locators {
             match TopicHandler::from_info(
                 connection,
-                scope.child("topic handler"),
+                scope.clone(),
                 name,
                 locator,
                 take(&mut infos, locator),
@@ -245,7 +245,7 @@ impl SequenceHandler {
 
     /// Returns the write sessions of the sequence: the one that created it and those of later
     /// updates.
-    pub fn sessions(&self) -> &[SessionInfo] {
+    pub fn sessions(&self) -> &[Session] {
         &self.sessions
     }
 
@@ -296,9 +296,9 @@ impl SequenceHandler {
     /// Returns the handler of a topic of the sequence, without a request to the server.
     ///
     /// The name is [normalized](crate#concepts), so `imu`, `/imu` and `/imu/` name the same
-    /// topic. Every call for a topic returns a clone of the same handler, the one that the reads
-    /// of this sequence handler use for that topic, so closing it also stops the reads of this
-    /// sequence handler that include the topic: see [`TopicHandler::close`].
+    /// topic. Each call returns a new handler: closing it closes only the streams opened from
+    /// it and from its clones. The handlers of a topic share what they read from the server
+    /// later, such as its user metadata.
     ///
     /// # Errors
     ///
@@ -312,8 +312,12 @@ impl SequenceHandler {
         self.topics
             .iter()
             .find(|t| t.name() == topic)
-            .cloned()
+            .map(|t| self.scoped(t))
             .ok_or_else(|| self.unknown_topic(&topic))
+    }
+
+    fn scoped(&self, topic: &TopicHandler) -> TopicHandler {
+        topic.with_scope(self.scope.child("topic handler"))
     }
 
     fn unknown_topic(&self, topic: &str) -> Error {
@@ -352,8 +356,8 @@ impl SequenceHandler {
     ///   server.
     /// - [`ErrorKind::InvalidArgument`] if a topic is named twice, if more than 65,536 topics
     ///   would be read, or if the start of `range` is not before its end.
-    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler or the handler of a
-    ///   selected topic is closed while the read opens.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler is closed while the
+    ///   read opens.
     /// - The error of the topic in [`Self::skipped_topics`], if a skipped topic is named.
     /// - Any error of the server or the connection while the topics open. An error that
     ///   concerns a single topic names it.
@@ -407,10 +411,10 @@ impl SequenceHandler {
     /// of `topics`, or of [`Self::topics`] when `topics` is `None`; an empty slice gives no
     /// stream. They are opened together, as a merged read opens its topics: each one reads ahead
     /// by one batch and at most one read window of bytes, which shrinks as the number of topics
-    /// grows (see [`TopicBatchStreamer`]). A topic with nothing to read, because it has no data,
-    /// is still being written or has no rows in the range, gives a stream that ends at once and
-    /// whose schema has no fields. The streams are independent: closing one does not close the
-    /// others.
+    /// grows (see [`TopicBatchStreamer`]). A topic with no rows in the range gives a stream
+    /// that ends at once. So does a topic that has no data or is still being written, and the
+    /// schema of its stream has no fields. The streams are independent: closing one does not
+    /// close the others.
     ///
     /// # Errors
     ///
@@ -427,7 +431,7 @@ impl SequenceHandler {
         self.check(&topics)?;
         self.scope
             .token()
-            .run(self.open_streams(&topics, range), "sequence handler")
+            .run(self.open_streams(&topics, range, false), "sequence handler")
             .await
     }
 
@@ -441,7 +445,7 @@ impl SequenceHandler {
         self.check(&topics)?;
         let token = self.scope.token();
         let streams = token
-            .run(self.open_streams(&topics, range), "sequence handler")
+            .run(self.open_streams(&topics, range, true), "sequence handler")
             .await?;
         SequenceWindowStreamer::new(topics, streams, WINDOW_ROWS, token)
     }
@@ -489,7 +493,7 @@ impl SequenceHandler {
 
     fn select(&self, topics: Option<&[&str]>) -> Result<Vec<TopicHandler>> {
         let Some(names) = topics else {
-            return Ok(self.topics.clone());
+            return Ok(self.topics.iter().map(|t| self.scoped(t)).collect());
         };
         names.iter().map(|name| self.topic_handler(name)).collect()
     }
@@ -537,6 +541,7 @@ impl SequenceHandler {
         &self,
         topics: &[TopicHandler],
         range: TimestampRange,
+        merged: bool,
     ) -> Result<Vec<TopicBatchStreamer>> {
         let tokens: Vec<_> = topics.iter().map(|t| t.scope().token()).collect();
         let ranged = !range.is_all();
@@ -554,10 +559,7 @@ impl SequenceHandler {
             .iter()
             .zip(tokens)
             .zip(writing)
-            .map(|((t, token), writing)| {
-                t.read_plan(token, range, writing)
-                    .map_err(|e| from_topic(e, t))
-            })
+            .map(|((t, token), writing)| t.read_plan(token, range, writing))
             .collect();
         let plans: Vec<_> = stream::iter(calls)
             .buffered(INFO_CALLS)
@@ -565,7 +567,13 @@ impl SequenceHandler {
             .await?;
         let plans: Vec<_> = plans
             .into_iter()
-            .map(|p| if ranged { p.skip_if_empty() } else { p })
+            .map(|plan| {
+                if merged && ranged {
+                    plan.skip_if_empty()
+                } else {
+                    plan
+                }
+            })
             .collect();
         let groups = self
             .connection
@@ -583,7 +591,7 @@ impl SequenceHandler {
                 } else {
                     &self.connection
                 };
-                t.open_plan(reader, plan).map_err(|e| from_topic(e, t))
+                t.open_plan(reader, plan)
             })
             .collect();
         try_join_all(opens).await
@@ -599,16 +607,12 @@ impl SequenceHandler {
         topics
             .iter()
             .map(|topic| {
-                let locator = topic.locator();
-                let Some(info) = infos.remove(&locator) else {
+                let Some(info) = infos.remove(&topic.locator()) else {
                     return Ok(false);
                 };
-                let chunks = info.and_then(|info| topic.learned(&info)).map_err(|e| {
-                    from_topic(
-                        e.or_not_found(|| format!("topic '{locator}' not found")),
-                        topic,
-                    )
-                })?;
+                let chunks = info
+                    .and_then(|info| topic.learned(&info))
+                    .map_err(|e| topic.read_error(e))?;
                 Ok(chunks.is_none())
             })
             .collect()
@@ -637,14 +641,6 @@ impl SequenceHandler {
     }
 }
 
-fn from_topic(error: Error, topic: &TopicHandler) -> Error {
-    if error.kind() == ErrorKind::NotFound {
-        error
-    } else {
-        error.in_topic(&topic.locator())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use arrow_flight::FlightInfo;
@@ -654,6 +650,7 @@ mod tests {
     use super::*;
     use crate::comm::proto;
     use crate::mock::{Reply, endpoint, serve, serve_stored, serve_topics, spawn_mock, stored};
+    use crate::read::streamer::CloseHandle;
 
     fn offline(names: &[&str]) -> SequenceHandler {
         offline_on(Connection::offline(1 << 20), names)
@@ -663,9 +660,7 @@ mod tests {
         let scope = connection.scope().child("sequence handler");
         let topics = names
             .iter()
-            .map(|n| {
-                TopicHandler::offline(&connection, scope.child("topic handler"), "seq", n, "Value")
-            })
+            .map(|n| TopicHandler::offline(&connection, scope.clone(), "seq", n, "Value"))
             .collect();
         SequenceHandler {
             connection,
@@ -718,8 +713,8 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let seq = offline_on(connection, &names);
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-        let streams = seq.get_batch_streamers(None, range).await.unwrap();
-        assert_eq!(streams.len(), 40);
+        let merged = seq.get_data_streamer(None, range).await.unwrap();
+        assert_eq!(merged.topics().len(), 40);
         assert_eq!(mock.lookups().len(), 1);
         assert_eq!(mock.infos(), 40);
         let peak = mock.peak.load(std::sync::atomic::Ordering::SeqCst);
@@ -730,6 +725,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn empty_range_keeps_schema() {
+        let (connection, mock) = serve_stored(Some(2), 0).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a", "/b"]);
+        for stream in seq.get_batch_streamers(None, 1..5).await.unwrap() {
+            assert_eq!(stream.msg_count(), 0);
+            assert_eq!(stream.schema().fields().len(), 1, "{stream:?}");
+        }
+        let topics = seq.select(None).unwrap();
+        let merged = seq.get_window_streamer_for(topics, 1..5).await.unwrap();
+        let schemas = merged.schemas();
+        assert!(schemas.iter().all(|schema| schema.fields().is_empty()));
+    }
+
+    #[tokio::test]
     async fn late_topic_close_stops_open() {
         let (connection, mock) = serve_stored(Some(2), 0).await;
         mock.slow_info(std::time::Duration::from_millis(100));
@@ -737,10 +747,12 @@ mod tests {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let seq = offline_on(connection, &names);
         let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
-        let opening = seq.get_batch_streamers(None, range);
+        let topics = seq.select(None).unwrap();
+        let late = topics[24].clone();
+        let opening = seq.get_window_streamer_for(topics, range);
         let close = async {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-            seq.topics[24].close();
+            late.close();
         };
         let (opened, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -757,10 +769,12 @@ mod tests {
     async fn topic_close_stops_lookup() {
         let (port, _mock) = spawn_mock(|_, _| Reply::Hang).await;
         let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a", "/b"]);
-        let opening = seq.get_batch_streamers(None, ..);
+        let topics = seq.select(None).unwrap();
+        let second = topics[1].clone();
+        let opening = seq.get_window_streamer_for(topics, ..);
         let close = async {
             tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-            seq.topics[1].close();
+            second.close();
         };
         let (opened, ()) = tokio::time::timeout(
             std::time::Duration::from_secs(5),
@@ -769,6 +783,28 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(opened.err().unwrap().to_string(), "topic handler closed");
+    }
+
+    #[tokio::test]
+    async fn topic_closes_independent() {
+        let (connection, mock) = serve_stored(Some(2), 7).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a"]);
+        let [closed, other] = [(); 2].map(|()| seq.topic_handler("a").unwrap());
+        let mut own = closed.get_batch_streamer(..).await.unwrap();
+        let stream = other.get_batch_streamer(..).await.unwrap();
+        let mut every = seq.get_data_streamer(None, ..).await.unwrap();
+        let named = seq.get_data_streamer(Some(&["a"]), ..).await.unwrap();
+        closed.clone().close();
+        let error = own.next_batch().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        every.topics()[0].close();
+        let error = every.next().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        let open = [stream.close_handle(), named.close_handle()];
+        assert!(!open.iter().any(CloseHandle::is_closed));
+        seq.close();
+        assert!(open.iter().all(CloseHandle::is_closed));
     }
 
     #[tokio::test]
@@ -1137,8 +1173,10 @@ mod tests {
             .get_window_streamer_for(vec![topic.clone()], ..)
             .await
             .unwrap();
-        assert!(!stream.close_handles()[0].is_closed());
+        let handle = stream.close_handle();
+        assert!(!handle.is_closed());
         topic.close();
+        assert!(handle.is_closed());
         let error = stream.next_window().await.unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Closed);
         assert_eq!(error.to_string(), "topic handler closed");
@@ -1161,9 +1199,9 @@ mod tests {
         assert_eq!(error.to_string().matches("seq/a").count(), 1, "{error}");
         let labelled = error.in_topic("seq/a");
         assert_eq!(labelled.to_string().matches("seq/a").count(), 1);
-        let missing = Error::new(ErrorKind::NotFound, "topic 'seq/a' not found");
+        let missing = Error::new(ErrorKind::NotFound, "no such topic");
         assert_eq!(
-            from_topic(missing, &seq.topics[0]).to_string(),
+            seq.topics[0].read_error(missing).to_string(),
             "topic 'seq/a' not found"
         );
     }

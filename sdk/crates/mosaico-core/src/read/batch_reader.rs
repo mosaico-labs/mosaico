@@ -159,6 +159,7 @@ pub(crate) mod testing {
         tail: Tail,
     ) -> TopicBatchStreamer {
         streamer_with(
+            "seq/a",
             schema,
             batches,
             tail,
@@ -186,10 +187,11 @@ pub(crate) mod testing {
         let token = Scope::root().token();
         let decoder = FlightDataDecoder::new(encoded);
         let reader = BatchReader::start(decoder, token.clone()).await.unwrap();
-        TopicBatchStreamer::single(reader, ReadInfo::default(), token)
+        TopicBatchStreamer::single("seq/a".to_owned(), reader, ReadInfo::default(), token)
     }
 
     pub(crate) async fn streamer_with(
+        locator: &str,
         schema: SchemaRef,
         batches: Vec<RecordBatch>,
         tail: Tail,
@@ -208,7 +210,7 @@ pub(crate) mod testing {
         };
         let decoder = FlightDataDecoder::new(encoded.chain(tail));
         let reader = BatchReader::start(decoder, token.clone()).await.unwrap();
-        TopicBatchStreamer::single(reader, info, token)
+        TopicBatchStreamer::single(locator.to_owned(), reader, info, token)
     }
 }
 
