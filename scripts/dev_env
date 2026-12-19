@@ -3,7 +3,7 @@
 # Run a development enviroment DB + mosaicod for local testing
 
 # Directory contianing the source code for the SDK
-PYTHON_SDK_DIR="mosaico-sdk-py"
+PYTHON_SDK_DIR="sdk/python"
 # Directory containing the mosaicod source code
 MOSAICOD_DIR="mosaicod"
 # Directory containing the docker compose.yml file for setup the test infra

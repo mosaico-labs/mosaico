@@ -6,7 +6,7 @@ description: MCAP-Mosaico Bridge
 The **MCAP Bridge** module serves as the bidirectional gateway between [MCAP](https://mcap.dev/) files and the Mosaico Data Platform: **ingesting** MCAP files into Mosaico sequences (via [`MCAPInjector`][mosaicolabs.bridges.mcap.MCAPInjector]), and **extracting** Mosaico sequences back out as MCAP files (via [`MCAPSequenceExtractor`][mosaicolabs.bridges.mcap.MCAPSequenceExtractor]). MCAP is a self-describing container: every channel points to a schema record that embeds the full definition of its messages. The bridge relies on this to ingest message types it has never seen before, without requiring any message definition or generated code up front.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the MCAP Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
+    When the client connects with an [API-Key](../client.md#2-authentication-api-key), the MCAP Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
 
 !!! warning "Supported schema encodings"
     The MCAP Bridge currently supports channels whose schema is encoded with `protobuf`. To ingest MCAP files recorded as ROS 2 bags, use the [ROS Bridge](ros.md) instead. See [Supported Schema Encodings](#supported-schema-encodings) for details.
@@ -30,7 +30,7 @@ Each direction has its own loader:
 Both loaders share the topic classification logic of the [ROS Bridge](ros.md) loaders, which is what powers `topics`, `rejected_topics`, and `resolve_adapter()` identically on either side.
 
 * **Responsibilities:** decoding (or, for `MosaicoToMCAPLoader`, remote streaming) and channel filtering (supporting glob patterns like `/cam/*`).
-* **Error Handling:** rejected channels are reported with a specific reason (filtered, unavailable schema, unresolved decoder, unresolved adapter, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise accepted channel are skipped and counted rather than raised.
+* **Error Handling:** rejected channels are reported with a specific reason (filtered, unavailable schema, unresolved decoder, unresolved adapter, unreadable metadata, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise accepted channel are skipped and counted rather than raised.
 
 !!! note "Channel names and topic names"
     MCAP channel names become Mosaico topic names with dots replaced by slashes and a leading `/` (e.g. `front_car.imu` becomes `/front_car/imu`). The ingestion options (`channels`, `topic_metadata`, `topics_on_error`, `serialization_formats`) refer to the original channel names, while the extraction `topics` filter refers to the Mosaico topic names. The original channel name is restored on extraction.
@@ -75,7 +75,7 @@ The injector orchestrates the interaction between the **[`MCAPLoader`][mosaicola
 3. **Adaptive Streaming**: Iterates through the MCAP messages. For each message, it identifies the correct adapter, translates the decoded dictionary into a Mosaico object, and pushes it into an optimized write buffer. Each topic is created on its first message, together with its `_mcap_` metadata.
 4. **Transaction Finalization**: Once the file is exhausted, it flushes all remaining buffers and signals the server to commit the sequence.
 
-A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its buffered and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `mcap_injector` command then exits with code `1`.
+A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `mcap_injector` command then exits with code `1`.
 
 #### Configuring the Ingestion
 
@@ -315,7 +315,7 @@ Sequence and topic metadata are populated from a mix of auto-computed and user-s
 * `channel_name` and `channel_encoding`: the original MCAP channel.
 * `source_file`: the name of the MCAP file (`file_path.name`) that first created that topic. Written once per topic, at topic-creation time, regardless of `update_if_exists`.
 
-A topic whose `_mcap_` block is missing one of the schema or channel fields, or holds a value of an unexpected type, is rejected on extraction as `Malformed metadata`.
+A topic whose `_mcap_` block is missing one of the schema or channel fields, or holds a value of an unexpected type, is rejected on extraction as `Malformed metadata`. A topic whose user metadata cannot be read from the server is rejected as `Unreadable metadata`.
 
 `_mcap_` is fully reserved: `topic_metadata` ([Per-Topic Metadata](#per-topic-metadata-topic_metadata) above) is merged in *first*, then the bridge-computed `_mcap_` block is applied on top, so the bridge always wins that key regardless of what `topic_metadata` sets for it. Every other key is fully user-owned.
 

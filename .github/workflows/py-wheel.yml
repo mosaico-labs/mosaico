@@ -1,9 +1,11 @@
 name: Python SDK Wheel
 
-# Builds the Python SDK once, then tests the built wheel on every supported Python version, so the
-# files that are tested are the files that get released. Called by the Publish release workflow,
-# which attaches the tested wheel and sdist (artifact `python-sdk-dist`) to the GitHub release.
-# Started by hand, it checks the wheel of another branch, e.g. a security update before tagging it.
+# Builds the Python SDK once, one wheel per platform and Python version (3.11 to 3.15) and one
+# sdist, then tests them, so the files that are tested are the files that get released. The sdist
+# is tested through a wheel built from it, as pip does on a platform with no wheel. Called by the
+# Publish release workflow, which publishes the tested wheels and sdist (artifact
+# `python-sdk-dist`). Started by hand, it checks the distribution of another branch, e.g. a
+# security update before tagging it.
 
 on:
   workflow_call:
@@ -13,39 +15,97 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Build
-    runs-on: ubuntu-latest
+  wheels:
+    name: "Build wheels (${{ matrix.platform.name }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64
+            manylinux: "2_28"
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: "2_28"
+          - name: macos-arm64
+            runner: macos-15
+            target: aarch64
+    runs-on: ${{ matrix.platform.runner }}
     steps:
       - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: |
+            3.11
+            3.12
+            3.13
+            3.14
+            3.15
+
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1.51.0
+        with:
+          working-directory: sdk/python
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux || 'auto' }}
+          args: >-
+            --release --locked --out dist
+            --interpreter python3.11 python3.12 python3.13 python3.14 python3.15
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-sdk-wheel-${{ matrix.platform.name }}
+          path: sdk/python/dist/*.whl
+          if-no-files-found: error
+
+  # The sdist is the same file for every Python version, so one version is enough to check that
+  # it holds everything a build needs. Each Python version is tested by `test-wheel` and, on
+  # every PR, by `py-ci.yml` and `ci.yml`. 3.11 is the oldest version the SDK supports.
+  sdist:
+    name: "Build and test sdist (Py 3.11)"
+    runs-on: ubuntu-latest
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
+          python-version: "3.11"
 
-      - name: Build wheel and sdist
-        run: uv build mosaico-sdk-py --out-dir dist
+      - name: Build sdist
+        run: uv build --sdist --out-dir dist sdk/python
 
-      # The later jobs use these files instead of building them again.
-      - name: Upload distribution
+      - name: Build wheel from sdist
+        run: uv build --wheel --out-dir sdist-wheel dist/mosaicolabs-*.tar.gz
+
+      - name: Unit tests
+        run: ./scripts/tests --sdk-python --wheel sdist-wheel/mosaicolabs-*.whl
+
+      - name: Upload sdist
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: python-sdk-dist
-          path: dist/
+          name: python-sdk-sdist
+          path: dist/*.tar.gz
           if-no-files-found: error
 
-  test-wheel:
-    name: "Test wheel (Py ${{ matrix.python-version }})"
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+  # Builds mosaicod once, from the same commit as the wheels, for the `test-wheel` jobs that run
+  # the full-stack tests. The artifact name must not start with `mosaicod-`, because the Publish
+  # release workflow attaches every artifact with that prefix to the GitHub release.
+  mosaicod:
+    name: Build mosaicod for the full-stack tests
     runs-on: ubuntu-latest
-    env:
-      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -54,61 +114,141 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpq-dev
 
-      # The full-stack tests build mosaicod from the same commit.
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
 
+      # The same debug build that `scripts/tests` makes: the tests get it with `--mosaicod-bin`
+      # instead of building it.
+      - name: Build mosaicod
+        working-directory: mosaicod
+        run: cargo build --bin mosaicod
+
+      - name: Upload mosaicod
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-sdk-test-mosaicod
+          path: mosaicod/target/debug/mosaicod
+          if-no-files-found: error
+          retention-days: 1
+
+  # Every wheel, on its platform and Python version. The unit tests also start every console
+  # script of the wheel.
+  test-wheel:
+    name: "Test wheel (${{ matrix.platform.name }}, Py ${{ matrix.python-version }})"
+    needs: [wheels, mosaicod]
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x86_64
+            runner: ubuntu-latest
+            full-stack: true
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+          - name: macos-arm64
+            runner: macos-15
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    runs-on: ${{ matrix.platform.runner }}
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    steps:
+      - uses: actions/checkout@v7.0.1
+
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: ${{ matrix.python-version }}
 
-      - name: Download distribution
+      - name: Download wheels
         uses: actions/download-artifact@v8.0.2
         with:
-          name: python-sdk-dist
+          name: python-sdk-wheel-${{ matrix.platform.name }}
           path: dist
 
-      # Path of the wheel, for the following steps.
-      - name: Find wheel
-        id: wheel
-        run: echo "path=$(ls dist/mosaicolabs-*.whl)" >> "$GITHUB_OUTPUT"
-
       - name: Unit tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: ./scripts/tests --sdk-python --wheel "$WHEEL"
+        run: ./scripts/tests --sdk-python --wheel dist
+
+      - name: Download mosaicod
+        if: matrix.platform.full-stack
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: python-sdk-test-mosaicod
+          path: test-mosaicod
 
       - name: Full-stack tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
-        run: ./scripts/tests --full-stack-all --wheel "$WHEEL"
-
-      # The SDK must be importable without the optional `cli` dependencies.
-      - name: Import without extras
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
+        if: matrix.platform.full-stack
         run: |
-          uv venv .venv-core
-          uv pip install --python .venv-core "$WHEEL"
-          .venv-core/bin/python -c 'import mosaicolabs'
+          # An artifact does not keep the executable permission of its files.
+          chmod +x test-mosaicod/mosaicod
+          ./scripts/tests --full-stack-python --wheel dist --mosaicod-bin test-mosaicod/mosaicod
 
-      - name: CLI smoke tests
-        env:
-          WHEEL: ${{ steps.wheel.outputs.path }}
+  dist:
+    name: Check and collect distribution
+    needs: [wheels, sdist, test-wheel]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+
+      - name: Download wheels
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: python-sdk-wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Download sdist
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: python-sdk-sdist
+          path: dist
+
+      # `dist` must hold exactly one wheel per platform and Python version, plus the sdist. Their
+      # names carry the version in pyproject.toml, which the Publish release workflow checks
+      # against the release tag.
+      - name: Read SDK version
+        id: version
         run: |
-          uv venv .venv-cli
-          uv pip install --python .venv-cli "$WHEEL"
-          source .venv-cli/bin/activate
-          mosaico --help
-          mosaicolabs.examples --help
-          mosaicolabs.ros_injector --help
-          mosaicolabs.ros_sequence_extractor --help
-          mosaicolabs.mcap_sequence_extractor --help
-          mosaico inject ros --help
-          mosaico extract ros --help
-          mosaico inject mcap --help
-          mosaico extract mcap --help
+          VERSION=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # The platform tags must match the `wheels` job: manylinux_2_28 comes from its `manylinux`
+      # setting, and macosx_11_0 is the macOS version that arm64 builds target by default.
+      - name: List expected files
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "mosaicolabs-$VERSION.tar.gz"
+            for PY in 311 312 313 314 315; do
+              WHEEL="mosaicolabs-$VERSION-cp$PY-cp$PY"
+              printf '%s\n' \
+                "$WHEEL-manylinux_2_28_x86_64.whl" \
+                "$WHEEL-manylinux_2_28_aarch64.whl" \
+                "$WHEEL-macosx_11_0_arm64.whl"
+            done
+          } | sort > expected.txt
+
+      - name: Check files
+        run: |
+          ls dist | sort | tee built.txt
+          diff -u expected.txt built.txt
+
+      # PyPI checks the metadata only on upload, which a dry run skips.
+      - name: Check metadata
+        run: uvx twine check --strict dist/*
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-sdk-dist
+          path: dist/
+          if-no-files-found: error

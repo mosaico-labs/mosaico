@@ -8,7 +8,7 @@ Two workflows are involved. `release.yml` tests `main`, tags it with a signed
 tag and bumps the version. The push of that tag starts `publish.yml`, which
 builds every artifact and publishes them only if all of them were built: the
 container image on GHCR, the Python SDK on PyPI, the docs online and the GitHub
-release.
+release. The Rust SDK is tested with the rest, but not published.
 
 Both workflows run as a dry run when `release.yml` is started with `dry_run`
 ticked. Every job runs on the commit to release, but nothing is pushed or
@@ -42,8 +42,10 @@ flowchart TD
 
     subgraph tests["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tests"]
         mosaicodCi["mosaicod-ci.yml<br/>static analysis,<br/>unit tests"]
-        pyCi["py-ci.yml<br/>static analysis,<br/>unit tests"]
-        ci["ci.yml<br/>full-stack tests"]
+        pyCi["py-ci.yml<br/>static analysis,<br/>unit tests,<br/>sdist test"]
+        sdkRsCi["sdk-rs-ci.yml<br/>static analysis,<br/>unit tests"]
+        ci["ci.yml<br/>full-stack tests,<br/>Python and Rust SDK"]
+        cargoDeny["cargo-deny.yml<br/>mosaicod dependencies,<br/>security advisories"]
     end
 
     subgraph tb["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;tag-and-bump"]
@@ -95,7 +97,7 @@ flowchart TD
 
     class trigger start
     class onMain,sameVersion,releaseVersion,tagExists,allPass,signed,dryRun check
-    class mosaicodCi,pyCi,ci,sign,bump,push step
+    class mosaicodCi,pyCi,sdkRsCi,ci,cargoDeny,sign,bump,push step
     class publish done
     class failMismatch,failVersion,failExists,failTests,failSign fail
     class skipped,summary skip
@@ -110,8 +112,12 @@ only from `main`, so a run started from another branch skips every job.
    security updates are tagged by hand. Finally, the tag `v0.N.0` must not
    exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
-   release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`)
-   and of the Python SDK (`py-ci.yml`), and the full-stack tests (`ci.yml`).
+   release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
+   of the Python SDK (`py-ci.yml`) and of the Rust SDK (`sdk-rs-ci.yml`), the
+   full-stack tests of both SDKs (`ci.yml`) and the dependency checks of
+   `mosaicod` (`cargo-deny.yml`). Unlike on pull requests, the dependency
+   checks also look up the security advisories, so they fail on any crate
+   with a known vulnerability.
    If any of them fails, nothing is tagged.
 3. **tag-and-bump** signs the tag `v0.N.0` on the tested commit and checks the
    signature against the public release key. Then it bumps the version to
@@ -142,8 +148,8 @@ flowchart TD
     end
 
     subgraph build["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 1: build"]
-        binaries["binaries<br/>amd64, arm64<br/>tar.gz + sha256"]
-        pythonSdk["python-sdk<br/>wheel + sdist,<br/>tested on Py 3.11-3.14"]
+        binaries["binaries<br/>Linux amd64, arm64,<br/>macOS arm64<br/>tar.gz + sha256"]
+        pythonSdk["python-sdk (py-wheel.yml)<br/>wheels per platform and<br/>Python version, and sdist,<br/>tested on Py 3.11-3.15"]
         docsMain["docs-main<br/>Docusaurus"]
         docsPy["docs-py<br/>MkDocs"]
         container["container<br/>amd64, arm64,<br/>pushed by digest<br/>(only built in dry run)"]
@@ -151,13 +157,13 @@ flowchart TD
 
     subgraph pub["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;Phase 2: publish"]
         pubImage["publish-container<br/>GHCR X.Y.Z, X.Y,<br/>latest if latest"]
-        pubPypi["publish-pypi<br/>wheel + sdist to PyPI,<br/>every release"]
+        pubPypi["publish-pypi<br/>wheels and sdist<br/>to PyPI, every release"]
         pubDocs["publish-docs<br/>docs online if latest,<br/>else skipped"]
     end
 
     allBuilt{"All built?"}
     noneFailed{"None failed?<br/>(skipped is fine)"}
-    ghRelease(["github-release<br/>notes, binaries,<br/>wheel, sdist"])
+    ghRelease(["github-release<br/>notes, binaries,<br/>wheels, sdist"])
     failSign(["FAIL: nothing built<br/>or published"])
     failVersion(["FAIL: versions<br/>differ from the tag"])
     failBuild(["FAIL: nothing published"])
@@ -207,9 +213,21 @@ A run can also be started again from the tag with `workflow_dispatch`.
    public yet:
    - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and for
      arm64 on macOS, as tarballs with their checksums;
-   - `python-sdk`: the wheel and the sdist, built once by `py-wheel.yml`. The
-     wheel runs the unit, full-stack and CLI smoke tests on Python 3.11 to
-     3.14, so the files that get published are the files that were tested;
+   - `python-sdk`: the wheels and the sdist, built once by `py-wheel.yml`.
+     There is one wheel per platform (Linux x86_64 and aarch64, macOS arm64)
+     and Python version (3.11 to 3.15). Every wheel runs the unit tests on its
+     platform and Python version, and the Linux x86_64 wheels also run the
+     full-stack tests, so the files that get published are the files that were
+     tested. The tests install the dependencies at the versions in `uv.lock`,
+     as the tests on the sources do, so a dry run and the release test the
+     same thing. The unit tests also start every console script of the wheel.
+     The sdist is tested by building a wheel from it, as pip does on a
+     platform with no wheel, and running the unit tests on it. It carries the
+     protobuf schemas through the `sdk/python/proto` link to `proto/`, and the
+     wheels and the sdist carry the license through the `sdk/python/LICENSE`
+     link to `LICENSE`. Last, the workflow checks that there is exactly one
+     wheel per platform and Python version and the sdist, all with the version
+     of the release, and that their metadata is valid for PyPI;
    - `docs-main` and `docs-py`: the Docusaurus docs and the MkDocs docs of the
      Python SDK;
    - `container`: one image per platform, pushed to GHCR by digest only.
@@ -219,16 +237,16 @@ A run can also be started again from the tag with `workflow_dispatch`.
 3. **Phase 2: publish.** These jobs only upload what phase 1 built:
    - `publish-container` joins the two images into a multi-platform image with
      the tags `X.Y.Z` and `X.Y`. Only the highest release also gets `latest`;
-   - `publish-pypi` uploads the wheel and the sdist to PyPI. A security update
-     of an older release is uploaded too, because pip always installs the
-     highest version anyway;
+   - `publish-pypi` uploads the wheels and the sdist to PyPI. A security
+     update of an older release is uploaded too, because pip always installs
+     the highest version anyway;
    - `publish-docs` replaces the online docs, only for the highest release. For
      an older release it is skipped.
 4. **github-release** runs last, so a release is announced only once it is
    available everywhere. It also runs when `publish-docs` is skipped, but never
    after a failed or cancelled job. It writes the release notes with git-cliff
-   and attaches the binaries with their checksums, the wheel and the sdist.
-   Only the highest release is marked as the latest GitHub release.
+   and attaches the binaries with their checksums, the wheels and the
+   sdist. Only the highest release is marked as the latest GitHub release.
 
 ### Dry run
 
@@ -240,7 +258,7 @@ never pushed to GHCR. Phase 2 checks what it would publish without uploading
 anything. `publish-container` computes the image tags and lists them in the run
 summary. `publish-docs` runs `aws s3 sync --dryrun`, which checks the R2
 credentials and lists the files that would change. `publish-pypi` is skipped,
-because PyPI has no dry run, but its wheel and sdist are the ones tested in
+because PyPI has no dry run, but its files are the ones tested in
 phase 1. Finally, `github-release` writes the release notes and collects the
 files, then shows them in the run summary instead of creating the release.
 

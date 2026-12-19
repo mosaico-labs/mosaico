@@ -1,0 +1,569 @@
+"""
+Kinematics Data Structures.
+
+This module defines structures for analyzing motion:
+1.  **Velocity (Twist)**: Linear and angular speed.
+2.  **Acceleration**: Linear and angular acceleration.
+3.  **MotionState**: A complete snapshot of an object's kinematics (Pose + Velocity + Acceleration).
+
+These can be assigned to Message.data field to send data to the platform.
+"""
+
+from typing import Optional
+
+from pydantic import model_validator
+
+from ..core import MosaicoField, MosaicoType, Serializable
+from .geometry import Pose, Vector3d
+from .mixins import CovarianceMixin, HeaderMixin
+
+
+class Velocity(
+    Serializable,  # Adds Registry/Factory logic
+    CovarianceMixin,  # Adds Covariance matrix support
+    HeaderMixin,  # Adds Header support
+):
+    """
+    Represents 6-Degree-of-Freedom Velocity, commonly referred to as a Twist.
+
+    The `Velocity` class describes the instantaneous motion of an object, split into
+    linear and angular components.
+
+    Attributes:
+        linear: Optional [`Vector3d`][mosaicolabs.models.data.geometry.Vector3d] linear velocity vector.
+        angular: Optional [`Vector3d`][mosaicolabs.models.data.geometry.Vector3d] angular velocity vector.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the velocity, flattened row-major. Its size depends on the source and
+            is not checked: the ROS Bridge stores the 6x6 matrix of
+            `geometry_msgs/msg/TwistWithCovariance`, in the order linear x, y, z,
+            then angular x, y, z.
+        covariance_type: Enum integer representing the parameterization of the
+            covariance matrix.
+        header (optional[Header]): Optional heading containing measurement metadata
+
+    Note: Input Validation
+        A valid `Velocity` object must contain at least a `linear` or an `angular`
+        component; providing neither will raise a `ValueError`.
+
+    ### Querying with the **`.Q` Proxy**
+    This class fields are queryable when constructing a [`QueryOntologyCatalog`][mosaicolabs.query.builders.QueryOntologyCatalog]
+    via the **`.Q` proxy**. Check the fields documentation for detailed description.
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Velocity, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Filter Velocities with linear X-component AND angular Z-component
+            qresponse = client.query(
+                QueryOntologyCatalog(Velocity.Q.linear.x.gt(5.0))
+                    .with_expression(Velocity.Q.angular.z.lt(10))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    linear: Optional[Vector3d] = MosaicoField(
+        default=None, description="3D linear velocity vector."
+    )
+    """
+    3D linear velocity vector
+
+    ### Querying with the **`.Q` Proxy**
+    Linear components are queryable through the `linear` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `Velocity.Q.linear.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Velocity.Q.linear.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Velocity.Q.linear.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Velocity, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find velocities where the linear X component exceeds 25 m/s
+            qresponse = client.query(
+                QueryOntologyCatalog(Velocity.Q.linear.x.gt(25.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    angular: Optional[Vector3d] = MosaicoField(
+        default=None, description="3D angular velocity vector."
+    )
+    """
+    3D angular velocity vector
+
+    ### Querying with the **`.Q` Proxy**
+    Angular components are queryable through the `angular` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `Velocity.Q.angular.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Velocity.Q.angular.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Velocity.Q.angular.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Velocity, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find velocities where the angular X component exceeds 2 rad//s
+            qresponse = client.query(
+                QueryOntologyCatalog(Velocity.Q.angular.x.gt(2.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    @model_validator(mode="after")
+    def check_at_least_one_exists(self) -> "Velocity":
+        """
+        Ensures the velocity object is not empty.
+
+        Returns:
+            Velocity: This instance, unchanged, if validation succeeds.
+
+        Raises:
+            ValueError: If both `linear` and `angular` are None.
+        """
+        if self.linear is None and self.angular is None:
+            raise ValueError("User must provide at least 'linear' or 'angular'.")
+        return self
+
+
+class Acceleration(
+    Serializable,  # Adds Registry/Factory logic
+    CovarianceMixin,  # Adds Covariance matrix support
+    HeaderMixin,  # Adds Header support
+):
+    r"""
+    Represents 6-Degree-of-Freedom Acceleration.
+
+    This class provides a standardized way to transmit linear and angular
+    acceleration data to the platform.
+
+    Attributes:
+        linear: Optional 3D linear acceleration vector ($a_x, a_y, a_z$).
+        angular: Optional 3D angular acceleration vector ($\alpha_x, \alpha_y, \alpha_z$).
+        covariance: Optional covariance matrix representing the uncertainty of
+            the acceleration, flattened row-major. Its size depends on the source
+            and is not checked: the ROS Bridge stores the 6x6 matrix of
+            `geometry_msgs/msg/AccelWithCovariance`, in the order linear x, y, z,
+            then angular x, y, z.
+        covariance_type: Enum integer representing the parameterization of the
+            covariance matrix.
+        header (optional[Header]): Optional heading containing measurement metadata
+
+    Note: Input Validation
+        Similar to the [`Velocity`][mosaicolabs.models.data.kinematics.Velocity] class, an `Acceleration` instance requires
+        at least one non-null component (`linear` or `angular`).
+
+    ### Querying with the **`.Q` Proxy**
+    This class fields are queryable when constructing a [`QueryOntologyCatalog`][mosaicolabs.query.builders.QueryOntologyCatalog]
+    via the **`.Q` proxy**. Check the fields documentation for detailed description.
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Acceleration, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Filter Accelerations with linear X-component AND angular Z-component
+            qresponse = client.query(
+                QueryOntologyCatalog(Acceleration.Q.linear.x.gt(5.0))
+                    .with_expression(Acceleration.Q.angular.z.lt(10))
+            )
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\n", "\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    linear: Optional[Vector3d] = MosaicoField(
+        default=None, description="3D linear acceleration vector."
+    )
+    """
+    3D linear acceleration vector
+
+    ### Querying with the **`.Q` Proxy**
+    Linear components are queryable through the `linear` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `Acceleration.Q.linear.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Acceleration.Q.linear.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Acceleration.Q.linear.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Acceleration, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find accelerations where the linear X component exceeds 5 m/s^2
+            qresponse = client.query(
+                QueryOntologyCatalog(Acceleration.Q.linear.x.gt(5.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    angular: Optional[Vector3d] = MosaicoField(
+        default=None, description="3D angular acceleration vector."
+    )
+    """
+    3D angular acceleration vector
+
+    ### Querying with the **`.Q` Proxy**
+    Angular components are queryable through the `angular` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `Acceleration.Q.angular.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Acceleration.Q.angular.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `Acceleration.Q.angular.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, Acceleration, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find accelerations where the angular X component exceeds 1 rad/s^2
+            qresponse = client.query(
+                QueryOntologyCatalog(Acceleration.Q.angular.x.gt(1.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    @model_validator(mode="after")
+    def check_at_least_one_exists(self) -> "Acceleration":
+        """
+        Ensures the acceleration object is not empty.
+
+        Returns:
+            Acceleration: This instance, unchanged, if validation succeeds.
+
+        Raises:
+            ValueError: If both `linear` and `angular` are None.
+        """
+        if self.linear is None and self.angular is None:
+            raise ValueError("User must provide at least 'linear' or 'angular'.")
+        return self
+
+
+class MotionState(
+    Serializable,  # Adds Registry/Factory logic
+    CovarianceMixin,  # Adds Covariance matrix support
+    HeaderMixin,  # Adds Header support
+):
+    """
+    Aggregated Kinematic State.
+
+    `MotionState` groups [`Pose`][mosaicolabs.models.data.geometry.Pose],
+    [`Velocity`][mosaicolabs.models.data.kinematics.Velocity], and optional
+    [`Acceleration`][mosaicolabs.models.data.kinematics.Acceleration] into a
+    single atomic update.
+
+    This is the preferred structure for:
+
+    * **Trajectory Tracking**: Recording the high-fidelity path of a robot or vehicle.
+    * **State Estimation**: Logging the output of Kalman filters or SLAM algorithms.
+    * **Ground Truth**: Storing reference data from simulation environments.
+
+    Attributes:
+        pose: The 6D pose representing current position and orientation.
+        velocity: The 6D velocity (Twist).
+        target_frame_id: A string identifier for the target coordinate frame.
+        acceleration: Optional 6D acceleration.
+        covariance: Optional covariance matrix representing the uncertainty of
+            the pose, velocity and acceleration together, flattened row-major. Its
+            size depends on the source and is not checked. The ROS Bridge leaves
+            it unset (`None`): it stores the covariances of a `nav_msgs/msg/Odometry` in
+            `pose` and `velocity`.
+        covariance_type: Enum integer representing the parameterization of the
+            covariance matrix.
+        header (optional[Header]): Optional heading containing measurement metadata
+
+    ### Querying with the **`.Q` Proxy**
+    This class fields are queryable when constructing a [`QueryOntologyCatalog`][mosaicolabs.query.builders.QueryOntologyCatalog]
+    via the **`.Q` proxy**. Check the fields documentation for detailed description.
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, MotionState, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Filter MotionStates with position X-component AND angular velocity Z-component
+            qresponse = client.query(
+                QueryOntologyCatalog(MotionState.Q.pose.position.x.gt(123456.9))
+                    .with_expression(MotionState.Q.velocity.angular.z.lt(10))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    pose: Pose = MosaicoField(
+        description="6D pose with optional time and covariance info."
+    )
+    """
+    The 6D pose representing current position and orientation.
+
+    ### Querying with the **`.Q` Proxy**
+    Pose components are queryable through the `pose` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `MotionState.Q.pose.position.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.position.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.position.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.orientation.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.orientation.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.orientation.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.pose.orientation.w` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, MotionState, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Filter snapshots where the object is beyond a specific X-coordinate
+            qresponse = client.query(
+                QueryOntologyCatalog(MotionState.Q.pose.position.x.gt(500.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    velocity: Velocity = MosaicoField(
+        description="6D velocity with optional time and covariance info."
+    )
+    """
+    The 6D velocity (Twist) describing instantaneous motion.
+
+    ### Querying with the **`.Q` Proxy**
+    Velocity components are queryable through the `velocity` field prefix.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `MotionState.Q.velocity.linear.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.velocity.linear.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.velocity.linear.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.velocity.angular.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.velocity.angular.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.velocity.angular.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, MotionState, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find states where linear velocity in X exceeds 2.5 m/s
+            qresponse = client.query(
+                QueryOntologyCatalog(MotionState.Q.velocity.linear.x.gt(2.5))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """
+
+    target_frame_id: MosaicoType.string = MosaicoField(
+        description="Target frame identifier."
+    )
+    """
+    Identifier for the destination coordinate frame.
+
+    ### Querying with the **`.Q` Proxy**
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `MotionState.Q.target_frame_id` | `String` | `.eq()`, `.match()`, `.in_()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.between()`, `.outside()` |
+
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, MotionState, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find states where target_frame_id is some link
+            qresponse = client.query(
+                QueryOntologyCatalog(MotionState.Q.target_frame_id.eq("moving_base"))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+            
+        ```
+    """
+
+    acceleration: Optional[Acceleration] = MosaicoField(
+        default=None,
+        description="6D acceleration with optional time and covariance info.",
+    )
+    """
+    Optional 6D acceleration components.
+
+    ### Querying with the **`.Q` Proxy**
+    Acceleration components are queryable through the `acceleration` field prefix if present.
+
+    | Field Access Path | Queryable Type | Supported Operators |
+    | :--- | :--- | :--- |
+    | `MotionState.Q.acceleration.linear.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.acceleration.linear.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.acceleration.linear.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.acceleration.angular.x` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.acceleration.angular.y` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    | `MotionState.Q.acceleration.angular.z` | `Numeric` | `.eq()`, `.lt()`, `.gt()`, `.leq()`, `.geq()`, `.in_()`, `.between()`, `.outside()` |
+    
+    Example:
+        ```python
+        from mosaicolabs import MosaicoClient, MotionState, QueryOntologyCatalog
+
+        with MosaicoClient.connect("localhost", 6726) as client:
+            # Find states where centripetal acceleration exceeds 5 m/s^2
+            qresponse = client.query(
+                QueryOntologyCatalog(MotionState.Q.acceleration.linear.y.gt(5.0))
+            )
+
+            # Inspect the response
+            if qresponse is not None:
+                # Results are automatically grouped by Sequence for easier data management
+                for item in qresponse:
+                    print(f"Sequence: {item.sequence.name}")
+                    print(f"Topics: {[topic.name for topic in item.topics]}")
+
+                    # Clusterize all topics within the sequence to extract the time intervals
+                    clusters_dict = item.clusterize_all()
+
+                    # Since clusterize_all() used default clustering_dt_ns, each topic will have
+                    # just one cluster representing the first and last moment the query was satisfied
+                    for t_name, clusters in clusters_dict.items():
+                        print(f"{t_name}:\\n", "\\n".join(f"{cluster}" for cluster in clusters))
+        ```
+    """

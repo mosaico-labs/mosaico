@@ -6,7 +6,7 @@ description: LeRobot-Mosaico Bridge
 The **LeRobot Bridge** module maps [LeRobot](https://github.com/huggingface/lerobot) episodes to Mosaico sequences and back. `LeRobotInjector` **ingests** a LeRobot v3.0 dataset folder into the Mosaico Data Platform, one episode to one sequence. `LeRobotSequencesExtractor` **exports** sequences to a LeRobot v3.0 dataset folder, one sequence to one episode. The dataset files are read and written with `pyarrow`, the video files are decoded and encoded with `av`, and the `lerobot` package is optional.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the LeRobot Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission. The LeRobot Export only reads sequences, and needs at least the `read` permission.
+    When the client connects with an [API-Key](../client.md#2-authentication-api-key), the LeRobot Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission. The LeRobot Export only reads sequences, and needs at least the `read` permission.
 
 !!! warning "Supported datasets"
     Only the LeRobot dataset format `v3.0` is supported: a dataset whose `codebase_version` in `meta/info.json` is anything else is refused.
@@ -54,6 +54,7 @@ A sequence is **dropped** with a warning, and the export goes on without it, if:
 
 * it does not exist;
 * it has no topics;
+* its user metadata cannot be read from the server;
 * its `_lerobot_` metadata is missing or malformed (e.g. a sequence not ingested by the LeRobot Bridge);
 * it is missing a topic its episode is rebuilt from: `/timeseries`, or the topic of an image or video feature of its `info`;
 * it was already given earlier in the list;

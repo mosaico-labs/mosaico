@@ -19,7 +19,7 @@ What each request exercises:
 The expected values were computed without `mosaicolabs.ml`: every IMU, odometry and pose sample was
 streamed with the plain topic handlers (https://docs.mosaico.dev/python-sdk/SDK/handling/reading/), and
 the grid, the windows and each policy were rebuilt in numpy following the semantics in
-`mosaico-sdk-py/src/mosaicolabs/ml/sync_transformer.py` and `sync_policies/hold.py` (stated in
+`sdk/python/src/mosaicolabs/ml/sync_transformer.py` and `sync_policies/hold.py` (stated in
 `questions.md`, so no answer depends on an unstated convention). The same requests written with
 `mosaicolabs.ml` agree with them on every key.
 

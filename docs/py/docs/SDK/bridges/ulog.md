@@ -16,7 +16,7 @@ The **ULog Bridge** converts PX4 ULog (`.ulg`) files to Mosaico sequences and ba
 ### The Loaders (`ULogLoader` & `MosaicoToULogLoader`)
 
 * **`ULogLoader`** opens a `.ulg` file on first access, resolves its topics and yields their rows as Arrow batches. `pyulog` loads the whole file into memory. The loader makes one pass over the topics, builds one batch at a time and releases a topic's columns when the next topic is requested. The expected peak memory is roughly the file size plus one batch.
-* **`MosaicoToULogLoader`** reads a Mosaico sequence and streams Arrow batches in order of their first timestamp. It resolves each topic's adapter from its `_ulog_` metadata. A topic with missing or invalid `_ulog_` metadata is rejected as `MALFORMED_METADATA`.
+* **`MosaicoToULogLoader`** reads a Mosaico sequence and streams Arrow batches in order of their first timestamp. It resolves each topic's adapter from its `_ulog_` metadata. A topic with missing or invalid `_ulog_` metadata is rejected as `MALFORMED_METADATA`, and one whose user metadata cannot be read from the server as `UNREADABLE_METADATA`.
 
 #### Timestamps
 

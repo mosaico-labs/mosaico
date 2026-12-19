@@ -1,0 +1,28 @@
+[package]
+name = "mosaico-ontology"
+version = "0.1.0"
+description = "Typed robotics data for the Mosaico client: IMU samples, images, poses and the other standard types"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaico-core.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+bytes.workspace = true
+png = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
+
+[features]
+png = ["dep:png", "dep:rayon"]
+
+[dev-dependencies]
+arrow-ipc.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

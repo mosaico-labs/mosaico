@@ -16,6 +16,8 @@ pip install mosaicolabs
 
 *Note: Requires Python 3.11 or higher.*
 
+The package includes a compiled extension module built from the Rust core of the SDK. `pip` installs a prebuilt wheel when one is available for your platform and Python version; otherwise it builds the package from source, which requires a [Rust toolchain](https://www.rust-lang.org/tools/install), version 1.95 or newer.
+
 ## Overview
 
 The SDK is built on the following core principles:

@@ -6,7 +6,7 @@ description: The Query Architecture and Mechanism
 The **Query Workflow** in Mosaico provides a high-performance, **fluent** interface for discovering and filtering data within the Mosaico Data Platform. It is designed to move beyond simple keyword searches, allowing you to perform deep, semantic queries across metadata, system catalogs, and the physical content of sensor streams.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](./client.md#2-authentication-api-key)), the query workflow requires the `read` permission.
+    When the client connects with an [API-Key](./client.md#2-authentication-api-key), the query workflow requires the `read` permission.
 
 !!! example "Try-It Out"
     You can try out the Query module yourself via the **[Querying Catalogs](https://docs.mosaico.dev/examples/querying_catalogs) Example**.
@@ -42,11 +42,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
 
     # The server returns a QueryResponse grouped by Sequence
     # for structured data management
-    if qresponse is not None:
-        for item in qresponse:
-            # 'item.sequence' contains the name for the matched sequence
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    for item in qresponse:
+        # 'item.sequence' contains the name for the matched sequence
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 The provided example illustrates the core architecture of the Mosaico Query DSL. To effectively use this module, it is important to understand the two primary mechanisms that drive data discovery:
@@ -67,7 +66,9 @@ Queries are executed via the [`query()`][mosaicolabs.comm.MosaicoClient.query] m
 
 | Method | Return | Description |
 | :--- | :--- | :--- |
-| [`query(*queries, query)`][mosaicolabs.comm.MosaicoClient.query] | [`Optional[QueryResponse]`][mosaicolabs.query.response.QueryResponse] | Executes one or more queries against the platform catalogs. The provided queries are joined in AND condition. The method accepts a variable arguments of query builder objects or a pre-constructed [`Query`][mosaicolabs.query.builders.Query] object.|
+| [`query(*queries, query, timeout)`][mosaicolabs.comm.MosaicoClient.query] | [`QueryResponse`][mosaicolabs.query.response.QueryResponse] | Executes one or more queries against the platform catalogs. The provided queries are joined in AND condition. The method accepts a variable arguments of query builder objects or a pre-constructed [`Query`][mosaicolabs.query.builders.Query] object.|
+
+The query is checked before it is sent, so most invalid queries raise an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] without any call to the server. A query that matches nothing returns an empty `QueryResponse`, never `None`. The optional `timeout` bounds the whole call, in seconds: past it the call is cancelled and a [`QueryTimeoutError`][mosaicolabs.errors.QueryTimeoutError] (also a `TimeoutError`) is raised. By default there is no limit.
 
 
 The query execution returns a [`QueryResponse`][mosaicolabs.query.response.QueryResponse] object, which behaves like a standard Python list containing [`QueryResponseItem`][mosaicolabs.query.response.QueryResponseItem] objects.
@@ -101,30 +102,29 @@ with MosaicoClient.connect("localhost", 6726) as client:
     #     )
     # )
     
-    if results is not None:
-        # Results are automatically grouped by Sequence for easier data management
-        for item in results:
-            print(f"Sequence: {item.sequence.name}")
+    # Results are automatically grouped by Sequence for easier data management
+    for item in results:
+        print(f"Sequence: {item.sequence.name}")
 
-            clustering_map = {IMU.ontology_tag(): int(1e9)}
+        clustering_map = {IMU.ontology_tag(): int(1e9)}
 
-            for topic in item.topics:
-                # Topic names are normalized (sequence prefix is stripped) for direct use
-                print(f"  - Match in: {topic.name}")
+        for topic in item.topics:
+            # Topic names are normalized (sequence prefix is stripped) for direct use
+            print(f"  - Match in: {topic.name}")
                
-                clustering_dt_ns = clustering_map.get(topic.ontology_tag)
+            clustering_dt_ns = clustering_map.get(topic.ontology_tag)
 
-                print(
-                    f"{topic.name}",
-                    ", ".join(
-                        f"{cluster}" for cluster in topic.clusterize(clustering_dt_ns)
-                    ),
-                )
+            print(
+                f"{topic.name}",
+                ", ".join(
+                    f"{cluster}" for cluster in topic.clusterize(clustering_dt_ns)
+                ),
+            )
 
 ```
 
 * **Result Normalization**: `topic.name` returns the relative topic path (e.g., `/sensors/imu`), making it immediately compatible with other SDK methods like [`topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler].
-* **Temporal Windows**: The `clusterize()` called for each `topic` divides in time intervals (or clusters) the overall timerange where the query is satisfied. `clustering_dt_ns` specifies the minimal distance there needs to be between two clusters to be considered distinct. Tuning `clustering_dt_ns` for each `ontology_tag` can be used to filter too close clusters (merging them into a single one) or to handle different sensors' sampling time (`IMU`, `GPS`, `Pose`, ...). Refer to [Temporal Window for Topics and Sequences](#temporal-windows) for more insights about `clusterize()`, `clusterize_all()`, and `intersect()`.
+* **Temporal Windows**: The `clusterize()` called for each `topic` divides in time intervals (or clusters) the overall timerange where the query is satisfied. `clustering_dt_ns` is the largest gap between two consecutive matches of the same cluster: matches further apart start a new cluster. The value `0`, the default, is an exception: it gives a single cluster. Tuning `clustering_dt_ns` for each `ontology_tag` can be used to filter too close clusters (merging them into a single one) or to handle different sensors' sampling time (`IMU`, `GPS`, `Pose`, ...). Refer to [Temporal Window for Topics and Sequences](#temporal-windows) for more insights about `clusterize()`, `clusterize_all()`, and `intersect()`.
 
 ### Restricted Queries (Chaining)
 The `QueryResponse` class enables a powerful mechanism for **iterative search refinement** by allowing you to convert your current results back into a new query builder.
@@ -132,14 +132,17 @@ This approach is essential for resolving complex, multi-modal dependencies where
 
 #### When Chaining is Necessary
 
-In the Mosaico Data Platform, a single `client.query()` call applies a logical **AND** across all provided builders to locate individual **data streams (topics)** that satisfy every condition simultaneously.
-Because a single topic cannot physically represent two different sensor types at once, such as being both a `GPS` sensor and a `String` log, a monolithic query attempting to filter for both on the same stream will inherently return zero results:
+Chaining is needed when the `QueryTopic` part and the other conditions concern different topics of the same sequences: in a single `client.query()` call, every topic of the response satisfies the `QueryTopic` part, and the expressions of the `QueryOntologyCatalog` part are searched only in these topics. Expressions on different ontology tags in one `QueryOntologyCatalog` need no chaining: a sequence matches when each tag has a matching topic in it.
+
+In the example below, the `GPS` condition and the name of the log topic concern two different topics, so a single query with both matches nothing:
 
 ```python
-# AMBIGUOUS: This looks for ONE topic that is BOTH GPS and String
+# MATCHES NOTHING: the GPS condition is searched only in the "/localization/log_string" topics
 response = client.query(
-    QueryOntologyCatalog(GPS.Q.status.status.eq(DGPS_FIX)),
-    QueryOntologyCatalog(String.Q.data.match("*[ERR]*")),
+    QueryOntologyCatalog(
+        GPS.Q.status.status.eq(DGPS_FIX),
+        String.Q.data.match("*[ERR]*"),
+    ),
     QueryTopic().with_name("/localization/log_string")
 )
 
@@ -150,7 +153,7 @@ Chaining resolves this by allowing you to find the correct **Sequence** context 
 | Method | Return Type | Description |
 | --- | --- | --- |
 | [`to_query_sequence()`][mosaicolabs.query.response.QueryResponse.to_query_sequence] | [`QuerySequence`][mosaicolabs.query.builders.QuerySequence] | Returns a query builder pre-filtered to include only the **sequences** present in the response. |
-| [`to_query_topic()`][mosaicolabs.query.response.QueryResponse.to_query_topic] | [`QueryTopic`][mosaicolabs.query.builders.QueryTopic] | Returns a query builder pre-filtered to include only the specific **topics** identified in the response. |
+| [`to_query_topic()`][mosaicolabs.query.response.QueryResponse.to_query_topic] | [`QueryTopic`][mosaicolabs.query.builders.QueryTopic] | Returns a query builder pre-filtered to include only the topics with the **names** found in the response. A name matches in every sequence: combine it with `to_query_sequence()` to stay within the sequences of the response. |
 
 When you invoke these factory methods, the SDK generates a new query expression containing an explicit `$in` filter populated with the identifiers held in the current response. This effectively **"locks" the search domain**, allowing you to apply new criteria to a restricted subset of your data without re-scanning the entire platform catalog.
 
@@ -186,18 +189,19 @@ When a specific set of topics has been identified through a data-driven query (e
 In the next example, we first find all topics of a specific channel from a specific sequence name pattern, and then search specifically within *those* topics for any instances where the data content matches a specific pattern.
 
 ```python
-from mosaicolabs import MosaicoClient, QueryTopic
+from mosaicolabs import MosaicoClient, QueryOntologyCatalog, QuerySequence, QueryTopic, String
 
 with MosaicoClient.connect("localhost", 6726) as client:
     # Broad Search: find the log topic in sequences matching a name pattern
     initial_response = client.query(
             QueryTopic().with_name("/localization/log_string"), # Target a specific log topic
-            QuerySequence().with_name_match("test_winter_2025_")  # Filter by sequence name pattern
+            QuerySequence().with_name_match("test_winter_2025_*")  # Filter by sequence name pattern
         )
 
     # Chaining: Use results to "lock" the domain and find specific log-patterns in those sequences
     if not initial_response.is_empty():
         final_response = client.query(
+            initial_response.to_query_sequence(),           # Stay within the sequences found
             initial_response.to_query_topic(),              # The "locked" topic domain
             QueryOntologyCatalog(String.Q.data.match("*[ERR]*"))  # Filter by content substring
         )
@@ -343,11 +347,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
 
     # Inspect the response
-    if qresponse is not None:
-        # Results are automatically grouped by Sequence for easier data management
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    # Results are automatically grouped by Sequence for easier data management
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 
@@ -372,11 +375,10 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
 
     # Inspect the response
-    if qresponse is not None:
-        # Results are automatically grouped by Sequence for easier data management
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    # Results are automatically grouped by Sequence for easier data management
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 
     # A different filter on the same layer — same response shape as above
     qresponse = client.query(
@@ -407,11 +409,10 @@ qbuilder = (
 qresponse = client.query(qbuilder)
 
 # Inspect the response
-if qresponse is not None:
-    # Results are automatically grouped by Sequence for easier data management
-    for item in qresponse:
-        print(f"Sequence: {item.sequence.name}")
-        print(f"Topics: {[topic.name for topic in item.topics]}")
+# Results are automatically grouped by Sequence for easier data management
+for item in qresponse:
+    print(f"Sequence: {item.sequence.name}")
+    print(f"Topics: {[topic.name for topic in item.topics]}")
 
 # Build a filter with ontology tag AND a specific creation time window — same response shape as above
 qbuilder = (
@@ -440,11 +441,10 @@ qresponse = client.query(
 )
 
 # Inspect the response
-if qresponse is not None:
-    # Results are automatically grouped by Sequence for easier data management
-    for item in qresponse:
-        print(f"Sequence: {item.sequence.name}")
-        print(f"Topics: {[topic.name for topic in item.topics]}")
+# Results are automatically grouped by Sequence for easier data management
+for item in qresponse:
+    print(f"Sequence: {item.sequence.name}")
+    print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 * **Used For**: Accessing specific Ontology data fields (e.g., acceleration, position, etc.) in stored time-series data.
@@ -501,10 +501,7 @@ The following table lists the supported operators for each data type:
 While the `.Q` proxy is highly versatile, it enforces specific rules on which data structures can be queried:
 
 * **Supported Types**: The proxy resolves all simple (`int`, `float`, `str`, `bool`, `list`) or composed types (like `Vector3d` or `Quaternion` or `List[Vector3d]`, etc.). It will continue to expose nested fields as long as they lead to a primitive base type.
-* **Dictionaries**: Dynamic fields, i.e. derived from dictionaries in the ontology models, are fully queryable through the proxy using bracket notation (e.g., `<DataModel>.Q.dict_field["key"]` or `<DataModel>.Q.dict_field["key.subkey.subsubkey"]`). This approach provides the flexibility to search across custom tags and dynamic properties that aren't part of a fixed schema. This dictionary-based querying logic applies to any **custom ontology model** created by the user that contains a `dict` field.
-    * **Syntax**: Instead of the standard dot notation used for fixed fields, you must use square brackets `["key"]` to target specific dictionary entries.
-    * **Nested Access**: For dictionaries containing nested structures, you can use **dot notation within the key string** (e.g., `["environment.visibility"]`) to traverse sub-fields.
-    * **Operator Support**: Because dictionary values are dynamic, these fields are "promiscuous," meaning they support mixed numeric, string, and boolean operators without strict SDK-level type checking.
+* **Dictionaries**: Fields derived from dictionaries in the ontology models (e.g. `tags: Dict[str, str]` in a **custom ontology model**) are not queryable. The proxy exposes them, but they provide no operators, and bracket notation such as `<DataModel>.Q.dict_field["key"]` raises a `TypeError`. To filter on such values, declare them as fixed fields of the model.
 * **Lists**: Fields defined as a `List` (e.g. `positions: List[float]`) are fully queryable, either element by element or aggregated as a whole — see [Querying List Fields](#querying-list-fields) and [Aggregators on List Fields](#aggregators-on-list-fields) below.
 
 ### Querying List Fields
@@ -527,10 +524,9 @@ with MosaicoClient.connect("localhost", 6726) as client:
         QueryOntologyCatalog(RobotJoint.Q.names.any().eq("shoulder_pan_joint"))
     )
 
-    if qresponse is not None:
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 `.all()` and `[i]` follow the same pattern, e.g. `RobotJoint.Q.efforts.all().leq(50.0)` (every joint within a safe effort limit) or `RobotJoint.Q.positions[0].gt(1.0)` (first joint's position).
@@ -574,8 +570,8 @@ For example:
 
 | Aggregator | Description | Data Types |
 | --- | --- | --- |
-| [`.max()`][mosaicolabs.query.queryable_fields.QueryableNumeric.max] | Maximum value of the field over the topic | Numeric, String, Boolean |
-| [`.min()`][mosaicolabs.query.queryable_fields.QueryableNumeric.min] | Minimum value of the field over the topic | Numeric, String, Boolean |
+| [`.max()`][mosaicolabs.query.queryable_fields.QueryableNumeric.max] | Maximum value of the field over the topic | Numeric, String |
+| [`.min()`][mosaicolabs.query.queryable_fields.QueryableNumeric.min] | Minimum value of the field over the topic | Numeric, String |
 | [`.range()`][mosaicolabs.query.queryable_fields.QueryableNumeric.range] | Spread of the field over the topic, i.e. `max() - min()` | Numeric |
 | [`.count()`][mosaicolabs.query.queryable_fields.QueryableNumeric.count] | Number of samples of the field over the topic, null and NaN included | Numeric, String |
 | [`.count_valid()`][mosaicolabs.query.queryable_fields.QueryableNumeric.count_valid] | Number of valid samples of the field over the topic, i.e. neither null nor NaN | Numeric, String |
@@ -586,7 +582,7 @@ For example:
 | [`.last()`][mosaicolabs.query.queryable_fields.QueryableNumeric.last] | Value of the field at the last timestamp of the topic | Numeric, String |
 | [`.rate()`][mosaicolabs.query.queryable_fields.QueryableNumeric.rate] | Samples per second (Hz) of the field over the topic, null and NaN included, i.e. `(count - 1) / duration`, where the duration goes from the first to the last timestamp of the topic | Numeric, String |
 
-On **String** fields, `.max()` and `.min()` compare values lexicographically. On **Boolean** fields, `.max().eq(True)` matches the topics where **at least one** sample is `True`, while `.min().eq(True)` matches the topics where **every** sample is `True`.
+On **String** fields, `.max()` and `.min()` compare values lexicographically. **Boolean** fields can't be aggregated, see the constraints below.
 
 An aggregator returns a queryable field, so it's followed by the usual comparison operators (`.eq()`, `.neq()`, `.lt()`, `.leq()`, `.gt()`, `.geq()`, `.in_()`, `.between()`, `.outside()`, `.match()`):
 
@@ -614,10 +610,9 @@ with MosaicoClient.connect("localhost", 6726) as client:
         )
     )
 
-    if qresponse is not None:
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Topics: {[topic.name for topic in item.topics]}")
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Topics: {[topic.name for topic in item.topics]}")
 ```
 
 Simple and aggregated expressions can target the same field in the same query:
@@ -633,13 +628,14 @@ Aggregated expressions are resolved by the server on the statistics stored for e
 
 !!! note "Aggregators and temporal windows"
     An aggregator describes the topic as a whole, not single samples, so it selects **which topics** match but not **when** they match.
-    Computing the [temporal windows](#temporal-windows) of a response (`clusterize`, `intersect`) is currently not supported for queries containing aggregated expressions, and the server returns an error.
+    Computing the [temporal windows](#temporal-windows) of a response (`clusterize`, `intersect`) therefore uses only the simple expressions of the query, and leaves the aggregated ones out. When a topic has no simple expression on its ontology, `clusterize` and `intersect` raise an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for it, before any call to the server.
     Support for aggregators that resolve to an actual time sample (e.g. `min`, `max`) is being discussed in [this open discussion](https://github.com/mosaico-labs/mosaico/discussions/897).
 
 The following constraints apply to aggregators:
 
 * **One aggregator per expression**: aggregators can't be chained, e.g. `.max().min()` raises a `TypeError`.
 * **No quantifiers**: a list element narrowed by a quantifier or an index can't be aggregated, e.g. `RobotJoint.Q.positions.any().max()` raises a `TypeError`. Aggregate the list as a whole instead, see [Aggregators on List Fields](#aggregators-on-list-fields).
+* **No booleans**: boolean fields expose `.max()` and `.min()`, and building an expression with them raises nothing, but [`MosaicoClient.query()`][mosaicolabs.comm.MosaicoClient.query] raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] for a query that aggregates a boolean field, before any request. To find the topics where at least one sample is `True`, use the simple expression `.eq(True)`.
 
 An aggregator never modifies the field it is called on, so a field stored in a variable can be used for both simple and aggregated expressions:
 
@@ -847,22 +843,21 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
     qresponse = client.query(query=query)
 
-    if qresponse is not None:
-        imu_topic = next(
-            t for item in qresponse for t in item.topics if t.name == "front_imu"
-        )
+    imu_topic = next(
+        t for item in qresponse for t in item.topics if t.name == "/front_imu"
+    )
 
-        # A tight gap keeps distinct impact events apart
-        distinct_events = imu_topic.clusterize(clustering_dt_ns=int(1e8))  # 100ms
-        print(f"Distinct events: {[str(c) for c in distinct_events]}")
+    # A tight gap keeps distinct impact events apart
+    distinct_events = imu_topic.clusterize(clustering_dt_ns=int(1e8))  # 100ms
+    print(f"Distinct events: {[str(c) for c in distinct_events]}")
 
-        # A wide gap merges everything within ~2s into a single active window
-        active_window = imu_topic.clusterize(clustering_dt_ns=int(2e9))  # 2s
-        print(f"Overall active window: {[str(c) for c in active_window]}")
+    # A wide gap merges everything within ~2s into a single active window
+    active_window = imu_topic.clusterize(clustering_dt_ns=int(2e9))  # 2s
+    print(f"Overall active window: {[str(c) for c in active_window]}")
 ```
 
 #### Topics intersect
-* **`intersect()`** cross-correlates this topic with one or more **other** topics you pass explicitly — which can come from a completely different query or a different sequence entirely.
+* **`intersect()`** cross-correlates this topic with one or more **other** topics you pass explicitly — which can come from a completely different query, as long as all the topics belong to the same sequence: topics of different sequences raise an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] before any call to the server.
 
 <figure markdown="span">
   ![Topic-level intersect(): intersect_dt_ns bridges near-miss windows across topics](../assets/temporal_windows_intersect.svg)
@@ -877,42 +872,42 @@ from mosaicolabs import IMU, MosaicoClient, Query, QueryOntologyCatalog, QuerySe
 with MosaicoClient.connect("localhost", 6726) as client:
     imu_response = client.query(
         query=Query(
-            QuerySequence().with_name_match("robot-1"),
+            QuerySequence().with_name("robot-1"),
             QueryOntologyCatalog().with_expression(IMU.Q.acceleration.x.gt(5.0)),
         )
     )
     temperature_response = client.query(
         query=Query(
-            QuerySequence().with_name_match("robot-2"),
+            QuerySequence().with_name("robot-1"),
             QueryOntologyCatalog().with_expression(Temperature.Q.value.gt(130.0)),
         )
     )
 
-    if imu_response is not None and temperature_response is not None:
-        imu_topic = next(
-            t for item in imu_response for t in item.topics if t.name == "front_imu"
-        )
+    imu_topic = next(
+        t for item in imu_response for t in item.topics if t.name == "/front_imu"
+    )
 
-        for item in temperature_response:
-            # Cherry-pick "front_imu" from one sequence and correlate it against
-            # every topic matched in a *different* sequence's response
-            clusters = imu_topic.intersect(
-                *item.topics,
-                intersect_dt_ns=int(3e8),  # allow up to 300ms of drift
-            )
-            print(f"{item.sequence.name}: {[str(c) for c in clusters]}")
+    for item in temperature_response:
+        # Cherry-pick "/front_imu" from one query and correlate it against
+        # every topic matched by a *different* query on the same sequence
+        clusters = imu_topic.intersect(
+            *item.topics,
+            intersect_dt_ns=int(3e8),  # allow up to 300ms of drift
+        )
+        print(f"{item.sequence.name}: {[str(c) for c in clusters]}")
 ```
 
 **Parameters and when to use them**
 
 | Parameter | Method | Effect |
 | --- | --- | --- |
-| `clustering_dt_ns` | `clusterize()` | The minimal gap between two matches for them to be treated as separate clusters. Among positive values, smaller ones produce more, finer-grained clusters (good for counting discrete events) while larger ones merge nearby matches into fewer, broader clusters (good for finding an overall "active" window). `0` is a special case rather than just the smallest gap: it skips clustering entirely and returns a single `[min, max]` cluster spanning every match — this is also the default. |
-| `timestamp_range` | `clusterize()` | Restricts clustering to a specific window, ignoring matches outside of it. Available here but not on `clusterize_all()` (introduced in the Sequence section below) or on either `intersect()` variant, since those always operate on each topic's full matched range. |
+| `clustering_dt_ns` | `clusterize()` | The largest gap between two consecutive matches of the same cluster: matches further apart are treated as separate clusters. Among positive values, smaller ones produce more, finer-grained clusters (good for counting discrete events) while larger ones merge nearby matches into fewer, broader clusters (good for finding an overall "active" window). `0` is a special case rather than just the smallest gap: it skips clustering entirely and returns a single `[min, max]` cluster spanning every match — this is also the default. |
+| `timestamp_range` | `clusterize()` | Restricts clustering to a specific window, ignoring matches outside of it. The window includes its start and excludes its end, while a returned cluster includes both of its bounds: to search within a returned cluster `c`, pass `TimestampRange(c.timerange.start, c.timerange.end + 1)`. Available here but not on `clusterize_all()` (introduced in the Sequence section below) or on either `intersect()` variant, since those always operate on each topic's full matched range. |
 | `intersect_dt_ns` | `intersect()` | The maximum distance allowed between two topics' clusters for them to still be considered simultaneous. `0` (default) requires a strict time overlap; increasing it lets you catch causally-related events that don't land at the exact same instant — e.g. a camera flags an obstacle a few hundred milliseconds before the IMU registers the resulting swerve. |
 | `clustering_map` / `override_clustering_dt_ns` | `intersect()` | Assign a different `clustering_dt_ns` per `ontology_tag` (or a single fallback) to each topic before they are compared for overlap — useful when intersecting topics of different sensor types with different sampling characteristics. |
+| `timeout` | `clusterize()`, `intersect()` | The maximum time to wait for the server, in seconds: past it the call is cancelled and a [`QueryTimeoutError`][mosaicolabs.errors.QueryTimeoutError] is raised. `None` (default) waits without limit. |
 
-Reach for `clusterize()` when you need to segment a single sensor's activity into discrete occurrences; reach for `intersect()` when you already know exactly which topics you want to compare — even across different queries or sequences.
+Reach for `clusterize()` when you need to segment a single sensor's activity into discrete occurrences; reach for `intersect()` when you already know exactly which topics you want to compare — even across different queries on the same sequence.
 
 ### Sequence
 
@@ -926,7 +921,7 @@ By default `clustering_dt_ns` is `0` for every topic, so `clusterize_all()` retu
 
 <figure markdown="span">
   ![Sequence-level clusterize_all(): default clustering_dt_ns=0 returns one cluster per topic, a tuned value splits topics with internal gaps](../assets/temporal_windows_clusterize_all.svg)
-  <figcaption>By default (`clustering_dt_ns = 0`) `clusterize_all()` returns one cluster per topic spanning start to end; a smaller, tuned `clustering_dt_ns` splits a topic with internal gaps into several.</figcaption>
+  <figcaption>By default (`clustering_dt_ns = 0`) `clusterize_all()` returns one cluster per topic spanning start to end; a positive `clustering_dt_ns` smaller than the internal gaps of a topic splits it into several.</figcaption>
 </figure>
 
 **Example: profiling each topic on its own with `clusterize_all()`**
@@ -942,22 +937,21 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
     qresponse = client.query(query=query)
 
-    if qresponse is not None:
-        for item in qresponse:
-            print(f"Sequence: {item.sequence.name}")
+    for item in qresponse:
+        print(f"Sequence: {item.sequence.name}")
 
-            # Each topic's matching windows are reported independently,
-            # with clustering_dt_ns tuned per ontology tag via `clustering_map`
-            clusters_per_topic = item.clusterize_all(
-                clustering_map={IMU.ontology_tag(): int(2e8)}  # 200ms
-            )
-            for topic_name, clusters in clusters_per_topic.items():
-                print(f"  {topic_name}: {[str(c) for c in clusters]}")
+        # Each topic's matching windows are reported independently,
+        # with clustering_dt_ns tuned per ontology tag via `clustering_map`
+        clusters_per_topic = item.clusterize_all(
+            clustering_map={IMU.ontology_tag(): int(2e8)}  # 200ms
+        )
+        for topic_name, clusters in clusters_per_topic.items():
+            print(f"  {topic_name}: {[str(c) for c in clusters]}")
 ```
 
 #### Sequences intersect
 
-* **`intersect()`** merges every topic's query expressions into a single server-side request and returns one `list[TopicCluster]`: the time windows where **all** matched topics were simultaneously satisfying their respective conditions. Unlike the topic-level `intersect()` above — which only compares the topics you explicitly pass in — this always includes every topic belonging to the item(s) it is called on.
+* **`intersect()`** merges every topic's query expressions into a single server-side request and returns one `list[TopicCluster]`: the time windows where **all** matched topics were simultaneously satisfying their respective conditions. With `intersect_dt_ns` above 0, clusters that are at most that far apart also count: when they do not actually overlap, the window is centered on the gap between them and lasts `intersect_dt_ns` minus the gap, so it may contain no match at all. Unlike the topic-level `intersect()` above — which only compares the topics you explicitly pass in — this always includes every topic belonging to the item(s) it is called on.
 
 <figure markdown="span">
   ![Sequence-level intersect(): every simultaneous window becomes a cluster, intersect_dt_ns bridges near-miss windows across topics](../assets/temporal_windows_intersect.svg)
@@ -981,15 +975,15 @@ with MosaicoClient.connect("localhost", 6726) as client:
     )
     qresponse = client.query(query=query)
 
-    if qresponse is not None:
-        for item in qresponse:
-            # A single list of windows where BOTH conditions held simultaneously
-            correlated_clusters = item.intersect(
-                clustering_map={IMU.ontology_tag(): int(1e8), GPS.ontology_tag(): int(5e8)},
-                intersect_dt_ns=int(2e8),  # tolerate up to 200ms of drift between sensors
-            )
-            print(f"Sequence: {item.sequence.name}")
-            print(f"Hard-stop windows: {[str(c) for c in correlated_clusters]}")
+    for item in qresponse:
+        # A single list of windows where BOTH conditions held simultaneously,
+        # or within 200ms of each other
+        correlated_clusters = item.intersect(
+            clustering_map={IMU.ontology_tag(): int(1e8), GPS.ontology_tag(): int(5e8)},
+            intersect_dt_ns=int(2e8),  # tolerate up to 200ms of drift between sensors
+        )
+        print(f"Sequence: {item.sequence.name}")
+        print(f"Hard-stop windows: {[str(c) for c in correlated_clusters]}")
 ```
 
 **Parameters and when to use them**
@@ -999,6 +993,7 @@ with MosaicoClient.connect("localhost", 6726) as client:
 | `clustering_map` | Both | Maps each `ontology_tag` to its own `clustering_dt_ns`. Use it when your topics have very different sampling rates or noise characteristics — e.g. a high-frequency `IMU` needs a tight gap to avoid merging distinct events, while a lower-frequency `GPS` topic may need a wider one just to bridge its own sampling interval. |
 | `override_clustering_dt_ns` | Both | A single fallback `clustering_dt_ns` applied to any topic not covered by `clustering_map` (or to every topic if `clustering_map` is omitted). Use it for a quick, uniform adjustment when you don't need per-sensor tuning. |
 | `intersect_dt_ns` | `intersect()` only | Same tolerance parameter as the topic-level `intersect()` [above](#topics-intersect), applied across every topic in the item at once. |
+| `timeout` | Both | Same as for the topic-level methods [above](#topics-intersect): past it the call is cancelled and a [`QueryTimeoutError`][mosaicolabs.errors.QueryTimeoutError] is raised. |
 
 Use `clusterize_all()` when you need to inspect or debug each sensor's activity independently; use `intersect()` when the question you're actually asking spans multiple sensors at once.
 

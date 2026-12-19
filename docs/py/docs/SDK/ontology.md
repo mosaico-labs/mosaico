@@ -417,8 +417,8 @@ class MyCustomSensor(Serializable):  # <--- __pydantic_init_subclass__ triggers 
 When this happens, `Serializable` performs the following steps automatically:
 
 1.  **Generate the schema:** Introspect `model_fields` to extract the PyArrow type embedded in each field's `Annotated` metadata via `MosaicoType` aliases or raw `Annotated[T, pa.SomeType()]` annotations and build the `__msco_pyarrow_struct__` automatically. 
-2.  **Generates Tag:** If the class doesn't define `__ontology_tag__`, it is set as the class name.
-3.  **Registers Class:** It adds the new class to the global types registry, keyed by `__registry_key__`. For every hand-authored class this defaults to `__ontology_tag__` itself, so the two are interchangeable in practice; they only diverge for dynamically-resolved schema variants (see [Advanced: Ingesting Unmodeled Ontologies](#advanced-ingesting-unmodeled-ontologies)).
+2.  **Generates Tag:** If the class doesn't define `__ontology_tag__`, it is set as the class name. A subclass of another ontology class, such as a subclass of `IMU`, inherits the tag of its parent instead.
+3.  **Registers Class:** It adds the new class to the global types registry, keyed by `__registry_key__`. For a hand-authored class that subclasses `Serializable` directly this defaults to `__ontology_tag__` itself, so the two are interchangeable in practice; they diverge for dynamically-resolved schema variants (see [Advanced: Ingesting Unmodeled Ontologies](#advanced-ingesting-unmodeled-ontologies)). A subclass of another ontology class inherits the key of its parent too, so it must set its own `__registry_key__`, or its definition raises `ValueError`.
 4.  **Injects Query Proxy:** It dynamically adds a `.Q` attribute to the class, enabling the fluent query syntax (e.g., `MyCustomSensor.Q.voltage > 12.0`).
 
 !!! note "The ontology tag is exactly the class name"
@@ -470,6 +470,8 @@ ensuring zero-overhead access to nested data during queries while maintaining a 
 
 * **Logical:** `Message(timestamp_ns=123, data=IMU(acceleration=Vector3d(x=1.0,...)))`
 * **Physical:** `Struct(timestamp_ns=123, acceleration, ...)`
+
+When a message is read back from the platform, its `data` is a read-only view of the stored row rather than the object that was pushed: [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] builds the object again (see [Views and Objects](./handling/reading.md#views-and-objects)).
 
 The `Message` mechanism enables a flexible dual-usage pattern for every Mosaico ontology type, supporting both **Standalone Messages** and **Embedded Fields**.
 
@@ -532,7 +534,7 @@ Mosaico uses **Mixins** to inject standard uncertainty fields across different d
 ??? question "API Reference"
     [`mosaicolabs.models.data.CovarianceMixin`][mosaicolabs.models.data.CovarianceMixin]
 
-Injects multidimensional uncertainty fields, typically used for flattened covariance matrices (e.g., 3x3 or 6x6) in sensor fusion applications.
+Injects multidimensional uncertainty fields, typically used for covariance matrices flattened row-major (e.g., 3x3 or 6x6) in sensor fusion applications. The size of the matrix depends on the source of the data and is not checked.
 
 ```python
 class MySensor(Serializable, CovarianceMixin):
@@ -660,7 +662,7 @@ gyro_writer.push(Message(
 Because the `.Q` query proxy is built directly from the class's PyArrow schema rather than from Python field declarations, an `Unmodeled` class is just as queryable as any hand-authored one out of the box: `UnmodeledGyro.Q.gyro.x.gt(1.0)` works without any extra step.
 
 !!! note "Validation"
-    Every `Unmodeled` instance validates `raw_data` against the class's declared schema at construction time: missing required fields, unknown fields, and nested-object type mismatches all raise a `ValueError` immediately, rather than surfacing later as an opaque error during serialization.
+    An `Unmodeled` instance that you create checks `raw_data` against the class's declared schema at construction time, at the top level and in nested objects but not inside lists or maps: a missing required field, an unknown field, or a value that is neither a dict nor `None` where the schema expects a nested object raises a `ValueError` at once. Other values that do not match the schema, such as a string in a float field or `None` in a required field, are caught by [`TopicWriter.push()`][mosaicolabs.handlers.TopicWriter.push], which raises an [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] or a [`SchemaError`][mosaicolabs.errors.SchemaError].
 
 ### Resolving Classes Automatically
 
@@ -684,19 +686,25 @@ This is an internal detail the SDK handles for you automatically; it's documente
 
 ### Retrieving Unmodeled Data from a `Message`
 
-On the reading side, [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] is a type-hinted accessor: you pass the class you expect the payload to be, and it hands back `self.data` cast to that type (or `None` if it isn't an instance of it). For a hand-authored ontology this is straightforward (`msg.get_data(IMU)`) but for unmodeled data you don't necessarily know, or need to know, the exact dynamically-generated class the SDK resolved the message into. However, every dynamically-generated class is a subclass of `Unmodeled`, so `get_data(Unmodeled)` always works and immediately unveils the `raw_data` field to your editor's autocompletion and to static type checkers, with no upfront setup:
+On the reading side, `msg.data` is a read-only view of the stored row (see [Views and Objects](./handling/reading.md#views-and-objects)), and [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] builds the ontology object from it. Its type follows the `ontology_type` given when the topic handler is created: for a hand-authored ontology this is straightforward (`ontology_type=IMU`), but for unmodeled data you don't necessarily know, or need to know, the exact dynamically-generated class the SDK resolved the topic into. However, every dynamically-generated class is a subclass of `Unmodeled`, so opening the topic with `ontology_type=Unmodeled` always works for a tag that has no class of its own, and immediately unveils the `raw_data` field to your editor's autocompletion and to static type checkers, with no upfront setup:
 
 ```python
 from mosaicolabs import MosaicoClient
 from mosaicolabs.models.core.unmodeled import Unmodeled
 
 with MosaicoClient.connect("localhost", 6726) as client:
-    th = client.topic_handler("mission_alpha", "/sensors/gyro/no_schema")
+    th = client.topic_handler(
+        "mission_alpha", "/sensors/gyro/no_schema", ontology_type=Unmodeled
+    )
 
     for msg in th.get_data_streamer():
-        data = msg.get_data(Unmodeled)  # data: Optional[Unmodeled]
+        data = msg.get_data()  # data: Unmodeled
         print(data.raw_data)
 ```
+
+The view in `msg.data` has the fields of the topic schema (e.g. `msg.data.gyro.x`), and a `raw_data` field with the whole row as the object holds it.
+
+`ontology_type=Unmodeled` is refused for a tag that has its own class, such as `IMU`: the topic handler raises an [`OntologyMismatchError`][mosaicolabs.errors.OntologyMismatchError]. A topic of such a tag whose schema does not match the class is still read as an `Unmodeled` variant when the handler is created without `ontology_type`: check it with `isinstance(msg.get_data(), Unmodeled)`.
 
 ## Querying Data Ontology with the Query (`.Q`) Proxy
 
