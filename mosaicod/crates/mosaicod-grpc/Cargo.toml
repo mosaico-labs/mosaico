@@ -40,6 +40,7 @@ mosaicod-config = { workspace = true, features = ["testing"] }
 mosaicod-store = { workspace = true, features = ["testing"] }
 mosaicod-db = { workspace = true, features = ["testing"] }
 sqlx = { workspace = true }
+naphta = { workspace = true }
 
 [lints]
 workspace = true

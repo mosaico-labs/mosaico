@@ -1,11 +1,11 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT MAX(size_bytes / NULLIF(row_count, 0)) as max_row_size\n        FROM chunk_t\n        WHERE topic_id = $1",
+  "query": "SELECT MAX(size_bytes / NULLIF(row_count, 0)) as \"max_row_size: U63\"\n        FROM chunk_t\n        WHERE topic_id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "max_row_size",
+        "name": "max_row_size: U63",
         "type_info": "Int8",
         "origin": "Expression"
       }
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "e2460400b09bf566007eec806cbdf8ba1fc31e0b2bb24b4badc1ed5c3ea0011f"
+  "hash": "03e9b10f2511887184eadab5b3c5c953de69ee3702ecd68c3285a353cd8715b5"
 }

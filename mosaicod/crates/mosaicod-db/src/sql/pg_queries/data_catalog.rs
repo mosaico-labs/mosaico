@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use mosaicod_core::types::{self};
 use mosaicod_query as query;
+use naphta::U63;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
@@ -41,13 +42,22 @@ pub async fn chunk_create(
             first_sample_timestamp_ns, last_sample_timestamp_ns
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        RETURNING *"#,
+        RETURNING
+            chunk_id,
+            chunk_uuid,
+            topic_id,
+            data_file,
+            size_bytes as "size_bytes: U63",
+            arrow_size_bytes as "arrow_size_bytes: U63",
+            row_count as "row_count: U63",
+            first_sample_timestamp_ns,
+            last_sample_timestamp_ns"#,
         chunk.chunk_uuid,
         chunk.topic_id,
         chunk.data_file,
-        chunk.size_bytes,
-        chunk.arrow_size_bytes,
-        chunk.row_count,
+        chunk.size_bytes.get_signed(),
+        chunk.arrow_size_bytes.map(U63::get_signed),
+        chunk.row_count.get_signed(),
         chunk.first_sample_timestamp_ns,
         chunk.last_sample_timestamp_ns,
     )
@@ -87,12 +97,20 @@ pub async fn column_chunk_textual_create(
             is_list
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-        RETURNING *"#,
+        RETURNING
+            column_id,
+            chunk_id,
+            min_value,
+            max_value,
+            null_count as "null_count: U63",
+            first_sample_value,
+            last_sample_value,
+            is_list"#,
         val.column_id,
         val.chunk_id,
         val.min_value,
         val.max_value,
-        val.null_count,
+        val.null_count.get_signed(),
         val.first_sample_value,
         val.last_sample_value,
         val.is_list,
@@ -117,13 +135,24 @@ pub async fn column_chunk_numeric_create(
             is_list
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-        RETURNING *"#,
+        RETURNING
+            column_id,
+            chunk_id,
+            min_value,
+            max_value,
+            null_count as "null_count: U63",
+            nan_count as "nan_count: U63",
+            first_sample_value,
+            last_sample_value,
+            mean_value,
+            m2_value,
+            is_list"#,
         val.column_id,
         val.chunk_id,
         val.min_value,
         val.max_value,
-        val.null_count,
-        val.nan_count,
+        val.null_count.get_signed(),
+        val.nan_count.get_signed(),
         val.first_sample_value,
         val.last_sample_value,
         val.mean_value,
@@ -387,9 +416,9 @@ fn cast_chunk_data(row: PgRow) -> Result<schema::ChunkRecord, Error> {
 pub async fn topic_chunk_max_avg_row_size(
     exec: &mut impl AsExec,
     topic_id: i32,
-) -> Result<Option<i64>, Error> {
+) -> Result<Option<U63>, Error> {
     let res = sqlx::query!(
-        r#"SELECT MAX(size_bytes / NULLIF(row_count, 0)) as max_row_size
+        r#"SELECT MAX(size_bytes / NULLIF(row_count, 0)) as "max_row_size: U63"
         FROM chunk_t
         WHERE topic_id = $1"#,
         topic_id
@@ -407,14 +436,14 @@ pub async fn topic_get_stats(
 ) -> Result<types::TopicChunksStats, Error> {
     let res = sqlx::query!(
         r#"SELECT
-            COUNT(*) as "chunks_count!",
-            COALESCE(SUM(size_bytes), 0)::BIGINT as "total_size_bytes!",
-            COALESCE(SUM(row_count), 0)::BIGINT as "total_row_count!",
+            COUNT(*) as "chunks_count!: U63",
+            COALESCE(SUM(size_bytes), 0)::BIGINT as "total_size_bytes!: U63",
+            COALESCE(SUM(row_count), 0)::BIGINT as "total_row_count!: U63",
             COALESCE(
                 SUM(COALESCE(arrow_size_bytes, size_bytes))
                     / NULLIF(SUM(row_count), 0),
                 0
-            )::BIGINT as "avg_bytes_per_row!"
+            )::BIGINT as "avg_bytes_per_row!: U63"
         FROM chunk_t
         WHERE topic_id = $1"#,
         topic_id
@@ -423,9 +452,9 @@ pub async fn topic_get_stats(
     .await?;
 
     Ok(types::TopicChunksStats {
-        chunks_count: res.chunks_count as u64,
-        total_size_bytes: res.total_size_bytes as u64,
-        total_row_count: res.total_row_count as u64,
-        avg_bytes_per_row: res.avg_bytes_per_row as u64,
+        chunks_count: res.chunks_count.get(),
+        total_size_bytes: res.total_size_bytes.get(),
+        total_row_count: res.total_row_count.get(),
+        avg_bytes_per_row: res.avg_bytes_per_row.get(),
     })
 }
