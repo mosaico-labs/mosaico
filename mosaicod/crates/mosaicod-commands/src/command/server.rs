@@ -8,6 +8,7 @@ use mosaicod_api_key as api_key;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
+use mosaicod_facade as facade;
 use mosaicod_grpc as grpc;
 use mosaicod_os::local_hostname;
 use mosaicod_store as store;
@@ -210,13 +211,14 @@ fn server(
     result
 }
 
-/// Reaches the object store and connects to the database, then runs the migrations.
+/// Reaches the object store and connects to the database, then checks that its migrations
+/// match the binary.
 ///
 /// A failure that may go away, such as an unreachable endpoint, is retried after
 /// [`CONNECT_RETRY_INTERVAL`]. The store and the database share one deadline,
 /// `MOSAICOD_CONNECT_TIMEOUT`, so the time spent on the store shortens the wait for the
-/// database. Any other failure, such as wrong credentials, a missing bucket or a failed
-/// migration, stops the startup at once.
+/// database. Any other failure, such as wrong credentials, a missing bucket or migrations
+/// that don't match the binary, stops the startup at once.
 async fn connect(
     store: store::StoreRef,
     config: &db::Config,
@@ -242,7 +244,7 @@ async fn connect(
     })
     .await?;
 
-    db.migrate().await?;
+    facade::migration::check(&db).await?;
 
     Ok((store, db))
 }

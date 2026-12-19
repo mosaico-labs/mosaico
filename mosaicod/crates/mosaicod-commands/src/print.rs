@@ -361,10 +361,7 @@ pub fn print_table<T: TableRow>(rows: &[T], empty: &str) {
         })
         .collect();
 
-    let header: Vec<String> = headers
-        .iter()
-        .map(|h| h.bold().to_string())
-        .collect();
+    let header: Vec<String> = headers.iter().map(|h| h.bold().to_string()).collect();
     print_row(&header, &widths);
 
     if cells.is_empty() {

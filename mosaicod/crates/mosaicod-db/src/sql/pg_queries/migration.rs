@@ -18,7 +18,7 @@ pub fn migration_embedded() -> Vec<schema::MigrationRecord> {
         .map(|m| schema::MigrationRecord {
             version: m.version,
             description: m.description.to_string(),
-            sql: m.sql.to_string(),
+            sql: m.sql.as_str().to_owned(),
             checksum: m.checksum.to_vec(),
         })
         .collect()
@@ -31,13 +31,14 @@ pub async fn migration_applied(
     cx: &mut Cx<'_>,
 ) -> Result<Vec<schema::AppliedMigrationRecord>, Error> {
     let mut conn = cx.pool().acquire().await?;
+    let table_name = MIGRATOR.table_name.as_ref();
 
-    conn.ensure_migrations_table().await?;
+    conn.ensure_migrations_table(table_name).await?;
 
-    let dirty = conn.dirty_version().await?;
+    let dirty = conn.dirty_version(table_name).await?;
 
     Ok(conn
-        .list_applied_migrations()
+        .list_applied_migrations(table_name)
         .await?
         .into_iter()
         .map(|m| schema::AppliedMigrationRecord {

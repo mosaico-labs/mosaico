@@ -1,11 +1,12 @@
 use std::time::Instant;
 
+use anstream::{eprintln, println};
 use clap::Subcommand;
-use owo_colors::OwoColorize;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
+use owo_colors::OwoColorize;
 
 use crate::print::{TableRow, print_table};
 use crate::{Context, Execute, common};
@@ -142,10 +143,7 @@ impl TableRow for types::MigrationScript {
         &["VERSION", "DESCRIPTION"]
     }
 
-    fn cells(&self) -> Vec<ColoredString> {
-        vec![
-            self.version.to_string().normal(),
-            self.description.as_str().normal(),
-        ]
+    fn cells(&self) -> Vec<String> {
+        vec![self.version.to_string(), self.description.clone()]
     }
 }
