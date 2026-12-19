@@ -203,10 +203,16 @@ class CameraInfoAdapter(ROSAdapterBase[CameraInfo]):
             width=ros_data["width"],
             binning=binning,
             distortion_model=ros_data["distortion_model"],
-            distortion_parameters=ros_data.get("d") or ros_data.get("D"),
-            intrinsic_parameters=ros_data.get("k") or ros_data.get("K"),
-            projection_parameters=ros_data.get("p") or ros_data.get("P"),
-            rectification_parameters=ros_data.get("r") or ros_data.get("R"),
+            distortion_parameters=(ros_data["d"] if "d" in ros_data else ros_data["D"]),
+            intrinsic_parameters=(
+                ros_data["k"] if "k" in ros_data else ros_data.get("K", [])
+            ),
+            projection_parameters=(
+                ros_data["p"] if "p" in ros_data else ros_data.get("P", [])
+            ),
+            rectification_parameters=(
+                ros_data["r"] if "r" in ros_data else ros_data.get("R", [])
+            ),
             roi=roi,
         )
 
