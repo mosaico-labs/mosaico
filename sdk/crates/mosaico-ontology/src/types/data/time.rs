@@ -18,11 +18,11 @@ use mosaico_core::{Error, Result};
 /// and `to_` methods convert from and to other representations.
 ///
 /// A `Time` is the timestamp of a [`Header`]. When a value is pushed with
-/// [`TopicWriter::push`], every header timestamp in it must have `nanoseconds` below
+/// [`TopicDataWriter::push`], every header timestamp in it must have `nanoseconds` below
 /// 1,000,000,000, otherwise the push fails with [`ErrorKind::InvalidArgument`].
 ///
 /// [`Header`]: crate::Header
-/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`TopicDataWriter::push`]: mosaico_core::TopicDataWriter::push
 /// [`ErrorKind::InvalidArgument`]: mosaico_core::ErrorKind::InvalidArgument
 #[derive(Debug, Clone, PartialEq)]
 pub struct Time {

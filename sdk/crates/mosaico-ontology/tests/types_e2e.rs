@@ -8,8 +8,8 @@ mod stand_ins;
 use std::fmt::Debug;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mosaico_core::{ConnectOptions, Encode, ErrorKind, MosaicoClient, SessionLevelErrorPolicy};
-use mosaico_ontology::{MotionState, Velocity};
+use mosaico_core::{ConnectOptions, Decode, ErrorKind, MosaicoClient, SessionLevelErrorPolicy};
+use mosaico_ontology::{Imu, MotionState, Velocity};
 use stand_ins::{ROWS, T0, battery, camera, frames, joint, motion, text, write_all};
 
 async fn client() -> MosaicoClient {
@@ -22,7 +22,7 @@ async fn client() -> MosaicoClient {
         .expect("mosaicod reachable on MOSAICO_PORT")
 }
 
-async fn check<T: Encode + PartialEq + Debug>(
+async fn check<T: Decode + PartialEq + Debug>(
     client: &MosaicoClient,
     name: &str,
     make: fn(usize) -> T,
@@ -65,7 +65,10 @@ async fn typed_push_read() {
         ..motion(1)
     };
     let topic = writer.topic_writer("/MotionState").unwrap();
-    let refused = topic.push(T0 + ROWS as i64, &still).await.unwrap_err();
+    let wrong = topic.typed::<Imu>().unwrap_err();
+    assert_eq!(wrong.kind(), ErrorKind::InvalidArgument);
+    let states = topic.typed::<MotionState>().unwrap();
+    let refused = states.push(T0 + ROWS as i64, &still).await.unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::InvalidArgument);
     assert!(
         refused.to_string().contains("'linear' or 'angular'"),
@@ -79,5 +82,5 @@ async fn typed_push_read() {
     check(&client, &name, motion).await;
     check(&client, &name, battery).await;
     check(&client, &name, text).await;
-    client.sequence_delete(&name, false).await.unwrap();
+    client.sequence_delete(&name).await.unwrap();
 }

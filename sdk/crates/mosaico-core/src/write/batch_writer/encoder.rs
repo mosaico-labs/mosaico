@@ -118,7 +118,7 @@ pub fn estimate(batch: &RecordBatch) -> usize {
         .sum()
 }
 
-fn slice_bytes(array: &dyn Array) -> usize {
+pub(crate) fn slice_bytes(array: &dyn Array) -> usize {
     let nulls = array.nulls().map_or(0, |nulls| nulls.len().div_ceil(8));
     match array.data_type() {
         DataType::Struct(_) => {

@@ -91,7 +91,6 @@ pub(crate) struct MergeReader {
     closed: bool,
     checked: u64,
     token: Arc<Token>,
-    labels: Vec<String>,
 }
 
 impl MergeReader {
@@ -121,13 +120,7 @@ impl MergeReader {
             closed: false,
             checked: u64::MAX,
             token,
-            labels: Vec::new(),
         })
-    }
-
-    pub(crate) fn labeled(mut self, labels: Vec<String>) -> Self {
-        self.labels = labels;
-        self
     }
 
     pub(crate) async fn next_window(&mut self) -> Result<Option<MergeWindow>> {
@@ -138,10 +131,7 @@ impl MergeReader {
             }
             if let Err(e) = self.load(topic).await {
                 self.close();
-                return Err(match self.labels.get(topic) {
-                    Some(label) => e.in_topic(label),
-                    None => e,
-                });
+                return Err(self.heads[topic].stream.named(e));
             }
         }
         let batches = std::mem::take(&mut self.pending);
@@ -173,12 +163,9 @@ impl MergeReader {
             .collect()
     }
 
-    pub(crate) fn close_handles(&self) -> Vec<CloseHandle> {
+    pub(crate) fn close_handle(&self) -> CloseHandle {
         let streams = self.heads.iter().map(|h| h.stream.token().clone());
-        let own = CloseHandle::linked(self.token.clone(), streams.collect());
-        std::iter::once(own)
-            .chain(self.heads.iter().map(|h| h.stream.close_handle()))
-            .collect()
+        CloseHandle::linked(self.token.clone(), streams.collect())
     }
 
     pub(crate) fn close(&mut self) {
@@ -256,7 +243,8 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema, SchemaRef};
 
     use super::*;
-    use crate::read::batch_reader::testing::{Tail, delayed, streamer};
+    use crate::read::batch_reader::testing::{Tail, delayed, streamer, streamer_with};
+    use crate::read::streamer::ReadInfo;
     use crate::scope::Scope;
 
     fn schema(nullable: bool) -> SchemaRef {
@@ -336,7 +324,7 @@ mod tests {
     async fn empty_topics_skipped() {
         let token = Scope::root().token();
         let streams = vec![
-            TopicBatchStreamer::empty(token),
+            TopicBatchStreamer::empty("seq/a".to_owned(), token),
             topic(&[&[], &[3], &[], &[4]], Tail::End).await,
             topic(&[], Tail::End).await,
         ];
@@ -349,7 +337,7 @@ mod tests {
         let token = Scope::root().token();
         let empty = |n: usize| -> Vec<TopicBatchStreamer> {
             (0..n)
-                .map(|_| TopicBatchStreamer::empty(token.clone()))
+                .map(|_| TopicBatchStreamer::empty("seq/a".to_owned(), token.clone()))
                 .collect()
         };
         let cap = MAX_TOPICS;
@@ -375,8 +363,10 @@ mod tests {
     async fn own_token_closes() {
         let scope = Scope::root();
         let mut reader = MergeReader::with_token(Vec::new(), 10, scope.token()).unwrap();
-        assert_eq!(reader.close_handles().len(), 1);
+        let handle = reader.close_handle();
+        assert!(!handle.is_closed());
         scope.close();
+        assert!(handle.is_closed());
         let error = reader.next_window().await.err().unwrap();
         assert_eq!(error.kind(), ErrorKind::Closed);
     }
@@ -456,16 +446,23 @@ mod tests {
             vec![Arc::new(Int64Array::from(vec![Some(1), None]))],
         )
         .unwrap();
+        let token = Scope::root().token();
         let streams = vec![
-            streamer(schema(true), vec![nulls], Tail::End).await,
             topic(&[&[2]], Tail::End).await,
+            streamer_with(
+                "seq/b",
+                schema(true),
+                vec![nulls],
+                Tail::End,
+                ReadInfo::default(),
+                token,
+            )
+            .await,
         ];
-        let mut reader = MergeReader::new(streams, WINDOW_ROWS)
-            .unwrap()
-            .labeled(vec!["seq/a".to_owned(), "seq/b".to_owned()]);
+        let mut reader = MergeReader::new(streams, WINDOW_ROWS).unwrap();
         let failed = reader.next_window().await.unwrap_err();
         assert_eq!(failed.kind(), ErrorKind::Schema);
-        assert!(failed.to_string().starts_with("topic 'seq/a': "));
+        assert!(failed.to_string().starts_with("topic 'seq/b': "));
         let closed = reader.next_window().await.unwrap_err();
         assert_eq!(closed.kind(), ErrorKind::Closed);
         assert_eq!(closed.to_string(), "stream closed");
@@ -490,22 +487,13 @@ mod tests {
         ];
         let topics: Vec<_> = streams
             .iter()
-            .map(super::super::streamer::TopicBatchStreamer::close_handle)
+            .map(TopicBatchStreamer::close_handle)
             .collect();
         let reader = MergeReader::new(streams, WINDOW_ROWS).unwrap();
-        let handles = reader.close_handles();
-        assert_eq!(handles.len(), 3);
-        handles[0].close();
-        assert!(
-            topics
-                .iter()
-                .all(super::super::streamer::CloseHandle::is_closed)
-        );
-        assert!(
-            handles
-                .iter()
-                .all(super::super::streamer::CloseHandle::is_closed)
-        );
+        let handle = reader.close_handle();
+        handle.close();
+        assert!(handle.is_closed());
+        assert!(topics.iter().all(CloseHandle::is_closed));
     }
 
     #[tokio::test]

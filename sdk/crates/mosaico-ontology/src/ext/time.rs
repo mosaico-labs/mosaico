@@ -114,7 +114,7 @@ impl Time {
     ///
     /// For a time counted from the Unix epoch this is the value of a
     /// [`mosaico_core::Timestamp`], so it can be passed as the timestamp of
-    /// [`TopicWriter::push`](mosaico_core::TopicWriter::push).
+    /// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push).
     #[must_use]
     pub fn to_nanoseconds(&self) -> i64 {
         i64::from(self.seconds) * 1_000_000_000 + i64::from(self.nanoseconds)

@@ -4,7 +4,7 @@ use arrow_array::builder::StringBuilder;
 use arrow_array::{ArrayRef, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, Fields};
 use mosaico_core::columns::RequiredString;
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 /// A message that holds one UTF-8 string.
 ///
@@ -65,6 +65,9 @@ impl<'a> StringDataView<'a> {
 
 impl Ontology for StringData {
     const TAG: &'static str = "String";
+}
+
+impl Decode for StringData {
     type Columns = StringDataColumns;
     type View<'a> = StringDataView<'a>;
 
@@ -86,11 +89,12 @@ impl Ontology for StringData {
 
 /// Collects [`StringData`] values into the Arrow column of a record batch.
 ///
-/// It is the [`Encode::Builder`] of [`StringData`]: [`TopicWriter::push`] uses it to buffer
+/// It is the [`Encode::Builder`] of [`StringData`]: [`TopicDataWriter::push`] uses it to buffer
 /// the values you push, so you rarely need it directly. [`RecordBuilder::finish`] returns the
-/// array of the `data` field, without the `timestamp_ns` column that the topic writer adds.
+/// column of the `data` field with its name, without the `timestamp_ns` column that the topic
+/// writer adds.
 ///
-/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`TopicDataWriter::push`]: mosaico_core::TopicDataWriter::push
 #[derive(Default)]
 pub struct StringDataBuilder {
     data: StringBuilder,
@@ -101,13 +105,12 @@ impl RecordBuilder<StringData> for StringDataBuilder {
         self.data.append_value(&value.data);
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
-        vec![Arc::new(self.data.finish())]
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
+        vec![("data", Arc::new(self.data.finish()))]
     }
 }
 
 impl Encode for StringData {
-    const FORMAT: Format = Format::Default;
     type Builder = StringDataBuilder;
 
     fn fields() -> Fields {
@@ -115,6 +118,6 @@ impl Encode for StringData {
     }
 
     fn size(&self) -> usize {
-        self.data.len()
+        4 + self.data.len()
     }
 }

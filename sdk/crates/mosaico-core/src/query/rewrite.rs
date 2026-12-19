@@ -4,20 +4,20 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-use super::filter::{Condition, Operand, Operator, Value};
+use super::filter::{Condition, Operand, Operator, QueryValue};
 use crate::locator::topic_name;
 
 pub(crate) fn topic_names(condition: &mut Condition) {
     match (condition.op, &mut condition.operand) {
-        (Operator::Eq | Operator::Neq, Operand::One(Value::Text(name))) => {
+        (Operator::Eq | Operator::Neq, Operand::One(QueryValue::Text(name))) => {
             *name = topic_name(name);
         }
-        (Operator::In, Operand::One(Value::TextArray(names))) => {
+        (Operator::In, Operand::One(QueryValue::TextArray(names))) => {
             for name in names.iter_mut() {
                 *name = topic_name(name);
             }
         }
-        (Operator::Match, Operand::One(Value::Text(pattern))) if needs_slash(pattern) => {
+        (Operator::Match, Operand::One(QueryValue::Text(pattern))) if needs_slash(pattern) => {
             pattern.insert(0, '/');
         }
         _ => {}
@@ -26,15 +26,15 @@ pub(crate) fn topic_names(condition: &mut Condition) {
 
 pub(crate) fn sequence_names(condition: &mut Condition) {
     match (condition.op, &mut condition.operand) {
-        (Operator::Eq | Operator::Neq, Operand::One(Value::Text(name))) => {
+        (Operator::Eq | Operator::Neq, Operand::One(QueryValue::Text(name))) => {
             *name = name.trim_matches('/').to_owned();
         }
-        (Operator::In, Operand::One(Value::TextArray(names))) => {
+        (Operator::In, Operand::One(QueryValue::TextArray(names))) => {
             for name in names.iter_mut() {
                 *name = name.trim_matches('/').to_owned();
             }
         }
-        (Operator::Match, Operand::One(Value::Text(pattern))) => {
+        (Operator::Match, Operand::One(QueryValue::Text(pattern))) => {
             *pattern = sequence_pattern(pattern).to_owned();
         }
         _ => {}
@@ -95,7 +95,7 @@ fn class_has_slash(mut chars: Peekable<Chars<'_>>) -> Option<bool> {
 }
 
 pub(crate) fn strict_integer(condition: &mut Condition) {
-    let Operand::One(Value::Integer(v)) = condition.operand else {
+    let Operand::One(QueryValue::Integer(v)) = condition.operand else {
         return;
     };
     match condition.op {
@@ -117,15 +117,15 @@ fn float_integer(value: f64) -> Option<i64> {
 pub(crate) fn integral_timestamp(condition: &mut Condition) {
     match &mut condition.operand {
         Operand::One(value) => match value {
-            Value::Float(f) => {
+            QueryValue::Float(f) => {
                 if let Some(integer) = float_integer(*f) {
-                    *value = Value::Integer(integer);
+                    *value = QueryValue::Integer(integer);
                 }
             }
-            Value::FloatArray(values) => {
+            QueryValue::FloatArray(values) => {
                 let integers: Option<Vec<i64>> = values.iter().map(|f| float_integer(*f)).collect();
                 if let Some(integers) = integers {
-                    *value = Value::IntegerArray(integers);
+                    *value = QueryValue::IntegerArray(integers);
                 }
             }
             _ => {}

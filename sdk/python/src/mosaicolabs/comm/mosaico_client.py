@@ -246,7 +246,7 @@ class MosaicoClient:
 
         Args:
             host (str): The server host address (e.g., "127.0.0.1" or
-                "mosaico.local").
+                "mosaico.local"), without a scheme, a port or a path.
             port (int): The server port (e.g., 6726), between 1 and 65535. A
                 string of digits is accepted too.
             timeout (float): Maximum time in seconds to wait for the connection.
@@ -295,7 +295,8 @@ class MosaicoClient:
             PermissionDeniedError: If the server requires an API key and none is
                 given, or the key is unknown or expired. Connecting needs no
                 permission.
-            InvalidArgumentError: If an argument is invalid: a port outside
+            InvalidArgumentError: If an argument is invalid: a host that is not
+                only a host name or an IPv4 address, such as a URL, a port outside
                 1-65535, a timeout that is not positive, an unknown compression,
                 a malformed API key, an empty `tls_cert_path`, a certificate
                 file that cannot be read, holds a malformed PEM block or holds

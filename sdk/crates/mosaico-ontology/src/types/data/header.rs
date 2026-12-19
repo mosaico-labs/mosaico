@@ -17,11 +17,12 @@ use crate::types::data::time::{Time, TimeBuilder, TimeColumns, TimeView};
 /// Every field is optional, and `Header::default()` leaves them all unset. Most data types
 /// carry an optional header, and so do the values nested in them, such as the vectors of an
 /// [`Imu`]. The header timestamp is stored as a field of the data. Messages are ordered by the
-/// timestamp given to [`TopicWriter::push`], which reads return as [`Message::timestamp_ns`],
-/// and time ranges select messages by that timestamp, not by the header timestamp.
+/// timestamp given to [`TopicDataWriter::push`], which reads return as
+/// [`Message::timestamp_ns`], and time ranges select messages by that timestamp, not by the
+/// header timestamp.
 ///
 /// [`Imu`]: crate::Imu
-/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`TopicDataWriter::push`]: mosaico_core::TopicDataWriter::push
 /// [`Message::timestamp_ns`]: mosaico_core::Message::timestamp_ns
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Header {
@@ -111,10 +112,6 @@ impl<'a> HeaderView<'a> {
 }
 
 impl Header {
-    pub(crate) fn size(&self) -> usize {
-        16 + self.frame_id.as_ref().map_or(0, String::len)
-    }
-
     pub(crate) fn check(&self) -> Result<()> {
         self.timestamp
             .as_ref()
@@ -163,7 +160,8 @@ pub(crate) fn header_field() -> Field {
 }
 
 pub(crate) fn header_size(header: Option<&Header>) -> usize {
-    header.map_or(0, Header::size)
+    let frame_id = header.and_then(|header| header.frame_id.as_ref());
+    20 + frame_id.map_or(0, String::len)
 }
 
 pub(crate) fn check_header(header: Option<&Header>) -> Result<()> {

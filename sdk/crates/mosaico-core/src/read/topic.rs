@@ -16,7 +16,7 @@ use crate::error::{Error, ErrorKind, Result};
 use crate::locator::{sequence_name, topic_locator};
 use crate::metadata::{StoredMetadata, UserMetadata};
 use crate::ontology::TIMESTAMP_COLUMN;
-use crate::ontology::{Format, Ontology};
+use crate::ontology::{Decode, SerializationFormat};
 use crate::read::batch_reader::BatchReader;
 use crate::read::data_streamer::TopicDataStreamer;
 use crate::read::info::{take, topic_infos, user_metadata};
@@ -30,7 +30,9 @@ use crate::time::{Timestamp, TimestampRange};
 /// with [`SequenceHandler::topic_handler`], which takes it from the metadata of the sequence.
 /// The accessors return that snapshot without further requests. For a topic still being
 /// written when its metadata was read, the counts and sizes are those of the data stored by
-/// then, and the time bounds are `None`; take a new handler to see newer values.
+/// then, and the time bounds are `None`. To see newer values, take a new handler from
+/// [`MosaicoClient::topic_handler`], or call [`SequenceHandler::reload`] before
+/// [`SequenceHandler::topic_handler`].
 ///
 /// The user metadata and the Arrow fields of the data are not part of that snapshot:
 /// [`Self::user_metadata`] and [`Self::ontology_schema`] ask the server for them when they are
@@ -40,7 +42,7 @@ use crate::time::{Timestamp, TimestampRange};
 /// and the end excluded:
 ///
 /// - [`Self::get_batch_streamer`]: the Arrow record batches, as the server sends them.
-/// - [`Self::get_data_streamer`]: one typed message per row, for an [`Ontology`] type.
+/// - [`Self::get_data_streamer`]: one typed message per row, for a [`Decode`] type.
 /// - [`Self::to_arrow`]: every batch of the range, read into memory.
 ///
 /// Reads are independent: several can run at the same time on the same handler. A topic with
@@ -54,6 +56,7 @@ use crate::time::{Timestamp, TimestampRange};
 ///
 /// [`MosaicoClient::topic_handler`]: crate::MosaicoClient::topic_handler
 /// [`SequenceHandler::topic_handler`]: crate::SequenceHandler::topic_handler
+/// [`SequenceHandler::reload`]: crate::SequenceHandler::reload
 #[derive(Clone)]
 pub struct TopicHandler {
     connection: Connection,
@@ -136,6 +139,13 @@ impl TopicHandler {
         })
     }
 
+    pub(crate) fn with_scope(&self, scope: Scope) -> Self {
+        Self {
+            scope,
+            ..self.clone()
+        }
+    }
+
     /// Returns the name of the sequence that holds the topic.
     pub fn sequence_name(&self) -> &str {
         &self.sequence
@@ -148,8 +158,8 @@ impl TopicHandler {
 
     /// Returns the ontology tag of the topic data, such as `IMU`.
     ///
-    /// [`Self::get_data_streamer`] reads the topic only as an [`Ontology`] type whose
-    /// [`Ontology::TAG`] is the same string, compared exactly.
+    /// [`Self::get_data_streamer`] reads the topic only as a [`Decode`] type whose
+    /// [`Ontology::TAG`](crate::Ontology::TAG) is the same string, compared exactly.
     pub fn ontology_tag(&self) -> &str {
         &self.ontology_tag
     }
@@ -262,8 +272,8 @@ impl TopicHandler {
     ///
     /// Fails with [`ErrorKind::Protocol`] if the server reports a format that this client does
     /// not know.
-    pub fn serialization_format(&self) -> Result<Format> {
-        Format::from_proto(self.serialization_format).ok_or_else(|| {
+    pub fn serialization_format(&self) -> Result<SerializationFormat> {
+        SerializationFormat::from_proto(self.serialization_format).ok_or_else(|| {
             protocol(
                 &self.locator(),
                 &format!("unknown serialization format {}", self.serialization_format),
@@ -321,7 +331,7 @@ impl TopicHandler {
     /// reads the whole topic, `t0..t1` a window, `t0..` and `..t1` open-ended ones, given as
     /// [`Timestamp`]s or as `i64` nanoseconds. The batches come in timestamp order, as the
     /// server sends them. They hold the `timestamp_ns` column and the fields of the ontology,
-    /// and are not checked against any [`Ontology`] type. A topic with no data gives a stream
+    /// and are not checked against any [`Decode`] type. A topic with no data gives a stream
     /// that ends at once and whose schema has no fields.
     ///
     /// # Errors
@@ -385,7 +395,8 @@ impl TopicHandler {
         range.check()?;
         let read = token
             .run(self.resolve(range.to_proto(), writing), "topic handler")
-            .await?;
+            .await
+            .map_err(|e| self.read_error(e))?;
         Ok(match read {
             Some(read) => ReadPlan {
                 token,
@@ -440,9 +451,16 @@ impl TopicHandler {
     async fn learn(&self) -> Result<Option<u64>> {
         let locator = self.locator();
         let mut infos = topic_infos(&self.connection, std::slice::from_ref(&locator)).await?;
-        let info = take(&mut infos, &locator)
-            .map_err(|e| e.or_not_found(|| format!("topic '{locator}' not found")))?;
-        self.learned(&info)
+        self.learned(&take(&mut infos, &locator)?)
+    }
+
+    pub(crate) fn read_error(&self, error: Error) -> Error {
+        let locator = self.locator();
+        if error.kind() == ErrorKind::NotFound {
+            error.or_not_found(|| format!("topic '{locator}' not found"))
+        } else {
+            error.in_topic(&locator)
+        }
     }
 
     pub(crate) fn learned(&self, info: &proto::responses::TopicInfo) -> Result<Option<u64>> {
@@ -477,7 +495,7 @@ impl TopicHandler {
             writing: _,
         } = plan;
         let Some(ticket) = ticket else {
-            return Ok(TopicBatchStreamer::empty(token));
+            return Ok(TopicBatchStreamer::empty(self.locator(), token));
         };
         let opened = token
             .run(
@@ -485,8 +503,13 @@ impl TopicHandler {
                 "topic handler",
             )
             .await
-            .map_err(|e| e.or_not_found(|| format!("topic '{}' not found", self.locator())))?;
-        Ok(TopicBatchStreamer::single(opened, info, token))
+            .map_err(|e| self.read_error(e))?;
+        Ok(TopicBatchStreamer::single(
+            self.locator(),
+            opened,
+            info,
+            token,
+        ))
     }
 
     pub(crate) fn same_client(&self, connection: &Connection) -> bool {
@@ -495,11 +518,12 @@ impl TopicHandler {
 
     /// Opens a stream of the messages of the topic, typed as `T`, over a time range.
     ///
-    /// `T` is an [`Ontology`] type whose [`Ontology::TAG`] equals [`Self::ontology_tag`], such
-    /// as `mosaico_ontology::Imu` for an `IMU` topic. Each message holds the timestamp of its
-    /// row and a view of the row as `T::View`; [`Message::to_model`] builds a `T` from it.
-    /// `range` works as in [`Self::get_batch_streamer`]. The schema of the topic is checked
-    /// against `T` when the stream opens. A topic with no data gives an empty stream.
+    /// `T` is a [`Decode`] type whose [`Ontology::TAG`](crate::Ontology::TAG) equals
+    /// [`Self::ontology_tag`], such as `mosaico_ontology::Imu` for an `IMU` topic. Each message
+    /// holds the timestamp of its row and a view of the row as `T::View`; [`Message::to_model`]
+    /// builds a `T` from it. `range` works as in [`Self::get_batch_streamer`]. The schema of
+    /// the topic is checked against `T` when the stream opens. A topic with no data gives an
+    /// empty stream.
     ///
     /// # Errors
     ///
@@ -513,9 +537,9 @@ impl TopicHandler {
     /// A function that counts the messages of a topic, for any ontology type:
     ///
     /// ```rust
-    /// use mosaico_core::{Ontology, Result, TopicHandler};
+    /// use mosaico_core::{Decode, Result, TopicHandler};
     ///
-    /// async fn count<T: Ontology>(topic: &TopicHandler) -> Result<u64> {
+    /// async fn count<T: Decode>(topic: &TopicHandler) -> Result<u64> {
     ///     let mut messages = topic.get_data_streamer::<T>(..).await?;
     ///     let mut count = 0;
     ///     while let Some(message) = messages.next().await? {
@@ -527,14 +551,14 @@ impl TopicHandler {
     /// ```
     ///
     /// [`Message::to_model`]: crate::Message::to_model
-    pub async fn get_data_streamer<T: Ontology>(
+    pub async fn get_data_streamer<T: Decode>(
         &self,
         range: impl Into<TimestampRange>,
     ) -> Result<TopicDataStreamer<T>> {
         self.data_streamer(range.into()).await
     }
 
-    async fn data_streamer<T: Ontology>(
+    async fn data_streamer<T: Decode>(
         &self,
         range: TimestampRange,
     ) -> Result<TopicDataStreamer<T>> {
@@ -586,9 +610,9 @@ impl TopicHandler {
     /// Closes every stream opened from this handler or its clones.
     ///
     /// The streams then fail with [`ErrorKind::Closed`], also in a call already waiting for
-    /// data, and so do reads still opening. A merged read of a sequence that reads the topic
-    /// through this handler, or through a clone, stops as a whole. The handler stays usable:
-    /// reads opened after the call work.
+    /// data, and so do reads still opening. Closing a handler that a merged read gives, such as
+    /// the one of [`crate::RowRef::topic`], stops that read. The handler stays usable: reads
+    /// opened after the call work.
     pub fn close(&self) {
         self.scope.close();
     }
@@ -626,9 +650,7 @@ async fn topic_endpoint(
     locator: &str,
     range: Option<proto::time::TimestampRange>,
 ) -> Result<FlightEndpoint> {
-    let info = flight_info(connection, locator, range)
-        .await
-        .map_err(|e| e.or_not_found(|| format!("topic '{locator}' not found")))?;
+    let info = flight_info(connection, locator, range).await?;
     let [endpoint] = <[FlightEndpoint; 1]>::try_from(info.endpoint).map_err(|endpoints| {
         protocol(
             locator,
@@ -717,7 +739,7 @@ impl TopicHandler {
             metadata: Arc::default(),
             created_timestamp: Timestamp::from_ns(0),
             completed_timestamp: None,
-            serialization_format: Format::Default.to_proto(),
+            serialization_format: SerializationFormat::Default.to_proto(),
             chunks_number: 0,
             total_size_bytes: 0,
             ontology_schema: Arc::default(),
@@ -811,7 +833,10 @@ mod tests {
         assert_eq!(topic.created_timestamp(), Timestamp::from_ns(11));
         assert_eq!(topic.completed_timestamp(), Some(Timestamp::from_ns(13)));
         assert!(topic.locked());
-        assert_eq!(topic.serialization_format().unwrap(), Format::Image);
+        assert_eq!(
+            topic.serialization_format().unwrap(),
+            SerializationFormat::Image
+        );
         assert_eq!(topic.chunks_number(), 2);
         assert_eq!(topic.total_size_bytes(), 4096);
         assert_eq!(topic.msg_count(), 7);
@@ -820,7 +845,10 @@ mod tests {
         let open = from_info(&connection, info(1, None));
         assert_eq!(open.completed_timestamp(), None);
         assert!(!open.locked());
-        assert_eq!(open.serialization_format().unwrap(), Format::Default);
+        assert_eq!(
+            open.serialization_format().unwrap(),
+            SerializationFormat::Default
+        );
     }
 
     #[tokio::test]
@@ -981,6 +1009,23 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotFound);
         assert_eq!(error.to_string(), "topic 'seq/gone' not found");
+    }
+
+    #[tokio::test]
+    async fn open_errors_named() {
+        for (rows, expected) in [(0, "disk failed (Internal)"), (7, "do_get (Unimplemented)")] {
+            let (connection, _mock) = serve_topics(
+                |_| unreachable!(),
+                move |cmd| match rows {
+                    0 => Err(Status::internal("disk failed")),
+                    _ => Ok(crate::mock::flight_info(cmd, rows)),
+                },
+            )
+            .await;
+            let topic = from_info(&connection, info(1, Some(13)));
+            let error = topic.get_batch_streamer(..).await.unwrap_err();
+            assert_eq!(error.to_string(), format!("topic 'seq/imu': {expected}"));
+        }
     }
 
     #[tokio::test]

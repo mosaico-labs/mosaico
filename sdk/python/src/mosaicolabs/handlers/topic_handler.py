@@ -82,8 +82,13 @@ class TopicHandler(Generic[T]):
 
     Opening a handler reads the metadata of the topic once: its properties are a
     snapshot of that moment, so a topic still being written keeps the values it
-    had then (open a new handler to see newer ones). The
-    [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata] and the
+    had then. To see newer ones, get a new handler from
+    [`MosaicoClient.topic_handler()`][mosaicolabs.comm.MosaicoClient.topic_handler],
+    or call [`SequenceHandler.reload()`][mosaicolabs.handlers.SequenceHandler.reload]
+    before
+    [`SequenceHandler.topic_handler()`][mosaicolabs.handlers.SequenceHandler.topic_handler].
+
+    The [`user_metadata`][mosaicolabs.handlers.TopicHandler.user_metadata] and the
     [`ontology_schema`][mosaicolabs.handlers.TopicHandler.ontology_schema] are not
     part of that snapshot: the handler reads them from the server at the first
     access. The handler opens the reads of the topic, each within an optional time
@@ -608,15 +613,12 @@ class TopicHandler(Generic[T]):
 
         The streams then raise `StreamClosedError`, and a
         [`SequenceDataStreamer`][mosaicolabs.handlers.SequenceDataStreamer] that
-        reads this topic through this handler stops as a whole. The handlers that
-        one [`SequenceHandler`][mosaicolabs.handlers.SequenceHandler] returns for
-        a topic are linked: closing one of them closes the streams opened from all
-        of them, and stops every `SequenceDataStreamer` of that sequence handler
-        that reads the topic by name or through one of them. After a
-        [`reload()`][mosaicolabs.handlers.SequenceHandler.reload], the sequence
-        handler returns and uses new handlers, not linked to the earlier ones. A
-        closed handler stays usable: new reads can be opened. Closing the client
-        closes its handlers too.
+        was opened with this handler, or that yields it, stops as a whole. Other
+        handlers of the same topic, and their streams, are not affected. A closed
+        handler stays usable: new reads can be opened. Closing the client closes
+        its handlers too, and so does closing the
+        [`SequenceHandler`][mosaicolabs.handlers.SequenceHandler] that returned
+        them.
 
         Example:
             ```python

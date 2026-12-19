@@ -175,7 +175,12 @@ impl Client {
     #[pyo3(signature = (name, only_if_empty = false))]
     fn sequence_delete(&self, py: Python<'_>, name: &str, only_if_empty: bool) -> PyResult<()> {
         let client = self.0.get()?;
-        wait(py, client.sequence_delete(name, only_if_empty))?.map_err(sequence_error)
+        let deleted = if only_if_empty {
+            wait(py, client.sequence_delete_if_empty(name))?
+        } else {
+            wait(py, client.sequence_delete(name))?
+        };
+        deleted.map_err(sequence_error)
     }
 
     fn topic_delete(&self, py: Python<'_>, sequence: &str, topic: &str) -> PyResult<()> {
@@ -207,15 +212,11 @@ impl Client {
         let limit = query::deadline(timeout)?;
         let response = query::within(py, || "query".to_owned(), limit, client.query(&query))?;
         Ok(response
-            .iter()
+            .into_iter()
             .map(|item| {
-                let topics = item
-                    .topics()
-                    .iter()
-                    .cloned()
-                    .map(ResponseTopic::new)
-                    .collect();
-                (item.sequence_name().to_owned(), topics)
+                let sequence = item.sequence_name().to_owned();
+                let topics = item.into_topics().into_iter();
+                (sequence, topics.map(ResponseTopic::new).collect())
             })
             .collect())
     }

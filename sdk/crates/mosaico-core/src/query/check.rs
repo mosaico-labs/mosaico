@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::filter::{
-    Aggregator, CatalogKey, Condition, Entry, Operand, Operator, Query, QueryExpression, Value,
+    Aggregator, CatalogKey, Condition, Entry, Operand, Operator, Query, QueryExpression, QueryValue,
 };
 use super::rewrite;
 use crate::error::{Error, Result};
@@ -312,60 +312,70 @@ fn aggregator_error(field: &str, reason: &str) -> Error {
     Error::invalid_argument(format!("aggregator error on field `{field}`: {reason}"))
 }
 
-fn is_scalar(value: &Value) -> bool {
+fn is_scalar(value: &QueryValue) -> bool {
     matches!(
         value,
-        Value::Integer(_) | Value::Float(_) | Value::Text(_) | Value::Boolean(_)
+        QueryValue::Integer(_)
+            | QueryValue::Float(_)
+            | QueryValue::Text(_)
+            | QueryValue::Boolean(_)
     )
 }
 
-fn fits(kind: Kind, value: &Value) -> bool {
+fn fits(kind: Kind, value: &QueryValue) -> bool {
     match kind {
-        Kind::Text => matches!(value, Value::Text(_)),
-        Kind::Timestamp => matches!(value, Value::Integer(_)),
+        Kind::Text => matches!(value, QueryValue::Text(_)),
+        Kind::Timestamp => matches!(value, QueryValue::Integer(_)),
         Kind::Any => true,
     }
 }
 
-fn ordered(kind: Kind, value: &Value) -> bool {
+fn ordered(kind: Kind, value: &QueryValue) -> bool {
     match kind {
         Kind::Text => false,
         Kind::Timestamp => true,
-        Kind::Any => matches!(value, Value::Integer(_) | Value::Float(_) | Value::Text(_)),
+        Kind::Any => matches!(
+            value,
+            QueryValue::Integer(_) | QueryValue::Float(_) | QueryValue::Text(_)
+        ),
     }
 }
 
-fn elements(value: &Value) -> Option<Vec<Value>> {
+fn elements(value: &QueryValue) -> Option<Vec<QueryValue>> {
     Some(match value {
-        Value::IntegerArray(values) => values.iter().copied().map(Value::Integer).collect(),
-        Value::FloatArray(values) => values.iter().copied().map(Value::Float).collect(),
-        Value::TextArray(values) => values.iter().cloned().map(Value::Text).collect(),
-        Value::BooleanArray(values) => values.iter().copied().map(Value::Boolean).collect(),
+        QueryValue::IntegerArray(values) => {
+            values.iter().copied().map(QueryValue::Integer).collect()
+        }
+        QueryValue::FloatArray(values) => values.iter().copied().map(QueryValue::Float).collect(),
+        QueryValue::TextArray(values) => values.iter().cloned().map(QueryValue::Text).collect(),
+        QueryValue::BooleanArray(values) => {
+            values.iter().copied().map(QueryValue::Boolean).collect()
+        }
         _ => return None,
     })
 }
 
-fn after(min: &Value, max: &Value) -> bool {
+fn after(min: &QueryValue, max: &QueryValue) -> bool {
     match (min, max) {
-        (Value::Integer(a), Value::Integer(b)) => a > b,
-        (Value::Float(a), Value::Float(b)) => a > b,
-        (Value::Text(a), Value::Text(b)) => a > b,
-        (Value::Boolean(a), Value::Boolean(b)) => a > b,
+        (QueryValue::Integer(a), QueryValue::Integer(b)) => a > b,
+        (QueryValue::Float(a), QueryValue::Float(b)) => a > b,
+        (QueryValue::Text(a), QueryValue::Text(b)) => a > b,
+        (QueryValue::Boolean(a), QueryValue::Boolean(b)) => a > b,
         _ => false,
     }
 }
 
-fn bounds(operand: &Operand) -> Option<(Value, Value)> {
+fn bounds(operand: &Operand) -> Option<(QueryValue, QueryValue)> {
     match operand {
         Operand::One(value) => {
-            let [min, max]: [Value; 2] = elements(value)?.try_into().ok()?;
+            let [min, max]: [QueryValue; 2] = elements(value)?.try_into().ok()?;
             Some((min, max))
         }
         Operand::None => None,
     }
 }
 
-fn first_element(operand: &Operand) -> Option<Value> {
+fn first_element(operand: &Operand) -> Option<QueryValue> {
     match operand {
         Operand::One(value) => match elements(value) {
             Some(items) => items.into_iter().next(),
@@ -425,10 +435,10 @@ fn pattern_fault(pattern: &str, scope: Scope) -> Option<Fault> {
     None
 }
 
-fn has_nul(value: &Value) -> bool {
+fn has_nul(value: &QueryValue) -> bool {
     match value {
-        Value::Text(text) => text.contains('\0'),
-        Value::TextArray(texts) => texts.iter().any(|text| text.contains('\0')),
+        QueryValue::Text(text) => text.contains('\0'),
+        QueryValue::TextArray(texts) => texts.iter().any(|text| text.contains('\0')),
         _ => false,
     }
 }
@@ -438,7 +448,7 @@ fn condition_fault(condition: &Condition, kind: Kind, scope: Scope) -> Option<Fa
 }
 
 fn server_fault(condition: &Condition, scope: Scope) -> Option<Fault> {
-    let values: &[&Value] = match &condition.operand {
+    let values: &[&QueryValue] = match &condition.operand {
         Operand::None => &[],
         Operand::One(value) => &[value],
     };
@@ -472,7 +482,9 @@ fn operation_fault(condition: &Condition, kind: Kind, scope: Scope) -> Option<Fa
         Operator::Ex | Operator::Nex if scope == Scope::Ontology => {
             Some("unsupported operation: ex and nex apply only to user metadata".into())
         }
-        Operator::Ex | Operator::Nex => None,
+        Operator::Ex | Operator::Nex => {
+            one.map(|_| "unsupported operation: ex and nex take no value".into())
+        }
         Operator::Eq | Operator::Neq => match one {
             Some(value) if !fits(kind, value) => WRONG_TYPE,
             Some(value) if scope == Scope::Metadata && !is_scalar(value) => Some(
@@ -522,7 +534,7 @@ fn operation_fault(condition: &Condition, kind: Kind, scope: Scope) -> Option<Fa
         }
         Operator::Match => match one {
             Some(value) if !fits(kind, value) => WRONG_TYPE,
-            Some(Value::Text(pattern)) => pattern_fault(pattern, scope),
+            Some(QueryValue::Text(pattern)) => pattern_fault(pattern, scope),
             Some(_) => UNSUPPORTED,
             None => WRONG_TYPE,
         },
@@ -553,8 +565,8 @@ fn aggregator_fault(
         _ => first_element(&condition.operand),
     };
     let supported = match value {
-        Some(Value::Integer(_) | Value::Float(_)) => true,
-        Some(Value::Text(_)) => picks_sample,
+        Some(QueryValue::Integer(_) | QueryValue::Float(_)) => true,
+        Some(QueryValue::Text(_)) => picks_sample,
         _ => false,
     };
     if !supported {
@@ -682,6 +694,14 @@ mod tests {
         QueryableField::new("IMU.a.x")
     }
 
+    fn raw(op: Operator, value: impl Into<QueryValue>) -> Condition {
+        Condition::new(op, Some(value.into()))
+    }
+
+    fn raw_x(op: Operator, value: impl Into<QueryValue>) -> Result<()> {
+        field(QueryExpression::new("IMU.a.x", None, raw(op, value)))
+    }
+
     #[test]
     fn path_grammar() {
         for good in [
@@ -751,8 +771,8 @@ mod tests {
         let query =
             Query::new().append(QuerySequence::new().with_user_metadata("a/b", Condition::eq(1)));
         assert!(message(query.check()).contains("invalid key in user metadata"));
-        let label =
-            Query::new().append(QueryTopic::new().with_user_metadata("robot", Condition::lt(true)));
+        let label = Query::new()
+            .append(QueryTopic::new().with_user_metadata("robot", raw(Operator::Lt, true)));
         assert_eq!(
             message(label.check()),
             "operation error :: field `robot` has unsupported operation"
@@ -925,15 +945,12 @@ mod tests {
     fn metadata_in_limit() {
         let check = |n: i64| {
             Query::new()
-                .append(
-                    QueryTopic::new()
-                        .with_user_metadata("k", Condition::in_((0..n).collect::<Vec<_>>())),
-                )
+                .append(QueryTopic::new().with_user_metadata("k", Condition::in_(0..n)))
                 .check()
         };
         assert!(check(50).is_ok());
         assert!(message(check(51)).contains("at most 50 values, found 51"));
-        assert!(field(x().in_((0..500).collect::<Vec<i64>>())).is_ok());
+        assert!(field(x().in_(0..500)).is_ok());
     }
 
     #[test]
@@ -956,19 +973,14 @@ mod tests {
         assert!(field(x().gt(5)).is_ok());
         assert!(field(x().gt("text")).is_ok());
         assert_eq!(
-            message(field(x().gt(true))),
+            message(raw_x(Operator::Gt, true)),
             "operation error :: field `IMU.a.x` has unsupported operation"
         );
-        assert!(message(field(x().gt([1, 2]))).contains("unsupported operation"));
+        assert!(message(raw_x(Operator::Gt, [1, 2])).contains("unsupported operation"));
         assert!(field(x().eq([1, 2])).is_ok());
         assert!(field(x().eq(true)).is_ok());
         assert!(field(x().match_("x*")).is_ok());
-        let number = QueryExpression::new(
-            "IMU.a.x",
-            None,
-            Condition::new(Operator::Match, Some(Value::Integer(3))),
-        );
-        assert!(message(field(number)).contains("unsupported operation"));
+        assert!(message(raw_x(Operator::Match, 3)).contains("unsupported operation"));
         let missing = QueryExpression::new("IMU.a.x", None, Condition::new(Operator::Eq, None));
         assert!(message(field(missing)).contains("wrong type"));
     }
@@ -989,21 +1001,39 @@ mod tests {
     }
 
     #[test]
+    fn existence_value() {
+        for op in [Operator::Ex, Operator::Nex] {
+            let condition = Condition::new(op, Some(QueryValue::Boolean(false)));
+            let part = QueryTopic::new().with_user_metadata("robot", condition);
+            assert_eq!(
+                message(Query::new().append(part).check()),
+                "operation error :: field `robot` has unsupported operation: ex and nex take no value"
+            );
+        }
+    }
+
+    #[test]
     fn range_order() {
         assert!(field(x().between(1, 2)).is_ok());
         assert!(field(x().between(2, 2)).is_ok());
         assert!(message(field(x().between(3, 2))).contains("empty range"));
         assert!(field(x().between(f64::NAN, 1.0)).is_ok());
         assert!(field(x().outside(0.0, -0.0)).is_ok());
-        assert!(message(field(x().between(false, true))).contains("unsupported operation"));
-        assert!(message(field(x().between(true, false))).contains("empty range"));
+        assert!(message(raw_x(Operator::Between, [false, true])).contains("unsupported operation"));
+        assert!(message(raw_x(Operator::Between, [true, false])).contains("empty range"));
         let triple = QueryExpression::new(
             "IMU.a.x",
             None,
-            Condition::new(Operator::Between, Some(Value::IntegerArray(vec![1, 2, 3]))),
+            Condition::new(
+                Operator::Between,
+                Some(QueryValue::IntegerArray(vec![1, 2, 3])),
+            ),
         );
         assert!(message(field(triple)).contains("wrong type"));
-        let array = Condition::new(Operator::Between, Some(Value::IntegerArray(vec![1, 2])));
+        let array = Condition::new(
+            Operator::Between,
+            Some(QueryValue::IntegerArray(vec![1, 2])),
+        );
         assert_eq!(array, Condition::between(1, 2));
     }
 
@@ -1011,7 +1041,7 @@ mod tests {
     fn empty_in() {
         let empty: Vec<i64> = Vec::new();
         assert!(message(field(x().in_(empty))).contains("at least one value"));
-        assert!(message(field(x().in_(3))).contains("wrong type"));
+        assert!(message(raw_x(Operator::In, 3)).contains("wrong type"));
         assert!(field(x().in_([true, false])).is_ok());
     }
 
@@ -1062,8 +1092,14 @@ mod tests {
             "aggregator error on field `IMU.a.x`: unsupported operation for the given aggregator"
         );
         assert!(message(field(x().mean().eq("a"))).contains("unsupported value type"));
-        assert!(message(field(x().max().eq(true))).contains("unsupported value type"));
-        assert!(message(field(x().max().eq([1, 2]))).contains("unsupported value type"));
+        for condition in [
+            raw(Operator::Eq, true),
+            raw(Operator::Eq, [1, 2]),
+            raw(Operator::In, [true]),
+        ] {
+            let max = QueryExpression::new("IMU.a.x", Some(Aggregator::Max), condition);
+            assert!(message(field(max)).contains("unsupported value type"));
+        }
         assert!(
             message(field(QueryableField::new("IMU.a[?]").max().lt(1)))
                 .contains("unsupported aggregator on list fields")

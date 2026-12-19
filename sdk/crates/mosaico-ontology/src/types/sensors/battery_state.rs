@@ -10,7 +10,7 @@ use mosaico_core::build::{append_list, list_field};
 use mosaico_core::columns::{
     Optional, OptionalList, OptionalStruct, Required, RequiredBool, RequiredString,
 };
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
@@ -262,6 +262,9 @@ impl<'a> BatteryStateView<'a> {
 
 impl Ontology for BatteryState {
     const TAG: &'static str = "BatteryState";
+}
+
+impl Decode for BatteryState {
     type Columns = BatteryStateColumns;
     type View<'a> = BatteryStateView<'a>;
 
@@ -300,12 +303,12 @@ impl Ontology for BatteryState {
 /// Collects [`BatteryState`] values into the Arrow columns of a record batch.
 ///
 /// It is the [`RecordBuilder`] of [`BatteryState`]: a
-/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
-/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
-/// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
-/// check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does.
 #[derive(Default)]
 pub struct BatteryStateBuilder {
     header: OptionalHeader,
@@ -352,30 +355,38 @@ impl RecordBuilder<BatteryState> for BatteryStateBuilder {
         );
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            Arc::new(self.voltage.finish()),
-            Arc::new(self.temperature.finish()),
-            Arc::new(self.current.finish()),
-            Arc::new(self.charge.finish()),
-            Arc::new(self.capacity.finish()),
-            Arc::new(self.design_capacity.finish()),
-            Arc::new(self.percentage.finish()),
-            Arc::new(self.power_supply_status.finish()),
-            Arc::new(self.power_supply_health.finish()),
-            Arc::new(self.power_supply_technology.finish()),
-            Arc::new(self.present.finish()),
-            Arc::new(self.location.finish()),
-            Arc::new(self.serial_number.finish()),
-            Arc::new(self.cell_voltage.finish()),
-            Arc::new(self.cell_temperature.finish()),
+            ("header", self.header.finish()),
+            ("voltage", Arc::new(self.voltage.finish())),
+            ("temperature", Arc::new(self.temperature.finish())),
+            ("current", Arc::new(self.current.finish())),
+            ("charge", Arc::new(self.charge.finish())),
+            ("capacity", Arc::new(self.capacity.finish())),
+            ("design_capacity", Arc::new(self.design_capacity.finish())),
+            ("percentage", Arc::new(self.percentage.finish())),
+            (
+                "power_supply_status",
+                Arc::new(self.power_supply_status.finish()),
+            ),
+            (
+                "power_supply_health",
+                Arc::new(self.power_supply_health.finish()),
+            ),
+            (
+                "power_supply_technology",
+                Arc::new(self.power_supply_technology.finish()),
+            ),
+            ("present", Arc::new(self.present.finish())),
+            ("location", Arc::new(self.location.finish())),
+            ("serial_number", Arc::new(self.serial_number.finish())),
+            ("cell_voltage", Arc::new(self.cell_voltage.finish())),
+            ("cell_temperature", Arc::new(self.cell_temperature.finish())),
         ]
     }
 }
 
 impl Encode for BatteryState {
-    const FORMAT: Format = Format::Default;
     type Builder = BatteryStateBuilder;
 
     fn fields() -> Fields {
@@ -402,17 +413,9 @@ impl Encode for BatteryState {
     }
 
     fn size(&self) -> usize {
-        let options = [
-            self.temperature,
-            self.current,
-            self.charge,
-            self.capacity,
-            self.design_capacity,
-        ];
-        let list = |values: &Option<Vec<f32>>| values.as_ref().map_or(0, |v| 4 + 4 * v.len());
+        let list = |values: &Option<Vec<f32>>| values.as_ref().map_or(0, |v| 4 * v.len());
         header_size(self.header.as_ref())
-            + 12
-            + 4 * options.iter().flatten().count()
+            + 48
             + self.location.len()
             + self.serial_number.len()
             + list(&self.cell_voltage)

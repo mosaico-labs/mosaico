@@ -131,8 +131,8 @@ impl<'a> RoiView<'a> {
 }
 
 impl Roi {
-    pub(crate) fn size(&self) -> usize {
-        self.offset.size() + 9
+    pub(crate) fn size(value: Option<&Self>) -> usize {
+        9 + Vector2d::size(value.map(|roi| &roi.offset))
     }
 
     pub(crate) fn check(&self) -> Result<()> {

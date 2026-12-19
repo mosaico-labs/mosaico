@@ -13,7 +13,7 @@ use mosaico_core::build::{
 use mosaico_core::columns::{
     OptionalStruct, Required, RequiredFixedList, RequiredList, RequiredString,
 };
-use mosaico_core::{Encode, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Ontology, RecordBuilder, Result};
 
 use crate::types::data::geometry::{Vector2d, Vector2dBuilder, Vector2dColumns, Vector2dView};
 use crate::types::data::header::{
@@ -203,6 +203,9 @@ impl<'a> CameraInfoView<'a> {
 
 impl Ontology for CameraInfo {
     const TAG: &'static str = "CameraInfo";
+}
+
+impl Decode for CameraInfo {
     type Columns = CameraInfoColumns;
     type View<'a> = CameraInfoView<'a>;
 
@@ -238,12 +241,12 @@ impl Ontology for CameraInfo {
 /// Collects [`CameraInfo`] values into the Arrow columns of a record batch.
 ///
 /// It is the [`RecordBuilder`] of [`CameraInfo`]: a
-/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
-/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
-/// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
-/// check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does.
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does.
 pub struct CameraInfoBuilder {
     header: OptionalHeader,
     height: UInt32Builder,
@@ -297,24 +300,35 @@ impl RecordBuilder<CameraInfo> for CameraInfoBuilder {
         self.roi.append(value.roi.as_ref());
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            Arc::new(self.height.finish()),
-            Arc::new(self.width.finish()),
-            Arc::new(self.distortion_model.finish()),
-            Arc::new(self.distortion_parameters.finish()),
-            Arc::new(self.intrinsic_parameters.finish()),
-            Arc::new(self.rectification_parameters.finish()),
-            Arc::new(self.projection_parameters.finish()),
-            self.binning.finish(),
-            self.roi.finish(),
+            ("header", self.header.finish()),
+            ("height", Arc::new(self.height.finish())),
+            ("width", Arc::new(self.width.finish())),
+            ("distortion_model", Arc::new(self.distortion_model.finish())),
+            (
+                "distortion_parameters",
+                Arc::new(self.distortion_parameters.finish()),
+            ),
+            (
+                "intrinsic_parameters",
+                Arc::new(self.intrinsic_parameters.finish()),
+            ),
+            (
+                "rectification_parameters",
+                Arc::new(self.rectification_parameters.finish()),
+            ),
+            (
+                "projection_parameters",
+                Arc::new(self.projection_parameters.finish()),
+            ),
+            ("binning", self.binning.finish()),
+            ("roi", self.roi.finish()),
         ]
     }
 }
 
 impl Encode for CameraInfo {
-    const FORMAT: Format = Format::Default;
     type Builder = CameraInfoBuilder;
 
     fn fields() -> Fields {
@@ -334,12 +348,11 @@ impl Encode for CameraInfo {
 
     fn size(&self) -> usize {
         header_size(self.header.as_ref())
-            + 8
+            + 16
             + self.distortion_model.len()
-            + 4
             + 8 * (self.distortion_parameters.len() + 30)
-            + self.binning.as_ref().map_or(0, Vector2d::size)
-            + self.roi.as_ref().map_or(0, Roi::size)
+            + Vector2d::size(self.binning.as_ref())
+            + Roi::size(self.roi.as_ref())
     }
 
     fn check(&self) -> Result<()> {

@@ -43,11 +43,11 @@ class SequenceDataStreamer:
         * **Single pass**: each message is read once. A loop stopped by `break` or
           by `KeyboardInterrupt` goes on with the next message when iterated
           again.
-        * After `close()`, after an error, or once its sequence handler, the
-          handler of one of its topics (see
-          [`TopicHandler.close()`][mosaicolabs.handlers.TopicHandler.close]) or
-          its client is closed, every call raises `StreamClosedError`. An error
-          names the topic it came from and closes the streams of every topic.
+        * After `close()`, after an error, or once its client, its sequence
+          handler or one of the topic handlers it yields is closed (see
+          [`TopicHandler.close()`][mosaicolabs.handlers.TopicHandler.close]),
+          every call raises `StreamClosedError`. An error names the topic it came
+          from and closes the streams of every topic.
 
     Tip: Obtaining a Streamer
         Do not instantiate this class directly. Use the

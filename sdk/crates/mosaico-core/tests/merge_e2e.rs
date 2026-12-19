@@ -7,8 +7,8 @@ use arrow_array::types::Int64Type;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use mosaico_core::{
-    ConnectOptions, Error, ErrorKind, Format, MosaicoClient, Ontology, Result,
-    SequenceDataStreamer, SequenceHandler, SessionLevelErrorPolicy, Timestamp,
+    ConnectOptions, Decode, Error, ErrorKind, MosaicoClient, Ontology, Result,
+    SequenceDataStreamer, SequenceHandler, SerializationFormat, SessionLevelErrorPolicy, Timestamp,
     TopicLevelErrorPolicy,
 };
 
@@ -18,6 +18,9 @@ struct Value;
 
 impl Ontology for Value {
     const TAG: &'static str = "Value";
+}
+
+impl Decode for Value {
     type Columns = Int64Array;
     type View<'a> = i64;
 
@@ -118,7 +121,7 @@ async fn write(client: &MosaicoClient, sequence: &str) {
             .topic_create(
                 spec.name,
                 spec.tag,
-                Format::Default,
+                SerializationFormat::Default,
                 schema(),
                 None,
                 TopicLevelErrorPolicy::Raise,
@@ -158,8 +161,9 @@ async fn collect(stream: &mut SequenceDataStreamer) -> Result<Vec<(String, i64, 
     let mut rows = Vec::new();
     while let Some(row) = stream.next().await? {
         let name = row.topic().name().to_owned();
-        let value = if let Some(v) = row.view::<Value>()? {
-            v
+        let value = if let Some(message) = row.message::<Value>()? {
+            assert_eq!(message.timestamp_ns, row.timestamp_ns);
+            message.data
         } else {
             assert_eq!(row.topic().ontology_tag(), "Other");
             row.batch()
@@ -181,7 +185,7 @@ async fn sequence() -> (MosaicoClient, SequenceHandler, String) {
 }
 
 async fn cleanup(client: &MosaicoClient, name: &str) {
-    client.sequence_delete(name, false).await.unwrap();
+    client.sequence_delete(name).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

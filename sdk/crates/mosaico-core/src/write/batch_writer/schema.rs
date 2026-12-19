@@ -9,6 +9,8 @@ use arrow_buffer::{BooleanBufferBuilder, NullBuffer, OffsetBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef};
 
+use crate::error::{Error, Result};
+
 pub(super) fn unmasked_nulls(
     array: &dyn Array,
     field: &Field,
@@ -123,6 +125,61 @@ pub(crate) enum Conversion {
     Cast,
 }
 
+pub(crate) struct Layout {
+    schema: SchemaRef,
+    shapes: Vec<DataType>,
+}
+
+impl Layout {
+    pub(super) fn new(schema: &Schema) -> Self {
+        let schema = plain_schema(schema);
+        let shapes = schema
+            .fields()
+            .iter()
+            .map(|field| shape(field.data_type()))
+            .collect();
+        Self { schema, shapes }
+    }
+
+    pub(crate) fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
+    pub(crate) fn check(&self, schema: &Schema) -> Result<Conversion> {
+        let fields = self.schema.fields();
+        if schema.fields().len() != fields.len() {
+            return Err(Error::schema(format!(
+                "got {} columns, the topic schema has {}",
+                schema.fields().len(),
+                fields.len()
+            )));
+        }
+        let mut conversion = Conversion::None;
+        for ((actual, expected), expected_shape) in
+            schema.fields().iter().zip(fields).zip(&self.shapes)
+        {
+            if actual.name() != expected.name() || shape(actual.data_type()) != *expected_shape {
+                return Err(Error::schema(format!(
+                    "column '{}' ({}) does not match topic column '{}' ({})",
+                    actual.name(),
+                    actual.data_type(),
+                    expected.name(),
+                    expected.data_type()
+                )));
+            }
+            if actual.data_type() == expected.data_type() {
+                continue;
+            }
+            if shape_of(actual.data_type(), false) == shape_of(expected.data_type(), false) {
+                conversion = conversion.max(Conversion::Relabel);
+            } else {
+                conversion = Conversion::Cast;
+            }
+        }
+        Ok(conversion)
+    }
+}
+
 pub(super) fn relabel(data: ArrayData, expected: &DataType) -> Option<ArrayData> {
     if !data.data_type().equals_datatype(expected) {
         return None;
@@ -158,11 +215,11 @@ pub(super) fn relabel(data: ArrayData, expected: &DataType) -> Option<ArrayData>
     Some(unsafe { data.build_unchecked() })
 }
 
-pub(super) fn shape(data_type: &DataType) -> DataType {
+fn shape(data_type: &DataType) -> DataType {
     shape_of(data_type, true)
 }
 
-pub(super) fn shape_of(data_type: &DataType, plain_views: bool) -> DataType {
+fn shape_of(data_type: &DataType, plain_views: bool) -> DataType {
     let item = |field: &FieldRef| {
         Arc::new(Field::new(
             "item",

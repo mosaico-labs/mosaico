@@ -195,9 +195,9 @@ impl IntersectOptions {
 /// matching topics.
 ///
 /// The items are sorted by sequence name, and the topics of each item by topic name. A query
-/// that matches nothing gives an empty response. `&QueryResponse` implements
-/// [`IntoIterator`], so a `for` loop goes over the items. Two responses are equal when their
-/// items are equal, in order.
+/// that matches nothing gives an empty response. A `for` loop goes over the items, by reference
+/// with `&response` and by value with `response`. Two responses are equal when their items are
+/// equal, in order.
 ///
 /// [`Self::to_query_sequence`] and [`Self::to_query_topic`] turn the response into query parts,
 /// to chain queries.
@@ -305,7 +305,7 @@ impl QueryResponse {
             .map(|item| item.sequence_name.as_str())
             .collect();
         Ok(QuerySequence {
-            entries: vec![(CatalogKey::Name, Entry::Condition(names_in(names)))],
+            entries: vec![(CatalogKey::Name, Entry::Condition(Condition::in_(names)))],
         })
     }
 
@@ -332,13 +332,9 @@ impl QueryResponse {
             .flat_map(|item| item.topics.iter().map(|topic| topic.name.as_str()))
             .collect();
         Ok(QueryTopic {
-            entries: vec![(CatalogKey::Name, Entry::Condition(names_in(names)))],
+            entries: vec![(CatalogKey::Name, Entry::Condition(Condition::in_(names)))],
         })
     }
-}
-
-fn names_in(names: BTreeSet<&str>) -> Condition {
-    Condition::in_(names.into_iter().map(str::to_owned).collect::<Vec<_>>())
 }
 
 impl<'a> IntoIterator for &'a QueryResponse {
@@ -347,6 +343,15 @@ impl<'a> IntoIterator for &'a QueryResponse {
 
     fn into_iter(self) -> Self::IntoIter {
         self.items.iter()
+    }
+}
+
+impl IntoIterator for QueryResponse {
+    type Item = QueryResponseItem;
+    type IntoIter = std::vec::IntoIter<QueryResponseItem>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
     }
 }
 
@@ -399,6 +404,13 @@ impl QueryResponseItem {
     #[must_use]
     pub fn topics(&self) -> &[QueryResponseItemTopic] {
         &self.topics
+    }
+
+    /// Returns the topics of the sequence that matched the query, sorted by name, without
+    /// copying them.
+    #[must_use]
+    pub fn into_topics(self) -> Vec<QueryResponseItemTopic> {
+        self.topics
     }
 
     /// Calls [`QueryResponseItemTopic::clusterize`] on every topic of the item, over its whole

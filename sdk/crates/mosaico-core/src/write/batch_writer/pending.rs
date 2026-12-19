@@ -19,14 +19,8 @@ pub(super) struct Pending {
 }
 
 impl Pending {
-    fn max_bytes(&self) -> usize {
-        self.policy
-            .max_bytes
-            .map_or(self.target, |bytes| bytes.min(self.target))
-    }
-
     fn exceeded_by(&self, bytes: usize, cost: usize, rows: usize) -> bool {
-        self.bytes + bytes > self.max_bytes()
+        self.bytes + bytes > self.policy.byte_limit(self.target)
             || self.cost + cost > self.target
             || self
                 .policy
@@ -36,7 +30,7 @@ impl Pending {
 
     fn full(&self) -> bool {
         self.queued.len() >= MAX_QUEUED
-            || self.bytes >= self.max_bytes()
+            || self.bytes >= self.policy.byte_limit(self.target)
             || self.cost >= self.target
             || self.policy.max_rows.is_some_and(|max| self.rows >= max)
             || self
@@ -180,7 +174,7 @@ mod tests {
     #[test]
     fn max_bytes_capped_by_target() {
         let mut pending = pending(FlushPolicy {
-            max_bytes: Some(1000),
+            max_bytes: Some(u64::MAX),
             ..FlushPolicy::default()
         });
         assert_eq!(sizes(&pending.add(queued(1, 100))), vec![1]);

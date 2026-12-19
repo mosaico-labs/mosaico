@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field, Fields};
 use mosaico_core::at;
 use mosaico_core::build::{Nested, StructBuilder, struct_field};
 use mosaico_core::columns::{OptionalStruct, RequiredString, RequiredStruct};
-use mosaico_core::{Encode, Error, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Error, Ontology, RecordBuilder, Result};
 
 use crate::types::data::geometry::{
     Extras, ExtrasBuilder, Pose, PoseBuilder, PoseColumns, PoseView, Vector3d, Vector3dBuilder,
@@ -130,10 +130,13 @@ macro_rules! linear_angular {
         }
 
         impl $name {
-            pub(crate) fn size(&self) -> usize {
-                self.linear.as_ref().map_or(0, Vector3d::size)
-                    + self.angular.as_ref().map_or(0, Vector3d::size)
-                    + extras_size(self.covariance.as_deref(), self.header.as_ref())
+            pub(crate) fn size(value: Option<&Self>) -> usize {
+                Vector3d::size(value.and_then(|v| v.linear.as_ref()))
+                    + Vector3d::size(value.and_then(|v| v.angular.as_ref()))
+                    + extras_size(
+                        value.and_then(|v| v.covariance.as_deref()),
+                        value.and_then(|v| v.header.as_ref()),
+                    )
             }
 
             pub(crate) fn check(&self) -> Result<()> {
@@ -181,7 +184,7 @@ macro_rules! linear_angular {
             }
 
             fn finish(&mut self) -> Vec<ArrayRef> {
-                let mut columns = self.extras.finish();
+                let mut columns = Vec::from(self.extras.finish());
                 columns.push(self.linear.finish());
                 columns.push(self.angular.finish());
                 columns
@@ -225,9 +228,9 @@ linear_angular!(
 /// `"MotionState"`. It suits trajectory tracking, the output of state estimators such as Kalman
 /// filters or SLAM, and ground truth from simulation.
 ///
-/// [`TopicWriter::push`] checks the value and fails with [`ErrorKind::InvalidArgument`] when the
-/// velocity, or the acceleration if set, has neither a linear nor an angular part, or when a
-/// header timestamp in it has `nanoseconds` of 1,000,000,000 or more.
+/// [`TopicDataWriter::push`] checks the value and fails with [`ErrorKind::InvalidArgument`]
+/// when the velocity, or the acceleration if set, has neither a linear nor an angular part, or
+/// when a header timestamp in it has `nanoseconds` of 1,000,000,000 or more.
 ///
 /// # Example
 ///
@@ -257,7 +260,7 @@ linear_angular!(
 /// };
 /// ```
 ///
-/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`TopicDataWriter::push`]: mosaico_core::TopicDataWriter::push
 /// [`ErrorKind::InvalidArgument`]: mosaico_core::ErrorKind::InvalidArgument
 #[derive(Debug, Clone, PartialEq)]
 pub struct MotionState {
@@ -397,6 +400,9 @@ impl<'a> MotionStateView<'a> {
 
 impl Ontology for MotionState {
     const TAG: &'static str = "MotionState";
+}
+
+impl Decode for MotionState {
     type Columns = MotionStateColumns;
     type View<'a> = MotionStateView<'a>;
 
@@ -427,13 +433,13 @@ impl Ontology for MotionState {
 
 /// Collects [`MotionState`] values into the Arrow columns of a record batch.
 ///
-/// It is the [`Encode::Builder`] of [`MotionState`]: [`TopicWriter::push`] uses it to buffer
-/// the values you push, so you rarely need it directly. [`RecordBuilder::finish`] returns one
-/// array per field of [`Encode::fields`], without the `timestamp_ns` column that the topic
-/// writer adds. The builder does not check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`] does.
+/// It is the [`Encode::Builder`] of [`MotionState`]: [`TopicDataWriter::push`] uses it to
+/// buffer the values you push, so you rarely need it directly. [`RecordBuilder::finish`]
+/// returns the name and the column of each field of [`Encode::fields`], without the
+/// `timestamp_ns` column that the topic writer adds. The builder does not check the values:
+/// call [`Encode::check`] first, as [`TopicDataWriter::push`] does.
 ///
-/// [`TopicWriter::push`]: mosaico_core::TopicWriter::push
+/// [`TopicDataWriter::push`]: mosaico_core::TopicDataWriter::push
 #[derive(Default)]
 pub struct MotionStateBuilder {
     extras: ExtrasBuilder,
@@ -456,18 +462,21 @@ impl RecordBuilder<MotionState> for MotionStateBuilder {
         self.acceleration.append(value.acceleration.as_ref());
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
-        let mut columns = self.extras.finish();
-        columns.push(self.pose.finish());
-        columns.push(self.velocity.finish());
-        columns.push(Arc::new(self.target_frame_id.finish()));
-        columns.push(self.acceleration.finish());
-        columns
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
+        let [header, covariance, covariance_type] = self.extras.finish();
+        vec![
+            ("header", header),
+            ("covariance", covariance),
+            ("covariance_type", covariance_type),
+            ("pose", self.pose.finish()),
+            ("velocity", self.velocity.finish()),
+            ("target_frame_id", Arc::new(self.target_frame_id.finish())),
+            ("acceleration", self.acceleration.finish()),
+        ]
     }
 }
 
 impl Encode for MotionState {
-    const FORMAT: Format = Format::Default;
     type Builder = MotionStateBuilder;
 
     fn fields() -> Fields {
@@ -483,9 +492,10 @@ impl Encode for MotionState {
 
     fn size(&self) -> usize {
         self.pose.size()
-            + self.velocity.size()
+            + Velocity::size(Some(&self.velocity))
+            + 4
             + self.target_frame_id.len()
-            + self.acceleration.as_ref().map_or(0, Acceleration::size)
+            + Acceleration::size(self.acceleration.as_ref())
             + extras_size(self.covariance.as_deref(), self.header.as_ref())
     }
 

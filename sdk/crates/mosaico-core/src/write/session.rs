@@ -11,7 +11,7 @@ use crate::comm::proto;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locator::{new_sequence_name, sequence_name};
 use crate::metadata::UserMetadata;
-use crate::ontology::Format;
+use crate::ontology::SerializationFormat;
 use crate::scope::{Scope, Token};
 use crate::write::topic::TopicState;
 
@@ -258,7 +258,7 @@ impl Session {
         &self,
         name: &str,
         ontology_tag: &str,
-        format: Format,
+        format: SerializationFormat,
         metadata: Option<&UserMetadata>,
     ) -> Result<CreatedTopic> {
         let locator = format!("{}{name}", self.sequence);
@@ -701,7 +701,7 @@ mod tests {
         .await;
         let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
         let lost = session
-            .create_topic("/lost", "IMU", Format::Default, None)
+            .create_topic("/lost", "IMU", SerializationFormat::Default, None)
             .await
             .err()
             .unwrap();
@@ -948,7 +948,7 @@ mod tests {
         .await;
         let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
         let error = session
-            .create_topic("/imu", "IMU", Format::Default, None)
+            .create_topic("/imu", "IMU", SerializationFormat::Default, None)
             .await
             .err()
             .unwrap();

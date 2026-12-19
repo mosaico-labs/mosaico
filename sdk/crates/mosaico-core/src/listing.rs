@@ -65,6 +65,7 @@ const LIST_COMMAND_CURSOR_FIELD: u32 = 3;
 /// It converts from a [`SequenceOrder`] and from a [`SequenceCursor`], so either can be passed
 /// directly. The default is the first page in order of creation.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PageStart {
     /// The first page of a listing in the given order.
     First(SequenceOrder),

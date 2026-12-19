@@ -166,8 +166,7 @@ pub(crate) fn cluster_filter(
 }
 
 impl Query {
-    #[doc(hidden)]
-    pub fn encode(&self) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn encode(&self) -> Result<Option<Vec<u8>>> {
         let filter = query_filter(self)?;
         Ok(filter.map(|filter| {
             proto::requests::Query {
@@ -177,7 +176,6 @@ impl Query {
         }))
     }
 
-    #[doc(hidden)]
     #[cfg(test)]
     pub(crate) fn encode_cluster(&self, ontology_tag: &str) -> Result<Vec<u8>> {
         self.check()?;
@@ -193,7 +191,7 @@ impl Query {
 mod tests {
     use super::*;
     use crate::query::{
-        Operator, QueryOntologyCatalog, QuerySequence, QueryTopic, QueryableField, Value,
+        Operator, QueryOntologyCatalog, QuerySequence, QueryTopic, QueryValue, QueryableField,
     };
 
     fn ontology(expressions: Vec<QueryExpression>) -> Query {
@@ -217,7 +215,7 @@ mod tests {
         clippy::unnecessary_wraps,
         reason = "the tests compare the result with optional fields of the proto messages"
     )]
-    fn condition(op: Operator, value: Value) -> Option<proto::query::Condition> {
+    fn condition(op: Operator, value: QueryValue) -> Option<proto::query::Condition> {
         Some(Condition::new(op, Some(value)).to_proto())
     }
 
@@ -242,7 +240,7 @@ mod tests {
         assert!(filter.topic.is_none());
         assert_eq!(
             filter.sequence.unwrap().name,
-            condition(Operator::Eq, Value::Text("run_1".into()))
+            condition(Operator::Eq, QueryValue::Text("run_1".into()))
         );
     }
 
@@ -270,38 +268,38 @@ mod tests {
         let sequence = filter.sequence.unwrap();
         assert_eq!(
             sequence.name,
-            condition(Operator::Match, Value::Text("r2b_*".into()))
+            condition(Operator::Match, QueryValue::Text("r2b_*".into()))
         );
         assert_eq!(
             sequence.created_at_ns,
-            condition(Operator::Between, Value::IntegerArray(vec![100, 199]))
+            condition(Operator::Between, QueryValue::IntegerArray(vec![100, 199]))
         );
         assert_eq!(
             sequence.user_metadata.get("robot").cloned(),
-            condition(Operator::Neq, Value::Text("galileo".into()))
+            condition(Operator::Neq, QueryValue::Text("galileo".into()))
         );
         let topic = filter.topic.unwrap();
         assert_eq!(
             topic.name,
-            condition(Operator::Eq, Value::Text("/chassis/imu".into()))
+            condition(Operator::Eq, QueryValue::Text("/chassis/imu".into()))
         );
         assert_eq!(
             topic.ontology_tag,
-            condition(Operator::Eq, Value::Text("IMU".into()))
+            condition(Operator::Eq, QueryValue::Text("IMU".into()))
         );
         assert_eq!(
             topic.created_at_ns,
-            condition(Operator::Geq, Value::Integer(100))
+            condition(Operator::Geq, QueryValue::Integer(100))
         );
         let predicates = filter.ontology.unwrap().predicates;
         assert_eq!(
             predicates[0].condition,
-            condition(Operator::Neq, Value::Float(9.8))
+            condition(Operator::Neq, QueryValue::Float(9.8))
         );
         assert_eq!(predicates[0].aggregator, None);
         assert_eq!(
             predicates[1].condition,
-            condition(Operator::Lt, Value::Integer(40))
+            condition(Operator::Lt, QueryValue::Integer(40))
         );
         assert_eq!(
             predicates[1].aggregator,
@@ -328,18 +326,18 @@ mod tests {
         };
         assert_eq!(
             lowered((..10_i64).into()),
-            condition(Operator::Leq, Value::Integer(9))
+            condition(Operator::Leq, QueryValue::Integer(9))
         );
         assert_eq!(
             lowered((i64::MIN..i64::MIN + 1).into()),
             condition(
                 Operator::Between,
-                Value::IntegerArray(vec![i64::MIN, i64::MIN])
+                QueryValue::IntegerArray(vec![i64::MIN, i64::MIN])
             )
         );
         assert_eq!(
             lowered((5_i64..).into()),
-            condition(Operator::Geq, Value::Integer(5))
+            condition(Operator::Geq, QueryValue::Integer(5))
         );
     }
 
@@ -355,23 +353,29 @@ mod tests {
         let predicates = predicates(&query);
         assert_eq!(
             predicates[0].condition,
-            condition(Operator::Geq, Value::Integer(1_700_000_000_000_000_001))
+            condition(
+                Operator::Geq,
+                QueryValue::Integer(1_700_000_000_000_000_001)
+            )
         );
         assert_eq!(
             predicates[1].condition,
-            condition(Operator::Leq, Value::Integer(1_799_999_999_999_999_999))
+            condition(
+                Operator::Leq,
+                QueryValue::Integer(1_799_999_999_999_999_999)
+            )
         );
         assert_eq!(
             predicates[2].condition,
-            condition(Operator::Neq, Value::Integer(5))
+            condition(Operator::Neq, QueryValue::Integer(5))
         );
         assert_eq!(
             predicates[3].condition,
-            condition(Operator::Gt, Value::Integer(5))
+            condition(Operator::Gt, QueryValue::Integer(5))
         );
         assert_eq!(
             predicates[4].condition,
-            condition(Operator::Gt, Value::Integer(5))
+            condition(Operator::Gt, QueryValue::Integer(5))
         );
     }
 
@@ -385,11 +389,11 @@ mod tests {
             QueryableField::new("Joint.flags[!]").neq(true),
         ]);
         let values = [
-            Value::Float(1.0),
-            Value::Float(1.0),
-            Value::Boolean(true),
-            Value::Float(f64::NAN),
-            Value::Boolean(true),
+            QueryValue::Float(1.0),
+            QueryValue::Float(1.0),
+            QueryValue::Boolean(true),
+            QueryValue::Float(f64::NAN),
+            QueryValue::Boolean(true),
         ];
         let predicates = predicates(&query);
         assert_eq!(predicates.len(), values.len());
@@ -423,11 +427,11 @@ mod tests {
         );
         assert_eq!(
             filter.predicates[0].condition,
-            condition(Operator::Neq, Value::Float(9.8))
+            condition(Operator::Neq, QueryValue::Float(9.8))
         );
         assert_eq!(
             filter.predicates[1].condition,
-            condition(Operator::Gt, Value::Integer(1_700_000_000_000_000_000))
+            condition(Operator::Gt, QueryValue::Integer(1_700_000_000_000_000_000))
         );
         assert!(filter.predicates.iter().all(|p| p.aggregator.is_none()));
         let gps = query.encode_cluster("GPS").unwrap();

@@ -2,11 +2,12 @@
 //!
 //! The types a topic can hold are [`Imu`], [`Image`], [`CompressedImage`], [`CameraInfo`],
 //! [`FrameTransform`], [`RobotJoint`], [`MotionState`], [`BatteryState`] and [`StringData`]. Each
-//! implements the `mosaico-core` traits [`Ontology`](mosaico_core::Ontology), to read messages,
-//! and [`Encode`](mosaico_core::Encode), to write them. Its tag, such as `IMU` for [`Imu`], is
-//! stored with every topic of that type, and a typed read checks it: a topic is read only as the
-//! type whose tag matches its own exactly. The other types, such as [`Vector3d`] or [`Header`],
-//! are the fields of these.
+//! implements the `mosaico-core` traits [`Decode`](mosaico_core::Decode), to read messages, and
+//! [`Encode`](mosaico_core::Encode), to write them. Its tag
+//! ([`Ontology::TAG`](mosaico_core::Ontology::TAG)), such as `IMU` for [`Imu`], is stored with
+//! every topic of that type, and a typed read checks it: a topic is read only as the type whose
+//! tag matches its own exactly. The other types, such as [`Vector3d`] or [`Header`], are the
+//! fields of these.
 //!
 //! Topics of other types can still be read as Arrow record batches, with
 //! [`TopicHandler::get_batch_streamer`](mosaico_core::TopicHandler::get_batch_streamer).
@@ -14,7 +15,7 @@
 //! Most types come in two forms:
 //!
 //! - The **model**, such as [`Imu`], is an owned struct with public fields. It is what
-//!   [`TopicWriter::push`](mosaico_core::TopicWriter::push) writes.
+//!   [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) writes.
 //! - The **view**, such as [`ImuView`], reads one row of a record batch in place, without
 //!   copying it. It is the `data` of every [`Message`](mosaico_core::Message) a typed read
 //!   yields. Its fields are methods that return a [`Result`](mosaico_core::Result), since a

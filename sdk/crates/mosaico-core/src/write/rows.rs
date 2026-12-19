@@ -70,9 +70,7 @@ impl Fill {
         if self.rows == 0 {
             return Ready::No;
         }
-        let by_policy = policy
-            .max_bytes
-            .is_some_and(|bytes| self.bytes >= bytes.min(target))
+        let by_policy = (policy.max_bytes.is_some() && self.bytes >= policy.byte_limit(target))
             || policy.max_rows.is_some_and(|rows| self.rows >= rows)
             || policy
                 .max_age
@@ -102,17 +100,20 @@ pub(super) struct RowBuffer<T: Encode> {
 }
 
 impl<T: Encode> RowBuffer<T> {
-    pub(super) fn new() -> Self {
-        Self {
+    pub(super) fn new() -> Result<Self> {
+        let mut buffer = Self {
             schema: record_schema::<T>(),
             builder: T::Builder::default(),
             timestamps: Vec::new(),
             fill: Fill::default(),
-        }
+        };
+        buffer.build()?;
+        Ok(buffer)
     }
 
-    pub(super) fn schema(&self) -> &SchemaRef {
-        &self.schema
+    fn build(&mut self) -> Result<RecordBatch> {
+        let timestamps = std::mem::take(&mut self.timestamps);
+        join(T::TAG, &self.schema, timestamps, self.builder.finish())
     }
 
     pub(super) fn append(&mut self, timestamp_ns: i64, value: &T, size: usize) {
@@ -136,19 +137,38 @@ impl<T: Encode> Rows for RowBuffer<T> {
             return Ok(None);
         }
         let since = self.fill.reset();
-        let timestamps: ArrayRef = Arc::new(Int64Array::from(std::mem::take(&mut self.timestamps)));
-        let columns = std::iter::once(timestamps)
-            .chain(self.builder.finish())
-            .collect();
-        let batch = RecordBatch::try_new(self.schema.clone(), columns).map_err(|e| {
-            Error::schema(format!("cannot build '{}' records", T::TAG)).with_source(e)
-        })?;
         Ok(Some(Chunk {
-            batch,
+            batch: self.build()?,
             since,
             urgent,
         }))
     }
+}
+
+fn join(
+    tag: &str,
+    schema: &SchemaRef,
+    timestamps: Vec<i64>,
+    mut built: Vec<(&'static str, ArrayRef)>,
+) -> Result<RecordBatch> {
+    let wrong = |what: String| {
+        Error::schema(format!(
+            "cannot build '{tag}' records: the builder gives {what}"
+        ))
+    };
+    let mut columns: Vec<ArrayRef> = vec![Arc::new(Int64Array::from(timestamps))];
+    for field in schema.fields().iter().skip(1) {
+        let index = built
+            .iter()
+            .position(|(name, _)| name == field.name())
+            .ok_or_else(|| wrong(format!("no column '{}'", field.name())))?;
+        columns.push(built.remove(index).1);
+    }
+    if let Some((name, _)) = built.first() {
+        return Err(wrong(format!("an unexpected column '{name}'")));
+    }
+    RecordBatch::try_new(schema.clone(), columns)
+        .map_err(|e| Error::schema(format!("cannot build '{tag}' records")).with_source(e))
 }
 
 pub(super) struct ValueRows {
@@ -184,10 +204,6 @@ impl ValueRows {
             timestamps: Vec::new(),
             fill: Fill::default(),
         })
-    }
-
-    pub(super) fn schema(&self) -> &SchemaRef {
-        &self.schema
     }
 
     pub(super) fn check(&self, row: &Row) -> Result<usize> {
@@ -348,11 +364,64 @@ impl Rows for BatchRows {
 mod tests {
     use std::time::Duration;
 
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::Int64Type;
+
     use super::*;
+    use crate::error::ErrorKind;
 
     fn row(timestamp_ns: i64) -> RecordBatch {
         let column: ArrayRef = Arc::new(Int64Array::from(vec![timestamp_ns]));
         RecordBatch::try_from_iter([(TIMESTAMP_COLUMN, column)]).unwrap()
+    }
+
+    fn built(names: &[&'static str]) -> Vec<(&'static str, ArrayRef)> {
+        let column = |name: &&'static str| {
+            let value = if *name == "left" { 1 } else { 2 };
+            let values: ArrayRef = Arc::new(Int64Array::from(vec![value]));
+            (*name, values)
+        };
+        names.iter().map(column).collect()
+    }
+
+    fn join_pair(names: &[&'static str]) -> Result<RecordBatch> {
+        let field = |name| Field::new(name, DataType::Int64, false);
+        let fields = [TIMESTAMP_COLUMN, "left", "right"].map(field);
+        let schema = Arc::new(Schema::new(fields.to_vec()));
+        join("Pair", &schema, vec![7], built(names))
+    }
+
+    #[test]
+    fn columns_joined_by_name() {
+        for names in [["left", "right"], ["right", "left"]] {
+            let batch = join_pair(&names).unwrap();
+            let values = [0, 1, 2].map(|i| batch.column(i).as_primitive::<Int64Type>().value(0));
+            assert_eq!(values, [7, 1, 2], "{names:?}");
+        }
+    }
+
+    #[test]
+    fn wrong_columns_refused() {
+        let cases: [(&[&str], &str); 4] = [
+            (&["left"], "gives no column 'right'"),
+            (&["left", "rigth"], "gives no column 'right'"),
+            (
+                &["left", "right", "top"],
+                "gives an unexpected column 'top'",
+            ),
+            (
+                &["left", "right", "left"],
+                "gives an unexpected column 'left'",
+            ),
+        ];
+        for (names, expected) in cases {
+            let error = join_pair(names).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Schema);
+            assert_eq!(
+                error.to_string(),
+                format!("cannot build 'Pair' records: the builder {expected}")
+            );
+        }
     }
 
     #[test]

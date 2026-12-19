@@ -10,7 +10,7 @@ use bytes::Bytes;
 use mosaico_core::columns::{
     OptionalBool, OptionalStruct, Required, RequiredBinary, RequiredString,
 };
-use mosaico_core::{Encode, Error, Format, Ontology, RecordBuilder, Result};
+use mosaico_core::{Decode, Encode, Error, Ontology, RecordBuilder, Result, SerializationFormat};
 
 use crate::types::data::header::{
     Header, HeaderColumns, HeaderView, OptionalHeader, check_header, header_field, header_size,
@@ -257,6 +257,9 @@ impl<'a> ImageView<'a> {
 
 impl Ontology for Image {
     const TAG: &'static str = "Image";
+}
+
+impl Decode for Image {
     type Columns = ImageColumns;
     type View<'a> = ImageView<'a>;
 
@@ -372,6 +375,9 @@ impl<'a> CompressedImageView<'a> {
 
 impl Ontology for CompressedImage {
     const TAG: &'static str = "CompressedImage";
+}
+
+impl Decode for CompressedImage {
     type Columns = CompressedImageColumns;
     type View<'a> = CompressedImageView<'a>;
 
@@ -393,18 +399,19 @@ impl Ontology for CompressedImage {
     }
 }
 
-const IMAGE_FIXED_BYTES: usize = 16;
+const IMAGE_FIXED_BYTES: usize = 25;
 
 /// Collects [`Image`] values into the Arrow columns of a record batch.
 ///
-/// It is the [`RecordBuilder`] of [`Image`]: a [`TopicWriter`](mosaico_core::TopicWriter)
-/// uses it to turn pushed values into record batches, so most code never needs it.
-/// [`append`](RecordBuilder::append) adds one value, and [`finish`](RecordBuilder::finish)
-/// returns one column per field of [`Encode::fields`], in the same order, and leaves the
-/// builder empty. The builder does not check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does. `append` panics if the image
-/// bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary` column
-/// holds.
+/// It is the [`RecordBuilder`] of [`Image`]: a
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does. `append` panics if the
+/// image bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary`
+/// column holds.
 #[derive(Default)]
 pub struct ImageBuilder {
     header: OptionalHeader,
@@ -429,22 +436,22 @@ impl RecordBuilder<Image> for ImageBuilder {
         self.is_bigendian.append_option(value.is_bigendian);
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            Arc::new(self.data.finish()),
-            Arc::new(self.format.finish()),
-            Arc::new(self.width.finish()),
-            Arc::new(self.height.finish()),
-            Arc::new(self.stride.finish()),
-            Arc::new(self.encoding.finish()),
-            Arc::new(self.is_bigendian.finish()),
+            ("header", self.header.finish()),
+            ("data", Arc::new(self.data.finish())),
+            ("format", Arc::new(self.format.finish())),
+            ("width", Arc::new(self.width.finish())),
+            ("height", Arc::new(self.height.finish())),
+            ("stride", Arc::new(self.stride.finish())),
+            ("encoding", Arc::new(self.encoding.finish())),
+            ("is_bigendian", Arc::new(self.is_bigendian.finish())),
         ]
     }
 }
 
 impl Encode for Image {
-    const FORMAT: Format = Format::Image;
+    const SERIALIZATION_FORMAT: SerializationFormat = SerializationFormat::Image;
     type Builder = ImageBuilder;
 
     fn fields() -> Fields {
@@ -476,14 +483,14 @@ impl Encode for Image {
 /// Collects [`CompressedImage`] values into the Arrow columns of a record batch.
 ///
 /// It is the [`RecordBuilder`] of [`CompressedImage`]: a
-/// [`TopicWriter`](mosaico_core::TopicWriter) uses it to turn pushed values into record
-/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value,
-/// and [`finish`](RecordBuilder::finish) returns one column per field of
-/// [`Encode::fields`], in the same order, and leaves the builder empty. The builder does not
-/// check the values: call [`Encode::check`] first, as
-/// [`TopicWriter::push`](mosaico_core::TopicWriter::push) does. `append` panics if the image
-/// bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary` column
-/// holds.
+/// [`TopicDataWriter`](mosaico_core::TopicDataWriter) uses it to turn pushed values into record
+/// batches, so most code never needs it. [`append`](RecordBuilder::append) adds one value, and
+/// [`finish`](RecordBuilder::finish) returns the name and the column of each field of
+/// [`Encode::fields`], and leaves the builder empty. The builder does not check the values:
+/// call [`Encode::check`] first, as
+/// [`TopicDataWriter::push`](mosaico_core::TopicDataWriter::push) does. `append` panics if the
+/// image bytes appended since the last `finish` pass `i32::MAX`, the most an Arrow `Binary`
+/// column holds.
 #[derive(Default)]
 pub struct CompressedImageBuilder {
     header: OptionalHeader,
@@ -498,17 +505,17 @@ impl RecordBuilder<CompressedImage> for CompressedImageBuilder {
         self.format.append_value(value.format.as_str());
     }
 
-    fn finish(&mut self) -> Vec<ArrayRef> {
+    fn finish(&mut self) -> Vec<(&'static str, ArrayRef)> {
         vec![
-            self.header.finish(),
-            Arc::new(self.data.finish()),
-            Arc::new(self.format.finish()),
+            ("header", self.header.finish()),
+            ("data", Arc::new(self.data.finish())),
+            ("format", Arc::new(self.format.finish())),
         ]
     }
 }
 
 impl Encode for CompressedImage {
-    const FORMAT: Format = Format::Image;
+    const SERIALIZATION_FORMAT: SerializationFormat = SerializationFormat::Image;
     type Builder = CompressedImageBuilder;
 
     fn fields() -> Fields {

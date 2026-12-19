@@ -9,7 +9,7 @@ use arrow_schema::{Schema, SchemaRef};
 use futures::Stream;
 use futures::future::BoxFuture;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::read::batch_reader::BatchReader;
 use crate::scope::{self, Token};
 use crate::time::Timestamp;
@@ -17,11 +17,11 @@ use crate::time::Timestamp;
 /// A handle that closes a stream from anywhere, such as another task or thread.
 ///
 /// Get one from [`TopicBatchStreamer::close_handle`], [`TopicDataStreamer::close_handle`] or
-/// [`SequenceDataStreamer::close_handles`]. It can be cloned and sent to other threads, and it
+/// [`SequenceDataStreamer::close_handle`]. It can be cloned and sent to other threads, and it
 /// does not keep the stream alive.
 ///
 /// [`TopicDataStreamer::close_handle`]: crate::TopicDataStreamer::close_handle
-/// [`SequenceDataStreamer::close_handles`]: crate::SequenceDataStreamer::close_handles
+/// [`SequenceDataStreamer::close_handle`]: crate::SequenceDataStreamer::close_handle
 #[derive(Clone)]
 pub struct CloseHandle {
     token: Arc<Token>,
@@ -52,31 +52,28 @@ impl CloseHandle {
     ///
     /// A stream is closed by its `close` method, by a close handle, by an error, or when a
     /// handler it was opened from, or the client, is closed. A stream that reached the end of
-    /// its data is not closed.
+    /// its data, or that was dropped, is not closed.
     #[must_use]
     pub fn is_closed(&self) -> bool {
-        self.token.is_closed()
+        self.token.is_closed() || self.linked.iter().any(|token| token.is_closed())
     }
 
     /// Closes the stream.
     ///
     /// A call waiting for data on the stream wakes up and fails with
-    /// [`ErrorKind::Closed`](crate::ErrorKind::Closed), and so do later calls. For the handles
-    /// of a merged read, [`SequenceDataStreamer::close_handles`] tells what each one closes.
-    ///
-    /// [`SequenceDataStreamer::close_handles`]: crate::SequenceDataStreamer::close_handles
+    /// [`ErrorKind::Closed`](crate::ErrorKind::Closed), and so do later calls.
     pub fn close(&self) {
         self.token.close();
         self.linked.iter().for_each(|token| token.close());
     }
 
     #[doc(hidden)]
-    pub fn any_closed(handles: &[CloseHandle], checked: &AtomicU64) -> bool {
+    pub fn closed_since(&self, checked: &AtomicU64) -> bool {
         let closes = scope::closes();
         if checked.load(Ordering::Acquire) == closes {
             return false;
         }
-        if handles.iter().any(CloseHandle::is_closed) {
+        if self.is_closed() {
             return true;
         }
         checked.store(closes, Ordering::Release);
@@ -126,15 +123,16 @@ pub(crate) struct ReadInfo {
 ///
 /// At the end of the data, [`Self::next_batch`] returns `Ok(None)`, and again at later calls.
 /// The stream is closed after an error, by [`Self::close`] or a [`CloseHandle`] of the stream,
-/// and when one of these is closed: its topic handler, the sequence handler that gave that
-/// topic handler or opened the stream, or the client. Later calls to [`Self::next_batch`] then
-/// fail with [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
+/// and when one of these is closed: the handler that it was opened from, the sequence handler
+/// that gave that handler, or the client. Later calls to [`Self::next_batch`] then fail with
+/// [`ErrorKind::Closed`]. Dropping the streamer also stops the read.
 ///
 /// [`TopicHandler::get_batch_streamer`]: crate::TopicHandler::get_batch_streamer
 /// [`SequenceHandler::get_batch_streamers`]: crate::SequenceHandler::get_batch_streamers
 /// [`ConnectOptions::read_window_size`]: crate::ConnectOptions::read_window_size()
 /// [`ErrorKind::Closed`]: crate::ErrorKind::Closed
 pub struct TopicBatchStreamer {
+    locator: String,
     schema: SchemaRef,
     source: Option<BatchReader>,
     info: ReadInfo,
@@ -144,6 +142,7 @@ pub struct TopicBatchStreamer {
 impl std::fmt::Debug for TopicBatchStreamer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TopicBatchStreamer")
+            .field("topic", &self.locator)
             .field("msg_count", &self.msg_count())
             .field("closed", &self.token.is_closed())
             .finish_non_exhaustive()
@@ -151,8 +150,14 @@ impl std::fmt::Debug for TopicBatchStreamer {
 }
 
 impl TopicBatchStreamer {
-    pub(crate) fn single(reader: BatchReader, info: ReadInfo, token: Arc<Token>) -> Self {
+    pub(crate) fn single(
+        locator: String,
+        reader: BatchReader,
+        info: ReadInfo,
+        token: Arc<Token>,
+    ) -> Self {
         Self {
+            locator,
             schema: reader.schema().clone(),
             source: Some(reader),
             info,
@@ -160,8 +165,9 @@ impl TopicBatchStreamer {
         }
     }
 
-    pub(crate) fn empty(token: Arc<Token>) -> Self {
+    pub(crate) fn empty(locator: String, token: Arc<Token>) -> Self {
         Self {
+            locator,
             schema: Arc::new(Schema::empty()),
             source: None,
             info: ReadInfo::default(),
@@ -182,11 +188,21 @@ impl TopicBatchStreamer {
         &self.token
     }
 
+    pub(crate) fn named(&self, error: Error) -> Error {
+        error.in_topic(&self.locator)
+    }
+
+    /// Returns the name of the topic in its sequence, such as `/front/imu`.
+    #[must_use]
+    pub fn topic_name(&self) -> &str {
+        let start = self.locator.find('/').unwrap_or_default();
+        &self.locator[start..]
+    }
+
     /// Returns the Arrow schema of the batches.
     ///
-    /// The schema has no fields when the stream has nothing to read from the server: for a
-    /// topic with no data and, in a read of several topics, for a topic still being written or
-    /// with no rows in the time range.
+    /// The schema has no fields for a topic with no data and, when several topics are opened
+    /// together, for a topic still being written.
     #[must_use]
     pub fn schema(&self) -> &SchemaRef {
         &self.schema
@@ -232,16 +248,18 @@ impl TopicBatchStreamer {
         let Some(source) = self.source.as_mut() else {
             return Ok(None);
         };
-        let item = source.next_batch().await;
-        match &item {
-            Ok(Some(_)) => {}
+        match source.next_batch().await {
+            Ok(Some(batch)) => Ok(Some(batch)),
             Ok(None) => {
                 self.source = None;
                 self.ensure_open()?;
+                Ok(None)
             }
-            Err(_) => self.close(),
+            Err(error) => {
+                self.close();
+                Err(self.named(error))
+            }
         }
-        item
     }
 
     /// Turns the streamer into a [`Stream`] of batches.
@@ -302,17 +320,16 @@ mod tests {
     }
 
     #[test]
-    fn any_closed_sees_close() {
+    fn linked_close_seen() {
         let scope = crate::scope::Scope::root();
-        let handles = vec![
-            CloseHandle::new(scope.token()),
-            CloseHandle::new(scope.token()),
-        ];
+        let topics = vec![scope.token(), scope.token()];
+        let handle = CloseHandle::linked(scope.token(), topics.clone());
         let checked = AtomicU64::new(u64::MAX);
-        assert!(!CloseHandle::any_closed(&handles, &checked));
-        assert!(!CloseHandle::any_closed(&handles, &checked));
-        handles[1].close();
-        assert!(CloseHandle::any_closed(&handles, &checked));
+        assert!(!handle.closed_since(&checked));
+        assert!(!handle.closed_since(&checked));
+        topics[1].close();
+        assert!(handle.is_closed());
+        assert!(handle.closed_since(&checked));
     }
 
     #[tokio::test]
@@ -322,6 +339,9 @@ mod tests {
         assert_eq!(stream.next_batch().await.unwrap().unwrap().num_rows(), 1);
         assert!(stream.next_batch().await.unwrap().is_none());
         assert!(stream.next_batch().await.unwrap().is_none());
+        let handle = stream.close_handle();
+        drop(stream);
+        assert!(!handle.is_closed());
     }
 
     #[tokio::test]
@@ -330,6 +350,12 @@ mod tests {
         assert!(stream.next_batch().await.unwrap().is_some());
         let failed = stream.next_batch().await.unwrap_err();
         assert_eq!(failed.kind(), ErrorKind::Stream);
+        assert!(
+            failed.to_string().starts_with("topic 'seq/a': "),
+            "{failed}"
+        );
+        assert!(format!("{stream:?}").contains("seq/a"));
+        assert_eq!(stream.topic_name(), "/a");
         let closed = stream.next_batch().await.unwrap_err();
         assert_eq!(closed.kind(), ErrorKind::Closed);
     }

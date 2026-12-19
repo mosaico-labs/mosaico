@@ -21,13 +21,14 @@ class TopicWriterStatus(Enum):
 
     Finalized = "finalized"
     """
-    The topic writer has been successfully closed and its data is now immutable.
-    
-    This terminal state is reached when the topic is finalized and its upload
-    succeeds: by [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize]
-    called without its `error` argument, or by the session when its `with` block ends
-    without an exception. Once finalized, the topic writer cannot be used to push
-    records.
+    The topic writer has been closed, without an error so far.
+
+    This state is reached as soon as the topic starts to close: when
+    [`TopicWriter.finalize()`][mosaicolabs.handlers.TopicWriter.finalize] is called
+    without its `error` argument, or when the `with` block of the session ends without
+    an exception. If the upload then fails, the state becomes `FinalizedWithError`: the
+    data is stored only once that call, or that block, has ended without raising. Once
+    finalized, the topic writer cannot be used to push records.
     """
 
     FinalizedWithError = "finalized_with_error"

@@ -11,7 +11,7 @@ use arrow_array::types::Int64Type;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use mosaico_core::{
-    ConnectOptions, Error, ErrorKind, Format, MosaicoClient, Ontology, Result,
+    ConnectOptions, Decode, Error, ErrorKind, MosaicoClient, Ontology, Result, SerializationFormat,
     SessionLevelErrorPolicy, Timestamp, TimestampRange, TopicHandler, TopicLevelErrorPolicy,
     UserMetadata,
 };
@@ -25,6 +25,9 @@ struct Value;
 
 impl Ontology for Value {
     const TAG: &'static str = "Value";
+}
+
+impl Decode for Value {
     type Columns = Int64Array;
     type View<'a> = i64;
 
@@ -79,7 +82,7 @@ async fn write(client: &MosaicoClient, sequence: &str) {
         .topic_create(
             "/value",
             Value::TAG,
-            Format::Default,
+            SerializationFormat::Default,
             schema(),
             None,
             TopicLevelErrorPolicy::Raise,
@@ -90,7 +93,7 @@ async fn write(client: &MosaicoClient, sequence: &str) {
         .topic_create(
             "/empty",
             Value::TAG,
-            Format::Default,
+            SerializationFormat::Default,
             schema(),
             None,
             TopicLevelErrorPolicy::Raise,
@@ -141,7 +144,7 @@ async fn write_metadata(client: &MosaicoClient, sequence: &str, metadata: &UserM
             .topic_create(
                 name,
                 Value::TAG,
-                Format::Default,
+                SerializationFormat::Default,
                 schema(),
                 metadata,
                 TopicLevelErrorPolicy::Raise,
@@ -183,7 +186,7 @@ async fn read_back() {
     let missing = client.topic_handler(&sequence, "/missing").await;
     let empty = client.topic_handler(&sequence, "/empty").await.unwrap();
     let (empty_schema, empty_batches) = empty.to_arrow(..).await.unwrap();
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     assert_eq!(handler.name(), "/value");
     assert_eq!(handler.ontology_tag(), Value::TAG);
     assert_eq!(handler.timestamp_ns_min(), Some(Timestamp::from_ns(T0)));
@@ -227,7 +230,7 @@ async fn handler_close() {
     let reopened = values(&handler, ..).await.map(|v| v.len());
     client.close();
     let after_client = handler.get_batch_streamer(..).await;
-    let _ = cleanup.sequence_delete(&sequence, false).await;
+    let _ = cleanup.sequence_delete(&sequence).await;
     assert!(opened);
     assert_eq!(batches_closed, Some(ErrorKind::Closed));
     assert_eq!(messages_closed, Some(ErrorKind::Closed));
@@ -264,7 +267,7 @@ async fn topic_metadata_roundtrip() {
     assert_eq!(plain.user_metadata_as::<Rig>().await.unwrap(), None);
     assert_eq!(plain.user_metadata_json().await.unwrap(), None);
     assert_eq!(listed_plain.user_metadata().await.unwrap(), None);
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     assert_eq!(direct.user_metadata().await.unwrap(), Some(&metadata));
     let gone = unread.user_metadata().await.unwrap_err();
     assert_eq!(gone.kind(), ErrorKind::NotFound);
@@ -288,8 +291,8 @@ async fn sequence_metadata_typed() {
     let mismatch = seq.user_metadata_as::<Gains>().await.unwrap_err();
     assert_eq!(mismatch.kind(), ErrorKind::Schema);
     assert_eq!(bare.user_metadata().await.unwrap(), None);
-    let _ = client.sequence_delete(&sequence, false).await;
-    let _ = client.sequence_delete(&empty, false).await;
+    let _ = client.sequence_delete(&sequence).await;
+    let _ = client.sequence_delete(&empty).await;
     assert_eq!(seq.user_metadata().await.unwrap(), Some(&metadata));
     let gone = unread.user_metadata().await.unwrap_err();
     assert_eq!(gone.kind(), ErrorKind::NotFound);
@@ -317,12 +320,15 @@ async fn topic_info() {
     let empty = client.topic_handler(&sequence, "/empty").await.unwrap();
     let fields = topic.ontology_schema().await.unwrap();
     let empty_fields = empty.ontology_schema().await.unwrap();
-    let _ = client.sequence_delete(&sequence, false).await;
+    let _ = client.sequence_delete(&sequence).await;
     assert_eq!(topic.msg_count(), ROWS as u64);
     assert!(topic.locked());
     assert!(topic.created_timestamp() > Timestamp::from_ns(T0));
     assert!(topic.completed_timestamp() >= Some(topic.created_timestamp()));
-    assert_eq!(topic.serialization_format().unwrap(), Format::Default);
+    assert_eq!(
+        topic.serialization_format().unwrap(),
+        SerializationFormat::Default
+    );
     assert!(topic.chunks_number() >= 1);
     assert!(topic.total_size_bytes() > 0);
     let names: Vec<&str> = fields.iter().map(|f| f.name().as_str()).collect();

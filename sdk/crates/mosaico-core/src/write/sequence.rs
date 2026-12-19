@@ -9,8 +9,9 @@ use crate::comm::connection::Connection;
 use crate::error::{Error, ErrorKind, Result};
 use crate::locator::{self, new_topic_name};
 use crate::metadata::UserMetadata;
-use crate::ontology::{Encode, Format};
+use crate::ontology::{Encode, SerializationFormat};
 use crate::write::batch_writer::BatchWriter;
+use crate::write::data_writer::TopicDataWriter;
 use crate::write::rows::record_schema;
 use crate::write::schema_rules::check_schema;
 use crate::write::session::{
@@ -25,7 +26,8 @@ const INTERRUPTED: &str = "interrupted";
 /// [`crate::MosaicoClient::sequence_create`] creates a sequence and opens a session on it;
 /// [`crate::MosaicoClient::sequence_update`] opens a session on an existing sequence, to add
 /// topics to it. The session creates topics with [`Self::topic_create`] or
-/// [`Self::topic_create_for`], writes each through its [`TopicWriter`], and ends with one of:
+/// [`Self::topic_create_for`], writes each through its [`TopicWriter`] or [`TopicDataWriter`],
+/// and ends with one of:
 /// - [`Self::finish`], which finalizes the topics and the session, so that the data becomes
 ///   readable;
 /// - [`Self::abort`], which ends the session with its [`SessionLevelErrorPolicy`];
@@ -37,14 +39,14 @@ const INTERRUPTED: &str = "interrupted";
 /// a close that takes too long, and the session can then stay open on the server.
 ///
 /// Dropping the writer without one of them applies no policy: the uploads of its topics are
-/// cancelled, the data not uploaded yet is lost, the pushes on its [`TopicWriter`]s fail with
-/// [`crate::ErrorKind::Closed`], and the session stays open on the server, neither finalized
-/// nor aborted. [`crate::MosaicoClient::sequence_delete`] aborts it, together with the rest of
-/// the sequence. A `?` that returns early drops the writer, so prefer [`Self::complete`] to end
-/// a session whatever the outcome.
+/// cancelled, the data not uploaded yet is lost, the pushes on the writers of its topics fail
+/// with [`crate::ErrorKind::Closed`], and the session stays open on the server, neither
+/// finalized nor aborted. [`crate::MosaicoClient::sequence_delete`] aborts it, together with
+/// the rest of the sequence. A `?` that returns early drops the writer, so prefer
+/// [`Self::complete`] to end a session whatever the outcome.
 ///
 /// One task drives the session: [`Self::topic_create`] takes `&mut self`, and the methods that
-/// end the session take `self`. The [`TopicWriter`]s can be moved to other tasks.
+/// end the session take `self`. The writers of the topics can be moved to other tasks.
 ///
 /// # Stopping early
 ///
@@ -79,10 +81,11 @@ const INTERRUPTED: &str = "interrupted";
 /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 /// use std::sync::Arc;
 ///
-/// use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
-/// use arrow_schema::{DataType, Field, Schema};
+/// use mosaico_core::arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch};
+/// use mosaico_core::arrow_schema::{DataType, Field, Schema};
 /// use mosaico_core::{
-///     ConnectOptions, Format, MosaicoClient, SessionLevelErrorPolicy, TopicLevelErrorPolicy,
+///     ConnectOptions, MosaicoClient, SerializationFormat, SessionLevelErrorPolicy,
+///     TopicLevelErrorPolicy,
 /// };
 ///
 /// let schema = Arc::new(Schema::new(vec![
@@ -102,7 +105,7 @@ const INTERRUPTED: &str = "interrupted";
 ///         .topic_create(
 ///             "sensors/temperature",
 ///             "Temperature",
-///             Format::Default,
+///             SerializationFormat::Default,
 ///             schema,
 ///             None,
 ///             TopicLevelErrorPolicy::Raise,
@@ -161,7 +164,7 @@ impl SequenceWriter {
     }
 
     /// Returns the locator of the session on the server, as
-    /// `sequence_name:session_identifier`, the form that [`crate::SessionInfo::locator`] has.
+    /// `sequence_name:session_identifier`, the form that [`crate::Session::locator`] has.
     pub fn session_locator(&self) -> &str {
         self.session.locator()
     }
@@ -210,7 +213,7 @@ impl SequenceWriter {
         &mut self,
         topic_name: &str,
         ontology_tag: &str,
-        format: Format,
+        format: SerializationFormat,
         schema: SchemaRef,
         metadata: Option<&UserMetadata>,
         on_error: TopicLevelErrorPolicy,
@@ -253,11 +256,11 @@ impl SequenceWriter {
         Ok(TopicWriter::new(topic))
     }
 
-    /// Creates a topic for the type `T` and returns its writer.
+    /// Creates a topic for the type `T` and returns its writer, which takes only values of `T`.
     ///
-    /// The topic gets the [`crate::Ontology::TAG`] and the [`Encode::FORMAT`] of `T`, and the
-    /// schema of [`crate::record_schema`]; [`TopicWriter::push`] then adds values of `T`. It
-    /// works otherwise as [`Self::topic_create`].
+    /// The topic gets the [`crate::Ontology::TAG`] and the [`Encode::SERIALIZATION_FORMAT`] of
+    /// `T`, and the schema of [`crate::record_schema`]; [`TopicDataWriter::push`] then adds
+    /// values of `T`. It works otherwise as [`Self::topic_create`].
     ///
     /// # Errors
     ///
@@ -267,18 +270,21 @@ impl SequenceWriter {
         topic_name: &str,
         metadata: Option<&UserMetadata>,
         on_error: TopicLevelErrorPolicy,
-    ) -> Result<TopicWriter> {
+    ) -> Result<TopicDataWriter<T>> {
         let schema = record_schema::<T>();
-        self.topic_create(topic_name, T::TAG, T::FORMAT, schema, metadata, on_error)
+        let format = T::SERIALIZATION_FORMAT;
+        self.topic_create(topic_name, T::TAG, format, schema, metadata, on_error)
             .await
+            .map(TopicDataWriter::new)
     }
 
     /// Returns a new handle to a topic created earlier in this session.
     ///
     /// `topic_name` is [normalized](crate#concepts), so `imu` and `/imu` name the same topic.
     /// The handle is a clone of the writer that [`Self::topic_create`] returned and shares its
-    /// state. It is returned also for a topic that is already finalized, whose pushes then fail
-    /// with [`crate::ErrorKind::Closed`].
+    /// state; [`TopicWriter::typed`] turns it into a writer of typed values. It is returned
+    /// also for a topic that is already finalized, whose pushes then fail with
+    /// [`crate::ErrorKind::Closed`].
     ///
     /// # Errors
     ///
@@ -523,7 +529,7 @@ mod tests {
             .topic_create(
                 "imu",
                 "IMU",
-                Format::Default,
+                SerializationFormat::Default,
                 row(1).schema(),
                 None,
                 on_error,
@@ -652,7 +658,7 @@ mod tests {
             .topic_create(
                 "cam",
                 "Blob",
-                Format::Default,
+                SerializationFormat::Default,
                 schema.clone(),
                 None,
                 TopicLevelErrorPolicy::Raise,
@@ -705,7 +711,7 @@ mod tests {
             .topic_create(
                 "imu",
                 "IMU",
-                Format::Default,
+                SerializationFormat::Default,
                 schema,
                 None,
                 TopicLevelErrorPolicy::Raise,
@@ -771,7 +777,7 @@ mod tests {
             .topic_create(
                 "/imu",
                 "IMU",
-                Format::Default,
+                SerializationFormat::Default,
                 schema,
                 None,
                 TopicLevelErrorPolicy::Finalize,

@@ -108,23 +108,24 @@ async fn merge_typed_views() {
         let i = timestamp_ns - T0;
         match row.topic().name() {
             "/imu" => {
-                assert!(row.view::<CompressedImage>().unwrap().is_none());
-                let view = row.view::<Imu>().unwrap().unwrap();
-                assert_eq!(view.acceleration().unwrap().x().unwrap(), i as f64);
-                assert_eq!(view.to_model().unwrap(), imu(i));
+                assert!(row.message::<CompressedImage>().unwrap().is_none());
+                let message = row.message::<Imu>().unwrap().unwrap();
+                let acceleration = message.data.acceleration().unwrap();
+                assert_eq!(acceleration.x().unwrap(), i as f64);
+                assert_eq!(message.to_model().unwrap(), imu(i));
                 imus += 1;
             }
             "/cam" => {
-                assert!(row.view::<Imu>().unwrap().is_none());
-                let view = row.view::<CompressedImage>().unwrap().unwrap();
+                assert!(row.message::<Imu>().unwrap().is_none());
+                let message = row.message::<CompressedImage>().unwrap().unwrap();
                 let index = i / FRAME_PERIOD;
-                assert_eq!(view.data().unwrap(), &frame(index).data[..]);
-                assert_eq!(view.format().unwrap(), ImageFormat::Jpeg);
+                assert_eq!(message.data.data().unwrap(), &frame(index).data[..]);
+                assert_eq!(message.data.format().unwrap(), ImageFormat::Jpeg);
                 frames += 1;
             }
             other => panic!("unexpected topic {other}"),
         }
     }
     assert_eq!((imus, frames), (IMU_ROWS, FRAMES));
-    client.sequence_delete(&name, false).await.unwrap();
+    client.sequence_delete(&name).await.unwrap();
 }
