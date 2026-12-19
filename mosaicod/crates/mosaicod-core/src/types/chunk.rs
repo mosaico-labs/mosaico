@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use naphta::U63;
+
 pub const NUMERIC_MIN_PLACEHOLDER: f64 = f64::MAX;
 pub const NUMERIC_MAX_PLACEHOLDER: f64 = f64::MIN;
 
@@ -41,14 +43,13 @@ pub struct NumericStats {
     pub min: f64,
     pub max: f64,
 
-    // Counts are `i64` to map the `BIGINT` columns of Postgres
-    pub null_count: i64,
-    pub nan_count: i64,
+    pub null_count: U63,
+    pub nan_count: U63,
 
     pub first_sample_value: Option<f64>,
     pub last_sample_value: Option<f64>,
 
-    pub valid_sample_count: i64,
+    pub valid_sample_count: U63,
     pub mean_value: Option<f64>,
     pub m2_value: Option<f64>,
 }
@@ -65,13 +66,13 @@ impl NumericStats {
             min: NUMERIC_MIN_PLACEHOLDER,
             max: NUMERIC_MAX_PLACEHOLDER,
 
-            null_count: 0,
-            nan_count: 0,
+            null_count: U63::MIN,
+            nan_count: U63::MIN,
 
             first_sample_value: None,
             last_sample_value: None,
 
-            valid_sample_count: 0,
+            valid_sample_count: U63::MIN,
             mean_value: None,
             m2_value: None,
         }
@@ -79,7 +80,7 @@ impl NumericStats {
 
     /// Merges pre-computed statistics from an Arrow array.
     /// This is more efficient than calling `eval()` for each element.
-    pub fn merge(&mut self, min: Option<f64>, max: Option<f64>, null_count: i64, nan_count: i64) {
+    pub fn merge(&mut self, min: Option<f64>, max: Option<f64>, null_count: U63, nan_count: U63) {
         if let Some(min_val) = min
             && self.min > min_val
         {
@@ -90,30 +91,30 @@ impl NumericStats {
         {
             self.max = max_val;
         }
-        self.null_count += null_count;
-        self.nan_count += nan_count;
+        self.null_count = self.null_count.saturating_add(null_count);
+        self.nan_count = self.nan_count.saturating_add(nan_count);
     }
 
     /// Merges the moments (`count`, `mean`, `m2`) of another set of valid samples
     /// into these stats, using Chan's parallel algorithm.
     ///
     /// `m2` is the sum of squared deviations from the mean, `sum((x - mean)^2)`.
-    pub fn merge_moments(&mut self, count: i64, mean: f64, m2: f64) {
-        if count == 0 {
+    pub fn merge_moments(&mut self, count: U63, mean: f64, m2: f64) {
+        if count == U63::MIN {
             return;
         }
 
-        let n = self.valid_sample_count + count;
+        let n = self.valid_sample_count.saturating_add(count);
         let (mean, m2) = match (self.mean_value, self.m2_value) {
             // First valid samples, nothing to merge with
-            _ if self.valid_sample_count == 0 => (mean, m2),
+            _ if self.valid_sample_count == U63::MIN => (mean, m2),
             (Some(mean_a), Some(m2_a)) => {
                 let delta = mean - mean_a;
 
-                let weight = count as f64 / n as f64;
+                let weight = count.get() as f64 / n.get() as f64;
                 (
                     mean_a + delta * weight,
-                    m2_a + m2 + delta * delta * self.valid_sample_count as f64 * weight,
+                    m2_a + m2 + delta * delta * self.valid_sample_count.get() as f64 * weight,
                 )
             }
             // Moments already discarded as not finite
@@ -134,8 +135,7 @@ pub struct TextualStats {
     pub min: Option<String>,
     pub max: Option<String>,
 
-    // `i64` to map the `BIGINT` column of Postgres
-    pub null_count: i64,
+    pub null_count: U63,
 
     pub first_sample_value: Option<String>,
     pub last_sample_value: Option<String>,
@@ -153,7 +153,7 @@ impl TextualStats {
             min: None,
             max: None,
 
-            null_count: 0,
+            null_count: U63::MIN,
 
             first_sample_value: None,
             last_sample_value: None,
@@ -175,13 +175,14 @@ impl TextualStats {
                 _ => self.max = Some(val.to_owned()),
             }
         } else {
-            self.null_count += 1;
+            const ONE: U63 = U63::new(1).unwrap();
+            self.null_count = self.null_count.saturating_add(ONE);
         }
     }
 
     /// Merges pre-computed statistics from an Arrow array.
     /// This is more efficient than calling `eval()` for each element.
-    pub fn merge(&mut self, min: Option<&str>, max: Option<&str>, null_count: i64) {
+    pub fn merge(&mut self, min: Option<&str>, max: Option<&str>, null_count: U63) {
         if let Some(min_val) = min {
             match &self.min {
                 Some(current_min) if current_min.as_str() <= min_val => {}
@@ -194,7 +195,7 @@ impl TextualStats {
                 _ => self.max = Some(max_val.to_owned()),
             }
         }
-        self.null_count += null_count;
+        self.null_count = self.null_count.saturating_add(null_count);
     }
 }
 
@@ -211,7 +212,7 @@ mod tests {
 
         assert_eq!(stats.min.as_deref(), Some(""));
         assert_eq!(stats.max.as_deref(), Some("b"));
-        assert_eq!(stats.null_count, 0);
+        assert_eq!(stats.null_count.get(), 0);
     }
 
     #[test]
@@ -233,14 +234,14 @@ mod tests {
 
         assert_eq!(stats.min, None);
         assert_eq!(stats.max, None);
-        assert_eq!(stats.null_count, 2);
+        assert_eq!(stats.null_count.get(), 2);
     }
 
     #[test]
     fn text_stats_merge_with_empty_string() {
         let mut stats = TextualStats::new();
-        stats.merge(Some("a"), Some("z"), 0);
-        stats.merge(Some(""), Some("b"), 0);
+        stats.merge(Some("a"), Some("z"), U63::MIN);
+        stats.merge(Some(""), Some("b"), U63::MIN);
 
         assert_eq!(stats.min.as_deref(), Some(""));
         assert_eq!(stats.max.as_deref(), Some("z"));

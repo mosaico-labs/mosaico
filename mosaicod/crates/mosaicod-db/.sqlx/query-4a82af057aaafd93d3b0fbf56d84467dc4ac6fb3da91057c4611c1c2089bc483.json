@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO column_chunk_textual_t(\n            column_id, chunk_id,\n            min_value, max_value,\n            null_count,\n            first_sample_value, last_sample_value,\n            is_list\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING *",
+  "query": "INSERT INTO column_chunk_textual_t(\n            column_id, chunk_id,\n            min_value, max_value,\n            null_count,\n            first_sample_value, last_sample_value,\n            is_list\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING\n            column_id,\n            chunk_id,\n            min_value,\n            max_value,\n            null_count as \"null_count: U63\",\n            first_sample_value,\n            last_sample_value,\n            is_list",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "null_count",
+        "name": "null_count: U63",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -115,5 +115,5 @@
       false
     ]
   },
-  "hash": "1ce7beab8dbc1f3c217f34d7f9b287f97954a6acec822ada948d15f41b542647"
+  "hash": "4a82af057aaafd93d3b0fbf56d84467dc4ac6fb3da91057c4611c1c2089bc483"
 }

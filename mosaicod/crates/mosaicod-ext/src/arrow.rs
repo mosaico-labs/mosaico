@@ -459,9 +459,10 @@ pub fn stats_inspect_array(
                 .filter(|v| !v.is_nan())
                 .reduce(f64::max);
 
-            let null_count = primitive.null_count() as i64;
+            let null_count =
+                naphta::U63::new(primitive.null_count() as u64).unwrap_or(naphta::U63::MAX);
 
-            let (mut nan_count, mut valid_count, mut sum) = (0i64, 0i64, 0.0);
+            let (mut nan_count, mut valid_count, mut sum) = (0u64, 0u64, 0.0);
             for v in primitive.iter().flatten() {
                 if v.is_nan() {
                     nan_count += 1;
@@ -483,6 +484,8 @@ pub fn stats_inspect_array(
                 .map(|v| (v - mean) * (v - mean))
                 .sum();
 
+            let nan_count = naphta::U63::new(nan_count).unwrap_or(naphta::U63::MAX);
+            let valid_count = naphta::U63::new(valid_count).unwrap_or(naphta::U63::MAX);
             stats.merge(min_val, max_val, null_count, nan_count);
             stats.merge_moments(valid_count, mean, m2);
 
@@ -508,7 +511,8 @@ pub fn stats_inspect_array(
             let max_val = compute::max_string(string_array);
 
             // Count nulls (O(1))
-            let null_count = string_array.null_count() as i64;
+            let null_count =
+                naphta::U63::new(string_array.null_count() as u64).unwrap_or(naphta::U63::MAX);
 
             stats.merge(min_val, max_val, null_count);
             let value_at = |i: usize| {
@@ -539,8 +543,11 @@ pub fn stats_inspect_array(
                 .flatten()
                 .filter(|v| !v.is_nan())
                 .reduce(f64::max);
-            let null_count = primitive.null_count() as i64;
-            let nan_count = primitive.iter().flatten().filter(|v| v.is_nan()).count() as i64;
+            let null_count =
+                naphta::U63::new(primitive.null_count() as u64).unwrap_or(naphta::U63::MAX);
+            let nan_count =
+                naphta::U63::new(primitive.iter().flatten().filter(|v| v.is_nan()).count() as u64)
+                    .unwrap_or(naphta::U63::MAX);
             stats.merge(min_val, max_val, null_count, nan_count);
         }
         Stats::ListTextual(stats) => {
@@ -550,7 +557,8 @@ pub fn stats_inspect_array(
             let string_array = sarray.as_string::<i32>();
             let min_val = compute::min_string(string_array);
             let max_val = compute::max_string(string_array);
-            let null_count = string_array.null_count() as i64;
+            let null_count =
+                naphta::U63::new(string_array.null_count() as u64).unwrap_or(naphta::U63::MAX);
             stats.merge(min_val, max_val, null_count);
         }
         Stats::Unsupported => { /* do nothing */ }
@@ -1179,7 +1187,7 @@ mod tests {
         let types::Stats::Numeric(n) = &stats else {
             panic!("expected Numeric stats");
         };
-        assert_eq!((n.min, n.max, n.nan_count), (1.0, 5.0, 2));
+        assert_eq!((n.min, n.max, n.nan_count.get()), (1.0, 5.0, 2));
 
         // the same for the elements of a list: [1, -nan], [5, nan]
         let item = Arc::new(Field::new("item", DataType::Float64, true));
@@ -1191,7 +1199,7 @@ mod tests {
         let types::Stats::ListNumeric(n) = &stats else {
             panic!("expected ListNumeric stats");
         };
-        assert_eq!((n.min, n.max, n.nan_count), (1.0, 5.0, 2));
+        assert_eq!((n.min, n.max, n.nan_count.get()), (1.0, 5.0, 2));
 
         // only nan: no min and max
         let values: ArrayRef = Arc::new(Float64Array::from(vec![f64::NAN]));
@@ -1200,7 +1208,7 @@ mod tests {
         let types::Stats::Numeric(n) = &stats else {
             panic!("expected Numeric stats");
         };
-        assert_eq!((n.min, n.max, n.nan_count), (f64::MAX, f64::MIN, 1));
+        assert_eq!((n.min, n.max, n.nan_count.get()), (f64::MAX, f64::MIN, 1));
     }
 
     #[test]
@@ -1239,7 +1247,7 @@ mod tests {
         };
         assert_eq!(n.min, 1.0);
         assert_eq!(n.max, 9.0);
-        assert_eq!(n.null_count, 1);
+        assert_eq!(n.null_count.get(), 1);
     }
 
     #[test]

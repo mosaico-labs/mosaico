@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO chunk_t(\n            chunk_uuid, topic_id, data_file, size_bytes, arrow_size_bytes, row_count,\n            first_sample_timestamp_ns, last_sample_timestamp_ns\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING *",
+  "query": "INSERT INTO chunk_t(\n            chunk_uuid, topic_id, data_file, size_bytes, arrow_size_bytes, row_count,\n            first_sample_timestamp_ns, last_sample_timestamp_ns\n        )\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n        RETURNING\n            chunk_id,\n            chunk_uuid,\n            topic_id,\n            data_file,\n            size_bytes as \"size_bytes: U63\",\n            arrow_size_bytes as \"arrow_size_bytes: U63\",\n            row_count as \"row_count: U63\",\n            first_sample_timestamp_ns,\n            last_sample_timestamp_ns",
   "describe": {
     "columns": [
       {
@@ -49,7 +49,7 @@
       },
       {
         "ordinal": 4,
-        "name": "size_bytes",
+        "name": "size_bytes: U63",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -60,23 +60,23 @@
       },
       {
         "ordinal": 5,
-        "name": "row_count",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "chunk_t",
-            "name": "row_count"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
-        "name": "arrow_size_bytes",
+        "name": "arrow_size_bytes: U63",
         "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "chunk_t",
             "name": "arrow_size_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "row_count: U63",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "chunk_t",
+            "name": "row_count"
           }
         }
       },
@@ -121,11 +121,11 @@
       false,
       false,
       false,
-      false,
       true,
+      false,
       false,
       false
     ]
   },
-  "hash": "88be6e1ba09231d9f12a750fe0e816a4dd1d24e62a564e95f0f3d48192997660"
+  "hash": "72d5f0e45976ec2ff14437a25186919dbf3a76c7d3ec264be64a29e46a86f1c9"
 }

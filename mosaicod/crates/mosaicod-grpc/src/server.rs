@@ -516,7 +516,7 @@ mod tests {
                     &mut test_db.connection(),
                     InstanceKind::Server,
                     "test-host",
-                    1,
+                    naphta::U31::new(1).unwrap(),
                     0,
                     false,
                 ))

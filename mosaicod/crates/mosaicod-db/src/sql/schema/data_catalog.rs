@@ -1,4 +1,5 @@
 use mosaicod_core::types;
+use naphta::U63;
 
 use crate as db;
 
@@ -29,11 +30,11 @@ pub struct ChunkRecord {
     pub chunk_uuid: uuid::Uuid,
     pub topic_id: i32,
     pub(crate) data_file: String,
-    pub size_bytes: i64,
+    pub size_bytes: U63,
     /// Uncompressed in-memory Arrow footprint of the chunk, as opposed to
     /// [`Self::size_bytes`], which is the size of the compressed Parquet buffer.
-    pub arrow_size_bytes: Option<i64>,
-    pub row_count: i64,
+    pub arrow_size_bytes: Option<U63>,
+    pub row_count: U63,
 
     pub first_sample_timestamp_ns: i64,
     pub last_sample_timestamp_ns: i64,
@@ -43,9 +44,9 @@ impl ChunkRecord {
     pub fn new(
         topic_id: i32,
         data_file: impl AsRef<std::path::Path>,
-        size_bytes: i64,
-        arrow_size_bytes: i64,
-        row_count: i64,
+        size_bytes: U63,
+        arrow_size_bytes: U63,
+        row_count: U63,
         first_sample_timestamp_ns: i64,
         last_sample_timestamp_ns: i64,
     ) -> Self {
@@ -78,7 +79,7 @@ pub struct ColumnChunkTextualRecord {
     /// Max value (in lexycographic sense) in the chunk.
     pub max_value: String,
 
-    pub null_count: i64,
+    pub null_count: U63,
 
     pub first_sample_value: Option<String>,
     pub last_sample_value: Option<String>,
@@ -113,8 +114,8 @@ pub struct ColumnChunkNumericRecord {
     /// Max value (in lexycographic sense) in the chunk.
     pub max_value: f64,
 
-    pub nan_count: i64,
-    pub null_count: i64,
+    pub nan_count: U63,
+    pub null_count: U63,
 
     pub first_sample_value: Option<f64>,
     pub last_sample_value: Option<f64>,

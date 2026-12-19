@@ -140,7 +140,7 @@ mod tests {
             &mut db.connection(),
             types::InstanceKind::Server,
             "localhost",
-            1,
+            naphta::U31::new(1).unwrap(),
             jiff::Timestamp::now().as_second(),
             false,
         )

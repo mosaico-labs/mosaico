@@ -23,6 +23,7 @@ subtle = { workspace = true }
 sha2 = { workspace = true }
 bytes = { workspace = true }
 ulid = { workspace = true }
+naphta = { workspace = true }
 
 [lints]
 workspace = true

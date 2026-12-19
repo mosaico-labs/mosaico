@@ -26,6 +26,7 @@ tracing = { workspace = true }
 [dev-dependencies]
 mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
 sqlx = { workspace = true }
+naphta = { workspace = true }
 
 [lints]
 workspace = true
