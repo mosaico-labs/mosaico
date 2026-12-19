@@ -139,7 +139,7 @@ impl ServerBuilder {
                     &mut db.connection(),
                     types::InstanceKind::Server,
                     "localhost",
-                    std::process::id() as i32,
+                    naphta::U31::try_from(std::process::id()).unwrap_or(naphta::U31::MAX),
                     jiff::Timestamp::now().as_second(),
                     false,
                 )

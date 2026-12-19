@@ -62,6 +62,7 @@ hostname = { version = "0.4.1", default-features = false }
 if-addrs = { version = "0.16.0", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }
 mimalloc = { version = "0.1", default-features = false }
+naphta = { version = "0.1.2", default-features = false }
 owo-colors = { version = "4.4.2", default-features = false }
 rand = { version = "0.10.2", default-features = false, features = ["thread_rng"] }
 fastrand = { version = "2.4.1", default-features = false, features = ["alloc"] }

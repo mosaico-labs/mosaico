@@ -37,6 +37,7 @@ iso8601 = { workspace = true }
 jiff = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+naphta = { workspace = true }
 
 [dev-dependencies]
 mosaicod-config = { workspace = true, features = ["testing"] }

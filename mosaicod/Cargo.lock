@@ -1631,7 +1631,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2769,6 +2769,7 @@ dependencies = [
  "mosaicod-store",
  "mosaicod-task",
  "mosaicod-usage",
+ "naphta",
  "owo-colors",
  "signal-hook",
  "tokio",
@@ -2797,6 +2798,7 @@ dependencies = [
  "bytes",
  "crc32fast",
  "jiff",
+ "naphta",
  "rand 0.10.5",
  "sha2",
  "subtle",
@@ -2814,6 +2816,7 @@ dependencies = [
  "mosaicod-core",
  "mosaicod-marshal",
  "mosaicod-query",
+ "naphta",
  "serde_json",
  "sqlx",
  "tokio",
@@ -2832,6 +2835,7 @@ dependencies = [
  "fastrand",
  "futures",
  "mosaicod-core",
+ "naphta",
  "parquet",
  "thiserror",
  "tokio",
@@ -2852,6 +2856,7 @@ dependencies = [
  "mosaicod-query",
  "mosaicod-rw",
  "mosaicod-store",
+ "naphta",
  "serde_json",
  "sqlx",
  "tokio",
@@ -2876,6 +2881,7 @@ dependencies = [
  "mosaicod-instance-registry",
  "mosaicod-store",
  "mosaicod-usage",
+ "naphta",
  "sqlx",
  "tokio",
  "tokio-util",
@@ -2954,6 +2960,7 @@ dependencies = [
  "jiff",
  "mosaicod-core",
  "mosaicod-db",
+ "naphta",
  "sqlx",
  "tokio",
  "tokio-util",
@@ -3083,6 +3090,7 @@ dependencies = [
  "mosaicod-os",
  "mosaicod-rw",
  "mosaicod-store",
+ "naphta",
  "rand 0.10.5",
  "sqlx",
  "tokio",
@@ -3112,6 +3120,15 @@ name = "multimap"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
+
+[[package]]
+name = "naphta"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a4d53773acdfde7f543bac9e0920b0b2407abddf9a260f97560b16ef972a299"
+dependencies = [
+ "sqlx",
+]
 
 [[package]]
 name = "nix"
@@ -3891,7 +3908,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3948,7 +3965,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4555,10 +4572,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4585,6 +4602,7 @@ dependencies = [
  "mosaicod-rw",
  "mosaicod-store",
  "mosaicod-task",
+ "naphta",
  "prost",
  "rand 0.10.5",
  "serde_json",
@@ -5213,7 +5231,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

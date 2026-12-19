@@ -135,7 +135,7 @@ impl StoreOptimizer {
                 core::Error::internal(Some(err_msg))
             })?;
 
-        Ok(max_avg_row_size as u32)
+        Ok(max_avg_row_size.get() as u32)
     }
 
     /// Flushes the buffer on disk composing the path with `path_in_store` and `data_file`.
@@ -521,7 +521,7 @@ impl StoreOptimizer {
             &mut self.db.connection(),
             types::InstanceKind::StoreOptimizer,
             &local_hostname(),
-            std::process::id() as i32,
+            naphta::U31::try_from(std::process::id()).unwrap_or(naphta::U31::MAX),
             jiff::Timestamp::now().as_second(),
             self.time_interval.is_zero(),
         )

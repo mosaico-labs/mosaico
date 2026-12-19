@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT *\n        FROM api_key_t AS api_key \n        WHERE api_key.fingerprint = $1\n        ",
+  "query": "SELECT\n            fingerprint,\n            payload_hash,\n            permissions as \"permissions: U15\",\n            description,\n            creation_unix_timestamp,\n            expiration_unix_timestamp\n        FROM api_key_t",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "permissions",
+        "name": "permissions: U15",
         "type_info": "Int2",
         "origin": {
           "Table": {
@@ -71,9 +71,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Bytea"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -84,5 +82,5 @@
       true
     ]
   },
-  "hash": "20c4c2f19f699756b427ce5ad8a94b567a76a7c5fcd04f4d5d56a1857247fd8d"
+  "hash": "f0fc6e5c06792f0021a1d990740669557b50b95a26dbc0a25d13ffe6c82aac77"
 }

@@ -3,6 +3,7 @@
 //! See `mosaicod ps`.
 
 use mosaicod_core::types;
+use naphta::U31;
 use tracing::{trace, warn};
 
 use crate::{Error, core::AsExec, sql::schema};
@@ -15,7 +16,7 @@ pub async fn instance_registry_create(
     exe: &mut impl AsExec,
     kind: types::InstanceKind,
     hostname: &str,
-    pid: i32,
+    pid: U31,
     now_unix_tstamp_secs: i64,
     one_shot: bool,
 ) -> Result<schema::InstanceRegistryRecord, Error> {
@@ -32,11 +33,18 @@ pub async fn instance_registry_create(
             INSERT INTO instance_registry_t
                 (kind, hostname, pid, started_unix_tstamp_secs, last_heartbeat_unix_tstamp_secs, one_shot)
             VALUES ($1, $2, $3, $4, $4, $5)
-            RETURNING *
+            RETURNING
+                instance_id,
+                kind,
+                hostname,
+                pid as "pid: U31",
+                started_unix_tstamp_secs,
+                last_heartbeat_unix_tstamp_secs,
+                one_shot
             "#,
         kind,
         hostname,
-        pid,
+        pid.get_signed(),
         now_unix_tstamp_secs,
         one_shot,
     )
@@ -96,7 +104,15 @@ pub async fn instance_registry_list(
 
     Ok(sqlx::query_as!(
         schema::InstanceRegistryRecord,
-        r#"SELECT * FROM instance_registry_t ORDER BY kind ASC, instance_id ASC"#,
+        r#"SELECT
+            instance_id,
+            kind,
+            hostname,
+            pid as "pid: U31",
+            started_unix_tstamp_secs,
+            last_heartbeat_unix_tstamp_secs,
+            one_shot
+        FROM instance_registry_t ORDER BY kind ASC, instance_id ASC"#,
     )
     .fetch_all(exe.as_exec())
     .await?)
@@ -148,7 +164,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Cleanup,
             "host-a",
-            1234,
+            U31::new(1234).unwrap(),
             now,
             true,
         )
@@ -157,7 +173,7 @@ mod tests {
 
         assert_eq!(record.kind(), Some(types::InstanceKind::Cleanup));
         assert_eq!(record.hostname, "host-a");
-        assert_eq!(record.pid, 1234);
+        assert_eq!(record.pid.get(), 1234);
         assert_eq!(record.started_unix_tstamp_secs, now);
         assert_eq!(record.last_heartbeat_unix_tstamp_secs, now);
         assert!(record.one_shot);
@@ -175,7 +191,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Server,
             "host-a",
-            1,
+            U31::new(1).unwrap(),
             now,
             false,
         )
@@ -214,7 +230,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Server,
             "host-a",
-            1,
+            U31::new(1).unwrap(),
             now,
             false,
         )
@@ -250,7 +266,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Server,
             "host-b",
-            2,
+            U31::new(2).unwrap(),
             now,
             false,
         )
@@ -260,7 +276,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Cleanup,
             "host-a",
-            1,
+            U31::new(1).unwrap(),
             now,
             true,
         )
@@ -270,7 +286,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Server,
             "host-a",
-            3,
+            U31::new(3).unwrap(),
             now,
             false,
         )
@@ -304,7 +320,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Cleanup,
             "host-a",
-            1,
+            U31::new(1).unwrap(),
             now,
             true,
         )
@@ -314,7 +330,7 @@ mod tests {
             &mut cx,
             types::InstanceKind::Server,
             "host-a",
-            2,
+            U31::new(2).unwrap(),
             now,
             false,
         )

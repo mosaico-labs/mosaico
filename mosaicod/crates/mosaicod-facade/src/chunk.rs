@@ -17,9 +17,9 @@ pub async fn update_chunk_stats(
         &db::ChunkRecord::new(
             topic_id,
             datafile,
-            metadata.size_bytes as i64,
-            metadata.arrow_size_bytes as i64,
-            metadata.row_count as i64,
+            naphta::U63::new(metadata.size_bytes as u64).unwrap_or(naphta::U63::MAX),
+            naphta::U63::new(metadata.arrow_size_bytes as u64).unwrap_or(naphta::U63::MAX),
+            naphta::U63::new(metadata.row_count as u64).unwrap_or(naphta::U63::MAX),
             metadata.first_sample_timestamp_ns,
             metadata.last_sample_timestamp_ns,
         ),

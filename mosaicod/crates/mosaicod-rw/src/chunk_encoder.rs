@@ -279,8 +279,8 @@ mod tests {
         {
             assert_eq!(s.min, 1.0);
             assert_eq!(s.max, 3.0);
-            assert_eq!(s.null_count, 0);
-            assert_eq!(s.nan_count, 0);
+            assert_eq!(s.null_count.get(), 0);
+            assert_eq!(s.nan_count.get(), 0);
         } else {
             panic!("Missing or incorrect type for `timestamp_ns` stats");
         }
@@ -289,8 +289,8 @@ mod tests {
         if let Some(types::Stats::Numeric(v)) = cstats.cols.get("is_braking") {
             assert_eq!(v.min, 0.0);
             assert_eq!(v.max, 1.0);
-            assert_eq!(v.null_count, 0);
-            assert_eq!(v.nan_count, 0);
+            assert_eq!(v.null_count.get(), 0);
+            assert_eq!(v.nan_count.get(), 0);
         } else {
             panic!("Missing or incorrect type for `is_braking` stats");
         }
@@ -301,7 +301,7 @@ mod tests {
             assert_eq!(s.min.as_deref(), Some("a"));
             assert_eq!(s.max.as_deref(), Some("c"));
 
-            assert_eq!(s.null_count, 1);
+            assert_eq!(s.null_count.get(), 1);
 
             // Values at the first and last timestamp
             assert_eq!(s.first_sample_value.as_deref(), Some("a"));
@@ -314,15 +314,15 @@ mod tests {
         if let Some(types::Stats::Numeric(s)) = cstats.cols.get("pose.x") {
             assert!((s.min - 0.1).abs() < constants::EPSILON);
             assert!((s.max - 0.3).abs() < constants::EPSILON);
-            assert_eq!(s.null_count, 0);
-            assert_eq!(s.nan_count, 0);
+            assert_eq!(s.null_count.get(), 0);
+            assert_eq!(s.nan_count.get(), 0);
 
             // Values at the first and last timestamp
             assert_eq!(s.first_sample_value, Some(0.1));
             assert_eq!(s.last_sample_value, Some(0.3));
 
             // Mean and M2 = sum((x - mean)^2) of [0.1, 0.2, 0.3]
-            assert_eq!(s.valid_sample_count, 3);
+            assert_eq!(s.valid_sample_count.get(), 3);
             assert!((s.mean_value.unwrap() - 0.2).abs() < constants::EPSILON);
             assert!((s.m2_value.unwrap() - 0.02).abs() < constants::EPSILON);
         } else {
@@ -333,8 +333,8 @@ mod tests {
         if let Some(types::Stats::Numeric(s)) = cstats.cols.get("pose.y") {
             assert!((s.min - 1.1).abs() < constants::EPSILON);
             assert!((s.max - 1.3).abs() < constants::EPSILON);
-            assert_eq!(s.null_count, 0);
-            assert_eq!(s.nan_count, 0);
+            assert_eq!(s.null_count.get(), 0);
+            assert_eq!(s.nan_count.get(), 0);
         } else {
             panic!("Missing or incorrect type for pose.y stats");
         }

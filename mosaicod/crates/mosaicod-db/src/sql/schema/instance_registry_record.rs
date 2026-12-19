@@ -1,4 +1,5 @@
 use mosaicod_core::types;
+use naphta::U31;
 use tracing::error;
 
 /// After this many seconds without a heartbeat, `mosaicod ps` considers an instance possibly
@@ -21,7 +22,7 @@ pub struct InstanceRegistryRecord {
     pub instance_id: i32,
     pub(crate) kind: String,
     pub hostname: String,
-    pub pid: i32,
+    pub pid: U31,
     pub(crate) started_unix_tstamp_secs: i64,
     pub(crate) last_heartbeat_unix_tstamp_secs: i64,
     /// True for a routine that performs a single run and exits, rather than looping until shut

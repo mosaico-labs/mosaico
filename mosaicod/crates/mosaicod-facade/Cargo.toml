@@ -27,6 +27,7 @@ tracing = { workspace = true }
 futures = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }
+naphta = { workspace = true }
 
 [dev-dependencies]
 mosaicod-config = { workspace = true, features = ["testing"] }
