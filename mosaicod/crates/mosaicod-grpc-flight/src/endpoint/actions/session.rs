@@ -1,8 +1,5 @@
 //! Session related actions.
-use mosaicod_core::{
-    self as core,
-    types::{self, authorization::AuthResource},
-};
+use mosaicod_core::{self as core, types};
 use mosaicod_facade as facade;
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_hook as hook;
@@ -17,7 +14,7 @@ pub async fn create(
     info!("requested resource {} creation", sequence_locator);
 
     let sequence_locator = sequence_locator.parse::<types::SequenceLocator>()?;
-    auth.authorize_resource(AuthResource::Sequence(&sequence_locator))?;
+    auth.authorize_sequence(&sequence_locator)?;
     let (session_locator, session_uuid) =
         facade::session::try_create(ctx, sequence_locator).await?;
 
@@ -45,11 +42,8 @@ pub async fn finalize(
         .parse()
         .map_err(|_| core::Error::bad_uuid(session_uuid))?;
 
-    let sequence_locator = facade::session::sequence_of(ctx, &uuid).await?;
-    auth.authorize_resource_as(
-        AuthResource::Sequence(&sequence_locator),
-        format!("session with UUID {uuid}"),
-    )?;
+    let session_locator = facade::session::locator_of(ctx, &uuid).await?;
+    auth.authorize_session(&session_locator, format!("session with UUID {uuid}"))?;
 
     match facade::session::finalize(ctx, &uuid).await? {
         facade::session::FinalizeOutcome::Finalized(metadata) => {
@@ -72,8 +66,11 @@ pub async fn abort(
 ) -> grpc_common::Result<ActionResponse> {
     warn!("aborting {}", session);
 
-    let sequence_locator = facade::session::abort_target_sequence(ctx, &session).await?;
-    auth.authorize_resource_as(AuthResource::Sequence(&sequence_locator), &session)?;
+    let session_locator = match &session {
+        types::SessionAbortTarget::Locator(locator) => locator.clone(),
+        types::SessionAbortTarget::Uuid(uuid) => facade::session::locator_of(ctx, uuid).await?,
+    };
+    auth.authorize_session(&session_locator, &session)?;
 
     facade::session::abort(ctx, &session, types::allow_data_loss()).await?;
 

@@ -5,7 +5,7 @@ use datafusion::physical_plan::{EmptyRecordBatchStream, SendableRecordBatchStrea
 use futures::StreamExt;
 use mosaicod_core::{
     self as core,
-    types::{self, MetadataBlob, TopicLocator, authorization::AuthResource},
+    types::{self, MetadataBlob, TopicLocator},
 };
 use mosaicod_ext as ext;
 use mosaicod_facade::{self as facade};
@@ -30,7 +30,7 @@ pub async fn info(
 
     let items = super::batch::lookup(
         locators,
-        |locator: &TopicLocator| auth.decide_resource(AuthResource::Topic(locator)),
+        |locator: &TopicLocator| auth.decide_topic(locator),
         async |locators: Vec<TopicLocator>| facade::topic::info_batch(ctx, &locators).await,
     )
     .await?;
@@ -48,7 +48,7 @@ pub async fn metadata(
 
     let items = super::batch::lookup(
         locators,
-        |locator: &TopicLocator| auth.decide_resource(AuthResource::Topic(locator)),
+        |locator: &TopicLocator| auth.decide_topic(locator),
         async |locators: Vec<TopicLocator>| {
             facade::topic::user_metadata_batch(ctx, &locators).await
         },
@@ -71,7 +71,7 @@ pub async fn create(
     info!("requested resource {} creation", name);
 
     let topic_locator = name.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
 
     let serialization_format = marshal::try_format_from_i32(serialization_format)?;
 
@@ -113,7 +113,7 @@ pub async fn delete(
     warn!("requested deletion of resource `{}`", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
     facade::topic::delete(ctx, &topic_locator, types::allow_data_loss()).await?;
 
     warn!("resource {} deleted", topic_locator);
@@ -132,7 +132,7 @@ pub async fn notification_create(
     info!("notification for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
 
     let notification_type = notification_type
         .parse()
@@ -152,7 +152,7 @@ pub async fn notification_list(
     info!("notification list for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
     let notifications = facade::topic::notification_list(ctx, &topic_locator).await?;
 
     Ok(ActionResponse::topic_notification_list(notifications))
@@ -167,7 +167,7 @@ pub async fn notification_purge(
     warn!("notification purge for {}", locator);
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
     facade::topic::notification_purge(ctx, &topic_locator).await?;
 
     Ok(ActionResponse::topic_notification_purge())
@@ -229,7 +229,7 @@ pub async fn filter_clusterize(
     info!("filter clusterize for {}", params.locator);
 
     let topic_locator = params.locator.parse::<types::TopicLocator>()?;
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
 
     let ontology_filter = requests::topic_clusterize_ontology(&params)?;
     let rx = spawn_cluster_stream(
@@ -347,7 +347,7 @@ pub async fn filter_intersect(
         .collect::<Result<Vec<_>, _>>()?;
 
     for locator in &locators {
-        auth.authorize_resource(AuthResource::Topic(locator))?;
+        auth.authorize_topic(locator)?;
     }
 
     // All topics must belong to the same sequence.

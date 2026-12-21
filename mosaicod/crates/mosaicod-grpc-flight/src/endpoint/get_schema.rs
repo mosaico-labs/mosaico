@@ -2,10 +2,7 @@ use arrow::ipc::writer::IpcWriteOptions;
 use arrow_flight::{
     FlightDescriptor, SchemaAsIpc, SchemaResult, flight_descriptor::DescriptorType,
 };
-use mosaicod_core::{
-    self as core,
-    types::{self, authorization::AuthResource},
-};
+use mosaicod_core::{self as core, types};
 use mosaicod_facade as facade;
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal as marshal;
@@ -31,7 +28,7 @@ pub async fn get_schema(
                 core::Error::locator_kind_mismatch(resource_name.clone(), "topic".to_owned())
             })?;
 
-            auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+            auth.authorize_topic(&topic_locator)?;
 
             let schema = facade::topic::schema(ctx, &topic_locator).await?;
 

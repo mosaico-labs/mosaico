@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use mosaicod_core::{
     self as core,
-    types::authorization::{AuthResource, Authorizer, Decision, Endpoint},
+    types::{
+        SequenceLocator, SessionLocator, TopicLocator,
+        authorization::{AuthResource, Authorizer, Decision, Endpoint},
+    },
 };
 
 use crate::error::Result;
@@ -50,37 +53,62 @@ impl AuthContext {
         }
     }
 
-    /// Checks one resource of the call with [`Authorizer::authorize_resource`].
+    /// Checks a sequence the call acts on with [`Authorizer::authorize_resource`].
     ///
-    /// Returns a not found error for the resource if the denial hides it, an unauthorized
+    /// Returns a not found error for the sequence if the denial hides it, an unauthorized
     /// error otherwise.
-    pub fn authorize_resource(&self, resource: AuthResource<'_>) -> Result<()> {
-        self.authorize_resource_as(resource, resource)
+    pub fn authorize_sequence(&self, sequence: &SequenceLocator) -> Result<()> {
+        self.authorize(AuthResource::Sequence(sequence), sequence)
     }
 
-    /// Checks `resource` for a target that has no permissions of its own and is checked
-    /// through the resource that holds it, such as a session through its sequence.
+    /// Checks a topic the call acts on with [`Authorizer::authorize_resource`].
     ///
-    /// If the denial hides the resource, the error reports `requested` as not found, the same
-    /// answer the caller gets for a session that doesn't exist, so the error reveals nothing
-    /// about the sequence. Otherwise, it behaves as [`Self::authorize_resource`].
-    pub fn authorize_resource_as(
+    /// Returns a not found error for the topic if the denial hides it, an unauthorized error
+    /// otherwise.
+    pub fn authorize_topic(&self, topic: &TopicLocator) -> Result<()> {
+        self.authorize(AuthResource::Topic(topic), topic)
+    }
+
+    /// Checks a call on a session, authorized on the session's parent sequence.
+    ///
+    /// A hidden denial reports `reported` as not found, the same answer as for a session that
+    /// doesn't exist, so the caller learns nothing about the parent sequence. `reported` is the
+    /// session as the caller named it, e.g. "session with UUID …" for a session given by UUID.
+    pub fn authorize_session(
+        &self,
+        session: &SessionLocator,
+        reported: impl std::fmt::Display,
+    ) -> Result<()> {
+        self.authorize(AuthResource::Sequence(&session.sequence), reported)
+    }
+
+    /// Returns the [`Decision`] of [`Authorizer::authorize_resource`] on a sequence, for the
+    /// endpoints that report a denied sequence without failing the call: batch items.
+    pub fn decide_sequence(&self, sequence: &SequenceLocator) -> Decision {
+        self.authorizer
+            .authorize_resource(self.endpoint, AuthResource::Sequence(sequence))
+    }
+
+    /// Returns the [`Decision`] of [`Authorizer::authorize_resource`] on a topic, for the
+    /// endpoints that report a denied topic without failing the call: batch items and
+    /// filtered lists.
+    pub fn decide_topic(&self, topic: &TopicLocator) -> Decision {
+        self.authorizer
+            .authorize_resource(self.endpoint, AuthResource::Topic(topic))
+    }
+
+    /// Checks `resource`, reporting a hidden denial as `reported` not found.
+    fn authorize(
         &self,
         resource: AuthResource<'_>,
-        requested: impl std::fmt::Display,
+        reported: impl std::fmt::Display,
     ) -> Result<()> {
         match self.authorizer.authorize_resource(self.endpoint, resource) {
             Decision::Allow => Ok(()),
             Decision::Deny(denial) if denial.hide_resource => {
-                Err(core::Error::not_found(requested.to_string()))?
+                Err(core::Error::not_found(reported.to_string()))?
             }
             Decision::Deny(denial) => Err(core::Error::unauthorized(denial.reason))?,
         }
-    }
-
-    /// Returns the [`Decision`] of [`Authorizer::authorize_resource`], for the endpoints that
-    /// report a denied resource without failing the call: batch items and filtered lists.
-    pub fn decide_resource(&self, resource: AuthResource<'_>) -> Decision {
-        self.authorizer.authorize_resource(self.endpoint, resource)
     }
 }

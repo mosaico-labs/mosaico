@@ -6,7 +6,7 @@ use arrow_flight::decode::{DecodedFlightData, DecodedPayload, FlightDataDecoder}
 use arrow_flight::flight_descriptor::DescriptorType;
 use futures::TryStreamExt;
 use mosaicod_core as core;
-use mosaicod_core::types::{self, authorization::AuthResource};
+use mosaicod_core::types;
 use mosaicod_facade as facade;
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_hook as hook;
@@ -96,7 +96,7 @@ async fn do_put_topic_data(
 
     let topic_locator = locator.parse::<types::TopicLocator>()?;
 
-    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
+    auth.authorize_topic(&topic_locator)?;
 
     mosaicod_ext::arrow::check_schema(&schema)?;
 
