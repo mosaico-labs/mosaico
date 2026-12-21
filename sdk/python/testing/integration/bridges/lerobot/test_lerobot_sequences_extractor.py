@@ -9,7 +9,7 @@ import json
 import shutil
 from dataclasses import replace
 from pathlib import Path
-from typing import Dict, Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, Sequence
 
 import av
 import numpy as np
@@ -28,6 +28,7 @@ from mosaicolabs.bridges.lerobot.injector import (
 from mosaicolabs.bridges.lerobot.metadata import LeRobotDatasetMeta
 from mosaicolabs.bridges.lerobot.reader import LeRobotReader
 from mosaicolabs.bridges.lerobot.sequences_extractor import (
+    _VIDEO_SAMPLES_FILE,
     ExtractionStatus,
     LeRobotExtractorConfig,
     LeRobotSequencesExtractor,
@@ -466,6 +467,16 @@ def test_extraction_recreates_the_video_feature(
         )
 
 
+def _expected_video_stats(indexes: Sequence[int]) -> Dict[str, np.ndarray]:
+    """The min, max and mean per channel of the frames `indexes`, in [0, 1], of shape
+    `(3, 1, 1)` as LeRobot stores the stats of an image."""
+    pixels = np.array([video_frame_value(index) for index in indexes]) / 255
+    return {
+        name: reduce(pixels, axis=0).reshape(3, 1, 1)
+        for name, reduce in (("min", np.min), ("max", np.max), ("mean", np.mean))
+    }
+
+
 def test_extraction_recreates_the_video_frames(exported_video_dataset):
     """Tests that the exported video holds, for each episode, one frame per row with the
     pixels of the ingested frame"""
@@ -515,3 +526,33 @@ def test_extraction_encodes_the_video_as_lerobot(
             assert keyframes[:1] == [0], path
             gaps = zip(keyframes, keyframes[1:] + [len(flags)])
             assert all(b - a <= 2 for a, b in gaps), path
+
+
+def test_extraction_computes_the_stats_of_the_video_feature(exported_video_dataset):
+    """Tests that the exported video feature has stats, in each episode and in
+    `meta/stats.json`, computed from its ingested frames"""
+    meta = LeRobotDatasetMeta.load(exported_video_dataset)
+    # The ingested frames were decoded from the lossy source video
+    atol = VIDEO_PIXEL_TOLERANCE / 255
+
+    for episode_index, episode in meta.episodes_map.items():
+        # Every episode is shorter than 100 frames: all its frames are sampled
+        indexes = episode_frames(episode_index)
+        stats = episode.stats[VIDEO_COLUMN_NAME]
+        assert stats["count"] == [len(indexes)]
+        for name, expected in _expected_video_stats(indexes).items():
+            np.testing.assert_allclose(stats[name], expected, atol=atol, err_msg=name)
+
+    dataset_stats = json.loads(
+        (exported_video_dataset / "meta" / "stats.json").read_text()
+    )
+    stats = dataset_stats[VIDEO_COLUMN_NAME]
+    assert stats["count"] == [sum(EPISODE_LENGTHS)]
+    for name, expected in _expected_video_stats(range(sum(EPISODE_LENGTHS))).items():
+        np.testing.assert_allclose(stats[name], expected, atol=atol, err_msg=name)
+
+
+def test_extraction_deletes_the_video_samples_file(exported_video_dataset):
+    """Tests that the file holding the sampled video frames for the stats is not left in
+    the exported dataset"""
+    assert not (exported_video_dataset / _VIDEO_SAMPLES_FILE).exists()
