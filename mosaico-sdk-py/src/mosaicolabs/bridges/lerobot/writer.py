@@ -710,9 +710,9 @@ class LeRobotWriter:
     ) -> LeRobotEpisode:
         """
         Writes an episode, streamed from its Mosaico sequence, to its data parquet file (see
-        `_get_or_create_writer`), its frames to the video file of each camera (see
-        `_get_or_create_encoders`) and, with a `video_samples_path`, the source images of its
-        sampled frames there (see `_write_video_samples`).
+        `_get_or_create_writer`), and its frames to the video file of each camera (see
+        `_get_or_create_encoders`). With a `video_samples_path`, it also writes there the source
+        images of the sampled frames (see `_write_video_samples`).
 
         The episode is converted slice by slice, as streamed, and the slices are buffered up
         to `_ROW_GROUP_MAX_BYTES`, then written as one row group: the memory held is bounded
