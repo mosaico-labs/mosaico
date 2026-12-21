@@ -289,7 +289,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 - Never add `--all`: it also formats `mosaicod-proto`, a path dependency in `mosaicod/`
 - Don't add `-W clippy::pedantic`: `sdk/Cargo.toml` already turns on the pedantic lints, and the flag would turn the lints it allows back on
 - Update Rust with `rustup update stable` before running clippy: CI uses the latest stable release, and a newer clippy can bring new lints
-- A new crate sets `[lints] workspace = true` and `rust-version.workspace = true`, so that the pedantic lints apply to it and clippy checks it against the minimum Rust version set in `sdk/Cargo.toml`
+- A new crate sets `version.workspace = true` and `[lints] workspace = true`, so that it has the same version as `mosaicod` and the Python SDK and the pedantic lints apply to it
+- No crate sets `rust-version`: only the latest stable Rust is supported
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 
 **Both components together**, from the repository root, when a change touches how the SDK and `mosaicod` talk to each other:

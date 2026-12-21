@@ -581,8 +581,7 @@ fn interrupted() -> Option<String> {
         let name = error
             .get_type(py)
             .name()
-            .map(|name| name.to_string())
-            .unwrap_or_default();
+            .map_or_default(|name| name.to_string());
         raise_later(error);
         Some(format!("interrupted by {name}"))
     })

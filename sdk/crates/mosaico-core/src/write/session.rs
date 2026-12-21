@@ -170,7 +170,7 @@ impl Session {
         let sequence = new_sequence_name(sequence)?.to_owned();
         let request = proto::requests::SequenceCreate {
             locator: sequence.clone(),
-            user_metadata: metadata.map(UserMetadata::to_wire).unwrap_or_default(),
+            user_metadata: metadata.map_or_default(UserMetadata::to_wire),
         };
         connection
             .action_empty(ActionKind::SequenceCreate, &request)
@@ -267,7 +267,7 @@ impl Session {
             session_uuid: self.uuid.clone(),
             serialization_format: format.to_proto(),
             ontology_tag: ontology_tag.to_owned(),
-            user_metadata: metadata.map(UserMetadata::to_wire).unwrap_or_default(),
+            user_metadata: metadata.map_or_default(UserMetadata::to_wire),
         };
         self.unconfirmed().push(locator.clone());
         let created: proto::responses::ResourceUuid = self

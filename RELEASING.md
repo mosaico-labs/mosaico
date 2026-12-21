@@ -35,7 +35,7 @@ flowchart TD
 
     subgraph prep["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;prepare"]
         onMain{"Started<br/>from main?"}
-        sameVersion{"mosaicod version =<br/>Python SDK version?"}
+        sameVersion{"mosaicod version =<br/>Python SDK version =<br/>Rust core version?"}
         releaseVersion{"Version in the<br/>form 0.N.0?"}
         tagExists{"Tag v0.N.0<br/>already exists?"}
     end
@@ -106,11 +106,11 @@ flowchart TD
 A maintainer starts the workflow by hand from the Actions tab. Releases are cut
 only from `main`, so a run started from another branch skips every job.
 
-1. **prepare** reads the versions of `mosaicod` and of the Python SDK. They
-   must be equal, because both are released together. The version must also
-   be in the form `0.N.0`: this workflow cuts only `0.N.0` releases, while
-   security updates are tagged by hand. Finally, the tag `v0.N.0` must not
-   exist yet, so the same release can't be cut twice.
+1. **prepare** reads the versions of `mosaicod`, of the Python SDK and of the
+   Rust core. They must be equal, because they are versioned together. The
+   version must also be in the form `0.N.0`: this workflow cuts only `0.N.0`
+   releases, while security updates are tagged by hand. Finally, the tag
+   `v0.N.0` must not exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
    of the Python SDK (`py-ci.yml`) and of the Rust core (`sdk-rs-ci.yml`), the

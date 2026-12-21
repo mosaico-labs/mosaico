@@ -228,8 +228,7 @@ pub(crate) fn page_from_infos(infos: Vec<FlightInfo>, limit: u32) -> Result<Sequ
     } else {
         let last = infos
             .last()
-            .map(|info| info.app_metadata.clone())
-            .unwrap_or_default();
+            .map_or_default(|info| info.app_metadata.clone());
         let cursor = raw_field(&last, LIST_ITEM_CURSOR_FIELD)
             .and_then(|bytes| SequenceCursor::from_bytes(bytes).ok())
             .ok_or_else(|| Error::new(ErrorKind::Protocol, "sequence listing without a cursor"))?;

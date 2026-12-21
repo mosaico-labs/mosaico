@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "mosaico-core"
-version = "0.1.0"
+version = "0.10.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -1013,7 +1013,7 @@ dependencies = [
 
 [[package]]
 name = "mosaico-ontology"
-version = "0.1.0"
+version = "0.10.0"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -1025,7 +1025,7 @@ dependencies = [
 
 [[package]]
 name = "mosaico-py"
-version = "0.1.0"
+version = "0.10.0"
 dependencies = [
  "arrow-array",
  "arrow-buffer",

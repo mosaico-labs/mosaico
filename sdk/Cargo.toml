@@ -3,12 +3,12 @@ resolver = "3"
 members = ["crates/mosaico-core", "crates/mosaico-ontology", "python/rust"]
 
 [workspace.package]
+version = "0.10.0"
 authors = ["Mosaico Labs <info@mosaico.dev>"]
 homepage = "https://mosaico.dev"
 repository = "https://github.com/mosaico-labs/mosaico"
 license = "Apache-2.0"
 edition = "2024"
-rust-version = "1.95"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
