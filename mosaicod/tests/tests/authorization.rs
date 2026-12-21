@@ -36,7 +36,8 @@ impl TestAuthorizer {
     }
 
     fn hide(mut self, endpoint: Endpoint, locator: &'static str) -> Self {
-        self.rules.push((endpoint, locator, Decision::hide()));
+        self.rules
+            .push((endpoint, locator, Decision::hide_resource()));
         self
     }
 
@@ -148,33 +149,6 @@ async fn test_denied_resource(pool: sqlx::Pool<db::DatabaseType>) {
 
     // The other topic is not affected.
     actions::do_get(&mut client, OTHER_TOPIC).await.unwrap();
-
-    server.shutdown().await;
-}
-
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_denied_create_is_never_hidden(pool: sqlx::Pool<db::DatabaseType>) {
-    const OTHER_SEQUENCE: &str = "other_sequence";
-    let authorizer = TestAuthorizer::default()
-        .hide(Endpoint::SequenceCreate, OTHER_SEQUENCE)
-        .hide(Endpoint::TopicCreate, TOPIC);
-    let (server, mut client) = start(pool, authorizer).await;
-
-    let err = actions::sequence_create(&mut client, OTHER_SEQUENCE, "")
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::PermissionDenied);
-
-    actions::sequence_create(&mut client, SEQUENCE, "")
-        .await
-        .unwrap();
-    let (_, session_uuid) = actions::session_create(&mut client, SEQUENCE)
-        .await
-        .unwrap();
-    let err = actions::topic_create(&mut client, &session_uuid, TOPIC, "")
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::PermissionDenied);
 
     server.shutdown().await;
 }
@@ -312,7 +286,8 @@ fn assert_code<T>(result: std::result::Result<T, tonic::Status>, code: tonic::Co
 }
 
 /// Every endpoint acting on a sequence or a topic checks it with its own [`Endpoint`]: hiding
-/// the resource from that endpoint alone makes the call fail. `list_flights`, `query` and
+/// the resource from that endpoint alone, or denying it to the endpoints that create it, makes
+/// the call fail. `list_flights`, `query` and
 /// `info` act on no single resource.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_every_endpoint_checks_its_resource(pool: sqlx::Pool<db::DatabaseType>) {
@@ -328,7 +303,7 @@ async fn test_every_endpoint_checks_its_resource(pool: sqlx::Pool<db::DatabaseTy
         .hide(Endpoint::GetSchema, TOPIC)
         .hide(Endpoint::DoGet, TOPIC)
         .hide(Endpoint::DoPut, PUT_TOPIC)
-        .hide(Endpoint::SequenceCreate, NEW_SEQUENCE)
+        .deny(Endpoint::SequenceCreate, NEW_SEQUENCE)
         .hide(Endpoint::SequenceDelete, SEQUENCE)
         .hide(Endpoint::SequenceInfo, SEQUENCE)
         .hide(Endpoint::SequenceMetadata, SEQUENCE)
@@ -339,7 +314,7 @@ async fn test_every_endpoint_checks_its_resource(pool: sqlx::Pool<db::DatabaseTy
         .hide(Endpoint::SessionFinalize, OPEN_SEQUENCE)
         .hide(Endpoint::SessionAbortByUuid, OPEN_SEQUENCE)
         .hide(Endpoint::SessionAbortByLocator, OPEN_SEQUENCE)
-        .hide(Endpoint::TopicCreate, NEW_TOPIC)
+        .deny(Endpoint::TopicCreate, NEW_TOPIC)
         .hide(Endpoint::TopicDelete, TOPIC)
         .hide(Endpoint::TopicInfo, TOPIC)
         .hide(Endpoint::TopicMetadata, TOPIC)

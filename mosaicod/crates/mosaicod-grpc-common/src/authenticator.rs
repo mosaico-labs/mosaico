@@ -26,7 +26,7 @@ pub trait Authenticator: Send + Sync {
 pub type AuthenticatorFactory =
     Arc<dyn Fn(facade::Context) -> Arc<dyn Authenticator> + Send + Sync>;
 
-/// Authenticates nobody: every request is allowed to do everything.
+/// Performs no authentication and allows every request.
 pub struct PassthroughAuthenticator;
 
 impl PassthroughAuthenticator {

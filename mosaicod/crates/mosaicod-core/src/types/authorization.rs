@@ -44,7 +44,7 @@ pub enum Endpoint {
 }
 
 impl Endpoint {
-    /// Returns the name the client calls the endpoint by.
+    /// Returns the endpoint name used by clients.
     pub fn name(self) -> &'static str {
         match self {
             Self::ListFlights => "list_flights",
@@ -74,13 +74,6 @@ impl Endpoint {
             Self::TopicFilterClusterize => "topic_filter_clusterize",
             Self::TopicFilterIntersect => "topic_filter_intersect",
         }
-    }
-
-    /// Whether the call creates the resource it is checked on. A denial of such a call is
-    /// never hidden: the caller chose the name of the new resource, so answering that it is
-    /// missing would reveal nothing and only confuse them.
-    pub fn creates_resource(self) -> bool {
-        matches!(self, Self::SequenceCreate | Self::TopicCreate)
     }
 }
 
@@ -112,10 +105,10 @@ pub enum Decision {
 /// Why a request was denied, and how the denial is reported to the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Denial {
-    /// If `true`, the caller can't see the resource: it is told the resource doesn't exist,
-    /// exactly as if it were missing. If `false`, the caller is told it isn't authorized.
-    /// Ignored by [`Authorizer::authorize_call`], which has no resource to hide.
-    pub hide: bool,
+    /// If `true`, the caller is answered as if the resource didn't exist, so it can't tell a
+    /// resource it may not see from a missing one. If `false`, the caller is told it isn't
+    /// authorized. Ignored by [`Authorizer::authorize_call`], which has no resource to hide.
+    pub hide_resource: bool,
     /// Message sent to the caller when the denial is reported as unauthorized. It must not
     /// name the resource: the resource checked can differ from the one the caller asked for,
     /// e.g. the parent sequence of a session.
@@ -126,15 +119,15 @@ impl Decision {
     /// A denial reported to the caller as unauthorized, with `reason`.
     pub fn deny(reason: impl Into<String>) -> Self {
         Self::Deny(Denial {
-            hide: false,
+            hide_resource: false,
             reason: reason.into(),
         })
     }
 
     /// A denial reported to the caller as if the resource didn't exist.
-    pub fn hide() -> Self {
+    pub fn hide_resource() -> Self {
         Self::Deny(Denial {
-            hide: true,
+            hide_resource: true,
             reason: String::new(),
         })
     }

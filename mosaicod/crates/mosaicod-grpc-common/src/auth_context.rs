@@ -53,8 +53,7 @@ impl AuthContext {
     /// Checks one resource of the call with [`Authorizer::authorize_resource`].
     ///
     /// Returns a not found error for the resource if the denial hides it, an unauthorized
-    /// error otherwise. A denial of an endpoint that creates the resource
-    /// ([`Endpoint::creates_resource`]) is always unauthorized.
+    /// error otherwise.
     pub fn authorize_resource(&self, resource: AuthResource<'_>) -> Result<()> {
         self.authorize_resource_as(resource, resource)
     }
@@ -72,7 +71,7 @@ impl AuthContext {
     ) -> Result<()> {
         match self.authorizer.authorize_resource(self.endpoint, resource) {
             Decision::Allow => Ok(()),
-            Decision::Deny(denial) if denial.hide && !self.endpoint.creates_resource() => {
+            Decision::Deny(denial) if denial.hide_resource => {
                 Err(core::Error::not_found(requested.to_string()))?
             }
             Decision::Deny(denial) => Err(core::Error::unauthorized(denial.reason))?,

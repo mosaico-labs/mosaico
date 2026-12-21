@@ -30,7 +30,7 @@ where
             let res = match locator.parse::<L>() {
                 Ok(parsed) => match authorize(&parsed) {
                     Decision::Allow => Ok(parsed),
-                    Decision::Deny(denial) if denial.hide => {
+                    Decision::Deny(denial) if denial.hide_resource => {
                         Err(responses::batch_item_not_found(&locator))
                     }
                     Decision::Deny(denial) => {
