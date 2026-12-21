@@ -13,7 +13,7 @@ impl Image {
     /// any pixel format is stored losslessly; an empty image (no bytes, with a `height` or
     /// `stride` of 0) is stored as [`ImageFormat::Raw`] instead. With [`ImageFormat::Raw`]
     /// the bytes are copied as they are, without checking their length. The returned image
-    /// has no header. Available with the `png` crate feature.
+    /// has no header.
     ///
     /// # Errors
     ///
@@ -76,7 +76,6 @@ impl Image {
     ///
     /// With [`ImageFormat::Raw`] it returns `data` without copying it; with
     /// [`ImageFormat::Png`] it decodes `data` with [`decode_png`](crate::decode_png).
-    /// Available with the `png` crate feature.
     ///
     /// # Errors
     ///

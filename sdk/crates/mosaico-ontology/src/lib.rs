@@ -83,13 +83,6 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! # Features
-//!
-//! - `png`: PNG encoding and decoding of [`Image`] pixels. `encode_png` and `decode_png` handle
-//!   one image on the calling thread; their batch and column variants handle many images in
-//!   parallel. The feature also adds the `Pixels` buffer type and the
-//!   `Image::from_linear_pixels` and `Image::to_linear_pixels` methods.
 
 #![warn(missing_docs)]
 #![cfg_attr(
@@ -104,8 +97,7 @@ mod ext;
 mod types;
 
 pub use bytes::Bytes;
-#[cfg(feature = "png")]
-pub use ext::png::{
+pub use mosaico_core::{
     Pixels, decode_png, decode_png_batch, decode_png_batches, decode_png_column, encode_png,
     encode_png_batch, encode_png_column,
 };

@@ -5,7 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, BinaryArray, RecordBatch, make_array};
-use mosaico_ontology::Pixels;
+use mosaico_core::Pixels;
 use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyBytes;
@@ -25,7 +25,7 @@ pub(crate) fn encode_png<'py>(
     let stride = dimension("stride", stride)?;
     let encoded = py
         .detach(|| {
-            mosaico_ontology::encode_png(Pixels {
+            mosaico_core::encode_png(Pixels {
                 data,
                 height,
                 stride,
@@ -47,7 +47,7 @@ fn dimension(name: &str, value: i64) -> PyResult<u32> {
 #[pyfunction]
 pub(crate) fn decode_png<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyBytes>> {
     let decoded = py
-        .detach(|| mosaico_ontology::decode_png(data))
+        .detach(|| mosaico_core::decode_png(data))
         .map_err(to_py)?;
     Ok(PyBytes::new(py, &decoded))
 }
@@ -68,7 +68,7 @@ pub(crate) fn encode_png_column(
         })
         .collect::<PyResult<Vec<_>>>()?;
     let column = py
-        .detach(|| mosaico_ontology::encode_png_column(&pixels))
+        .detach(|| mosaico_core::encode_png_column(&pixels))
         .map_err(to_py)?;
     column_batch(column)
 }
@@ -77,7 +77,7 @@ pub(crate) fn encode_png_column(
 pub(crate) fn decode_png_column(py: Python<'_>, images: Vec<PyBackedBytes>) -> PyResult<RawBatch> {
     let images: Vec<&[u8]> = images.iter().map(|image| &image[..]).collect();
     let column = py
-        .detach(|| mosaico_ontology::decode_png_column(&images))
+        .detach(|| mosaico_core::decode_png_column(&images))
         .map_err(to_py)?;
     column_batch(column)
 }
@@ -125,12 +125,12 @@ fn transform_batch(
 
 #[pyfunction]
 pub(crate) fn encode_png_batch(py: Python<'_>, batch: &Bound<'_, PyAny>) -> PyResult<RawBatch> {
-    transform_batch(py, batch, mosaico_ontology::encode_png_batch)
+    transform_batch(py, batch, mosaico_core::encode_png_batch)
 }
 
 #[pyfunction]
 pub(crate) fn decode_png_batch(py: Python<'_>, batch: &Bound<'_, PyAny>) -> PyResult<RawBatch> {
-    transform_batch(py, batch, mosaico_ontology::decode_png_batch)
+    transform_batch(py, batch, mosaico_core::decode_png_batch)
 }
 
 #[pyfunction]
@@ -144,7 +144,7 @@ pub(crate) fn decode_png_batches(
         .collect::<PyResult<Result<Vec<_>, _>>>()?
         .map_err(invalid)?;
     py.detach(|| {
-        let decoded = mosaico_ontology::decode_png_batches(&batches).map_err(to_py)?;
+        let decoded = mosaico_core::decode_png_batches(&batches).map_err(to_py)?;
         (batches.iter().zip(decoded))
             .map(|(input, out)| unshared(input, out).map(RawBatch::new))
             .collect()

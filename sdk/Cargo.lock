@@ -999,7 +999,9 @@ dependencies = [
  "http",
  "hyper-util",
  "mosaicod-proto",
+ "png",
  "prost",
+ "rayon",
  "rustls",
  "serde",
  "serde_json",
@@ -1018,8 +1020,6 @@ dependencies = [
  "arrow-schema",
  "bytes",
  "mosaico-core",
- "png",
- "rayon",
  "tokio",
 ]
 
@@ -1034,7 +1034,6 @@ dependencies = [
  "arrow-select",
  "libc",
  "mosaico-core",
- "mosaico-ontology",
  "pyo3",
  "tokio",
 ]

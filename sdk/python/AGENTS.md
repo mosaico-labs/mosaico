@@ -26,7 +26,7 @@ The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. T
   - `profiles/`: connection profiles (`~/.mosaico/config.toml`), shared with the CLI.
 - `src/mosaicolabs_cli/`: the Typer CLI (`mosaico` command).
 - `rust/`: the PyO3 binding, built by maturin into the native module `mosaicolabs._core`.
-- `../crates/`: the Rust crates the binding uses (`mosaico-core`, `mosaico-ontology`). `../Cargo.toml` is the Cargo workspace of both crates and the binding. Every public item of the crates needs a `///` doc comment: they set `#![warn(missing_docs)]`, so CI's `cargo clippy -- -D warnings` fails on a missing one. Each module of `mosaico-core` and of the binding starts with a `//!` description, at most two lines long, of what it is for.
+- `../crates/`: the Rust crates `mosaico-core`, which the binding uses, and `mosaico-ontology`. `../Cargo.toml` is the Cargo workspace of both crates and the binding. Every public item of the crates needs a `///` doc comment: they set `#![warn(missing_docs)]`, so CI's `cargo clippy -- -D warnings` fails on a missing one. Each module of `mosaico-core` and of the binding starts with a `//!` description, at most two lines long, of what it is for.
 - `proto/`: a symlink to the repository's `proto/`, which `pyproject.toml` includes in the sdist so that it can build. Keep it a link, not a copy.
 - `LICENSE`: a symlink to the repository's `LICENSE`, which maturin puts in the wheels and the sdist. Keep it a link, not a copy.
 - `testing/`: unit and integration tests (`unit/`, `integration/`). **Never** add tests under `src/`.

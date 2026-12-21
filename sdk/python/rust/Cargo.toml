@@ -13,7 +13,6 @@ doctest = false
 
 [dependencies]
 mosaico-core.workspace = true
-mosaico-ontology = { workspace = true, features = ["png"] }
 arrow-array = { workspace = true, features = ["ffi"] }
 arrow-buffer.workspace = true
 arrow-schema = { workspace = true, features = ["ffi"] }

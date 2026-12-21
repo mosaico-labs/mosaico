@@ -1,5 +1,5 @@
 //! The `mosaicolabs._core` extension module: the Python classes and functions built on the
-//! `mosaico-core` and `mosaico-ontology` crates.
+//! `mosaico-core` crate.
 
 #![allow(
     clippy::needless_pass_by_value,

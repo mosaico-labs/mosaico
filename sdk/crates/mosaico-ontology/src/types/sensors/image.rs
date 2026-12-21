@@ -106,8 +106,8 @@ impl fmt::Display for ImageFormat {
 /// multi-byte values. With [`ImageFormat::Raw`], `data` holds these bytes as they are. With
 /// [`ImageFormat::Png`], it holds them as an 8-bit grayscale PNG that is `stride` pixels
 /// wide and `height` pixels tall, so every byte, padding included, is kept losslessly
-/// whatever the pixel format. With the `png` crate feature, `Image::from_linear_pixels` and
-/// `Image::to_linear_pixels` convert between the pixel bytes and this storage.
+/// whatever the pixel format. [`Image::from_linear_pixels`] and [`Image::to_linear_pixels`]
+/// convert between the pixel bytes and this storage.
 ///
 /// Images that a camera or a codec has already compressed, such as JPEG files or H.264
 /// frames, belong in a [`CompressedImage`]. Reads give an [`ImageView`] of each row. It

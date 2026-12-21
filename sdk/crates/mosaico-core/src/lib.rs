@@ -103,6 +103,13 @@
 //! Closing a [`SequenceHandler`] or a [`TopicHandler`] closes the streamers opened from it,
 //! whose calls fail the same way, but the handler itself stays usable for new reads.
 //!
+//! # PNG images
+//!
+//! [`encode_png`] and [`decode_png`] convert a raw image buffer, given as [`Pixels`], to a PNG
+//! and back on the calling thread. Their column and batch variants, such as
+//! [`encode_png_batch`], convert many images in parallel. The `Image` ontology type stores its
+//! pixels this way when its format is `png`.
+//!
 //! # Differences from the Python package
 //!
 //! The two share their concepts and names, with these differences:
@@ -141,6 +148,7 @@ mod metadata;
 #[cfg(test)]
 mod mock;
 mod ontology;
+mod png;
 mod query;
 mod read;
 mod scope;
@@ -158,6 +166,10 @@ pub use metadata::UserMetadata;
 pub use ontology::{Decode, Encode, Message, Ontology, RecordBuilder, SerializationFormat};
 #[doc(hidden)]
 pub use ontology::{at, build, columns};
+pub use png::{
+    Pixels, decode_png, decode_png_batch, decode_png_batches, decode_png_column, encode_png,
+    encode_png_batch, encode_png_column,
+};
 pub use query::{
     AggregatedField, Aggregator, ClusterOptions, Condition, IntersectOptions, Operator, Query,
     QueryExpression, QueryOntologyCatalog, QueryPart, QueryResponse, QueryResponseItem,
