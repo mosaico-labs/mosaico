@@ -128,7 +128,7 @@ mosaico extract ros my_test_run --rosbag-path ./exports
 mosaico extract mcap my_test_run --mcap-path ./exports
 ```
 
-AI agents can learn how to use the CLI by running `mosaico skills`.
+AI agents can learn how to use the CLI by running `mosaico skills`. To make these instructions always available to an agent such as Claude Code, run `mosaico skills install`.
 
 ### Interactive Examples
 

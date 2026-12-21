@@ -124,7 +124,7 @@ def test_python_examples_import_existing_names():
     exec(compile(ast.Module(imports, []), "<skill>", "exec"), {})
 
 
-@pytest.mark.parametrize("path", [["skills"]])
+@pytest.mark.parametrize("path", [["skills"], ["skills", "install"]])
 def test_help_examples_work(path):
     help_page = runner.invoke(app, [*path, "--help"]).stdout
     examples = re.findall(r"^  \$ (.+)$", help_page, re.MULTILINE)

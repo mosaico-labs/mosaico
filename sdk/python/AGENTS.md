@@ -25,7 +25,7 @@ The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. T
   - `bridges/`: ROS, MCAP, ULog, LeRobot.
   - `profiles/`: connection profiles (`~/.mosaico/config.toml`), shared with the CLI.
 - `src/mosaicolabs_cli/`: the Typer CLI (`mosaico` command).
-  - `skills/data/mosaico/`: the instructions for AI agents that `mosaico skills` prints. They ship in the wheel, so they describe this version of the CLI. When you change a command, an option or an error message, update them.
+  - `skills/data/mosaico/`: the instructions for AI agents that `mosaico skills` prints and installs. They ship in the wheel, so they describe this version of the CLI. When you change a command, an option or an error message, update them.
 - `rust/`: the PyO3 binding, built by maturin into the native module `mosaicolabs._core`.
 - `../crates/`: the Rust crate `mosaico-core`, which the binding uses. `../Cargo.toml` is the Cargo workspace of the crate and the binding. Every public item of the crate needs a `///` doc comment: it sets `#![warn(missing_docs)]`, so CI's `cargo clippy -- -D warnings` fails on a missing one. Each module of `mosaico-core` and of the binding starts with a `//!` description, at most two lines long, of what it is for.
 - `proto/`: a symlink to the repository's `proto/`, which `pyproject.toml` includes in the sdist so that it can build. Keep it a link, not a copy.

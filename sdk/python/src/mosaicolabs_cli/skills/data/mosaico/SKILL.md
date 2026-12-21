@@ -32,9 +32,9 @@ Run `mosaico sequence ls --limit 1`.
   server that other people may use, and the CLI has no command to delete a sequence. Do a `--dry-run`
   first when there is one, and run the real command only if the user asked for the upload.
 - **Delete or overwrite only what the user asked for.** This applies to `notification purge`,
-  `profile remove` and to the options `--force` and `--overwrite`.
+  `profile remove` and to the options `--force`, `--overwrite` and `--yes`.
 - **You have no terminal to answer prompts.** Use `profile add` with `--no-interactive`. The commands
-  that ask for a confirmation need `--force`: get the confirmation from the user first.
+  that ask for a confirmation need `--force` or `--yes`: get the confirmation from the user first.
 - **Never print an API key.** Do not read `~/.mosaico/config.toml` or print the environment. Use
   `mosaico profile ls`, which leaves the key out.
 - **List names, do not guess them.** A name or a filter that matches nothing is not an error: the
@@ -110,6 +110,7 @@ Every command has a help page, such as `mosaico topic mcat --help`.
 | `No handlers received` | The command before the pipe found nothing. Run it alone. |
 | `sequence '...' already exists` | Choose another `--name`. Use `--update-if-exists` only to add new topics to that sequence. |
 | `message encoding 'cdr' has no registered decoder` | The `.mcap` file is a ROS 2 bag: use `mosaico inject ros`. |
+| `The installed Mosaico skill is version ...` | The copy of this skill on disk is for another version of the CLI. Follow the output of `mosaico skills` instead, and tell the user the command that updates the copy. |
 
 When a command fails without a clear reason, run it again with `MOSAICO_DEBUG=1` to see the full error.
 

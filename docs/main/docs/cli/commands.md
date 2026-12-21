@@ -581,7 +581,7 @@ If nothing is found, the command prints a hint on stderr. Extensions are third-p
 
 ## `mosaico skills`
 
-Instructions that teach an AI agent, such as Claude Code or Codex, how to use this CLI. They come with the CLI, so they always describe the installed version. An agent with a terminal finds them by itself through `mosaico --help`.
+Instructions that teach an AI agent, such as Claude Code or Codex, how to use this CLI. They come with the CLI, so they always describe the installed version. An agent with a terminal finds them by itself through `mosaico --help`. To have them always available, install them as an [agent skill](https://agentskills.io).
 
 ```bash
 mosaico skills [GUIDE]
@@ -595,11 +595,40 @@ Without a guide, it prints the main instructions, in Markdown. They tell the age
 | `queries` | Finding sequences and topics, and reading their messages. |
 | `ingestion` | Injecting recordings, and extracting them to files. |
 
+### `install`
+
+Copies the skill to the folder where an agent looks for it.
+
+```bash
+mosaico skills install [OPTIONS]
+```
+
+| Option | Default | Description |
+| :--- | --- | :--- |
+| `--agent <AGENT>` | `claude` | `claude`, `codex`, `copilot`, `cursor`, `gemini`, or `all` for every one of them. |
+| `--scope <SCOPE>` | `user` | `user` installs the skill in your home folder, for every project. `project` installs it in the current project: the root of the Git repository, or the current folder outside a repository. |
+| `-y`, `--yes` | | Replace an installed skill without asking. |
+
+| Agent | Folder, in your home or in the project |
+| :--- | :--- |
+| `claude` | `.claude/skills/mosaico` |
+| `codex`, `copilot`, `cursor`, `gemini` | `.agents/skills/mosaico`, which all of them read |
+
+Run it again after you update the CLI, or to repair the skill:
+
+- If the installed skill comes from another version of the CLI, the command shows the two versions and asks before it replaces the skill.
+- If you changed the skill by hand, the command says so and asks. Your copy is kept next to the new one, in a folder called `mosaico.bak`, where its `SKILL.md` is renamed to `SKILL.md.bak` so that agents don't load it. If `mosaico.bak` already exists, the command fails without changing anything: move it or delete it first.
+
+The command exits with `0` when the skill is installed or already up to date, `1` on an error, and `2` when it needs a confirmation but there is no terminal to ask on. In this case nothing is replaced: run it again with `--yes`.
+
+When an installed skill comes from another version of the CLI, every command prints a one-line warning on stderr, with the command that updates the skill. Set `MOSAICO_NO_SKILL_CHECK` to any value to turn the warning off.
+
 #### Examples
 
 ```bash
-mosaico skills
 mosaico skills queries
+mosaico skills install
+mosaico skills install --agent all --scope project
 ```
 
 ## Output

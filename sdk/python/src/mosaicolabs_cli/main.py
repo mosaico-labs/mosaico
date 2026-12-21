@@ -16,6 +16,7 @@ from mosaicolabs_cli.commands import (
     watchdog,
 )
 from mosaicolabs_cli.commands.extension import MosaicoRouter
+from mosaicolabs_cli.skills.staleness import warn_if_stale
 from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import MosaicoEnv
 from mosaicolabs_cli.utils.errors import error_message
@@ -48,6 +49,7 @@ def main_callback(
     # The instructions must be readable even when the profiles are not valid.
     if ctx.invoked_subcommand == "skills":
         return
+    warn_if_stale()
     ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
 
 
