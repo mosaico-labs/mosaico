@@ -3095,6 +3095,8 @@ name = "mosaicod-usage"
 version = "0.10.0"
 dependencies = [
  "httpmock",
+ "jiff",
+ "mosaicod-build",
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-otlp",

@@ -14,7 +14,13 @@ pub struct Config {
     /// read: records then carry the nil UUID.
     pub installation_id: Option<types::Uuid>,
 
+    /// When the installation was created. `None` when it couldn't be read.
+    pub installation_creation_time: Option<jiff::Timestamp>,
+
     /// This process's entry in the instance registry, as `mosaicod ps` shows it. Unique only
     /// within its installation.
     pub instance_id: i32,
+
+    /// When this process registered in the instance registry.
+    pub instance_creation_time: jiff::Timestamp,
 }

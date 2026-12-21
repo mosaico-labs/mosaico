@@ -14,9 +14,19 @@ use prost::Message;
 /// The edition of every reporter these tests build.
 pub(crate) const EDITION: &str = "test";
 
+/// The installation creation time of every reporter these tests build.
+const INSTALLATION_CREATION_TIME: jiff::Timestamp =
+    jiff::Timestamp::constant(1_700_000_000, 500_000_000);
+
+/// The instance creation time of every reporter these tests build.
+const INSTANCE_CREATION_TIME: jiff::Timestamp = jiff::Timestamp::constant(1_800_000_000, 0);
+
 /// Hands a new reporter to `emit`, which drops it, and returns the body of the one request
 /// the endpoint got. The request must also meet `when`, or the endpoint answers `404` and
 /// the test fails.
+///
+/// The reporter has the installation creation time only when it has an installation ID, as
+/// when both are read from the database.
 pub(crate) fn report(
     installation_id: Option<types::Uuid>,
     instance_id: i32,
@@ -38,8 +48,10 @@ pub(crate) fn report(
     let reporter = UsageReporter::new(Config {
         endpoint: endpoint.url("/v1/logs").parse().unwrap(),
         edition: EDITION,
+        installation_creation_time: installation_id.as_ref().map(|_| INSTALLATION_CREATION_TIME),
         installation_id,
         instance_id,
+        instance_creation_time: INSTANCE_CREATION_TIME,
     })
     .unwrap();
     // Returns once the export has ended, since dropping the reporter waits for it.

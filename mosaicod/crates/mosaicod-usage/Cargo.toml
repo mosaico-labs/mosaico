@@ -13,10 +13,12 @@ publish.workspace = true
 name = "mosaicod_usage"
 
 [dependencies]
+mosaicod-build = { workspace = true }
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
 mosaicod-otlp = { workspace = true }
 
+jiff = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }

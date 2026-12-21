@@ -87,7 +87,7 @@ pub fn check_store_connectivity(
 /// one, sent right away, says that this process started, along with its installation and
 /// instance IDs.
 ///
-/// `instance_id` is this process's entry in the instance registry.
+/// `instance` is this process's entry in the instance registry.
 ///
 /// Usage reporting never stops a command from starting: when it can't start, the command
 /// runs without it. Keep the returned reporter until the command ends: dropping it sends
@@ -96,7 +96,7 @@ pub fn check_store_connectivity(
 pub fn init_usage_reporting(
     rt: &tokio::runtime::Runtime,
     db: &db::Database,
-    instance_id: i32,
+    instance: &db::InstanceRegistryRecord,
 ) -> Option<usage::UsageReporter> {
     let params = default::params();
 
@@ -104,16 +104,20 @@ pub fn init_usage_reporting(
         return None;
     }
 
-    // When the installation ID can't be read, reporting goes on with the nil UUID instead.
-    let installation_id = rt
+    // When the installation can't be read, reporting goes on with the nil UUID.
+    let installation = rt
         .block_on(db::installation_get_or_create(&mut db.connection()))
         .ok();
 
     let reporter = usage::UsageReporter::new(usage::Config {
         endpoint: params.usage_reporting_endpoint.value.clone(),
         edition: params.edition,
-        installation_id,
-        instance_id,
+        installation_id: installation.as_ref().map(db::InstallationRecord::uuid),
+        installation_creation_time: installation
+            .as_ref()
+            .map(db::InstallationRecord::creation_timestamp),
+        instance_id: instance.instance_id,
+        instance_creation_time: instance.started_datetime(),
     })
     .ok()?;
 

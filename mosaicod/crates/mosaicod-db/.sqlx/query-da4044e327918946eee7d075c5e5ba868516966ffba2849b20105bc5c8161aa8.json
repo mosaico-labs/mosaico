@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT installation_uuid, creation_unix_tstamp FROM installation_t",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "installation_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "installation_t",
+            "name": "installation_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "creation_unix_tstamp",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "installation_t",
+            "name": "creation_unix_tstamp"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "da4044e327918946eee7d075c5e5ba868516966ffba2849b20105bc5c8161aa8"
+}
