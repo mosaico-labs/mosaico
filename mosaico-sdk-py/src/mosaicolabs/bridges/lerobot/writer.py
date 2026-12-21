@@ -394,8 +394,12 @@ class LeRobotWriter:
         """The number of rows written to the current data file."""
         self._video_samples_path = video_samples_path
         """Where the source images of the sampled video frames are written, or None."""
-        self._video_samples_schema = LeRobotSchemaConverter.to_video_samples_pyarrow(
-            info.features
+        self._video_samples_schema = LeRobotSchemaConverter.to_lerobot_pyarrow(
+            [
+                f
+                for f in info.features
+                if f.is_video() or f.is_frame_index() or f.is_episode_index()
+            ]
         )
         # TODO -> info.features fixed in the refactor
         """The schema of `_video_samples_path`."""

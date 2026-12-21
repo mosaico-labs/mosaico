@@ -50,7 +50,7 @@ def test_to_lerobot_pyarrow_types_each_feature_as_lerobot_writes_it(
     assert str(actual) == str(expected)
 
 
-def test_to_lerobot_pyarrow_keeps_the_order_of_the_features_without_the_videos():
+def test_to_lerobot_pyarrow_keeps_the_order_of_the_features():
     """The videos are stored in separate video files, not in the data files."""
     features = [
         LeRobotFeature("action", "float32", (6,)),
@@ -60,7 +60,7 @@ def test_to_lerobot_pyarrow_keeps_the_order_of_the_features_without_the_videos()
 
     schema = LeRobotSchemaConverter.to_lerobot_pyarrow(features)
 
-    assert schema.names == ["action", "timestamp"]
+    assert schema.names == ["action", "observation.images.front", "timestamp"]
 
 
 def test_to_lerobot_pyarrow_rejects_an_unsupported_dtype():
