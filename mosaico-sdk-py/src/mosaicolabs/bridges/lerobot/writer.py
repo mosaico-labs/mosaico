@@ -401,7 +401,6 @@ class LeRobotWriter:
                 if f.is_video() or f.is_frame_index() or f.is_episode_index()
             ]
         )
-        # TODO -> info.features fixed in the refactor
         """The schema of `_video_samples_path`."""
         self._samples_writer: Optional[pq.ParquetWriter] = None
         """The writer of `_video_samples_path`, once open."""
@@ -689,7 +688,6 @@ class LeRobotWriter:
 
         columns: List[pa.Array] = []
         for feature in self._info.features:
-            # TODO -> as feature refactor will be fixed
             if feature.is_episode_index() or feature.is_frame_index():
                 columns.append(rows.column(feature.key))
             elif feature.is_video():
