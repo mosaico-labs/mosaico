@@ -2,6 +2,7 @@
 The features of a LeRobot dataset: the entries of the `features` dict of `meta/info.json`.
 """
 
+import os
 from dataclasses import dataclass, field, replace
 from typing import Any, Dict, Optional, Tuple, cast
 
@@ -61,6 +62,7 @@ def _video_codec_options(codec: str, info: Dict[str, Any]) -> Dict[str, str]:
         "preset": info.get("video.preset", 12 if codec == "libsvtav1" else None),
     }
     if codec == "libsvtav1":
+        os.environ.setdefault("SVT_LOG", "1")
         options["svtav1-params"] = f"fast-decode={max(0, min(2, fast_decode))}"
     elif fast_decode:
         options["tune"] = "fastdecode"

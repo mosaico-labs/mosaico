@@ -8,7 +8,6 @@ sequences, with the types LeRobot writes them with (see
 `LeRobotSchemaConverter.to_lerobot_pyarrow`).
 """
 
-import os
 from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, cast
@@ -353,10 +352,6 @@ class LeRobotWriter:
         _check_files_limit("chunks_size", info.chunks_size)
         _check_files_limit("data_files_size_in_mb", info.data_files_size_in_mb)
         _check_files_limit("video_files_size_in_mb", info.video_files_size_in_mb)
-
-        if any(f.is_video() for f in info.features):
-            # silences the SVT-AV1 logs
-            os.environ.setdefault("SVT_LOG", "1")
 
         self._info = info
         """The `info` of the exported dataset, giving the paths of its data and video files."""
