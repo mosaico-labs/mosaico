@@ -57,6 +57,7 @@ class LeRobotLoader(BaseLoader):
         file_path: Union[str, Path],
         max_batch_size_bytes: int,
         columns: Optional[Union[str, List[str]]] = None,
+        episodes: Optional[List[int]] = None,
     ):
         """
         Initializes the loader. Nothing is read here: the dataset is opened lazily, on the first
@@ -70,6 +71,8 @@ class LeRobotLoader(BaseLoader):
                 glob patterns (e.g. `observation.images.*`), with `!`-prefixed patterns for
                 exclusion. Patterns are evaluated in ORDER (gitignore-like semantics). If None,
                 every column is loaded.
+            episodes (Optional[List[int]]): The indexes of the episodes to load. If None, every
+                episode is loaded.
         """
 
         super().__init__(
@@ -81,6 +84,9 @@ class LeRobotLoader(BaseLoader):
         # Configuration
         self._requested_columns = [columns] if isinstance(columns, str) else columns
         """The user-specified column patterns (`None` loads every column)."""
+
+        self._requested_episodes = episodes
+        """The user-specified episode indexes (`None` loads every episode)."""
 
         # State
         self._max_batch_size_bytes = max_batch_size_bytes
@@ -217,6 +223,31 @@ class LeRobotLoader(BaseLoader):
         metadata = self._resolve_columns()._meta
         return {feature.key: feature for feature in metadata.features}
 
+    @property
+    def episode_indexes(self) -> List[int]:
+        """
+        The indexes of the episodes to load, in increasing order: those selected with
+        `episodes`, or every episode of `meta/episodes` if `episodes` is None.
+
+        Raises:
+            IOError: If the dataset cannot be opened.
+            ValueError: If `episodes` is empty or holds an index that is not in
+                `meta/episodes`.
+        """
+        dataset_indexes = self._resolve_metadata().episode_indexes
+        if self._requested_episodes is None:
+            return dataset_indexes
+
+        if not self._requested_episodes:
+            raise ValueError("No episode selected: pass None to load every episode.")
+
+        requested = set(self._requested_episodes)
+        unknown = sorted(requested - set(dataset_indexes))
+        if unknown:
+            raise ValueError(f"Episodes not found in the dataset: {unknown}")
+
+        return [index for index in dataset_indexes if index in requested]
+
     def msco_topic_name(self, column_name: str) -> Optional[str]:
         """
         Returns the Mosaico topic an accepted column is pushed to: `/timeseries` for a
@@ -243,7 +274,8 @@ class LeRobotLoader(BaseLoader):
                 If None, returns the sum of the counts of all accepted columns, as the other loaders
                 do: each timeseries column is counted, although they are all pushed together within
                 the single timeseries topic.
-            episode_index (Optional[int]): The episode to count (every episode if `None`).
+            episode_index (Optional[int]): The episode to count (every loaded episode if `None`,
+                see `episode_indexes`).
 
         Returns:
             int: The message count. Returns 0 (and logs an error) if `topic` is not a column of the
@@ -262,13 +294,16 @@ class LeRobotLoader(BaseLoader):
             return 0
 
         # Every column has one row per frame: a filtered column is counted as well
-        return self._resolve_metadata().n_frames(episode_index)
+        meta = self._resolve_metadata()
+        if episode_index is None:
+            return sum(meta.n_frames(index) for index in self.episode_indexes)
+        return meta.n_frames(episode_index)
 
     # --- Core Logic ---
 
     def __iter__(self) -> Iterator["LeRobotEpisodeLoader"]:
         """
-        Iterates over the episodes of the dataset, in episode index order.
+        Iterates over the loaded episodes (see `episode_indexes`), in episode index order.
 
         Each episode is ingested as its own sequence: the yielded `LeRobotEpisodeLoader` streams
         the messages of that episode only in batches.
@@ -278,7 +313,7 @@ class LeRobotLoader(BaseLoader):
         """
         reader = self._resolve_columns()
 
-        for episode_index in reader.episode_indexes:
+        for episode_index in self.episode_indexes:
             yield LeRobotEpisodeLoader(reader, episode_index)
 
 

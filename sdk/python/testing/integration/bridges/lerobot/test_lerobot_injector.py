@@ -116,6 +116,21 @@ def test_lerobot_injection_deletes_a_failed_episode(
     _delete_sequences(mosaico_client)
 
 
+def test_lerobot_injection_ingests_the_selected_episodes_only(
+    mosaico_client, default_lerobot_injector_config
+):
+    """Tests that only the episodes given in `episodes` are ingested"""
+    injector = LeRobotInjector(replace(default_lerobot_injector_config, episodes=[1]))
+    status = injector.run()
+
+    assert status is InjectionStatus.COMPLETED
+    assert injector.ingested_episodes == [1]
+    exists = [mosaico_client.sequence_exists(name) for name in _sequence_names()]
+    assert exists == [False, True, False]
+
+    _delete_sequences(mosaico_client)
+
+
 def test_lerobot_injection_drops_the_filtered_columns_from_the_metadata(
     mosaico_client, default_lerobot_injector_config
 ):

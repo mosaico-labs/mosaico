@@ -85,7 +85,9 @@ An episode that fails to upload does not stop the ingestion. Its sequence applie
 * `CANCELLED` if the run was interrupted (`KeyboardInterrupt`).
 * `DRY_RUN` in [dry-run](#configuring-the-ingestion) mode.
 
-If every episode fails, nothing is ingested and `run()` raises a `RuntimeError`. A fatal error outside an episode (connecting to the server, opening the dataset, no column left after filtering) is logged and re-raised.
+If every episode fails, nothing is ingested and `run()` raises a `RuntimeError`. A fatal error outside an episode (connecting to the server, opening the dataset, no column left after filtering, an episode in `episodes` that is not in the dataset) is logged and re-raised.
+
+`LeRobotInjector.ingested_episodes` lists the episodes whose sequence was created, including those in `incomplete_episodes`. It is filled while the run goes on, so after a fatal error or a `KeyboardInterrupt` it lists the episodes ingested before it.
 
 #### Episode Checks
 
@@ -167,6 +169,7 @@ The thresholds are stored with the flags, so a flag can be read without knowing 
 | `file_path` | required | Root folder of the LeRobot v3.0 dataset. |
 | `sequence_name` | `""` | Prefix of the sequence names. If empty, the name of the dataset folder is used. |
 | `column_names` | `None` (all columns) | Glob patterns on the image, video and timeseries features of `meta/info.json` (e.g. `"observation.images.*"`). A pattern starting with `!` excludes. Patterns are evaluated in order; with exclusions only, every other column is kept. |
+| `episodes` | `None` (all episodes) | Indexes of the episodes to ingest (e.g. `[0, 3]`). The others are not checked or ingested, and every result of `run()` refers to the selected episodes only. |
 | `metadata` | `{}` | Metadata attached to every sequence, next to the `_lerobot_` block (including its `quality` field). |
 | `topic_metadata` | `None` | Mapping of exact Mosaico topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata for that topic. |
 | `on_error` | `SessionLevelErrorPolicy.Delete` | What happens to the sequence of an episode that fails to upload: `Delete` it or `Report` the error and keep it. |
@@ -335,6 +338,9 @@ mosaico inject lerobot ./datasets/pusht \
   --metadata ./metadata.json \
   --topic-metadata '{"/timeseries": {"operator": "John Doe"}}'
 
+# Only some episodes: ingest the episodes 0 and 3
+mosaico inject lerobot ./datasets/pusht --name pusht --episodes 0 --episodes 3
+
 # Dry Run: report columns, topics, sequences, quality flags and skipped episodes,
 # without connecting to the server (no connection profile needed)
 mosaico inject lerobot ./datasets/pusht --name pusht --dry-run
@@ -343,7 +349,7 @@ mosaico inject lerobot ./datasets/pusht --name pusht --dry-run
 The CLI always uses the default `on_error` policy (`Delete`) and the default `topics_on_error` policy (`Raise`). If any episode is skipped or fails, the command still processes every other episode, then exits with code `1`.
 
 !!! note "Development script"
-    The SDK also installs the `mosaicolabs.lerobot_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, `--column-names` takes several patterns after a single flag, and `--log` defaults to `WARNING`. It also adds the dataset folder name to the sequence metadata under the `lerobot_dataset` key. Run `mosaicolabs.lerobot_injector -h` for details.
+    The SDK also installs the `mosaicolabs.lerobot_injector` script, mainly meant for development. It takes the same options, except that the connection is given with explicit flags (`--host`, `--port`, `--api-key`, `--tls-cert`) instead of a profile, `--column-names` and `--episodes` take several values after a single flag, and `--log` defaults to `WARNING`. It also adds the dataset folder name to the sequence metadata under the `lerobot_dataset` key. Run `mosaicolabs.lerobot_injector -h` for details.
 
 ### The Extractor (`LeRobotSequencesExtractor`)
 

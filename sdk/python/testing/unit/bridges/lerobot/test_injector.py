@@ -64,8 +64,23 @@ def recording_client(monkeypatch):
     return sequences
 
 
-def _injector(root) -> LeRobotInjector:
-    return LeRobotInjector(LeRobotInjectionConfig(file_path=root, sequence_name="seq"))
+def _injector(root, episodes=None) -> LeRobotInjector:
+    return LeRobotInjector(
+        LeRobotInjectionConfig(file_path=root, sequence_name="seq", episodes=episodes)
+    )
+
+
+def _fail_upload_of(monkeypatch, episode_index, error=None):
+    """The upload of `episode_index` fails, or raises `error` if given."""
+
+    def upload(self, mclient, loader, ui):
+        if loader.episode_index != episode_index:
+            return True
+        if error is not None:
+            raise error
+        return False
+
+    monkeypatch.setattr(LeRobotInjector, "_upload_episode", upload)
 
 
 def test_failed_episodes_is_empty_before_a_run(lerobot_dataset):
@@ -91,15 +106,12 @@ def test_failed_episodes_lists_the_skipped_episode(offline, lerobot_dataset_fact
 def test_failed_episodes_lists_an_episode_that_failed_to_upload(
     monkeypatch, offline, lerobot_dataset
 ):
-    monkeypatch.setattr(
-        LeRobotInjector,
-        "_upload_episode",
-        lambda self, mclient, loader, ui: loader.episode_index != 1,
-    )
+    _fail_upload_of(monkeypatch, 1)
     injector = _injector(lerobot_dataset)
 
     assert injector.run() is InjectionStatus.PARTIAL
     assert injector.failed_episodes == [1]
+    assert injector.ingested_episodes == [0, 2]
 
 
 def test_run_raises_when_every_episode_fails(monkeypatch, offline, lerobot_dataset):
@@ -216,3 +228,62 @@ def test_a_flagged_episode_logs_one_warning(recording_client, capsys, lerobot_da
     assert "Episode 2 quality flags: short_episode" in stderr
     assert "Episode 0 quality flags" not in stderr
     assert "Episode 1 quality flags" not in stderr
+
+
+def test_ingested_episodes_is_empty_before_a_run(lerobot_dataset):
+    assert _injector(lerobot_dataset).ingested_episodes == []
+
+
+def test_only_the_selected_episodes_are_ingested(offline, lerobot_dataset):
+    injector = _injector(lerobot_dataset, episodes=[0, 2])
+
+    assert injector.run() is InjectionStatus.COMPLETED
+    assert injector.ingested_episodes == [0, 2]
+
+
+def test_an_episode_that_is_not_selected_is_not_checked(
+    offline, lerobot_dataset_factory
+):
+    root = lerobot_dataset_factory()
+    lengthen_first_episode(root)
+    injector = _injector(root, episodes=[1, 2])
+
+    assert injector.run() is InjectionStatus.COMPLETED
+    assert injector.failed_episodes == []
+
+
+def test_run_raises_when_every_selected_episode_fails(
+    monkeypatch, offline, lerobot_dataset
+):
+    _fail_upload_of(monkeypatch, 1)
+    injector = _injector(lerobot_dataset, episodes=[1])
+
+    with pytest.raises(RuntimeError):
+        injector.run()
+    assert injector.failed_episodes == [1]
+
+
+def test_run_raises_on_an_episode_that_is_not_in_the_dataset(offline, lerobot_dataset):
+    with pytest.raises(ValueError):
+        _injector(lerobot_dataset, episodes=[0, 9]).run()
+
+
+def test_ingested_episodes_lists_the_episodes_before_an_interrupt(
+    monkeypatch, offline, lerobot_dataset
+):
+    _fail_upload_of(monkeypatch, 1, KeyboardInterrupt())
+    injector = _injector(lerobot_dataset)
+
+    assert injector.run() is InjectionStatus.CANCELLED
+    assert injector.ingested_episodes == [0]
+
+
+def test_ingested_episodes_lists_the_episodes_before_a_fatal_error(
+    monkeypatch, offline, lerobot_dataset
+):
+    _fail_upload_of(monkeypatch, 1, ConnectionError("lost"))
+    injector = _injector(lerobot_dataset)
+
+    with pytest.raises(ConnectionError):
+        injector.run()
+    assert injector.ingested_episodes == [0]
