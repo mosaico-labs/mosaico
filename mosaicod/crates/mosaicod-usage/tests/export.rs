@@ -66,6 +66,39 @@ fn unknown_installation_id_is_sent_as_the_nil_uuid() {
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+fn creation_times_are_resource_attributes_to_the_second() {
+    let body = common::report(
+        Some(types::Uuid::new()),
+        7,
+        |when| when,
+        |reporter| reporter.emit_identity_event(),
+    );
+
+    let resource = common::strings(&body.resource_logs[0].resource.as_ref().unwrap().attributes);
+    assert_eq!(
+        resource["mosaicod.installation.creation_time"],
+        "2023-11-14T22:13:20Z"
+    );
+    assert_eq!(resource["process.creation.time"], "2027-01-15T08:00:00Z");
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
+fn unknown_installation_leaves_out_its_creation_time() {
+    let body = common::report(
+        None,
+        7,
+        |when| when,
+        |reporter| reporter.emit_identity_event(),
+    );
+
+    let resource = common::strings(&body.resource_logs[0].resource.as_ref().unwrap().attributes);
+    assert!(!resource.contains_key("mosaicod.installation.creation_time"));
+    assert!(resource.contains_key("process.creation.time"));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
 fn only_dropping_the_last_clone_sends_the_shutdown_event() {
     let body = common::report(
         None,

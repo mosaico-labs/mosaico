@@ -33,6 +33,9 @@ const HEARTBEAT_EVENT: &str = "mosaicod.heartbeat";
 /// Event name of the record sent once when the process stops gracefully.
 const SHUTDOWN_EVENT: &str = "mosaicod.shutdown";
 
+/// How times are sent: ISO 8601 in UTC, to the second.
+const TIME_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
+
 /// The installation ID sent when the real one couldn't be read: the nil UUID, so the
 /// attribute is still a valid UUID.
 const UNKNOWN_INSTALLATION_ID: &str = "00000000-0000-0000-0000-000000000000";
@@ -87,6 +90,17 @@ impl UsageReporter {
             )?)
             .build()?;
 
+        let process_creation_time = config
+            .instance_creation_time
+            .strftime(TIME_FORMAT)
+            .to_string();
+        let installation_creation_time = config.installation_creation_time.map(|time| {
+            KeyValue::new(
+                "mosaicod.installation.creation_time",
+                time.strftime(TIME_FORMAT).to_string(),
+            )
+        });
+
         // Starts empty, without the default detectors, which read `OTEL_SERVICE_NAME` and
         // `OTEL_RESOURCE_ATTRIBUTES`.
         let resource = Resource::builder_empty()
@@ -99,7 +113,9 @@ impl UsageReporter {
                 KeyValue::new("mosaicod.edition", config.edition),
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
                 KeyValue::new("mosaicod.installation.id", installation_id),
+                KeyValue::new("process.creation.time", process_creation_time),
             ])
+            .with_attributes(installation_creation_time)
             .build();
 
         // Every value is set, so that no `OTEL_BLRP_*` variable can change it.

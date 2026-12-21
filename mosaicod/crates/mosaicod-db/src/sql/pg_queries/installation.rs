@@ -1,16 +1,18 @@
-//! The installation ID, sent with every usage report: it tells one installation from
-//! another, such as two clusters. It is stored in the database, so every mosaicod process
-//! connected to the same database shares it.
+//! The installation, sent with usage reports: its ID tells one installation from another,
+//! such as two clusters. It is stored in the database, so every mosaicod process connected
+//! to the same database shares it.
 
 use mosaicod_core::types;
 
-use crate::{Error, core::AsExec};
+use crate::{Error, core::AsExec, sql::schema};
 
-/// Returns the installation ID, creating it if the underlying database has none yet.
+/// Returns the installation, creating it if the underlying database has none yet.
 ///
 /// The read is its own statement, so it sees rows committed after the insert started: when
 /// two processes start at once, the one whose insert does nothing reads the other's row.
-pub async fn installation_get_or_create(exe: &mut impl AsExec) -> Result<types::Uuid, Error> {
+pub async fn installation_get_or_create(
+    exe: &mut impl AsExec,
+) -> Result<schema::InstallationRecord, Error> {
     sqlx::query!(
         r#"
             INSERT INTO installation_t (installation_uuid, creation_unix_tstamp)
@@ -23,11 +25,12 @@ pub async fn installation_get_or_create(exe: &mut impl AsExec) -> Result<types::
     .execute(exe.as_exec())
     .await?;
 
-    let uuid = sqlx::query_scalar!("SELECT installation_uuid FROM installation_t")
-        .fetch_one(exe.as_exec())
-        .await?;
-
-    Ok(uuid.into())
+    Ok(sqlx::query_as!(
+        schema::InstallationRecord,
+        "SELECT installation_uuid, creation_unix_tstamp FROM installation_t"
+    )
+    .fetch_one(exe.as_exec())
+    .await?)
 }
 
 #[cfg(test)]

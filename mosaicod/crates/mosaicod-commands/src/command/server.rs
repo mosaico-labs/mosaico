@@ -140,22 +140,21 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
     });
 
     // Registered before usage reporting starts, since every report carries the instance ID.
-    let instance_id = rt
-        .block_on(db::instance_registry_create(
-            &mut db.connection(),
-            types::InstanceKind::Server,
-            &local_hostname(),
-            std::process::id() as i32,
-            jiff::Timestamp::now().as_second(),
-            // The server has no one-shot mode: it always runs until shut down.
-            false,
-        ))?
-        .instance_id;
+    let instance = rt.block_on(db::instance_registry_create(
+        &mut db.connection(),
+        types::InstanceKind::Server,
+        &local_hostname(),
+        std::process::id() as i32,
+        jiff::Timestamp::now().as_second(),
+        // The server has no one-shot mode: it always runs until shut down.
+        false,
+    ))?;
+    let instance_id = instance.instance_id;
 
     // The server holds the reporter until the function returns, then dropping it sends what
     // is still queued.
     #[cfg(feature = "usage-reporting")]
-    if let Some(usage) = common::init_usage_reporting(&rt, &db, instance_id) {
+    if let Some(usage) = common::init_usage_reporting(&rt, &db, &instance) {
         server.options.usage_reporting(usage);
     }
 
