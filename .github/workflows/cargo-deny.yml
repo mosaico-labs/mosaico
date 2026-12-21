@@ -53,4 +53,4 @@ jobs:
           manifest-path: mosaicod/Cargo.toml
           arguments: --all-features --locked
           command: check ${{ inputs.advisories && 'advisories ' || '' }}bans licenses sources
-          rust-version: "1.95"
+          rust-version: stable
