@@ -68,7 +68,7 @@ jobs:
           ./scripts/tests --full-stack-python
 
   rust-e2e-tests:
-    name: "Rust SDK end-to-end tests"
+    name: "Rust core end-to-end tests"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -82,4 +82,4 @@ jobs:
           sudo apt-get install -y libpq-dev
 
       - name: End-to-end Tests
-        run: ./scripts/tests --full-stack-rust
+        run: ./scripts/tests --full-stack-rust-core

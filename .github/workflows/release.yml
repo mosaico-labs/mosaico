@@ -125,7 +125,7 @@ jobs:
     uses: ./.github/workflows/py-ci.yml
 
   sdk-rs-tests:
-    name: Rust SDK
+    name: Rust core
     needs: prepare
     uses: ./.github/workflows/sdk-rs-ci.yml
 

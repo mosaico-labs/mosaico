@@ -276,13 +276,13 @@ uv run --locked --only-group dev ruff check .
 ../../scripts/tests --sdk-python
 ```
 
-**Rust SDK**, from `sdk/`:
+**Rust core**, from `sdk/`:
 
 ```bash
 cargo +nightly fmt -- --check
 cargo clippy --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
-../scripts/tests --sdk-rust
+../scripts/tests --rust-core
 ```
 
 - Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
@@ -358,7 +358,7 @@ A PR that fixes a bug or adds a feature includes its tests and docs, and still u
 | ------------ | ------------------------------------- |
 | `mosaicod`   | Backend                               |
 | `sdk-py`     | Python SDK                            |
-| `sdk-rs`     | Rust SDK                              |
+| `sdk-rs`     | Rust core                             |
 | `cli`        | Command-line tool (`mosaicolabs_cli`) |
 | `docs`       | Documentation site (`docs/` folder)   |
 | `docker`     | Docker setup (`docker/` folder)       |
