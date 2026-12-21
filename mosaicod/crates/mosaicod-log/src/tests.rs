@@ -250,3 +250,73 @@ fn a_valid_rust_log_is_not_reported() {
 
     assert_eq!(warning, None);
 }
+
+/// Use case: a user picks a name with a line break, hoping to forge a log in the
+/// logs that the sysadmin reads.
+#[test]
+fn a_line_break_in_a_value_stays_in_its_log() {
+    for format in [Format::Plain, Format::Pretty, Format::Json] {
+        let (logger, log) = mem_logger(Level::Info, format, None);
+
+        emit(&logger, || {
+            let name = "evil\nERROR fake log";
+            let span = tracing::info_span!("request", user = %name);
+            let _entered = span.enter();
+            tracing::info!(user = "a\nb", sequence = %name, "sequence {name} created");
+        });
+
+        let text = log.text();
+        assert_eq!(text.lines().count(), 1, "{format:?}: {text}");
+    }
+}
+
+/// Use case: a user picks a name with a terminal escape sequence, hoping to
+/// recolor or rewrite what the sysadmin reads.
+#[test]
+fn a_terminal_escape_in_a_value_is_escaped() {
+    for format in [Format::Plain, Format::Pretty, Format::Json] {
+        let (logger, log) = mem_logger(Level::Info, format, None);
+
+        emit(&logger, || {
+            let name = "\u{1b}[2Jevil";
+            let span = tracing::info_span!("request", user = %name);
+            let _entered = span.enter();
+            tracing::info!(user = name, sequence = %name, "sequence {name} created");
+        });
+
+        let text = log.text();
+        assert!(!text.contains('\u{1b}'), "{format:?}: {text}");
+    }
+}
+
+/// The `{:?}` output already escapes its strings with backslashes, so they are
+/// not escaped twice.
+#[test]
+fn debug_output_is_not_escaped_twice() {
+    let (logger, log) = mem_logger(Level::Info, Format::Plain, None);
+
+    emit(
+        &logger,
+        || tracing::info!(user = ?"a\nb", "filter {:?}", ["c\\d"]),
+    );
+
+    let text = log.text();
+    assert!(text.contains(r#"filter ["c\\d"] user="a\nb""#), "{text}");
+}
+
+/// The aggregators and the sysadmins read the fields in this layout: the message
+/// first, then `name=value`, with strings quoted.
+#[test]
+fn text_fields_keep_their_layout() {
+    let (logger, log) = mem_logger(Level::Info, Format::Plain, None);
+
+    emit(&logger, || {
+        let span = tracing::info_span!("request", id = 7);
+        let _entered = span.enter();
+        tracing::info!(user = "alice", rows = 42, r#type = %"chunk", "batch written");
+    });
+
+    let text = log.text();
+    let fields = r#" INFO request{id=7}: batch written user="alice" rows=42 type=chunk"#;
+    assert!(text.trim_end().ends_with(fields), "{text}");
+}

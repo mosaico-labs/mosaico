@@ -15,7 +15,8 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 
 | Crate | Owns |
 |---|---|
-| `mosaicod-core` | Domain types, errors (`PublicError`), logger. No internal dependencies. |
+| `mosaicod-core` | Domain types, errors (`PublicError`). No internal dependencies. |
+| `mosaicod-log` | The `Level` and `Format` settings, and `init`, which installs the global `tracing` logger. In `pretty` and `plain` it escapes every logged value, so a value chosen by a user can't forge a log line or send commands to the terminal. |
 | `mosaicod-config` | `config.toml` and `MOSAICOD_*` env vars into `Params` (`src/default/params.rs`). |
 | `mosaicod-api-key` | API keys: tokens, permissions, their storage, the `ApiKeyAuthenticator` of the server and the `PermissionsAuthorizer` that applies them. |
 | `mosaicod-proto` | Prost types generated from `../proto`. No logic. |
