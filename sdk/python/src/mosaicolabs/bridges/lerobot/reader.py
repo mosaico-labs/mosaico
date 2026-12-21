@@ -282,7 +282,7 @@ class VideoDecoder:
                     else frame.to_image()
                 )
                 buffer = io.BytesIO()
-                image.save(buffer, format=_VIDEO_FRAME_FORMAT)
+                image.save(buffer, format=_VIDEO_FRAME_FORMAT, compress_level=1)
                 yield buffer.getvalue(), _VIDEO_FRAME_FORMAT
 
     def count_frames(self) -> int:
