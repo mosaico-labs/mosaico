@@ -9,8 +9,10 @@ from pathlib import Path
 import pytest
 
 from mosaicolabs import _core
+from mosaicolabs_cli.skills.content import package_files
 
 PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+SKILL = PYPROJECT.parent / "src/mosaicolabs_cli/skills/data/mosaico"
 SCRIPTS = {
     ep.name: ep.value
     for ep in distribution("mosaicolabs").entry_points
@@ -50,3 +52,13 @@ def test_script_help(helps, name):
 def test_core_for_python():
     suffix = sysconfig.get_config_var("EXT_SUFFIX")
     assert Path(_core.__file__).name == f"_core{suffix}"
+
+
+def test_skill_is_packaged():
+    """With `scripts/tests --wheel`, the files are read from the wheel."""
+    files = package_files()
+    assert "SKILL.md" in files
+    assert files == {
+        name: (SKILL / name).read_bytes()
+        for name in ["SKILL.md", *(f"references/{p.name}" for p in SKILL.glob("*/*"))]
+    }

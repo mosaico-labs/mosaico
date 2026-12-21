@@ -128,6 +128,8 @@ mosaico extract ros my_test_run --rosbag-path ./exports
 mosaico extract mcap my_test_run --mcap-path ./exports
 ```
 
+AI agents can learn how to use the CLI by running `mosaico skills`.
+
 ### Interactive Examples
 
 We provide pre-built examples to help you explore the SDK capabilities. They run through the `mosaico` CLI and connect to the server of your active connection profile, so create a profile first (see [Command Line](#command-line)):

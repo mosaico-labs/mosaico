@@ -72,7 +72,7 @@ The transition from classical robotics to Physical AI represents a fundamental s
 Mosaico’s [ML module](https://docs.mosaico.dev/python-sdk/SDK/bridges/ml/) automates this tedious *data plumbing*. It ingests raw, unsynchronized data and transforms it on the fly into the aligned, flattened formats ready for model training, eliminating the need for massive intermediate CSV files.
 
 ## Documentation
-For a comprehensive description, please visit our [documentation](https://docs.mosaico.dev). If you are building with AI, you can find specialized technical guides in the [Agent-ready](https://docs.mosaico.dev/llms-full.txt) section.
+For a comprehensive description, please visit our [documentation](https://docs.mosaico.dev). If you are building with AI, you can find specialized technical guides in the [Agent-ready](https://docs.mosaico.dev/llms-full.txt) section, and AI agents can learn the `mosaico` command line tool by running `mosaico skills`.
 
 ### Cite Us
 

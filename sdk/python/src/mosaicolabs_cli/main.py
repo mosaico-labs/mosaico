@@ -11,6 +11,7 @@ from mosaicolabs_cli.commands import (
     inject,
     profile,
     sequence,
+    skills,
     topic,
     watchdog,
 )
@@ -18,11 +19,13 @@ from mosaicolabs_cli.commands.extension import MosaicoRouter
 from mosaicolabs_cli.utils.config import print_message
 from mosaicolabs_cli.utils.env import MosaicoEnv
 from mosaicolabs_cli.utils.errors import error_message
+from mosaicolabs_cli.utils.help import AGENT_HINT
 from mosaicolabs_cli.utils.mosaico_profile import MosaicoProfile
 
 app = typer.Typer(
     cls=MosaicoRouter,
     help="Work with the Mosaico platform from the command line.",
+    epilog=AGENT_HINT,
     no_args_is_help=True,
     rich_markup_mode=None,
     pretty_exceptions_enable=False,
@@ -42,9 +45,19 @@ def main_callback(
     """
     Resolve the Mosaico connection profile before any command runs.
     """
+    # The instructions must be readable even when the profiles are not valid.
+    if ctx.invoked_subcommand == "skills":
+        return
     ctx.obj = MosaicoProfile.resolve(profile_name=profile_name)
 
 
+app.add_typer(
+    skills.app,
+    name="skills",
+    short_help=(
+        "Instructions for AI agents on how to use this CLI. Read this before starting."
+    ),
+)
 app.add_typer(profile.app, name="profile", help="Manage connection profiles.")
 app.add_typer(sequence.app, name="sequence", help="Manage and list sequences.")
 app.add_typer(topic.app, name="topic", help="Manage and list topics.")

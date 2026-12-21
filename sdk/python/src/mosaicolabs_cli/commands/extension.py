@@ -2,13 +2,15 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 import click
 import typer
 
 from mosaicolabs_cli.utils.config import print_message
-from mosaicolabs_cli.utils.help import MosaicoCommand, MosaicoGroup
+from mosaicolabs_cli.utils.help import AGENT_HINT, MosaicoCommand, MosaicoGroup
 from mosaicolabs_cli.utils.output import (
     Field,
     NoHeaderOption,
@@ -20,9 +22,38 @@ from mosaicolabs_cli.utils.output import (
 
 app = typer.Typer(cls=MosaicoGroup, no_args_is_help=True)
 
+# Typer does not export the class of its usage errors, only this subclass of it.
+_UsageError = typer.BadParameter.__mro__[1]
+
+
+@contextmanager
+def _agent_hint() -> Iterator[None]:
+    """End the message of a usage error with the hint for AI agents."""
+    try:
+        yield
+    except _UsageError as error:
+        show = error.show
+
+        def show_with_hint(file=None) -> None:
+            show(file)
+            typer.echo(AGENT_HINT, file=file, err=True)
+
+        # Without arguments, `mosaico` shows its help page, which has the hint.
+        if AGENT_HINT not in error.message:
+            error.show = show_with_hint
+        raise
+
 
 class MosaicoRouter(MosaicoGroup):
     """Custom TyperGroup to dynamically discover and execute external plugins."""
+
+    def make_context(self, *args, **kwargs):
+        with _agent_hint():
+            return super().make_context(*args, **kwargs)
+
+    def invoke(self, ctx):
+        with _agent_hint():
+            return super().invoke(ctx)
 
     def get_command(self, ctx, cmd_name: str):
         core_cmd = super().get_command(ctx, cmd_name)

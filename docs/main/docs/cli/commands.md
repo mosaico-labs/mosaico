@@ -579,6 +579,29 @@ See [Output](#output) for the options.
 
 If nothing is found, the command prints a hint on stderr. Extensions are third-party subcommands, see [Extending the CLI](extending.md) for how they're built and dispatched.
 
+## `mosaico skills`
+
+Instructions that teach an AI agent, such as Claude Code or Codex, how to use this CLI. They come with the CLI, so they always describe the installed version. An agent with a terminal finds them by itself through `mosaico --help`.
+
+```bash
+mosaico skills [GUIDE]
+```
+
+Without a guide, it prints the main instructions, in Markdown. They tell the agent which guide to read for each task:
+
+| Guide | Content |
+| :--- | :--- |
+| `profiles` | Profiles, TLS, API keys and connection errors. |
+| `queries` | Finding sequences and topics, and reading their messages. |
+| `ingestion` | Injecting recordings, and extracting them to files. |
+
+#### Examples
+
+```bash
+mosaico skills
+mosaico skills queries
+```
+
 ## Output
 
 The commands that print records share the same options:
@@ -608,7 +631,7 @@ Most commands exchange CSV-formatted lines rather than raw arguments in the form
 ```
 
 - `<locator>` is a sequence name (e.g. `my_sequence`) or a topic path within a sequence (e.g. `my_sequence/imu/acceleration`); 
-- the two timestamps are the time range, in epoch nanoseconds. Both bounds are inclusive: they are the timestamps of the first and last message, so `topic mcat` emits the message at `<timestamp_ns_max>` too.
+- the two timestamps are the time range, in epoch nanoseconds. Both bounds are inclusive: they are the timestamps of the first and last message, so `topic mcat` emits the message at `<timestamp_ns_max>` too. A bound can be left empty, but the commas are required: `my_sequence/imu,,` is the whole topic.
 
 This is exactly what `sequence ls`, `topic ls` and `stat` print in their CSV output, and exactly what `sequence stat`, `topic stat`, and `topic mcat` accept, so the typical flow is to pipe a listing straight into a follow-up command:
 
