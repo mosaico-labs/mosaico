@@ -7,10 +7,7 @@ use arrow_flight::{
 };
 use futures::TryStreamExt;
 use mosaicod_config::default;
-use mosaicod_core::{
-    self as core,
-    types::authorization::{AuthResource, Endpoint},
-};
+use mosaicod_core::{self as core, types::authorization::AuthResource};
 use mosaicod_facade as facade;
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal as marshal;
@@ -25,7 +22,7 @@ pub async fn do_get(
 
     info!("requesting data for ticket `{}`", ticket.locator);
 
-    auth.authorize_resource(Endpoint::DoGet, AuthResource::Topic(&ticket.locator))?;
+    auth.authorize_resource(AuthResource::Topic(&ticket.locator))?;
 
     let doget_params = facade::topic::streaming_read_prepare(ctx, &ticket.locator).await?;
 

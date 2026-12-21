@@ -91,8 +91,8 @@ impl Service {
         &self,
         request: Request<FlightDescriptor>,
     ) -> grpc_common::Result<Response<FlightInfo>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-        auth_ctx.authorize_call(Endpoint::GetFlightInfo)?;
+        let auth_ctx = grpc_common::auth_context(&request, Endpoint::GetFlightInfo)?;
+        auth_ctx.authorize_call()?;
 
         let desc = request.into_inner();
         let info = endpoint::get_flight_info(&self.context(), &auth_ctx, desc).await?;
@@ -103,8 +103,8 @@ impl Service {
         &self,
         request: Request<FlightDescriptor>,
     ) -> grpc_common::Result<Response<SchemaResult>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-        auth_ctx.authorize_call(Endpoint::GetSchema)?;
+        let auth_ctx = grpc_common::auth_context(&request, Endpoint::GetSchema)?;
+        auth_ctx.authorize_call()?;
 
         let desc = request.into_inner();
         let schema_result = endpoint::get_schema(&self.context(), &auth_ctx, desc).await?;
@@ -115,8 +115,8 @@ impl Service {
         &self,
         request: Request<Criteria>,
     ) -> grpc_common::Result<Response<ListFlightsStream>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-        auth_ctx.authorize_call(Endpoint::ListFlights)?;
+        let auth_ctx = grpc_common::auth_context(&request, Endpoint::ListFlights)?;
+        auth_ctx.authorize_call()?;
 
         let criteria = request.into_inner();
         let stream = endpoint::list_flights(&self.context(), criteria).await?;
@@ -130,8 +130,8 @@ impl Service {
         &self,
         request: Request<Ticket>,
     ) -> grpc_common::Result<Response<DoGetStream>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-        auth_ctx.authorize_call(Endpoint::DoGet)?;
+        let auth_ctx = grpc_common::auth_context(&request, Endpoint::DoGet)?;
+        auth_ctx.authorize_call()?;
 
         let ticket = request.into_inner();
         let data_stream = endpoint::do_get(&self.context(), &auth_ctx, ticket).await?;
@@ -148,8 +148,8 @@ impl Service {
         &self,
         request: Request<Streaming<FlightData>>,
     ) -> grpc_common::Result<Response<DoPutStream>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-        auth_ctx.authorize_call(Endpoint::DoPut)?;
+        let auth_ctx = grpc_common::auth_context(&request, Endpoint::DoPut)?;
+        auth_ctx.authorize_call()?;
 
         let stream = request.into_inner();
         let mut decoder = FlightDataDecoder::new(stream.map_err(Into::into));
@@ -169,10 +169,11 @@ impl Service {
         &self,
         request: Request<FlightAction>,
     ) -> grpc_common::Result<Response<DoActionStream>> {
-        let auth_ctx = grpc_common::auth_context(&request)?;
-
-        let action = request.into_inner();
+        let action = request.get_ref();
         let action = marshal::ActionRequest::try_new(action.r#type.as_str(), &action.body)?;
+
+        let auth_ctx = grpc_common::auth_context(&request, action.endpoint())?;
+        auth_ctx.authorize_call()?;
 
         let ctx = endpoint::DoActionContext {
             inner: self.context(),

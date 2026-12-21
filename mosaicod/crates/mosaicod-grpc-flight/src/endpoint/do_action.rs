@@ -26,15 +26,14 @@ impl std::ops::Deref for DoActionContext {
 /// Dispatches a Flight action request to the appropriate handler.
 ///
 /// This function serves as the main entry point for all Flight DoAction requests,
-/// routing each action type to its specialized handler function. The call is checked as a
-/// whole before dispatching, and each handler checks the resources it acts on.
+/// routing each action type to its specialized handler function. `auth` is the
+/// authorization of the call to the endpoint of `action`, already checked as a whole, and
+/// each handler checks the resources it acts on.
 pub async fn do_action(
     ctx: &DoActionContext,
     action: ActionRequest,
     auth: &AuthContext,
 ) -> grpc_common::Result<DoActionStream> {
-    auth.authorize_call(action.endpoint())?;
-
     match action {
         // Sequence
         ActionRequest::SequenceCreate(data) => {

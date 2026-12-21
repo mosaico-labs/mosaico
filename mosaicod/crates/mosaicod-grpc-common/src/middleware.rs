@@ -5,11 +5,11 @@ use std::{
     task::{Context, Poll},
 };
 
-use mosaicod_core as core;
+use mosaicod_core::{self as core, types::authorization::Endpoint};
 use tower::{Layer, Service};
 
 use crate::{
-    auth_context::AuthContext,
+    auth_context::{AuthContext, Authenticated},
     authenticator::{Authenticator, BoxFuture},
     error::{PublicErrorGrpcExt, Result},
 };
@@ -25,7 +25,8 @@ const PUBLIC_METHODS: [&str; 2] = [
 ];
 
 /// Tower layer authenticating every request, except the gRPC health checks, with an
-/// [`Authenticator`], and injecting the resulting [`AuthContext`] in the request.
+/// [`Authenticator`], and injecting the resulting authorizer in the request, for
+/// [`auth_context`] to read.
 #[derive(Clone)]
 pub struct AuthLayer {
     authenticator: Arc<dyn Authenticator>,
@@ -74,7 +75,7 @@ where
         let clone = self.inner.clone();
         let mut inner = std::mem::replace(&mut self.inner, clone);
 
-        // No `AuthContext` is injected: these methods don't need one, and any handler asking
+        // No authorizer is injected: these methods don't need one, and any handler asking
         // for it gets an unauthenticated error.
         if PUBLIC_METHODS.contains(&req.uri().path()) {
             return Box::pin(inner.call(req));
@@ -88,7 +89,7 @@ where
             let authenticated = authenticator.authenticate(&headers).await;
             match authenticated {
                 Ok(authorizer) => {
-                    req.extensions_mut().insert(AuthContext::new(authorizer));
+                    req.extensions_mut().insert(Authenticated::new(authorizer));
                     let response = inner.call(req).await?;
                     Ok(response)
                 }
@@ -102,13 +103,14 @@ where
     }
 }
 
-/// Returns the [`AuthContext`] injected in `req` by [`AuthMiddleware`].
+/// Returns the authorization of `req` for a call to `endpoint`, built from the authorizer that
+/// [`AuthMiddleware`] injected in `req`.
 ///
 /// Returns an unauthenticated error if there is none, e.g. for the methods served without
 /// authentication.
-pub fn auth_context<T>(req: &tonic::Request<T>) -> Result<AuthContext> {
+pub fn auth_context<T>(req: &tonic::Request<T>, endpoint: Endpoint) -> Result<AuthContext> {
     req.extensions()
-        .get::<AuthContext>()
-        .cloned()
+        .get::<Authenticated>()
+        .map(|authenticated| authenticated.for_endpoint(endpoint))
         .ok_or_else(|| core::Error::unauthenticated().into())
 }

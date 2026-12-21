@@ -5,7 +5,7 @@ use mosaicod_core::{
     self as core,
     types::{
         self,
-        authorization::{AuthResource, Decision, Endpoint},
+        authorization::{AuthResource, Decision},
     },
 };
 use mosaicod_facade as facade;
@@ -72,19 +72,13 @@ async fn sequence_flight_info(
     sequence_locator: types::SequenceLocator,
     timestamp_range: Option<types::TimestampRange>,
 ) -> grpc_common::Result<FlightInfo> {
-    auth.authorize_resource(
-        Endpoint::GetFlightInfo,
-        AuthResource::Sequence(&sequence_locator),
-    )?;
+    auth.authorize_resource(AuthResource::Sequence(&sequence_locator))?;
 
     let topics = facade::sequence::topics_read_info(
         ctx,
         &sequence_locator,
         timestamp_range,
-        |topic_locator| {
-            auth.decide_resource(Endpoint::GetFlightInfo, AuthResource::Topic(topic_locator))
-                == Decision::Allow
-        },
+        |topic_locator| auth.decide_resource(AuthResource::Topic(topic_locator)) == Decision::Allow,
     )
     .await?;
 
@@ -107,7 +101,7 @@ async fn topic_flight_info(
     topic_locator: types::TopicLocator,
     timestamp_range: Option<types::TimestampRange>,
 ) -> grpc_common::Result<FlightInfo> {
-    auth.authorize_resource(Endpoint::GetFlightInfo, AuthResource::Topic(&topic_locator))?;
+    auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
 
     let read_info = facade::topic::read_info(ctx, &topic_locator, timestamp_range).await?;
 

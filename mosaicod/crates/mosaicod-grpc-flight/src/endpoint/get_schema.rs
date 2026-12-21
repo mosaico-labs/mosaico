@@ -4,10 +4,7 @@ use arrow_flight::{
 };
 use mosaicod_core::{
     self as core,
-    types::{
-        self,
-        authorization::{AuthResource, Endpoint},
-    },
+    types::{self, authorization::AuthResource},
 };
 use mosaicod_facade as facade;
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
@@ -34,7 +31,7 @@ pub async fn get_schema(
                 core::Error::locator_kind_mismatch(resource_name.clone(), "topic".to_owned())
             })?;
 
-            auth.authorize_resource(Endpoint::GetSchema, AuthResource::Topic(&topic_locator))?;
+            auth.authorize_resource(AuthResource::Topic(&topic_locator))?;
 
             let schema = facade::topic::schema(ctx, &topic_locator).await?;
 
