@@ -217,6 +217,8 @@ The test suite can be executed with:
 
 Use `--help` to see available options.
 
+The full-stack tests store the data on the local filesystem. `--full-stack-s3`, which `--full-stack-python` and `--full-stack-all` include, runs them again with an S3-compatible object store, started by the `docker/testing` compose file.
+
 By default, the Python SDK tests run against the sources. To test a built wheel instead, pass `--wheel` with the wheel or the folder that holds it, so the tests import the SDK as users install it:
 
 ```bash

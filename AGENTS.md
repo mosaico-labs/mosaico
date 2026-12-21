@@ -27,7 +27,7 @@ The checks to run before opening a PR, the same ones CI runs, are in "Checks to 
 
 What those docs don't say:
 
-- The Docker setups use different ports, so don't mix them. `docker/testing`, used by `scripts/*`, has Postgres on 6543 and 6544 (TLS) and wipes its volumes on exit. `docker/devel`, used with `mosaicod/env.devel`, has Postgres on 5432 and S3 on 7090.
+- The Docker setups use different ports, so don't mix them. `docker/testing`, used by `scripts/*`, has Postgres on 6543 and 6544 (TLS) and S3 on 7092, and wipes its volumes on exit. `docker/devel`, used with `mosaicod/env.devel`, has Postgres on 5432 and S3 on 7090.
 - PR CI builds a docs site only when its files change. The main site is built when `docs/main/` changes. The Python SDK API reference is built when `docs/py/` or `sdk/python/src/` changes, because it is generated from the docstrings. In the API reference build, any warning fails CI.
 
 ## Pull Requests and commits

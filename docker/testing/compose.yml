@@ -44,9 +44,31 @@ services:
       retries: 3
       start_period: 60s
 
+  # S3-compatible object store. The bucket is the folder where the volume is mounted.
+  mosaico-s3-testing:
+    image: ghcr.io/versity/versitygw:v1.11.0
+    environment:
+      ROOT_ACCESS_KEY: admin
+      ROOT_SECRET_KEY: password
+      VGW_PORT: ":7092"
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARGS: /data/store
+      VGW_HEALTH: "/health"
+    ports:
+      - "127.0.0.1:7092:7092"
+    volumes:
+      - mosaico-testing-s3-data:/data/store/mosaico-auto-testing
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7092/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 volumes:
   mosaico-testing-pg-data:
   mosaico-testing-pg-tls-data:
+  mosaico-testing-s3-data:
 
 networks:
   mosaico-pg-testing-net:

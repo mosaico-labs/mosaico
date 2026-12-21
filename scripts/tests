@@ -13,10 +13,12 @@ DOCKER_DIR="docker/testing"
 export RUST_LOG="mosaico=trace"
 DB_URL="postgresql://localhost:6543/mosaico"
 DB_TLS_URL="postgresql://localhost:6544/mosaico"
+STORE_URL="file:///tmp"
+S3_STORE_URL="http://localhost:7092"
 export MOSAICOD_DB_URL="${DB_URL}"
 export MOSAICOD_DB_USER=postgres
 export MOSAICOD_DB_PASSWORD=password
-export MOSAICOD_STORE_ENDPOINT="file:///tmp"
+export MOSAICOD_STORE_ENDPOINT="${STORE_URL}"
 export MOSAICOD_STORE_BUCKET="mosaico-auto-testing"
 export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
 export SQLX_OFFLINE="true"
@@ -132,6 +134,7 @@ Options:
     --full-stack-tls            Run full-stack tests with TLS, including the database connection (requires Docker + mosaicod build)
     --full-stack-api-key        Run full-stack tests on API KEY (requires Docker + mosaicod build)
     --full-stack-gzip           Run full-stack tests with gzip compression enabled (requires Docker + mosaicod build)
+    --full-stack-s3             Run full-stack tests with an S3-compatible object store (requires Docker + mosaicod build)
     --full-stack-python         Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
     --full-stack-sdk-core       Run the SDK Core (Rust) end-to-end tests (requires Docker + mosaicod build)
     --full-stack-all            Run all full-stack tests of the Python SDK and the SDK Core (requires Docker + mosaicod build)
@@ -286,6 +289,8 @@ run_full_stack_tests() {
     export MOSAICOD_GZIP_ENABLED=false
     export MOSAICOD_API_KEY_ENABLED=false
     export MOSAICOD_DB_URL="${DB_URL}"
+    export MOSAICOD_STORE_ENDPOINT="${STORE_URL}"
+    unset MOSAICOD_STORE_ACCESS_KEY MOSAICOD_STORE_SECRET_KEY
 
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -308,6 +313,13 @@ run_full_stack_tests() {
                 PYTEST_OPTS="--gzip"
 
                 export MOSAICOD_GZIP_ENABLED=true
+
+                shift
+                ;;
+            --s3)
+                export MOSAICOD_STORE_ENDPOINT="${S3_STORE_URL}"
+                export MOSAICOD_STORE_ACCESS_KEY=admin
+                export MOSAICOD_STORE_SECRET_KEY=password
 
                 shift
                 ;;
@@ -394,6 +406,7 @@ main() {
     local run_full_stack_tls=false
     local run_full_stack_gzip=false
     local run_full_stack_api_key=false
+    local run_full_stack_s3=false
     local run_full_stack_sdk_core=false
     local run_all=false
     local run_selected=false # true if at least a run option is selected
@@ -440,11 +453,17 @@ main() {
                 run_selected=true
                 shift
                 ;;
+            --full-stack-s3)
+                run_full_stack_s3=true
+                run_selected=true
+                shift
+                ;;
             --full-stack-python)
                 run_full_stack=true
                 run_full_stack_tls=true
                 run_full_stack_gzip=true
                 run_full_stack_api_key=true
+                run_full_stack_s3=true
                 run_selected=true
                 shift
                 ;;
@@ -458,6 +477,7 @@ main() {
                 run_full_stack_tls=true
                 run_full_stack_gzip=true
                 run_full_stack_api_key=true
+                run_full_stack_s3=true
                 run_full_stack_sdk_core=true
                 run_selected=true
                 shift
@@ -530,6 +550,7 @@ main() {
         run_full_stack_tests --title "full-stack tests (TLS)" --tls
         run_full_stack_tests --title "full-stack tests (API KEY)" --api-key
         run_full_stack_tests --title "full-stack tests (GZIP)" --gzip
+        run_full_stack_tests --title "full-stack tests (S3)" --s3
         run_full_stack_sdk_core_tests
     else
         if [ "$run_mosaicod" = true ]; then
@@ -552,6 +573,9 @@ main() {
         fi
         if [ "$run_full_stack_api_key" = true ]; then
             run_full_stack_tests --title "full-stack tests (API KEY)" --api-key
+        fi
+        if [ "$run_full_stack_s3" = true ]; then
+            run_full_stack_tests --title "full-stack tests (S3)" --s3
         fi
         if [ "$run_full_stack_sdk_core" = true ]; then
             run_full_stack_sdk_core_tests
