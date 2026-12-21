@@ -1,7 +1,7 @@
 import os
 import signal
 from collections.abc import Iterable, Iterator
-from typing import Any, List
+from typing import List
 
 import pyarrow as pa
 import pytest
@@ -246,25 +246,3 @@ def test_push_sliced_batch(small_server: FakeServer, column: pa.Array) -> None:
             topic.push_batch(pa.array(range(len(batch)), pa.int64()), batch)
     uploaded = pa.Table.from_batches(small_server.uploads)
     assert uploaded.column("value").to_pylist() == batch.column("value").to_pylist()
-
-
-class _Doubled:
-    def __init__(self) -> None:
-        self.x, self.y, self.z = 1.0, 2.0, 3.0
-        self.covariance = self.covariance_type = self.header = None
-
-    def __getattribute__(self, name: str) -> Any:
-        value = object.__getattribute__(self, name)
-        return value * 2 if name in ("x", "y", "z") else value
-
-
-def test_plain_objects_read_by_getattr(small_server: FakeServer) -> None:
-    zero = m.Vector3d(x=0.0, y=0.0, z=0.0)
-    imu = m.IMU.model_construct(acceleration=_Doubled(), angular_velocity=zero)
-    with m.MosaicoClient.connect("127.0.0.1", small_server.port, timeout=3) as client:
-        with client.sequence_create("seq", {}) as seq:
-            topic = seq.topic_create("/imu", {}, m.IMU)
-            topic.push(m.Message(timestamp_ns=0, data=imu))
-    uploaded = pa.Table.from_batches(small_server.uploads)
-    (row,) = uploaded.column("acceleration").to_pylist()
-    assert (row["x"], row["y"], row["z"]) == (2.0, 4.0, 6.0)

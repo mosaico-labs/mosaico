@@ -201,13 +201,6 @@ fn is_model(value: &Bound<'_, PyAny>, models: Models) -> bool {
     })
 }
 
-pub(crate) fn model_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-    if !is_model(value, base_model(value.py())) {
-        return None;
-    }
-    model_fields(value).ok()
-}
-
 fn model_fields<'py>(value: &Bound<'py, PyAny>) -> Result<Bound<'py, PyDict>, Problem> {
     let py = value.py();
     // SAFETY: `value` is a live object. `PyObject_GenericGetDict` accepts a null context, and

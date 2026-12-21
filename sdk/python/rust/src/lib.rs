@@ -13,7 +13,6 @@ mod errors;
 mod image;
 mod query;
 mod read;
-mod record;
 mod runtime;
 mod values;
 mod write;

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from types import TracebackType
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any, Optional, Type, Union
 
 import pyarrow as pa
 
@@ -33,19 +33,11 @@ from mosaicolabs.models.core.internal.helpers import (
 )
 from mosaicolabs.models.core.message import Message
 from mosaicolabs.models.core.serializable import Serializable
-from mosaicolabs.models.sensors import IMU, CompressedImage, Image
 
 logger = get_logger(__name__)
 
 
 _TERMINAL = (TopicWriterStatus.Finalized, TopicWriterStatus.FinalizedWithError)
-
-
-_RECORD_KINDS: Dict[Type[Serializable], str] = {
-    IMU: "imu",
-    Image: "image",
-    CompressedImage: "compressed_image",
-}
 
 
 def _timestamps(value: Any) -> pa.Array:
@@ -160,8 +152,7 @@ class TopicWriter:
         self._ontology = ontology
         self._schema = schema
         self._payload = pa.schema(list(ontology.__msco_pyarrow_struct__))
-        self._kind = _RECORD_KINDS.get(ontology)
-        self._generic = self._kind is None and core.generic
+        self._generic = core.generic
         self._by_fields = (
             ontology if self._generic and encodes_by_fields(ontology, schema) else None
         )
@@ -455,9 +446,6 @@ class TopicWriter:
                 raise self._core.reject(
                     f"'timestamp_ns' must be an int64, got {timestamp!r}"
                 )
-        if self._kind is not None:
-            self._core.push(self._kind, timestamp, data)
-            return
         if type(data) is self._by_fields and self._core.push_values(timestamp, data):
             return
         try:

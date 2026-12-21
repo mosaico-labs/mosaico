@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SchemaLock, PoisonError};
 
 use mosaico_core::{
-    Encode, Error, FlushPolicy, Interrupter, SerializationFormat, SessionStatus,
-    TopicLevelErrorPolicy, TopicWriterStatus, UserMetadata,
+    Error, FlushPolicy, Interrupter, SerializationFormat, SessionStatus, TopicLevelErrorPolicy,
+    TopicWriterStatus, UserMetadata,
 };
-use pyo3::exceptions::{PyBaseException, PyException};
+use pyo3::exceptions::PyBaseException;
 use pyo3::prelude::*;
 use tokio::sync::Mutex;
 
@@ -16,7 +16,6 @@ use crate::arrow::ffi::{Imported, KnownSchema, import_batch, import_schema};
 use crate::errors::{
     MosaicoError, StreamClosedError, invalid, parse_seconds, sequence_error, to_py,
 };
-use crate::record;
 use crate::runtime::{Closing, ProcessBound, enter, run, run_now, wait, wait_closing};
 use crate::values::{Problem, Stager, put_row, take_row};
 
@@ -120,26 +119,6 @@ fn reject_problem(
 ) -> PyResult<()> {
     let error = Error::invalid_argument(problem.into_message()?);
     Err(to_py(wait(py, writer.reject(error))?))
-}
-
-fn push_value<T: Encode>(
-    py: Python<'_>,
-    writer: &mosaico_core::TopicWriter,
-    timestamp_ns: i64,
-    value: PyResult<T>,
-) -> PyResult<()> {
-    match value {
-        Ok(value) => run_now(py, || writer.push(timestamp_ns, &value)),
-        Err(error) if !error.is_instance_of::<PyException>(py) => Err(error),
-        Err(error) => {
-            let message = error
-                .value(py)
-                .str()
-                .map_or_else(|_| error.to_string(), |text| text.to_string());
-            let error = Error::invalid_argument(message);
-            Err(to_py(wait(py, writer.reject(error))?))
-        }
-    }
 }
 
 fn count<T: TryFrom<i64>>(name: &str, value: Option<i64>) -> PyResult<Option<T>> {
@@ -405,25 +384,6 @@ impl TopicWriter {
                 Err(message) => Err(writer.reject(Error::invalid_argument(message)).await),
             }
         })
-    }
-
-    fn push(
-        &self,
-        py: Python<'_>,
-        kind: &str,
-        timestamp_ns: i64,
-        data: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
-        let writer = self.0.get()?;
-        let _entered = enter(self.2.id())?;
-        match kind {
-            "imu" => push_value(py, writer, timestamp_ns, record::imu(data)),
-            "image" => push_value(py, writer, timestamp_ns, record::image(data)),
-            "compressed_image" => {
-                push_value(py, writer, timestamp_ns, record::compressed_image(data))
-            }
-            other => Err(invalid(format!("unknown record kind '{other}'"))),
-        }
     }
 
     #[getter]

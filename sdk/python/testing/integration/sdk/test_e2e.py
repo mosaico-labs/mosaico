@@ -2074,12 +2074,7 @@ def test_push_matches_encode(client: m.MosaicoClient, name: str) -> None:
 
 def test_image_data_buffers(client: m.MosaicoClient, name: str) -> None:
     payload = bytes(range(256)) * 64
-    kinds = [
-        payload,
-        bytearray(payload),
-        memoryview(payload),
-        np.frombuffer(payload, dtype=np.uint8),
-    ]
+    kinds = [payload, bytearray(payload), memoryview(payload)]
     with client.sequence_create(name, {}) as seq:
         topic = seq.topic_create("/frames", {}, CompressedImage)
         for i, data in enumerate(kinds):
