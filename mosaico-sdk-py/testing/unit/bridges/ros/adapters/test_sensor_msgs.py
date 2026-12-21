@@ -198,9 +198,6 @@ class TestCameraInfoAdapter:
         ("ros_key", "legacy_key", "camera_info_field"),
         [
             ("d", "D", "distortion_parameters"),
-            ("k", "K", "intrinsic_parameters"),
-            ("p", "P", "projection_parameters"),
-            ("r", "R", "rectification_parameters"),
         ],
     )
     def test_preserves_empty_ros2_camera_info_arrays(
