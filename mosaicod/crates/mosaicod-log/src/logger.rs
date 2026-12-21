@@ -1,4 +1,5 @@
-use std::io;
+use std::ffi::OsStr;
+use std::io::{self, IsTerminal};
 
 use tracing::Subscriber;
 use tracing_subscriber::filter::LevelFilter;
@@ -24,6 +25,9 @@ const MOSAICOD_TARGET: &str = "mosaico";
 /// see [`filter`].
 pub const RUST_LOG_VAR: &str = "RUST_LOG";
 
+/// The environment variable that turns colors off, see <https://no-color.org>.
+const NO_COLOR_VAR: &str = "NO_COLOR";
+
 /// A `tracing` layer that another crate adds to the logger with [`init`].
 pub type Layer = Box<dyn tracing_subscriber::Layer<Registry> + Send + Sync>;
 
@@ -42,12 +46,26 @@ pub type Layer = Box<dyn tracing_subscriber::Layer<Registry> + Send + Sync>;
 /// `tracing` subscriber or a `log` logger.
 pub fn init(format: Format, level: Level, layers: Vec<Layer>) -> Result<(), TryInitError> {
     let (filter, warning) = filter_with(level, std::env::var(RUST_LOG_VAR).ok().as_deref());
-    subscriber(format, filter, layers, io::stdout).try_init()?;
+    let ansi = colors(
+        io::stdout().is_terminal(),
+        std::env::var_os(NO_COLOR_VAR).as_deref(),
+    );
+    subscriber(format, ansi, filter, layers, io::stdout).try_init()?;
     // Logged only now, because before this point no logger would print it.
     if let Some(warning) = warning {
         tracing::warn!("{warning}");
     }
     Ok(())
+}
+
+/// Returns whether the logs are written with colors. Colors are used only when
+/// the logs go to a terminal and [`NO_COLOR_VAR`] is unset or empty. In a file or
+/// in `docker logs`, colors would show as unreadable codes.
+///
+/// It takes the terminal check and the variable as arguments, so tests can try
+/// every case without a real terminal or changing the environment.
+fn colors(is_terminal: bool, no_color: Option<&OsStr>) -> bool {
+    is_terminal && no_color.is_none_or(OsStr::is_empty)
 }
 
 /// Returns the filter of the log output.
@@ -91,8 +109,11 @@ fn level_only(level: Level) -> EnvFilter {
 
 /// Builds the logger that [`init`] installs. Tests pass their own `writer` to
 /// read the logs back.
+///
+/// `ansi` turns colors on in the [`Format::Pretty`] format.
 pub(crate) fn subscriber<W>(
     format: Format,
+    ansi: bool,
     filter: EnvFilter,
     layers: Vec<Layer>,
     writer: W,
@@ -104,7 +125,7 @@ where
         Format::Json => fmt::layer().json().with_writer(writer).boxed(),
         Format::Pretty | Format::Plain => fmt::layer()
             .with_target(false)
-            .with_ansi(format == Format::Pretty)
+            .with_ansi(ansi && format == Format::Pretty)
             .with_writer(writer)
             .boxed(),
     };
@@ -142,4 +163,17 @@ fn global_levels(rust_log: &str) -> impl Iterator<Item = LevelFilter> + '_ {
     rust_log
         .split(',')
         .filter_map(|directive| directive.trim().parse::<LevelFilter>().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_only_on_a_terminal_without_no_color() {
+        assert!(colors(true, None));
+        assert!(colors(true, Some(OsStr::new(""))));
+        assert!(!colors(true, Some(OsStr::new("1"))));
+        assert!(!colors(false, None));
+    }
 }

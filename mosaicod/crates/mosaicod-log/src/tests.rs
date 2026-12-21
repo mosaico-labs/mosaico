@@ -51,7 +51,7 @@ fn emit(logger: &Dispatch, log: impl FnOnce()) {
 fn mem_logger(level: Level, format: Format, rust_log: Option<&str>) -> (Dispatch, MemLog) {
     let log = MemLog::default();
     let (filter, _) = filter_with(level, rust_log);
-    let logger = Dispatch::new(subscriber(format, filter, Vec::new(), log.clone()));
+    let logger = Dispatch::new(subscriber(format, false, filter, Vec::new(), log.clone()));
     (logger, log)
 }
 
