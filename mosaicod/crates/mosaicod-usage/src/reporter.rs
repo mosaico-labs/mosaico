@@ -95,7 +95,7 @@ impl UsageReporter {
                 // OpenTelemetry requires `service.instance.id` to be unique within its
                 // namespace, and registry IDs are only unique within an installation.
                 KeyValue::new("service.namespace", installation_id.clone()),
-                KeyValue::new("service.version", default::version()),
+                KeyValue::new("service.version", mosaicod_build::VERSION),
                 KeyValue::new("mosaicod.edition", config.edition),
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
                 KeyValue::new("mosaicod.installation.id", installation_id),
