@@ -238,7 +238,7 @@ The backend (`mosaicod`), Python SDK (`sdk/python`, with its Rust crates in `sdk
 
 #### Python SDK setup
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer and [Rust](https://www.rust-lang.org/tools/install) 1.95 or newer, then run from the repository root:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer and the latest stable release of [Rust](https://www.rust-lang.org/tools/install), then run from the repository root:
 
 ```bash
 cd sdk/python
@@ -288,9 +288,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-it
 - Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
 - Never add `--all`: it also formats `mosaicod-proto`, a path dependency in `mosaicod/`
 - Don't add `-W clippy::pedantic`: `sdk/Cargo.toml` already turns on the pedantic lints, and the flag would turn the lints it allows back on
-- Update Rust with `rustup update stable` before running clippy: CI uses the latest stable release, and a newer clippy can bring new lints
+- Only the latest stable release of Rust is supported, and CI uses it: update yours with `rustup update stable` before running clippy, because a newer clippy can bring new lints
 - A new crate sets `version.workspace = true` and `[lints] workspace = true`, so that it has the same version as `mosaicod` and the Python SDK and the pedantic lints apply to it
-- No crate sets `rust-version`: only the latest stable Rust is supported
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 
 **Both components together**, from the repository root, when a change touches how the SDK and `mosaicod` talk to each other:

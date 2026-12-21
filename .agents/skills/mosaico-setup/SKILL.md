@@ -51,7 +51,7 @@ python3.12 -m venv .venv          # any Python >= 3.10; not the system python3 i
 ```
 
 For a daemon built from `main`, install the SDK from the same commit. Both commands compile the SDK's
-Rust extension, so they need a Rust toolchain, 1.95 or newer (https://www.rust-lang.org/tools/install):
+Rust extension, so they need the latest stable Rust toolchain (https://www.rust-lang.org/tools/install):
 
 ```bash
 .venv/bin/pip install "/path/to/checkout/sdk/python[cli]"   # absolute path to the checkout the daemon was built from

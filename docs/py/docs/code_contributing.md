@@ -6,7 +6,7 @@ If you plan to contribute to the codebase, you need to set up the pre-commit hoo
 
 * **Python:** Version **3.11** or newer is required.
 * **uv:** Version **0.13.1** or newer for package management ([installation guide](https://docs.astral.sh/uv/getting-started/installation/)).
-* **Rust:** Version **1.95** or newer ([installation guide](https://www.rust-lang.org/tools/install)). The Python package includes a compiled extension module, `mosaicolabs._core`, built from the Rust crates of the SDK.
+* **Rust:** The latest **stable** release ([installation guide](https://www.rust-lang.org/tools/install)). The Python package includes a compiled extension module, `mosaicolabs._core`, built from the Rust crates of the SDK.
 
 ## Development Setup
 
