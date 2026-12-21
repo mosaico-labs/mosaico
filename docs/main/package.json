@@ -37,6 +37,7 @@
     "typescript": "~6.0.2"
   },
   "overrides": {
+    "css-what": "^8.1.0",
     "docusaurus-plugin-llms": {
       "minimatch": "^11.0.1"
     },
