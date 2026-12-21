@@ -23,4 +23,12 @@ pub struct Config {
 
     /// When this process registered in the instance registry.
     pub instance_creation_time: jiff::Timestamp,
+
+    /// The name of the operating system, or of the distribution on Linux, such as `Ubuntu`.
+    /// `None` when it couldn't be read.
+    pub os_name: Option<String>,
+
+    /// The version of the operating system, or of the distribution on Linux, such as `24.04`.
+    /// `None` when it couldn't be read.
+    pub os_version: Option<String>,
 }

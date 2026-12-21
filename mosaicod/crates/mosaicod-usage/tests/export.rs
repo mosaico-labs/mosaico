@@ -8,7 +8,7 @@ use opentelemetry_proto::tonic::collector::logs::v1::ExportLogsServiceRequest;
 
 #[test]
 #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
-fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
+fn identity_reaches_the_endpoint_with_resource_attributes() {
     let installation_id = types::Uuid::new();
 
     let body = common::report(
@@ -34,6 +34,10 @@ fn identity_reaches_the_endpoint_with_ids_as_resource_attributes() {
         installation_id.to_string()
     );
     assert_eq!(resource["service.instance.id"], "7");
+    assert_eq!(resource["os.name"], common::OS_NAME);
+    assert_eq!(resource["os.version"], common::OS_VERSION);
+    assert!(resource.contains_key("os.type"));
+    assert!(resource.contains_key("host.arch"));
 
     let [scope_logs] = resource_logs.scope_logs.as_slice() else {
         panic!("expected one scope");

@@ -21,6 +21,12 @@ const INSTALLATION_CREATION_TIME: jiff::Timestamp =
 /// The instance creation time of every reporter these tests build.
 const INSTANCE_CREATION_TIME: jiff::Timestamp = jiff::Timestamp::constant(1_800_000_000, 0);
 
+/// The operating system name of every reporter these tests build.
+pub(crate) const OS_NAME: &str = "Ubuntu";
+
+/// The operating system version of every reporter these tests build.
+pub(crate) const OS_VERSION: &str = "24.04";
+
 /// Hands a new reporter to `emit`, which drops it, and returns the body of the one request
 /// the endpoint got. The request must also meet `when`, or the endpoint answers `404` and
 /// the test fails.
@@ -52,6 +58,8 @@ pub(crate) fn report(
         installation_id,
         instance_id,
         instance_creation_time: INSTANCE_CREATION_TIME,
+        os_name: Some(OS_NAME.to_owned()),
+        os_version: Some(OS_VERSION.to_owned()),
     })
     .unwrap();
     // Returns once the export has ended, since dropping the reporter waits for it.
