@@ -144,7 +144,7 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
         &mut db.connection(),
         types::InstanceKind::Server,
         &local_hostname(),
-        std::process::id() as i32,
+        naphta::U31::try_from(std::process::id()).unwrap_or(naphta::U31::MAX),
         jiff::Timestamp::now().as_second(),
         // The server has no one-shot mode: it always runs until shut down.
         false,

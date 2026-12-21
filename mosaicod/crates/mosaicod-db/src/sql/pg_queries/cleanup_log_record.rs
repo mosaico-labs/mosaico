@@ -66,7 +66,7 @@ pub async fn cleanup_log_history(
     let res = sqlx::query_as!(
         schema::CleanupLogRecord,
         r#"SELECT * FROM cleanup_log_t ORDER BY start_unix_tstamp_secs DESC LIMIT $1"#,
-        limit as i64
+        i64::from(limit)
     )
     .fetch_all(exe.as_exec())
     .await?;
@@ -154,7 +154,7 @@ mod tests {
             &mut cx,
             mosaicod_core::types::InstanceKind::Cleanup,
             "host-a",
-            123,
+            naphta::U31::new(123).unwrap(),
             now,
             true,
         )

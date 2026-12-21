@@ -42,6 +42,7 @@ tokio-util = { workspace = true }
 serde_json = { workspace = true }
 rand = { workspace = true }
 futures = { workspace = true }
+naphta = { workspace = true }
 arrow = { workspace = true, features = ["prettyprint"] }
 url = { workspace = true }
 ulid = { workspace = true }

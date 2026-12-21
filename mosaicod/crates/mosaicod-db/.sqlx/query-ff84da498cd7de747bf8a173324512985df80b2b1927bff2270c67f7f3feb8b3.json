@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO instance_registry_t\n                (kind, hostname, pid, started_unix_tstamp_secs, last_heartbeat_unix_tstamp_secs, one_shot)\n            VALUES ($1, $2, $3, $4, $4, $5)\n            RETURNING *\n            ",
+  "query": "SELECT\n            instance_id,\n            kind,\n            hostname,\n            pid as \"pid: U31\",\n            started_unix_tstamp_secs,\n            last_heartbeat_unix_tstamp_secs,\n            one_shot\n        FROM instance_registry_t ORDER BY kind ASC, instance_id ASC",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "pid",
+        "name": "pid: U31",
         "type_info": "Int4",
         "origin": {
           "Table": {
@@ -82,13 +82,7 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Text",
-        "Text",
-        "Int4",
-        "Int8",
-        "Bool"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -100,5 +94,5 @@
       false
     ]
   },
-  "hash": "86723c4daf2d3c1dc5f9c822357f76b548a7429aec3c0bd4e02b82dab3751177"
+  "hash": "ff84da498cd7de747bf8a173324512985df80b2b1927bff2270c67f7f3feb8b3"
 }

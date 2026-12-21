@@ -1,4 +1,5 @@
 use mosaicod_core::types;
+use naphta::U15;
 
 use crate::{Error, core::AsExec, sql::schema};
 
@@ -29,11 +30,16 @@ pub async fn api_key_create(
         VALUES
             ($1, $2, $3, $4, $5, $6)
         RETURNING
-            *
+            fingerprint,
+            payload_hash,
+            permissions as "permissions: U15",
+            description,
+            creation_unix_timestamp,
+            expiration_unix_timestamp
         "#,
         key.fingerprint,
         key.payload_hash,
-        key.permissions,
+        key.permissions.get_signed(),
         key.description,
         key.creation_unix_timestamp,
         key.expiration_unix_timestamp
@@ -51,7 +57,13 @@ pub async fn api_key_find_by_fingerprint(
     let res = sqlx::query_as!(
         schema::ApiKeyRecord,
         r#"
-        SELECT *
+        SELECT
+            fingerprint,
+            payload_hash,
+            permissions as "permissions: U15",
+            description,
+            creation_unix_timestamp,
+            expiration_unix_timestamp
         FROM api_key_t AS api_key 
         WHERE api_key.fingerprint = $1
         "#,
@@ -79,9 +91,19 @@ pub async fn api_key_delete(exe: &mut impl AsExec, fingerprint: &str) -> Result<
 }
 
 pub async fn api_key_find_all(exe: &mut impl AsExec) -> Result<Vec<types::ApiKey>, Error> {
-    let keys = sqlx::query_as!(schema::ApiKeyRecord, "SELECT * FROM api_key_t")
-        .fetch_all(exe.as_exec())
-        .await?;
+    let keys = sqlx::query_as!(
+        schema::ApiKeyRecord,
+        r#"SELECT
+            fingerprint,
+            payload_hash,
+            permissions as "permissions: U15",
+            description,
+            creation_unix_timestamp,
+            expiration_unix_timestamp
+        FROM api_key_t"#
+    )
+    .fetch_all(exe.as_exec())
+    .await?;
 
     let keys = keys
         .into_iter()
