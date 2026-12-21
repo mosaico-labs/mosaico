@@ -8,6 +8,7 @@ held by a `LeRobotStats`.
 
 import io
 import itertools
+import math
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -19,6 +20,7 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from PIL import Image as PILImage
 
+from .episode import LeRobotEpisode
 from .feature import _EPISODE_INDEX_COLUMN, _FRAME_INDEX_COLUMN, LeRobotFeature
 
 _NO_STATS_DTYPES = ("string", "language")
@@ -48,6 +50,14 @@ LeRobot."""
 
 _IMAGE_BATCH_SIZE = 32
 """The number of images read and decoded at a time, for the stats."""
+
+_DEPTH_QMAX = 4095
+"""The highest code of a frame of a depth-map video, whose depth is quantized to 12 bits
+(`DEPTH_QMAX` in LeRobot)."""
+
+_DEPTH_QUANTIZER = {"depth_min": 0.01, "depth_max": 10.0, "shift": 3.5, "use_log": True}
+"""The parameters of the depth quantizer when the feature `info` has none, LeRobot's defaults,
+in metres (`DepthEncoderConfig` in `lerobot/configs/video.py`)."""
 
 
 def _is_quantile(name: str) -> bool:
@@ -108,6 +118,45 @@ def _decode_image(
         pixels.append(image.reshape(-1, channels))
 
     return np.concatenate(pixels)
+
+
+def _dequantize_depth(codes: np.ndarray, info: Dict[str, Any]) -> np.ndarray:
+    """
+    Turns the codes of the frames of a depth-map video back into depth, as LeRobot does when
+    it loads the video (`dequantize_depth` in `lerobot/datasets/depth_utils.py`), in the
+    `depth_unit` of the feature `info`, millimetres if it has none: the unit LeRobot keeps the
+    stats of a depth map in.
+
+    Args:
+        codes (np.ndarray): The codes, from 0 to `_DEPTH_QMAX`.
+        info (Dict[str, Any]): The `info` of the feature, with the parameters of the quantizer
+            (`video.depth_min`, `video.depth_max`, `video.shift` and `video.use_log`).
+
+    Returns:
+        np.ndarray: The depth of each code, in the shape of `codes`.
+
+    Raises:
+        ValueError: If the `depth_unit` of `info` is neither `m` nor `mm`.
+    """
+    unit = info.get("depth_unit") or "mm"
+    if unit not in ("m", "mm"):
+        raise ValueError(f"The depth unit {unit!r} is neither 'm' nor 'mm'.")
+
+    depth_min, depth_max, shift, use_log = (
+        default if info.get(f"video.{name}") is None else info[f"video.{name}"]
+        for name, default in _DEPTH_QUANTIZER.items()
+    )
+    low, high = (
+        (math.log(depth_min + shift), math.log(depth_max + shift))
+        if use_log
+        else (depth_min, depth_max)
+    )
+    # In float32 from the scaled codes on, as LeRobot: its depth, rounded to mm, is the same
+    depth = (codes * ((high - low) / _DEPTH_QMAX)).astype(np.float32) + low
+    if use_log:
+        depth = np.exp(depth) - shift
+    depth = np.clip(depth, depth_min, depth_max)
+    return np.rint(depth * 1000) if unit == "mm" else depth
 
 
 def _to_matrix(feature: LeRobotFeature, column: pa.ChunkedArray) -> np.ndarray:
@@ -367,7 +416,9 @@ def _is_counted(dtype: np.dtype) -> bool:
 
 
 def _image_stats_from_counts(
-    batches: Iterable[np.ndarray], first: np.ndarray
+    batches: Iterable[np.ndarray],
+    first: np.ndarray,
+    dequantize: Optional[Callable[[np.ndarray], np.ndarray]] = None,
 ) -> Dict[str, np.ndarray]:
     """
     Computes the stats of the pixels of images, per channel, in a single pass: each channel
@@ -383,6 +434,9 @@ def _image_stats_from_counts(
             first one included, each of shape `(pixels, channels)` (see `_decode_image`).
         first (np.ndarray): The pixels of the first batch, unsigned integers (see
             `_is_counted`).
+        dequantize (Optional[Callable[[np.ndarray], np.ndarray]]): Turns the pixel values
+            into the values the stats are computed over, in the same order (e.g.
+            `_dequantize_depth`), or None to keep them.
 
     Returns:
         Dict[str, np.ndarray]: Each stat, of shape `(channels,)`.
@@ -399,6 +453,8 @@ def _image_stats_from_counts(
 
     count = int(counts[0].sum())
     values = np.arange(num_values, dtype=np.float64)
+    if dequantize is not None:
+        values = dequantize(values).astype(np.float64)
     is_present = counts > 0
 
     minimum = values[np.argmax(is_present, axis=1)]
@@ -482,6 +538,7 @@ def _image_stats_in_two_passes(
 
 def _compute_image_stats(
     read_pixels: Callable[[], Iterable[np.ndarray]],
+    dequantize: Optional[Callable[[np.ndarray], np.ndarray]] = None,
 ) -> Optional[Dict[str, np.ndarray]]:
     """
     Computes the stats of the pixels of images, per channel, as LeRobot does over all the
@@ -493,22 +550,32 @@ def _compute_image_stats(
         read_pixels (Callable[[], Iterable[np.ndarray]]): Reads the pixels of the images, a
             batch at a time, each of shape `(pixels, channels)` (see `_decode_image`). It is
             called once for unsigned integers, twice otherwise.
+        dequantize (Optional[Callable[[np.ndarray], np.ndarray]]): Turns the pixel values,
+            unsigned integers, into the values the stats are computed over (e.g.
+            `_dequantize_depth`), or None to keep them.
 
     Returns:
         Optional[Dict[str, np.ndarray]]: Each stat, of shape `(channels, 1, 1)`, or None if
             there is no image.
 
     Raises:
-        ValueError: If the images are not all alike (see `_check_pixels`).
+        ValueError: If the images are not all alike (see `_check_pixels`), or `dequantize`
+            is given and the pixels are not `uint16`.
     """
     batches = iter(read_pixels())
     first = next(batches, None)
     if first is None:
         return None
 
+    if dequantize is not None and first.dtype != np.uint16:
+        raise ValueError(
+            f"The images hold pixels of {first.dtype}, not the 16-bit codes of a depth-map "
+            "video."
+        )
+
     first_pass = itertools.chain([first], batches)
     if _is_counted(first.dtype):
-        stats = _image_stats_from_counts(first_pass, first)
+        stats = _image_stats_from_counts(first_pass, first, dequantize)
     else:
         stats = _image_stats_in_two_passes(first_pass, read_pixels, first)
 
@@ -638,13 +705,15 @@ class LeRobotStats:
         Computes the stats of an image feature from its sampled images in an episode, as
         LeRobot does: over every pixel of the images, a value per channel (see
         `_decode_image`), of shape `(channels, 1, 1)`, as LeRobot stores them. Except for
-        depth maps, the stats are then divided by 255, into `[0, 1]`, as LeRobot does.
+        depth maps, the stats are then divided by 255, into `[0, 1]`, as LeRobot does. The
+        frames of a depth-map video hold quantized codes: they are turned back into depth
+        first (see `_dequantize_depth`).
 
         The images are read a batch at a time, so the memory used does not grow with the
         number of images (see `_compute_image_stats`).
 
         Args:
-            feature (LeRobotFeature): The feature of the images (not a video).
+            feature (LeRobotFeature): The feature of the images.
             read_images (Callable[[], Iterable[Union[pa.Array, pa.ChunkedArray]]]): Reads the
                 sampled images of the feature in the episode, a batch at a time, a null value
                 for a frame without an image. It is called once for 8-bit and 16-bit
@@ -657,10 +726,17 @@ class LeRobotStats:
                 sampled frame has an image.
 
         Raises:
-            ValueError: If the images do not all have the same dtype and number of channels.
+            ValueError: If the images do not all have the same dtype and number of channels,
+                or the feature is a depth-map video whose images are not 16-bit codes, or
+                whose `depth_unit` is neither `m` nor `mm`.
         """
+        dequantize = (
+            partial(_dequantize_depth, info=feature.info or {})
+            if feature.is_video() and feature.is_depth_map()
+            else None
+        )
         stats = _compute_image_stats(
-            partial(_decode_images, read_images, feature.is_depth_map())
+            partial(_decode_images, read_images, feature.is_depth_map()), dequantize
         )
         if stats is None:
             return None
@@ -787,25 +863,6 @@ class LeRobotStats:
         )
 
 
-def _sample_indices(length: int) -> pa.Array:
-    """
-    Returns the frames of an episode whose images go into its stats, as LeRobot picks them:
-    evenly spaced from the first frame to the last. All the frames of an episode shorter than
-    100 frames, else `length ** 0.75` of them, at least 100 and at most 10,000.
-
-    Args:
-        length (int): The number of frames of the episode.
-
-    Returns:
-        pa.Array: The `frame_index` of the sampled frames, in increasing order, as `int64`
-            (the type of the `frame_index` column).
-    """
-    num_samples = max(min(100, length), min(int(length**0.75), 10_000))
-
-    # Rounded to the nearest frame, as LeRobot does (`dtype=np.int64` would round down)
-    return pa.array(np.round(np.linspace(0, length - 1, num_samples)).astype(np.int64))
-
-
 def _read_images(
     data_file: ds.Dataset, key: str, rows: ds.Expression
 ) -> Iterator[pa.Array]:
@@ -831,56 +888,83 @@ def _read_images(
 
 
 def compute_episode_stats(
-    data_path: Path, episode_index: int, features: List[LeRobotFeature]
+    data_path: Path,
+    episode: LeRobotEpisode,
+    features: List[LeRobotFeature],
+    video_samples_path: Optional[Path] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
     Computes the stats of an episode from its rows in its data file: those of
     each timeseries over all its frames, and those of each image over the
-    sampled frames that have one.
+    sampled frames that have one (see `LeRobotEpisode.sampled_frame_indices`). The stats
+    of each video are computed from the source images of its sampled frames, in
+    `video_samples_path`.
 
     Args:
         data_path (Path): The data file holding the episode, possibly with other episodes.
-        episode_index (int): The index of the episode.
+        episode (LeRobotEpisode): The episode.
         features (List[LeRobotFeature]): The features of the dataset.
+        video_samples_path (Optional[Path]): The source images of the sampled frames of the
+            videos, by `episode_index` (see `LeRobotWriter`), or None without a video.
 
     Returns:
         Dict[str, Dict[str, Any]]: By feature with stats, its stats as `LeRobotEpisode.stats`
             holds them (see `LeRobotStats.to_dict`).
 
     Raises:
-        RuntimeError: If the data file holds no row of the episode.
-        FileNotFoundError: If the data file is missing.
+        ValueError: If a feature is a video and `video_samples_path` is None.
+        RuntimeError: If the data file does not hold `length` rows of the episode, or
+            `video_samples_path` does not hold a row per sampled frame of the episode.
+        FileNotFoundError: If the data file or `video_samples_path` is missing.
         pa.ArrowInvalid: If the data file is not a readable parquet file (e.g. still being
             written).
     """
-    features = [
-        f for f in features if not f.is_video() and f.dtype not in _NO_STATS_DTYPES
-    ]
+    features = [f for f in features if f.dtype not in _NO_STATS_DTYPES]
+    if video_samples_path is None and any(f.is_video() for f in features):
+        raise ValueError(
+            "The stats of a video need the source images of its sampled frames: "
+            "`video_samples_path` is None."
+        )
 
     data_file = ds.dataset(data_path, format="parquet")
 
     # The data file can hold other episodes: only the rows of this one are read
-    is_considered_episode = ds.field(_EPISODE_INDEX_COLUMN) == episode_index
+    is_considered_episode = ds.field(_EPISODE_INDEX_COLUMN) == episode.episode_index
     num_frames = data_file.count_rows(filter=is_considered_episode)
 
-    if num_frames <= 0:
+    if num_frames != episode.length:
         raise RuntimeError(
-            f"Episode {episode_index} has no row in the data file '{data_path}': its stats "
-            "cannot be computed."
+            f"Episode {episode.episode_index} has {num_frames} rows in the data file "
+            f"'{data_path}', not its length {episode.length}: its stats cannot be computed."
         )
 
     is_sampled = is_considered_episode & ds.field(_FRAME_INDEX_COLUMN).isin(
-        _sample_indices(num_frames)
+        episode.sampled_frame_indices
     )
+
+    samples_file = None
+    if video_samples_path is not None:
+        samples_file = ds.dataset(video_samples_path, format="parquet")
+        num_samples = samples_file.count_rows(filter=is_considered_episode)
+        if num_samples != len(episode.sampled_frame_indices):
+            raise RuntimeError(
+                f"Episode {episode.episode_index} has {num_samples} rows in the video "
+                f"samples file '{video_samples_path}', not its "
+                f"{len(episode.sampled_frame_indices)} sampled frames: its stats cannot be computed."
+            )
 
     stats: Dict[str, Dict[str, Any]] = {}
     for feature in features:
-        if feature.is_image():
-            # Images are read on the sampled frames only, a batch at a time
+        if feature.is_image() or feature.is_video():
+            # Images are read on the sampled frames only, a batch at a time: the samples
+            # file holds only those
+            source, rows = (
+                (samples_file, is_considered_episode)
+                if feature.is_video()
+                else (data_file, is_sampled)
+            )
             feature_stats = LeRobotStats.from_images(
-                feature,
-                partial(_read_images, data_file, feature.key, is_sampled),
-                num_frames,
+                feature, partial(_read_images, source, feature.key, rows), num_frames
             )
             if feature_stats is None:
                 # No sampled frame has an image (a frame without one is null): no stats
