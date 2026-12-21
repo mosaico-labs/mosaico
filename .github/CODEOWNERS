@@ -16,9 +16,11 @@
 
 /docker/                         @cabba
 
-/mosaico-sdk-py/                 @fdicorato
-/mosaico-sdk-py/uv.lock          @fdicorato @aartoni
-/mosaico-sdk-py/pyproject.toml   @fdicorato @aartoni
+/sdk/                            @fdicorato
+/sdk/Cargo.lock                  @fdicorato @aartoni
+/sdk/Cargo.toml                  @fdicorato @aartoni
+/sdk/python/uv.lock              @fdicorato @aartoni
+/sdk/python/pyproject.toml       @fdicorato @aartoni
 
 /.pre-commit-config.yaml         @fdicorato
 

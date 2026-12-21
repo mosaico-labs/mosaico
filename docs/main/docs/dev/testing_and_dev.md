@@ -171,9 +171,9 @@ MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclud
 
 ## Developing the Python SDK
 
-Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
+The Python SDK lives in `sdk/python`. Its compiled extension module, `mosaicolabs._core`, is built by [maturin](https://www.maturin.rs/) from the PyO3 binding in `sdk/python/rust` and the Rust crates in `sdk/crates`, so building the SDK needs a Rust toolchain. Set up the SDK as described in [Python SDK setup](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#python-sdk-setup).
 
-Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Build distributable packages with `uv build` from the SDK directory.
+Use `uv add PACKAGE` for runtime dependencies, `uv add --dev PACKAGE` for development tools, and `uv lock --upgrade-package PACKAGE` for a targeted update. Commit both `pyproject.toml` and `uv.lock` when changing dependencies. Rust dependencies go in `[workspace.dependencies]` of the Cargo workspace, `sdk/Cargo.toml`, and the crates refer to them with `.workspace = true`: commit `sdk/Cargo.lock` with them. Build distributable packages with `uv build` from `sdk/python`.
 
 The Python documentation has its own environment and lockfile and requires Python 3.11.5 or newer:
 
@@ -182,6 +182,28 @@ cd docs/py # From the repository root
 uv sync --locked
 uv run --locked mkdocs build
 ```
+
+## Developing the Rust core
+
+The Rust core of the SDK (`mosaico-core`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
+
+```bash
+cd sdk # From the repository root
+cargo +nightly fmt -- --check
+cargo clippy --all-targets -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+cargo test
+```
+
+These are the same checks as for `mosaicod`, except that clippy's pedantic lints apply to every crate of the SDK, while `mosaicod` applies them to one crate only. `sdk/Cargo.toml` turns them on and lists the lints the SDK allows, so don't add `-W clippy::pedantic` to the command: it would turn the allowed lints back on. A new crate sets `version.workspace = true` and `[lints] workspace = true`, so that it has the same version as `mosaicod` and the Python SDK and the pedantic lints apply to it. Only the latest stable release of Rust is supported, and CI uses it: update yours with `rustup update stable` before running clippy, because a newer clippy can bring new lints. Format with `cargo +nightly fmt`, because `rustfmt.toml` groups the imports with an option that stable rustfmt ignores. Never add `--all`: it also formats the path dependencies of the workspace, such as `mosaicod-proto` in `mosaicod/`. `cargo doc` fails on any warning, private items included.
+
+The end-to-end tests are ignored by default, because they need a running `mosaicod` on `localhost`. Pass its port in `MOSAICO_PORT` to run them too. They write test sequences to that instance, so use a disposable one, such as the [development environment](#development-environment), which listens on port 6276 without API keys or TLS:
+
+```bash
+MOSAICO_PORT=6276 cargo test -- --include-ignored
+```
+
+`./scripts/tests --full-stack-rust-core` does the same from the repository root, against a disposable `mosaicod` that it builds and starts with a PostgreSQL database in Docker, as CI does.
 
 ## Testing
 
@@ -195,14 +217,18 @@ The test suite can be executed with:
 
 Use `--help` to see available options.
 
-By default, the Python SDK tests run against the sources. To test a built wheel instead, pass its path with `--wheel`, so the tests import the SDK as users install it:
+By default, the Python SDK tests run against the sources. To test a built wheel instead, pass `--wheel` with the wheel or the folder that holds it, so the tests import the SDK as users install it:
 
 ```bash
-uv build mosaico-sdk-py
-./scripts/tests --sdk-python --wheel mosaico-sdk-py/dist/mosaicolabs-*.whl
+uv build --wheel sdk/python
+./scripts/tests --sdk-python --wheel sdk/python/dist
 ```
 
-The release workflow runs the unit and full-stack tests this way on the wheel of every release.
+With a folder, the script tests its wheel for the Python version that uv runs the tests with, and stops if the folder holds none or more than one. The tests install the dependencies of the wheel at the versions in `uv.lock`, as the tests on the sources do, so the two runs differ only in how the SDK is built.
+
+A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15). It runs the unit tests this way on every wheel, on its platform and Python version, and the full-stack tests on the Linux x86_64 wheels. For the full-stack tests it builds `mosaicod` once and passes it with `--mosaicod-bin`, which runs the tests with a `mosaicod` that is already built instead of building one. The unit tests include `testing/unit/test_package.py`, which checks that the installed console scripts are the ones in `pyproject.toml` and starts each of them with `--help`, so a new console script needs no test of its own. Before the release is published, the workflow also checks that it holds exactly one wheel per platform and Python version and the sdist, all with the version of the release, and that their metadata is valid for PyPI.
+
+The sdist is tested by building a wheel from it on Python 3.11, the oldest version the SDK supports, and running the unit tests on that wheel: on every PR, and in the release workflow on the sdist that it publishes. To run the same check locally, build with `uv build sdk/python`, which builds the sdist and then a wheel from it as pip does on a platform with no wheel, instead of `uv build --wheel sdk/python` in the commands above. One version is enough: the sdist is the same file for every Python version, and the test checks that it holds everything a build needs. Each Python version is tested by the release wheels above and, on every PR, by the unit and full-stack tests on Python 3.11 to 3.15.
 
 ## Development Environment
 

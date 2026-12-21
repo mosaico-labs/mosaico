@@ -1,0 +1,1241 @@
+//! The handler of a stored sequence: its metadata, its sessions and topics, and the reads of
+//! several topics at once.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
+
+use futures::future::try_join_all;
+use futures::{StreamExt, TryStreamExt, stream};
+use serde::de::DeserializeOwned;
+
+use crate::comm::action::ActionKind;
+use crate::comm::connection::Connection;
+use crate::error::{Error, ErrorKind, Result};
+use crate::locator::{self, sequence_name};
+use crate::metadata::{StoredMetadata, UserMetadata};
+use crate::read::info::{sequence_infos, take, topic_infos, user_metadata};
+use crate::read::merge_reader::{WINDOW_ROWS, check_topic_count};
+use crate::read::sequence_streamer::{SequenceDataStreamer, SequenceWindowStreamer};
+use crate::read::streamer::TopicBatchStreamer;
+use crate::read::topic::{INFO_CALLS, TopicHandler, endpoint_read, flight_info, topic_in_sequence};
+use crate::scope::Scope;
+use crate::time::{Timestamp, TimestampRange};
+
+/// A write session of a sequence, as listed by [`SequenceHandler::sessions`].
+///
+/// A sequence is written in one or more sessions: the session that created it, and one for
+/// each later update. Each session adds its own topics.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Session {
+    /// The locator of the session on the server, in the form `sequence_name:session_id`.
+    pub locator: String,
+    /// When the session was created on the server.
+    pub created_timestamp: Timestamp,
+    /// When the session was finalized, or `None` if it was not finalized when the metadata was
+    /// read.
+    pub completed_timestamp: Option<Timestamp>,
+    /// The names of the topics written in the session, such as `/imu`.
+    pub topics: Vec<String>,
+    /// Whether the session is locked: a session is locked once it is finalized, and its topics
+    /// can no longer change.
+    pub locked: bool,
+}
+
+/// A topic of a sequence whose metadata could not be read, as listed by
+/// [`SequenceHandler::skipped_topics`].
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct SkippedTopic {
+    /// The name of the topic, such as `/imu`.
+    pub topic_name: String,
+    /// Why the topic could not be read, for example because it was deleted while the handler was
+    /// being opened.
+    pub error: Error,
+}
+
+/// A handler for a sequence stored on the server: its metadata, its topics and their reads.
+///
+/// Get one with [`crate::MosaicoClient::sequence_handler`]. Opening the handler reads the
+/// metadata of the sequence and of all its topics. The accessors return that snapshot without
+/// further requests, until [`Self::reload`] reads it again. The handler reads only the topics of
+/// that snapshot: to read a topic added to the sequence later, reload the handler first. For a
+/// topic still being written when the snapshot was read, the counts and sizes are those of the
+/// data stored by then.
+///
+/// The user metadata is not part of that snapshot: [`Self::user_metadata`] asks the server for
+/// it when it is first called, and then keeps it. [`TopicHandler::user_metadata`] does the same
+/// for each topic.
+///
+/// A topic whose metadata cannot be read is listed in [`Self::skipped_topics`] and left out of
+/// [`Self::topics`], [`Self::total_size_bytes`], [`Self::timestamp_ns_min`] and
+/// [`Self::timestamp_ns_max`]; the other topics stay readable.
+///
+/// The handler gives the [`TopicHandler`] of each topic with [`Self::topic_handler`], without
+/// a request to the server. It reads several topics at once with [`Self::get_data_streamer`],
+/// as rows merged in timestamp order, or with [`Self::get_batch_streamers`], as one stream of
+/// Arrow batches for each topic. Reads take a time range with the start included and the end
+/// excluded: `..` reads everything, and `t0..t1` reads from `t0` to just before `t1`, given as
+/// [`Timestamp`]s or as `i64` nanoseconds. Streams are independent: several can be open at the
+/// same time.
+///
+/// [`Self::close`] closes every stream opened from the handler, from its clones and from the
+/// topic handlers they gave, and the handler stays usable for new reads. Closing the client
+/// closes them too.
+#[derive(Clone)]
+pub struct SequenceHandler {
+    connection: Connection,
+    scope: Scope,
+    name: String,
+    created_timestamp: Timestamp,
+    metadata: Arc<OnceLock<StoredMetadata>>,
+    sessions: Vec<Session>,
+    topics: Vec<TopicHandler>,
+    skipped: Arc<[SkippedTopic]>,
+}
+
+impl std::fmt::Debug for SequenceHandler {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let topics: Vec<&str> = self.topics.iter().map(TopicHandler::name).collect();
+        f.debug_struct("SequenceHandler")
+            .field("name", &self.name)
+            .field("topics", &topics)
+            .finish_non_exhaustive()
+    }
+}
+
+impl SequenceHandler {
+    pub(crate) async fn open(connection: &Connection, name: &str) -> Result<Self> {
+        let name = sequence_name(name)?;
+        Self::fetch(
+            connection,
+            connection.scope().child("sequence handler"),
+            name,
+        )
+        .await
+    }
+
+    async fn fetch(connection: &Connection, scope: Scope, name: &str) -> Result<Self> {
+        let mut infos = sequence_infos(connection, &[name.to_owned()]).await?;
+        let info = take(&mut infos, name)
+            .map_err(|e| e.or_not_found(|| format!("sequence '{name}' not found")))?;
+        let mut seen = HashSet::new();
+        let mut locators: Vec<String> = Vec::new();
+        let mut sessions = Vec::with_capacity(info.sessions.len());
+        for session in info.sessions {
+            let topics = session
+                .topics
+                .iter()
+                .map(|locator| topic_in_sequence(locator, name))
+                .collect::<Result<_>>()?;
+            locators.extend(
+                session
+                    .topics
+                    .into_iter()
+                    .filter(|locator| seen.insert(locator.clone())),
+            );
+            sessions.push(Session {
+                locator: session.locator,
+                created_timestamp: Timestamp::from_ns(session.created_at_ns),
+                completed_timestamp: session.completed_at_ns.map(Timestamp::from_ns),
+                topics,
+                locked: session.completed_at_ns.is_some(),
+            });
+        }
+        let mut infos = topic_infos(connection, &locators).await?;
+        let mut topics = Vec::with_capacity(locators.len());
+        let mut skipped = Vec::new();
+        for locator in &locators {
+            match TopicHandler::from_info(
+                connection,
+                scope.clone(),
+                name,
+                locator,
+                take(&mut infos, locator),
+            ) {
+                Ok(topic) => topics.push(topic),
+                Err(error) => skipped.push(SkippedTopic {
+                    topic_name: topic_in_sequence(locator, name)?,
+                    error,
+                }),
+            }
+        }
+        topics.sort_by(|a, b| a.name().cmp(b.name()));
+        Ok(Self {
+            connection: connection.clone(),
+            scope,
+            name: name.to_owned(),
+            created_timestamp: Timestamp::from_ns(info.created_at_ns),
+            metadata: Arc::default(),
+            sessions,
+            topics,
+            skipped: skipped.into(),
+        })
+    }
+
+    /// Returns the name of the sequence.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Returns when the sequence was created on the server.
+    pub fn created_timestamp(&self) -> Timestamp {
+        self.created_timestamp
+    }
+
+    /// Returns the user metadata of the sequence, given when it was created.
+    ///
+    /// The first call asks the server, and then the metadata is kept for this handler and all
+    /// its clones, until [`Self::reload`]: it stays available after the client is closed. A
+    /// request that fails is not kept, so the next call asks again. Returns `Ok(None)` when the
+    /// sequence has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`] if the server must be asked and the client is closed, or if this
+    ///   handler is closed during the call.
+    /// - [`ErrorKind::NotFound`] if the server must be asked and the sequence no longer exists.
+    /// - [`ErrorKind::Protocol`] if the stored metadata is not a JSON object;
+    ///   [`Self::user_metadata_json`] still returns it as stored.
+    /// - Any error of the server or the connection, for example
+    ///   [`ErrorKind::PermissionDenied`].
+    pub async fn user_metadata(&self) -> Result<Option<&UserMetadata>> {
+        self.stored_metadata()
+            .await?
+            .get(|| format!("sequence '{}'", self.name))
+    }
+
+    /// Deserializes the user metadata of the sequence into a `T`.
+    ///
+    /// The metadata is read as by [`Self::user_metadata`]. Returns `Ok(None)` when the sequence
+    /// has no metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::user_metadata`] does, and with [`ErrorKind::Schema`] if the metadata does
+    /// not match `T`.
+    pub async fn user_metadata_as<T: DeserializeOwned>(&self) -> Result<Option<T>> {
+        self.user_metadata()
+            .await?
+            .map(UserMetadata::deserialize_as)
+            .transpose()
+    }
+
+    /// Returns the user metadata of the sequence as JSON text, as stored on the server.
+    ///
+    /// The metadata is read as by [`Self::user_metadata`], but the text is not parsed, so it is
+    /// returned even when it is not a JSON object. Returns `Ok(None)` when the sequence has no
+    /// metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::user_metadata`] does, except for metadata that is not a JSON object.
+    pub async fn user_metadata_json(&self) -> Result<Option<&str>> {
+        Ok(self.stored_metadata().await?.json())
+    }
+
+    async fn stored_metadata(&self) -> Result<&StoredMetadata> {
+        if let Some(metadata) = self.metadata.get() {
+            return Ok(metadata);
+        }
+        let read = user_metadata(&self.connection, ActionKind::SequenceMetadata, &self.name);
+        let metadata = self.scope.token().run(read, "sequence handler").await?;
+        Ok(self.metadata.get_or_init(|| metadata))
+    }
+
+    /// Returns the write sessions of the sequence: the one that created it and those of later
+    /// updates.
+    pub fn sessions(&self) -> &[Session] {
+        &self.sessions
+    }
+
+    /// Returns the names of the topics of the sequence, sorted by name.
+    ///
+    /// The topics in [`Self::skipped_topics`] are not included.
+    pub fn topics(&self) -> impl Iterator<Item = &str> {
+        self.topics.iter().map(super::topic::TopicHandler::name)
+    }
+
+    /// Returns the topics whose metadata could not be read, with the reason.
+    ///
+    /// They are left out of [`Self::topics`], [`Self::total_size_bytes`],
+    /// [`Self::timestamp_ns_min`] and [`Self::timestamp_ns_max`], and they cannot be read. The
+    /// other topics are not affected.
+    pub fn skipped_topics(&self) -> &[SkippedTopic] {
+        &self.skipped
+    }
+
+    /// Returns the lowest timestamp across the topics of the sequence.
+    ///
+    /// Only the topics that had data and were finalized when the metadata was read count, as
+    /// in [`TopicHandler::timestamp_ns_min`]. Returns `None` when no topic counts.
+    pub fn timestamp_ns_min(&self) -> Option<Timestamp> {
+        self.topics
+            .iter()
+            .filter_map(super::topic::TopicHandler::timestamp_ns_min)
+            .min()
+    }
+
+    /// Returns the highest timestamp across the topics of the sequence.
+    ///
+    /// Only the topics that had data and were finalized when the metadata was read count, as
+    /// in [`TopicHandler::timestamp_ns_max`]. Returns `None` when no topic counts.
+    pub fn timestamp_ns_max(&self) -> Option<Timestamp> {
+        self.topics
+            .iter()
+            .filter_map(super::topic::TopicHandler::timestamp_ns_max)
+            .max()
+    }
+
+    /// Returns the size of the stored data of the sequence on the server, in bytes: the sum
+    /// over its topics.
+    pub fn total_size_bytes(&self) -> u64 {
+        self.topics.iter().map(TopicHandler::total_size_bytes).sum()
+    }
+
+    /// Returns the handler of a topic of the sequence, without a request to the server.
+    ///
+    /// The name is [normalized](crate#concepts), so `imu`, `/imu` and `/imu/` name the same
+    /// topic. Each call returns a new handler: closing it closes only the streams opened from
+    /// it and from its clones. The handlers of a topic share what they read from the server
+    /// later, such as its user metadata.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::Closed`] if the client is closed.
+    /// - [`ErrorKind::NotFound`] if the sequence has no topic with that name, as of when the
+    ///   metadata was read.
+    /// - The error of the topic in [`Self::skipped_topics`], if the topic was skipped.
+    pub fn topic_handler(&self, topic_name: &str) -> Result<TopicHandler> {
+        self.connection.ensure_open()?;
+        let topic = locator::topic_name(topic_name);
+        self.topics
+            .iter()
+            .find(|t| t.name() == topic)
+            .map(|t| self.scoped(t))
+            .ok_or_else(|| self.unknown_topic(&topic))
+    }
+
+    fn scoped(&self, topic: &TopicHandler) -> TopicHandler {
+        topic.with_scope(self.scope.child("topic handler"))
+    }
+
+    fn unknown_topic(&self, topic: &str) -> Error {
+        if let Some(skipped) = self.skipped.iter().find(|s| s.topic_name == topic) {
+            return skipped.error.duplicate();
+        }
+        let known = self.topics().collect::<Vec<_>>().join(", ");
+        Error::new(
+            ErrorKind::NotFound,
+            format!(
+                "topic '{}{topic}' not found; topics of the sequence handler: {known} (reload it \
+                 to see newer ones)",
+                self.name
+            ),
+        )
+    }
+
+    /// Opens a read of several topics of the sequence, merged into one stream of rows in
+    /// timestamp order.
+    ///
+    /// `topics` names the topics to read, normalized as in [`Self::topic_handler`]. `None` reads
+    /// every topic of [`Self::topics`], and an empty slice reads no topic, so the stream is
+    /// empty. `range` selects the rows by timestamp, the start included and the end excluded:
+    /// `..` reads everything, `t0..t1` a window, `t0..` and `..t1` open-ended ones. Rows with
+    /// equal timestamps follow the order of `topics`, or the order of [`Self::topics`] when
+    /// `topics` is `None`.
+    ///
+    /// A topic still being written is skipped: it gives no rows. If no selected topic has data
+    /// in the range, the stream is empty. [`SequenceDataStreamer`] describes how the topics are
+    /// read ahead and how the read is closed.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::NotFound`] if a name is not in [`Self::topics`], also when the topic was
+    ///   added to the sequence after its metadata was read, or if a topic no longer exists on the
+    ///   server.
+    /// - [`ErrorKind::InvalidArgument`] if a topic is named twice, if more than 65,536 topics
+    ///   would be read, or if the start of `range` is not before its end.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler is closed while the
+    ///   read opens.
+    /// - The error of the topic in [`Self::skipped_topics`], if a skipped topic is named.
+    /// - Any error of the server or the connection while the topics open. An error that
+    ///   concerns a single topic names it.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # async fn example() -> mosaico_core::Result<()> {
+    /// use mosaico_core::{ConnectOptions, MosaicoClient};
+    ///
+    /// let client = MosaicoClient::connect(ConnectOptions::new("localhost", 6726)).await?;
+    /// let sequence = client.sequence_handler("mission_alpha").await?;
+    /// let start = 1_738_508_778_000_000_000_i64;
+    /// let end = start + 60_000_000_000;
+    /// let mut rows = sequence.get_data_streamer(Some(&["/gps", "/imu"]), start..end).await?;
+    /// while let Some(row) = rows.next().await? {
+    ///     println!("{} at {} ns", row.topic().name(), row.timestamp_ns);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn get_data_streamer(
+        &self,
+        topics: Option<&[&str]>,
+        range: impl Into<TimestampRange>,
+    ) -> Result<SequenceDataStreamer> {
+        let topics = self.select(topics)?;
+        let windows = self.window_streamer(topics, range.into()).await?;
+        Ok(SequenceDataStreamer::from_windows(windows))
+    }
+
+    /// Opens the read of [`Self::get_data_streamer`] as windows of Arrow batches, from topic
+    /// handlers in place of names.
+    ///
+    /// It is not part of the public API: it serves the Python package, where a merged read also
+    /// takes handlers opened with [`crate::MosaicoClient::topic_handler`]. They must be of this
+    /// sequence and client, and of topics in [`Self::topics`].
+    #[doc(hidden)]
+    pub async fn get_window_streamer_for(
+        &self,
+        topics: Vec<TopicHandler>,
+        range: impl Into<TimestampRange>,
+    ) -> Result<SequenceWindowStreamer> {
+        self.window_streamer(topics, range.into()).await
+    }
+
+    /// Opens one stream of Arrow record batches for each topic, to read each topic on its own
+    /// instead of merged with the others.
+    ///
+    /// `topics` and `range` work as in [`Self::get_data_streamer`]. The streams come in the order
+    /// of `topics`, or of [`Self::topics`] when `topics` is `None`; an empty slice gives no
+    /// stream. They are opened together, as a merged read opens its topics: each one reads ahead
+    /// by one batch and at most one read window of bytes, which shrinks as the number of topics
+    /// grows (see [`TopicBatchStreamer`]). A topic with no rows in the range gives a stream
+    /// that ends at once. So does a topic that has no data or is still being written, and the
+    /// schema of its stream has no fields. The streams are independent: closing one does not
+    /// close the others.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::get_data_streamer`] does.
+    pub async fn get_batch_streamers(
+        &self,
+        topics: Option<&[&str]>,
+        range: impl Into<TimestampRange>,
+    ) -> Result<Vec<TopicBatchStreamer>> {
+        let range = range.into();
+        let topics = self.select(topics)?;
+        self.connection.ensure_open()?;
+        range.check()?;
+        self.check(&topics)?;
+        self.scope
+            .token()
+            .run(self.open_streams(&topics, range, false), "sequence handler")
+            .await
+    }
+
+    async fn window_streamer(
+        &self,
+        topics: Vec<TopicHandler>,
+        range: TimestampRange,
+    ) -> Result<SequenceWindowStreamer> {
+        self.connection.ensure_open()?;
+        range.check()?;
+        self.check(&topics)?;
+        let token = self.scope.token();
+        let streams = token
+            .run(self.open_streams(&topics, range, true), "sequence handler")
+            .await?;
+        SequenceWindowStreamer::new(topics, streams, WINDOW_ROWS, token)
+    }
+
+    /// Reads the metadata of the sequence and of its topics again from the server, as
+    /// [`crate::MosaicoClient::sequence_handler`] does.
+    ///
+    /// Use it to see changes made after the handler was opened, such as the topics added by an
+    /// update. The topics, sessions, metadata and skipped topics of this handler are replaced,
+    /// and so are the topic handlers that [`Self::topic_handler`] gives. The user metadata is
+    /// read again when it is next needed. Streams opened before keep running, and
+    /// [`Self::close`] still closes them. Topic handlers taken before, and clones of this
+    /// handler, keep their old values. On an error, the handler is unchanged.
+    ///
+    /// # Errors
+    ///
+    /// - [`ErrorKind::NotFound`] if the sequence no longer exists.
+    /// - [`ErrorKind::Closed`] if the client is closed, or if this handler is closed during the
+    ///   call.
+    /// - [`ErrorKind::Protocol`] if the server sends metadata that the client cannot decode.
+    /// - Any error of the server or the connection.
+    pub async fn reload(&mut self) -> Result<()> {
+        self.connection.ensure_open()?;
+        let fresh = self
+            .scope
+            .token()
+            .run(
+                Self::fetch(&self.connection, self.scope.clone(), &self.name),
+                "sequence handler",
+            )
+            .await?;
+        *self = fresh;
+        Ok(())
+    }
+
+    /// Closes every stream opened from this handler, from its clones and from the topic
+    /// handlers they gave.
+    ///
+    /// The streams then fail with [`ErrorKind::Closed`], also in a call already waiting for
+    /// data, and so do reads still opening. The handler stays usable: reads opened after the
+    /// call work.
+    pub fn close(&self) {
+        self.scope.close();
+    }
+
+    fn select(&self, topics: Option<&[&str]>) -> Result<Vec<TopicHandler>> {
+        let Some(names) = topics else {
+            return Ok(self.topics.iter().map(|t| self.scoped(t)).collect());
+        };
+        names.iter().map(|name| self.topic_handler(name)).collect()
+    }
+
+    fn check(&self, topics: &[TopicHandler]) -> Result<()> {
+        check_topic_count(topics.len())?;
+        let known: HashSet<&str> = self.topics().collect();
+        let mut seen = HashSet::with_capacity(topics.len());
+        for topic in topics {
+            if topic.sequence_name() != self.name {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!(
+                        "topic '{}{}' is not in sequence '{}'",
+                        topic.sequence_name(),
+                        topic.name(),
+                        self.name
+                    ),
+                ));
+            }
+            if !topic.same_client(&self.connection) {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!(
+                        "topic '{}{}' was opened by another client",
+                        topic.sequence_name(),
+                        topic.name()
+                    ),
+                ));
+            }
+            if !known.contains(topic.name()) {
+                return Err(self.unknown_topic(topic.name()));
+            }
+            if !seen.insert(topic.name()) {
+                return Err(Error::new(
+                    ErrorKind::InvalidArgument,
+                    format!("topic '{}' given twice", topic.name()),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn open_streams(
+        &self,
+        topics: &[TopicHandler],
+        range: TimestampRange,
+        merged: bool,
+    ) -> Result<Vec<TopicBatchStreamer>> {
+        let tokens: Vec<_> = topics.iter().map(|t| t.scope().token()).collect();
+        let ranged = !range.is_all();
+        let lookups = Box::pin(async {
+            let writing = self.writing_topics(topics).await?;
+            if !ranged {
+                self.read_whole(topics).await?;
+            }
+            Ok(writing)
+        });
+        let writing = Scope::closed_by_any(topics.iter().map(TopicHandler::scope), "topic handler")
+            .run(lookups, "topic handler")
+            .await?;
+        let calls: Vec<_> = topics
+            .iter()
+            .zip(tokens)
+            .zip(writing)
+            .map(|((t, token), writing)| t.read_plan(token, range, writing))
+            .collect();
+        let plans: Vec<_> = stream::iter(calls)
+            .buffered(INFO_CALLS)
+            .try_collect()
+            .await?;
+        let plans: Vec<_> = plans
+            .into_iter()
+            .map(|plan| {
+                if merged && ranged {
+                    plan.skip_if_empty()
+                } else {
+                    plan
+                }
+            })
+            .collect();
+        let groups = self
+            .connection
+            .readers(plans.iter().filter(|p| p.has_data()).count())
+            .await;
+        let mut slots = groups
+            .iter()
+            .flat_map(|group| std::iter::repeat_n(group, group.leased_streams()));
+        let opens: Vec<_> = topics
+            .iter()
+            .zip(plans)
+            .map(|(t, plan)| {
+                let reader = if plan.has_data() {
+                    slots.next().unwrap_or(&self.connection)
+                } else {
+                    &self.connection
+                };
+                t.open_plan(reader, plan)
+            })
+            .collect();
+        try_join_all(opens).await
+    }
+
+    async fn writing_topics(&self, topics: &[TopicHandler]) -> Result<Vec<bool>> {
+        let unknown: Vec<String> = topics
+            .iter()
+            .filter(|t| !t.known_finalized())
+            .map(TopicHandler::locator)
+            .collect();
+        let mut infos = topic_infos(&self.connection, &unknown).await?;
+        topics
+            .iter()
+            .map(|topic| {
+                let Some(info) = infos.remove(&topic.locator()) else {
+                    return Ok(false);
+                };
+                let chunks = info
+                    .and_then(|info| topic.learned(&info))
+                    .map_err(|e| topic.read_error(e))?;
+                Ok(chunks.is_none())
+            })
+            .collect()
+    }
+
+    async fn read_whole(&self, topics: &[TopicHandler]) -> Result<()> {
+        let mut missing: HashMap<String, &TopicHandler> = topics
+            .iter()
+            .filter(|t| t.needs_whole_read())
+            .map(|t| (t.locator(), t))
+            .collect();
+        if missing.len() < 2 {
+            return Ok(());
+        }
+        let info = flight_info(&self.connection, &self.name, None)
+            .await
+            .map_err(|e| e.or_not_found(|| format!("sequence '{}' not found", self.name)))?;
+        for endpoint in &info.endpoint {
+            if let Ok((locator, read)) = endpoint_read(endpoint)
+                && let Some(topic) = missing.remove(&locator)
+            {
+                topic.keep_whole_read(read);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use arrow_flight::FlightInfo;
+    use prost::Message;
+    use tonic::Status;
+
+    use super::*;
+    use crate::comm::proto;
+    use crate::mock::{Reply, endpoint, serve, serve_stored, serve_topics, spawn_mock, stored};
+    use crate::read::streamer::CloseHandle;
+
+    fn offline(names: &[&str]) -> SequenceHandler {
+        offline_on(Connection::offline(1 << 20), names)
+    }
+
+    fn offline_on(connection: Connection, names: &[&str]) -> SequenceHandler {
+        let scope = connection.scope().child("sequence handler");
+        let topics = names
+            .iter()
+            .map(|n| TopicHandler::offline(&connection, scope.clone(), "seq", n, "Value"))
+            .collect();
+        SequenceHandler {
+            connection,
+            scope,
+            name: "seq".to_owned(),
+            created_timestamp: Timestamp::default(),
+            metadata: Arc::default(),
+            sessions: Vec::new(),
+            topics,
+            skipped: Arc::default(),
+        }
+    }
+
+    fn outside(connection: &Connection, name: &str) -> TopicHandler {
+        let scope = connection.scope().child("topic handler");
+        TopicHandler::offline(connection, scope, "seq", name, "Value")
+    }
+
+    fn names(topics: &[TopicHandler]) -> Vec<&str> {
+        topics
+            .iter()
+            .map(super::super::topic::TopicHandler::name)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn unfinalized_topics_skipped() {
+        let (connection, mock) = serve_stored(None, 7).await;
+        let seq = offline_on(connection, &["/a", "/b"]);
+        for range in [
+            TimestampRange::from(..),
+            TimestampRange::new(Some(Timestamp::from_ns(1)), None),
+        ] {
+            let topics = seq.topics.clone();
+            let mut stream = seq.get_window_streamer_for(topics, range).await.unwrap();
+            assert_eq!(stream.topics().len(), 2);
+            assert_eq!(stream.msg_count(), 0);
+            assert_eq!(stream.timestamp_ns_min(), None);
+            assert!(stream.next_window().await.unwrap().is_none());
+        }
+        assert_eq!(mock.lookups().len(), 2);
+        assert_eq!(mock.infos(), 0);
+    }
+
+    #[tokio::test]
+    async fn ranged_open_capped() {
+        let (connection, mock) = serve_stored(Some(2), 0).await;
+        mock.slow_info(std::time::Duration::from_millis(50));
+        let names: Vec<String> = (0..40).map(|i| format!("/t{i:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let seq = offline_on(connection, &names);
+        let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
+        let merged = seq.get_data_streamer(None, range).await.unwrap();
+        assert_eq!(merged.topics().len(), 40);
+        assert_eq!(mock.lookups().len(), 1);
+        assert_eq!(mock.infos(), 40);
+        let peak = mock.peak.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(
+            peak <= crate::read::topic::INFO_CALLS,
+            "{peak} calls at once"
+        );
+    }
+
+    #[tokio::test]
+    async fn empty_range_keeps_schema() {
+        let (connection, mock) = serve_stored(Some(2), 0).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a", "/b"]);
+        for stream in seq.get_batch_streamers(None, 1..5).await.unwrap() {
+            assert_eq!(stream.msg_count(), 0);
+            assert_eq!(stream.schema().fields().len(), 1, "{stream:?}");
+        }
+        let topics = seq.select(None).unwrap();
+        let merged = seq.get_window_streamer_for(topics, 1..5).await.unwrap();
+        let schemas = merged.schemas();
+        assert!(schemas.iter().all(|schema| schema.fields().is_empty()));
+    }
+
+    #[tokio::test]
+    async fn late_topic_close_stops_open() {
+        let (connection, mock) = serve_stored(Some(2), 0).await;
+        mock.slow_info(std::time::Duration::from_millis(100));
+        let names: Vec<String> = (0..40).map(|i| format!("/t{i:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let seq = offline_on(connection, &names);
+        let range = TimestampRange::new(Some(Timestamp::from_ns(1)), None);
+        let topics = seq.select(None).unwrap();
+        let late = topics[24].clone();
+        let opening = seq.get_window_streamer_for(topics, range);
+        let close = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            late.close();
+        };
+        let (opened, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            futures::future::join(opening, close),
+        )
+        .await
+        .unwrap();
+        let error = opened.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "topic handler closed");
+    }
+
+    #[tokio::test]
+    async fn topic_close_stops_lookup() {
+        let (port, _mock) = spawn_mock(|_, _| Reply::Hang).await;
+        let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a", "/b"]);
+        let topics = seq.select(None).unwrap();
+        let second = topics[1].clone();
+        let opening = seq.get_window_streamer_for(topics, ..);
+        let close = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            second.close();
+        };
+        let (opened, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            futures::future::join(opening, close),
+        )
+        .await
+        .unwrap();
+        assert_eq!(opened.err().unwrap().to_string(), "topic handler closed");
+    }
+
+    #[tokio::test]
+    async fn topic_closes_independent() {
+        let (connection, mock) = serve_stored(Some(2), 7).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a"]);
+        let [closed, other] = [(); 2].map(|()| seq.topic_handler("a").unwrap());
+        let mut own = closed.get_batch_streamer(..).await.unwrap();
+        let stream = other.get_batch_streamer(..).await.unwrap();
+        let mut every = seq.get_data_streamer(None, ..).await.unwrap();
+        let named = seq.get_data_streamer(Some(&["a"]), ..).await.unwrap();
+        closed.clone().close();
+        let error = own.next_batch().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        every.topics()[0].close();
+        let error = every.next().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        let open = [stream.close_handle(), named.close_handle()];
+        assert!(!open.iter().any(CloseHandle::is_closed));
+        seq.close();
+        assert!(open.iter().all(CloseHandle::is_closed));
+    }
+
+    #[tokio::test]
+    async fn batch_streamers_share_window() {
+        let (connection, _mock) = serve_stored(Some(2), 7).await;
+        let seq = offline_on(
+            connection.with_min_window(1 << 20),
+            &["/a", "/b", "/c", "/d"],
+        );
+        let _ = seq.get_batch_streamers(None, ..).await;
+        assert_eq!(seq.connection.reader_windows(), [4 << 20]);
+        let twice = seq.get_batch_streamers(Some(&["/a", "a"]), ..).await;
+        let error = twice.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn whole_read_asks_sequence() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let (connection, _mock) = serve_topics(
+            |_| Some(stored(Some(2), 7)),
+            move |cmd| {
+                let cmd = proto::flight::GetFlightInfoCmd::decode(cmd).unwrap();
+                let locator = cmd.locator;
+                seen.lock()
+                    .unwrap()
+                    .push((locator.clone(), cmd.timestamp_range.is_some()));
+                let topics = match locator.as_str() {
+                    "seq" => vec!["seq/a", "seq/b", "seq/c", "seq/d"],
+                    topic => vec![topic],
+                };
+                Ok(topics.into_iter().fold(FlightInfo::new(), |info, topic| {
+                    info.with_endpoint(endpoint(topic, 7))
+                }))
+            },
+        )
+        .await;
+        let seq = offline_on(connection, &["/a", "/b", "/c"]);
+        for _ in 0..2 {
+            let _ = seq.get_batch_streamers(None, ..).await;
+        }
+        let _ = seq.get_batch_streamers(None, 1..5).await;
+        let mut asked = asked.lock().unwrap().clone();
+        asked.sort();
+        let expected = [
+            ("seq", false),
+            ("seq/a", true),
+            ("seq/b", true),
+            ("seq/c", true),
+        ]
+        .map(|(locator, ranged)| (locator.to_owned(), ranged));
+        assert_eq!(asked, expected);
+    }
+
+    #[tokio::test]
+    async fn empty_selection_reads_nothing() {
+        let (connection, mock) = serve_stored(Some(2), 7).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a", "/b"]);
+        let streams = seq.get_batch_streamers(Some(&[]), ..).await.unwrap();
+        assert_eq!(streams.len(), 0);
+        let mut rows = seq.get_data_streamer(Some(&[]), ..).await.unwrap();
+        assert_eq!(names(rows.topics()), [] as [&str; 0]);
+        assert!(rows.next().await.unwrap().is_none());
+        assert_eq!((mock.lookups().len(), mock.infos()), (0, 0));
+        let all = seq.get_data_streamer(None, ..).await.unwrap();
+        assert_eq!(names(all.topics()), ["/a", "/b"]);
+    }
+
+    #[tokio::test]
+    async fn select_keeps_order() {
+        let seq = offline(&["/a", "/b", "/c"]);
+        let topics = seq.select(Some(&["c", "/a"])).unwrap();
+        assert_eq!(names(&topics), ["/c", "/a"]);
+    }
+
+    fn sequence_of(body: &[u8], topics: &[&str]) -> Reply {
+        crate::mock::sequence_infos(body, |_| {
+            Some(proto::responses::SequenceInfo {
+                created_at_ns: 1,
+                sessions: vec![proto::responses::SessionInfo {
+                    locator: "seq:1".to_owned(),
+                    created_at_ns: 1,
+                    completed_at_ns: Some(2),
+                    topics: topics.iter().map(|topic| (*topic).to_owned()).collect(),
+                }],
+            })
+        })
+    }
+
+    #[tokio::test]
+    async fn unreadable_topic_skipped() {
+        let (connection, _mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &["seq/b", "seq/gone", "seq/bare", "seq/a"]),
+            "topic_info" => crate::mock::topic_infos(body, |locator| match locator {
+                "seq/gone" => None,
+                "seq/bare" => Some(proto::responses::TopicInfo::default()),
+                _ => Some(stored(Some(2), 7)),
+            }),
+            _ => Reply::Refuse(Status::unimplemented(action.to_owned())),
+        })
+        .await;
+        let seq = SequenceHandler::open(&connection, "seq").await.unwrap();
+        assert_eq!(seq.topics().collect::<Vec<_>>(), ["/a", "/b"]);
+        assert!(seq.sessions()[0].locked);
+        assert_eq!(seq.sessions()[0].topics.len(), 4);
+        let skipped: Vec<_> = seq
+            .skipped_topics()
+            .iter()
+            .map(|s| (s.topic_name.as_str(), s.error.kind()))
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("/gone", ErrorKind::NotFound),
+                ("/bare", ErrorKind::Protocol)
+            ]
+        );
+        assert_eq!(
+            seq.skipped_topics()[0].error.to_string(),
+            "topic 'seq/gone' not found"
+        );
+        let bare = "topic 'seq/bare': info without data_info";
+        assert_eq!(seq.skipped_topics()[1].error.to_string(), bare);
+        for name in ["bare", "/bare"] {
+            let error = seq.topic_handler(name).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Protocol);
+            assert_eq!(error.to_string(), bare);
+        }
+        let error = seq.select(Some(&["/a", "/bare"])).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Protocol);
+        assert_eq!(
+            seq.topic_handler("/x").unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+    }
+
+    #[tokio::test]
+    async fn metadata_read_on_demand() {
+        let (connection, mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &["seq/a", "seq/bin"]),
+            "topic_info" => crate::mock::topic_infos(body, |_| Some(stored(Some(2), 7))),
+            _ => crate::mock::user_metadata(body, |locator| match locator {
+                "seq/bin" => Some(vec![0xff]),
+                _ => Some(format!(r#"{{"of": "{locator}"}}"#).into_bytes()),
+            }),
+        })
+        .await;
+        let lookup = |action: &str, locators: &[&str]| {
+            let locators = locators.iter().map(|l| (*l).to_owned()).collect();
+            (action.to_owned(), locators)
+        };
+        let opened = [
+            lookup("sequence_info", &["seq"]),
+            lookup("topic_info", &["seq/a", "seq/bin"]),
+        ];
+        let mut seq = SequenceHandler::open(&connection, "seq").await.unwrap();
+        assert_eq!(seq.topics().collect::<Vec<_>>(), ["/a", "/bin"]);
+        assert!(seq.skipped_topics().is_empty());
+        let topics = [seq.topic_handler("a"), seq.topic_handler("a")].map(Result::unwrap);
+        assert_eq!(mock.lookups(), opened);
+        for _ in 0..2 {
+            let json = seq.user_metadata_json().await.unwrap();
+            assert_eq!(json, Some(r#"{"of": "seq"}"#));
+            for topic in &topics {
+                let json = topic.user_metadata_json().await.unwrap();
+                assert_eq!(json, Some(r#"{"of": "seq/a"}"#));
+            }
+        }
+        let bin = seq.topic_handler("bin").unwrap();
+        let error = bin.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Protocol);
+        let read = [
+            lookup("sequence_metadata", &["seq"]),
+            lookup("topic_metadata", &["seq/a"]),
+            lookup("topic_metadata", &["seq/bin"]),
+        ];
+        assert_eq!(mock.lookups()[2..], read);
+        let before = seq.clone();
+        seq.reload().await.unwrap();
+        assert_eq!(mock.lookups()[5..], opened);
+        assert!(seq.user_metadata().await.unwrap().is_some());
+        assert_eq!(mock.lookups()[7..], read[..1]);
+        let unread = seq.topic_handler("a").unwrap();
+        connection.close();
+        assert!(seq.user_metadata().await.unwrap().is_some());
+        assert!(before.user_metadata().await.unwrap().is_some());
+        let error = unread.user_metadata().await.unwrap_err();
+        assert_eq!(error.to_string(), "client closed");
+    }
+
+    #[tokio::test]
+    async fn metadata_errors_name_sequence() {
+        let (connection, _mock) = serve(|action, body| match action {
+            "sequence_info" => sequence_of(body, &[]),
+            "topic_info" => crate::mock::topic_infos(body, |_| None),
+            _ => crate::mock::user_metadata(body, |_| None),
+        })
+        .await;
+        let seq = SequenceHandler::open(&connection, "seq").await.unwrap();
+        let error = seq.user_metadata().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "sequence 'seq' not found");
+    }
+
+    #[tokio::test]
+    async fn select_unknown_topic() {
+        let seq = offline(&["/a", "/b"]);
+        let error = seq.select(Some(&["/a", "/x"])).err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert!(error.to_string().contains("seq/x"));
+        assert!(error.to_string().contains("/a, /b"));
+    }
+
+    #[tokio::test]
+    async fn select_over_cap() {
+        let names: Vec<String> = (0..=u16::MAX as usize + 1)
+            .map(|i| format!("/t{i}"))
+            .collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let seq = offline(&names);
+        let error = seq.get_batch_streamers(None, ..).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        let error = seq.check(&seq.topics).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        seq.check(&seq.topics[1..]).unwrap();
+    }
+
+    #[tokio::test]
+    async fn select_twice_refused() {
+        let seq = offline(&["/a", "/b"]);
+        let opening = seq.get_data_streamer(Some(&["/a", "a"]), ..);
+        let error = opening.await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn other_sequence_refused() {
+        let seq = offline(&["/a"]);
+        let connection = Connection::offline(1 << 20);
+        let other = TopicHandler::offline(
+            &connection,
+            connection.scope().child("topic handler"),
+            "other",
+            "/a",
+            "Value",
+        );
+        let error = seq.check(&[other]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn other_client_refused() {
+        let seq = offline(&["/a"]);
+        let connection = Connection::offline(1 << 20);
+        let other = TopicHandler::offline(
+            &connection,
+            connection.scope().child("topic handler"),
+            "seq",
+            "/a",
+            "Value",
+        );
+        let error = seq.check(&[other]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        assert!(error.to_string().contains("another client"));
+    }
+
+    #[tokio::test]
+    async fn newer_topic_refused() {
+        let seq = offline(&["/a", "/b"]);
+        seq.check(&[outside(&seq.connection, "/b")]).unwrap();
+        let newer = outside(&seq.connection, "/new");
+        let error = seq.check(&[newer]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        let named = seq.topic_handler("/new").unwrap_err();
+        assert_eq!(error.to_string(), named.to_string());
+        assert!(error.to_string().contains("reload"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn window_streamer_for_handlers() {
+        let seq = offline(&["/a"]);
+        let other = offline(&["/b"]);
+        let error = seq
+            .get_window_streamer_for(other.topics.clone(), ..)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        seq.connection.scope().close();
+        let error = seq
+            .get_window_streamer_for(seq.topics.clone(), ..)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+    }
+
+    #[tokio::test]
+    async fn closed_client_refused() {
+        let seq = offline(&["/a"]);
+        seq.connection.scope().close();
+        let error = seq.get_data_streamer(None, ..).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+    }
+
+    #[tokio::test]
+    async fn close_stops_open() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let _server = tokio::spawn(async move {
+            let _socket = listener.accept().await;
+            std::future::pending::<()>().await;
+        });
+        let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a"]);
+        let external = outside(&seq.connection, "/a");
+        let opening = seq.get_window_streamer_for(vec![external], ..);
+        let metadata = seq.user_metadata();
+        let close = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            seq.close();
+        };
+        let (opened, metadata, ()) = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            futures::future::join3(opening, metadata, close),
+        )
+        .await
+        .unwrap();
+        for error in [opened.err().unwrap(), metadata.unwrap_err()] {
+            assert_eq!(error.kind(), ErrorKind::Closed);
+            assert_eq!(error.to_string(), "sequence handler closed");
+        }
+    }
+
+    async fn outside_topic() -> (SequenceHandler, TopicHandler) {
+        let (connection, mock) = serve_stored(Some(2), 7).await;
+        mock.stall_get();
+        let seq = offline_on(connection, &["/a"]);
+        let topic = outside(&seq.connection, "/a");
+        (seq, topic)
+    }
+
+    #[tokio::test]
+    async fn close_stops_outside_streams() {
+        let (seq, topic) = outside_topic().await;
+        let mut stream = seq.get_window_streamer_for(vec![topic], ..).await.unwrap();
+        let waiting = tokio::spawn(async move { stream.next_window().await.map(|w| w.is_some()) });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        assert!(!waiting.is_finished());
+        seq.clone().close();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(5), waiting)
+            .await
+            .expect("the close did not wake the read")
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "sequence handler closed");
+    }
+
+    #[tokio::test]
+    async fn outside_topic_close_stops() {
+        let (seq, topic) = outside_topic().await;
+        seq.close();
+        let mut stream = seq
+            .get_window_streamer_for(vec![topic.clone()], ..)
+            .await
+            .unwrap();
+        let handle = stream.close_handle();
+        assert!(!handle.is_closed());
+        topic.close();
+        assert!(handle.is_closed());
+        let error = stream.next_window().await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Closed);
+        assert_eq!(error.to_string(), "topic handler closed");
+        let mut stream = seq.get_window_streamer_for(vec![topic], ..).await.unwrap();
+        seq.connection.close();
+        let error = stream.next_window().await.unwrap_err();
+        assert_eq!(error.to_string(), "client closed");
+    }
+
+    #[tokio::test]
+    async fn open_error_names_topic() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let seq = offline_on(Connection::offline_at(1 << 20, port), &["/a"]);
+        seq.topics[0].mark_finalized(1);
+        let error = seq.get_data_streamer(None, 1..5).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::Connection);
+        assert!(error.to_string().starts_with("topic 'seq/a': "), "{error}");
+        assert_eq!(error.to_string().matches("seq/a").count(), 1, "{error}");
+        let labelled = error.in_topic("seq/a");
+        assert_eq!(labelled.to_string().matches("seq/a").count(), 1);
+        let missing = Error::new(ErrorKind::NotFound, "no such topic");
+        assert_eq!(
+            seq.topics[0].read_error(missing).to_string(),
+            "topic 'seq/a' not found"
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_range_empty() {
+        let seq = offline(&[]);
+        let error = seq.get_data_streamer(None, 5..5).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        let error = seq
+            .get_window_streamer_for(vec![], Timestamp::MAX..)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+
+    #[tokio::test]
+    async fn bad_range_offline() {
+        let seq = offline(&["/a"]);
+        let error = seq.get_data_streamer(None, 5..5).await.err().unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        let topic = seq.topic_handler("/a").unwrap();
+        let error = topic
+            .get_batch_streamer(Timestamp::from_ns(9)..Timestamp::from_ns(1))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+        let error = seq
+            .get_window_streamer_for(vec![topic], Timestamp::MAX..)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error.kind(), ErrorKind::InvalidArgument);
+    }
+}

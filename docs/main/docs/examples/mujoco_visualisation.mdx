@@ -43,7 +43,7 @@ mosaico examples mujoco_vis
 The connection is taken from the active [connection profile](../cli/profiles.md). Run `mosaico examples ls` to list all the examples.
 
 The daemon must be running with data from the [ROS Ingestion](./ROS/ros_ingestion) example.
-The full source is on [GitHub](https://github.com/mosaico-labs/mosaico/blob/main/mosaico-sdk-py/src/mosaicolabs/examples/mujoco_vis.py).
+The full source is on [GitHub](https://github.com/mosaico-labs/mosaico/blob/main/sdk/python/src/mosaicolabs/examples/mujoco_vis.py).
 
 MuJoCo is not included in the default SDK dependencies — install it before running:
 
@@ -57,7 +57,7 @@ On first run, if the model files are not found locally at `MUJOCO_XML_SCENE_PATH
 
 ## Locating the Joint State Topic
 
-`QuerySequence` and `QueryTopic` are combined to find the right channel in a single server-side query. Filtering by `RobotJoint.ontology_tag()` ensures the result contains only joint state topics, regardless of how the channel is named in the bag.
+`QuerySequence` and `QueryTopic` are combined to find the right channel in a single server-side query. Filtering by `RobotJoint.ontology_tag()` ensures the result contains only joint state topics, regardless of how the channel is named in the bag. The response is empty when nothing matches.
 
 ```python title="Query for robot joint state"
 from mosaicolabs import MosaicoClient, QuerySequence, QueryTopic
@@ -68,23 +68,26 @@ with MosaicoClient.connect(host=MOSAICO_HOST, port=MOSAICO_PORT) as client:
         QuerySequence().with_name(ROBOT_SEQUENCE_NAME),
         QueryTopic().with_ontology_tag(RobotJoint.ontology_tag()),
     )
-    if result is None:
+    if not result:
         print(f"Sequence '{ROBOT_SEQUENCE_NAME}' not found.")
 ```
 
 
 ## Validating the Topic
 
-A `TopicHandler` confirms the matched topic carries the expected type before any data is streamed. The query already filters by ontology tag, so this check acts as a defensive guard for pipelines where the data source is not fully controlled.
+Passing `ontology_type=RobotJoint` to `client.topic_handler()` makes the `TopicHandler` confirm that the matched topic carries the expected type before any data is streamed: it raises `OntologyMismatchError` for another type, and `TopicNotFoundError` if the topic does not exist. The query already filters by ontology tag, so this check acts as a defensive guard for pipelines where the data source is not fully controlled. It also tells type checkers that `get_data()` returns a `RobotJoint`.
 
 ```python title="Validate topic ontology"
+from mosaicolabs import OntologyMismatchError, TopicNotFoundError
+
 for items in result:
     for topic in items.topics:
-        top_handler = client.topic_handler(items.sequence.name, topic.name)
-        if top_handler is None:
-            continue
-        if top_handler.ontology_tag != RobotJoint.ontology_tag():
-            print(f"Unexpected type: {top_handler.ontology_tag}")
+        try:
+            top_handler = client.topic_handler(
+                items.sequence.name, topic.name, ontology_type=RobotJoint
+            )
+        except (TopicNotFoundError, OntologyMismatchError) as e:
+            print(f"Skipping {topic.name}: {e}")
             continue
 ```
 
@@ -94,7 +97,7 @@ for items in result:
 Each `RobotJoint` message is timestamped in nanoseconds relative to the recording start. That offset drives the simulation forward so the replay matches the original motion at the correct cadence. Joint positions are applied directly to the MuJoCo model state and the viewer is updated each frame.
 
 :::note
-The snippet below is a simplified illustration and omits setup boilerplate (loading the MJCF scene, syncing `relative_ts` to wall-clock time, joint-name-to-`qpos`-index lookups, error handling). See the [full source on GitHub](https://github.com/mosaico-labs/mosaico/blob/main/mosaico-sdk-py/src/mosaicolabs/examples/mujoco_vis.py) for a runnable version.
+The snippet below is a simplified illustration and omits setup boilerplate (loading the MJCF scene, syncing `relative_ts` to wall-clock time, joint-name-to-`qpos`-index lookups, error handling). See the [full source on GitHub](https://github.com/mosaico-labs/mosaico/blob/main/sdk/python/src/mosaicolabs/examples/mujoco_vis.py) for a runnable version.
 :::
 
 ```python title="Set up the MuJoCo model, data, and viewer"
@@ -112,7 +115,7 @@ for joint_msg in top_handler.get_data_streamer():
         joint_msg.timestamp_ns - top_handler.timestamp_ns_min
     ) / 1.0e9
 
-    joints = joint_msg.get_data(RobotJoint)
+    joints = joint_msg.get_data()
     mj_data.qpos[:] = joints.positions
     mujoco.mj_forward(mj_model, mj_data)
     viewer.sync()

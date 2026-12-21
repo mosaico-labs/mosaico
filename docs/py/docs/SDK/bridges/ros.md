@@ -6,7 +6,7 @@ description: ROS-Mosaico Bridge
 The **ROS Bridge** module serves as the bidirectional gateway between ROS (Robot Operating System) data and the Mosaico Data Platform: **ingesting** ROS bag files into Mosaico sequences (via [`RosbagInjector`][mosaicolabs.bridges.ros.RosbagInjector]), and **extracting** Mosaico sequences back out as ROS bag files (via [`ROSSequenceExtractor`][mosaicolabs.bridges.ros.ROSSequenceExtractor]). Its primary function is to solve the interoperability challenges associated with ROS bag files—specifically format fragmentation (ROS 1 `.bag` vs. ROS 2 `.mcap`/`.db3`) and the lack of strict schema enforcement in custom message definitions.
 
 !!! info "API-Keys"
-    When the connection is established via the authorization middleware (i.e. using an [API-Key](../client.md#2-authentication-api-key)), the ROS Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
+    When the client connects with an [API-Key](../client.md#2-authentication-api-key), the ROS Ingestion employs the mosaico [Writing Workflow](../handling/writing.md), which is allowed only if the key has the `write` permission.
 
 
 The core philosophy of the module is **"Adaptation, Not Just Parsing."** Rather than simply extracting raw dictionaries from ROS messages, the bridge actively translates them into the standardized **Mosaico Ontology**. For example, a [`geometry_msgs/Pose`](https://docs.ros2.org/foxy/api/geometry_msgs/msg/Pose.html) is validated, normalized, and instantiated as a strongly-typed [`mosaicolabs.models.data.Pose`][mosaicolabs.models.data.Pose] object before ingestion.
@@ -28,7 +28,7 @@ Each direction has its own loader:
 Both loaders share the same topic classification logic (accepted / filtered / adapter-unresolved, plus source-specific rejection reasons), which is what powers `topics`, `rejected_topics`, and `resolve_adapter()` identically on either side.
 
 * **Responsibilities:** raw deserialization (or, for `MosaicoToROSLoader`, remote streaming) and topic filtering (supporting glob patterns like `/cam/*`).
-* **Error Handling:** rejected topics are reported with a specific reason (filtered, no adapter, not in typestore, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise-accepted topic are skipped and counted rather than raised.
+* **Error Handling:** rejected topics are reported with a specific reason (filtered, no adapter, not in typestore, unreadable metadata, malformed metadata) rather than aborting the whole run; malformed *messages* on an otherwise-accepted topic are skipped and counted rather than raised.
 
 !!! note "Typestore setup is the caller's responsibility"
     Neither loader consults the [`ROSTypeRegistry`][mosaicolabs.bridges.ros.ROSTypeRegistry] itself — both take an already-built [`Typestore`](https://ternaris.gitlab.io/rosbags/topics/typesys.html#typestores) as a constructor argument. Resolving `ros_distro`/`custom_msgs` into that `Typestore` is done by [`RosbagInjector`][mosaicolabs.bridges.ros.RosbagInjector] and [`ROSSequenceExtractor`][mosaicolabs.bridges.ros.ROSSequenceExtractor] before they construct a loader — see [The Type Registry](#the-type-registry-rostyperegistry) below.
@@ -48,7 +48,7 @@ Constructing `RosbagInjector(config)` resolves `ros_distro`/`custom_msgs` into a
 3. **Adaptive Streaming**: Iterates through the ROS bag records. For each message, it identifies the correct adapter, translates the ROS dictionary into a Mosaico object, and pushes it into an optimized write buffer.
 4. **Transaction Finalization**: Once the bag is exhausted, it flushes all remaining buffers and signals the server to commit the sequence.
 
-A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its buffered and later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `ros_injector` command then exits with code `1`.
+A write error (e.g. a record larger than the server's message-size limit, a timestamp out of order, a record that cannot be translated) is handled by the topic's error policy (`topics_on_error`). With the default `Raise` policy the injection fails. With `Ignore` only the record is dropped. With `Finalize` the topic is closed at its first error, so its later records are lost too. In both cases the injection goes on, then logs each incomplete topic with its number of records not written, and returns `InjectionStatus.PARTIAL`. A run where no record at all was written, but the topics were created, is `PARTIAL` too: its sequence is kept. The standalone `ros_injector` command then exits with code `1`.
 
 #### Configuring the Ingestion
 

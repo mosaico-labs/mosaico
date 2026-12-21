@@ -1,0 +1,43 @@
+[package]
+name = "mosaico-core"
+version.workspace = true
+description = "Client for Mosaico, the data platform for robotics and Physical AI: write, read and query data over Apache Arrow Flight"
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+arrow-buffer.workspace = true
+arrow-cast.workspace = true
+arrow-data.workspace = true
+arrow-flight.workspace = true
+arrow-ipc.workspace = true
+arrow-select.workspace = true
+flatbuffers.workspace = true
+half.workspace = true
+tonic.workspace = true
+rustls.workspace = true
+prost.workspace = true
+mosaicod-proto.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+futures.workspace = true
+http.workspace = true
+hyper-util.workspace = true
+tower.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
+h2 = "0.4"
+bytes = "1"
+
+[lints]
+workspace = true

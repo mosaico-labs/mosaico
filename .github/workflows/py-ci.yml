@@ -10,8 +10,13 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
-      - "mosaico-sdk-py/**.md"
-      - "!mosaico-sdk-py/AGENTS.md"
+      - "sdk/python/**.md"
+      - "!sdk/python/AGENTS.md"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
   pull_request:
     branches: ["main"]
     paths:
@@ -20,8 +25,13 @@ on:
       - "**/uv.lock"
       - "scripts/tests"
       - ".github/workflows/py-ci.yml"
-      - "mosaico-sdk-py/**.md"
-      - "!mosaico-sdk-py/AGENTS.md"
+      - "sdk/python/**.md"
+      - "!sdk/python/AGENTS.md"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
   workflow_dispatch:
   workflow_call:
 
@@ -38,14 +48,14 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: "3.13"
           enable-cache: true
-          cache-dependency-glob: mosaico-sdk-py/uv.lock
+          cache-dependency-glob: sdk/python/uv.lock
 
       - name: Python SDK Lint
-        working-directory: mosaico-sdk-py
+        working-directory: sdk/python
         run: |
           uv run --locked --only-group dev ruff format --check .
           uv run --locked --only-group dev ruff check .
@@ -57,42 +67,55 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: "sdk -> target"
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
           python-version: ${{ matrix.python-version }}
           enable-cache: true
-          cache-dependency-glob: mosaico-sdk-py/uv.lock
+          cache-dependency-glob: sdk/python/uv.lock
       - name: Unit Tests
         run: ./scripts/tests --sdk-python
 
-      - name: Build and smoke-test the distribution
-        run: |
-          uv build mosaico-sdk-py
-          wheels=(mosaico-sdk-py/dist/*.whl)
-          uv run --isolated --no-project --with "${wheels[0]}" python -c 'import mosaicolabs'
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.examples --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_injector --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ulog --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ulog --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ros_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.mcap_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaicolabs.ulog_sequence_extractor --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject ros --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract ros --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject mcap --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract mcap --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico inject lerobot --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico extract lerobot --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ls
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico examples ros_injection --help
-          uv run --isolated --no-project --with "${wheels[0]}" mosaico watchdog monitor --help
+  # The sdist and a wheel built from it, as pip builds one on a platform with no wheel, so a change
+  # that breaks the packaging fails here and not at release. The sdist is the same file for every
+  # Python version, so one version is enough to check that it holds everything a build needs.
+  # Each Python version is tested by `unit-tests` and by `ci.yml`. 3.11 is the oldest version the
+  # SDK supports.
+  sdist:
+    name: "Build and test sdist (Py 3.11)"
+    needs: [static-analysis]
+    runs-on: ubuntu-latest
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+          python-version: "3.11"
+          enable-cache: true
+          cache-dependency-glob: sdk/python/uv.lock
+      - name: Build sdist and wheel
+        run: uv build --out-dir dist sdk/python
+      - name: Unit Tests
+        run: ./scripts/tests --sdk-python --wheel dist

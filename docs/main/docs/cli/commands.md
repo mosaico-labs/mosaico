@@ -45,7 +45,7 @@ mosaico sequence ls [OPTIONS]
 | `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
 | `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `topics` | list | | Names of the topics. Only with `--long`. |
-| `user_metadata` | object | | User metadata. Only with `--long`. |
+| `user_metadata` | object | | User metadata, or `null` if it can't be read: a warning on stderr says why. Only with `--long`. |
 
 #### Examples
 
@@ -150,7 +150,7 @@ mosaico topic ls [OPTIONS]
 | `size_bytes` | int | bytes | Size of the stored data. Only with `--long`. |
 | `created_ns` | int | ns | Creation time. Only with `--long`. |
 | `ontology` | str | | Ontology tag of the messages. Only with `--long`. |
-| `user_metadata` | object | | User metadata. Only with `--long`. |
+| `user_metadata` | object | | User metadata, or `null` if it can't be read: a warning on stderr says why. Only with `--long`. |
 
 The pattern is matched against the topic name only, so **do not prefix it with the sequence name** (`my_sequence/imu*` matches nothing). Topic names always begin with `/`, so the pattern must begin with `/` too: `/camera*` matches `/camera_front` and `/camera/left`, while `camera*` matches nothing.
 

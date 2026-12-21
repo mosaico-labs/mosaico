@@ -51,23 +51,28 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Versions of mosaicod and of the Python SDK.
+      # Versions of mosaicod, of the Python SDK and of the Rust core.
       - name: Read versions
         id: versions
         run: |
           VERSION=$(yq -p toml -oy '.workspace.package.version' mosaicod/Cargo.toml)
-          PY_VERSION=$(yq -p toml -oy '.project.version' mosaico-sdk-py/pyproject.toml)
+          PY_VERSION=$(yq -p toml -oy '.project.version' sdk/python/pyproject.toml)
+          RS_VERSION=$(yq -p toml -oy '.workspace.package.version' sdk/Cargo.toml)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "py_version=$PY_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rs_version=$RS_VERSION" >> "$GITHUB_OUTPUT"
 
-      # mosaicod and the Python SDK are released with the same version.
+      # mosaicod, the Python SDK and the Rust core share the same version.
       - name: Fail on version mismatch
-        if: steps.versions.outputs.version != steps.versions.outputs.py_version
+        if: >-
+          steps.versions.outputs.version != steps.versions.outputs.py_version ||
+          steps.versions.outputs.version != steps.versions.outputs.rs_version
         env:
           VERSION: ${{ steps.versions.outputs.version }}
           PY_VERSION: ${{ steps.versions.outputs.py_version }}
+          RS_VERSION: ${{ steps.versions.outputs.rs_version }}
         run: |
-          echo "::error::Version mismatch: mosaicod is $VERSION, the Python SDK is $PY_VERSION."
+          echo "::error::Version mismatch: mosaicod is $VERSION, the Python SDK is $PY_VERSION, the Rust core is $RS_VERSION."
           exit 1
 
       # Extracts N from a version in the form 0.N.0. The output is empty for any other version, such
@@ -124,6 +129,11 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/py-ci.yml
 
+  sdk-rs-tests:
+    name: Rust core
+    needs: prepare
+    uses: ./.github/workflows/sdk-rs-ci.yml
+
   full-stack-tests:
     name: Full Stack
     needs: prepare
@@ -140,7 +150,7 @@ jobs:
 
   tag-and-bump:
     name: Tag and bump version
-    needs: [prepare, mosaicod-tests, py-tests, full-stack-tests, cargo-deny]
+    needs: [prepare, mosaicod-tests, py-tests, sdk-rs-tests, full-stack-tests, cargo-deny]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -184,7 +194,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
-          version-file: mosaico-sdk-py/pyproject.toml
+          version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
 
       # The tag goes on the tested commit, even if main moved in the meantime.
@@ -201,14 +211,15 @@ jobs:
       # Set the next version in manifests and lockfiles (sed only matches the workspace version).
       - name: Bump version
         run: |
-          sed -i "s/^version = \".*\"/version = \"$NEXT_VERSION\"/" mosaicod/Cargo.toml
+          sed -i "s/^version = \".*\"/version = \"$NEXT_VERSION\"/" mosaicod/Cargo.toml sdk/Cargo.toml
           cargo update --workspace --manifest-path mosaicod/Cargo.toml
-          uv version --project mosaico-sdk-py --no-sync "$NEXT_VERSION"
+          cargo update --workspace --manifest-path sdk/Cargo.toml
+          uv version --project sdk/python --no-sync "$NEXT_VERSION"
 
       # Commit the version bump, signed with the release key.
       - name: Commit version bump
         run: |
-          git add mosaicod/Cargo.toml mosaicod/Cargo.lock mosaico-sdk-py/pyproject.toml mosaico-sdk-py/uv.lock
+          git add mosaicod/Cargo.toml mosaicod/Cargo.lock sdk/Cargo.toml sdk/Cargo.lock sdk/python/pyproject.toml sdk/python/uv.lock
           git commit -m "chore: bump version to $NEXT_VERSION"
 
       # Push the tag and the bump together: either both land or neither does.

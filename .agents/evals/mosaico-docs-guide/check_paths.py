@@ -4,7 +4,7 @@ Usage: python check_paths.py [--live]
 
 Scans SKILL.md for published doc URLs (https://docs.mosaico.dev/..., and the short forms main/ and
 sdk/ used in its concept map), for repository paths under docs/ and for SDK source files under
-mosaico-sdk-py/src/, and expected.json for the paths it cites. Each URL is mapped back to its page in
+sdk/python/src/, and expected.json for the paths it cites. Each URL is mapped back to its page in
 this repository; site files with no page (llms.txt, sitemap.xml) are only checked live. With --live it
 also requests every published URL, following redirects, and fails on any answer other than 200.
 Exits 1 and lists what is missing.
@@ -23,8 +23,8 @@ SKILL = ROOT / ".agents/skills/mosaico-docs-guide/SKILL.md"
 EXPECTED = Path(__file__).parent / "expected.json"
 SITE = "https://docs.mosaico.dev/"
 SHORT = {"main/": SITE, "sdk/": SITE + "python-sdk/SDK/"}
-PATH_RE = re.compile(r"docs/[\w./-]+\.(?:mdx|md)|mosaico-sdk-py/src/[\w./-]+\.py")
-URL_RE = re.compile(r"(?:https://docs\.mosaico\.dev/|(?<![\w/])(?:main|sdk)/)[\w./-]*")
+PATH_RE = re.compile(r"docs/[\w./-]+\.(?:mdx|md)|sdk/python/src/[\w./-]+\.py")
+URL_RE = re.compile(r"(?:https://docs\.mosaico\.dev/|(?<![\w/-])(?:main|sdk)/)[\w./-]*")
 SITE_FILES = (".txt", ".xml")
 TIMEOUT_S = 15
 

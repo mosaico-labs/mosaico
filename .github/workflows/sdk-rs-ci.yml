@@ -1,0 +1,68 @@
+name: Rust core
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/sdk-rs-ci.yml"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
+      - "scripts/tests"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/sdk-rs-ci.yml"
+      - "sdk/**.rs"
+      - "sdk/**/Cargo.toml"
+      - "sdk/Cargo.lock"
+      - "mosaicod/crates/mosaicod-proto/**"
+      - "proto/**"
+      - "scripts/tests"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    name: "Static analysis"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: "sdk -> target"
+
+      - name: Rust core Lint
+        working-directory: sdk
+        run: |
+          rustup toolchain install nightly --profile minimal -c rustfmt
+          cargo +nightly fmt -- --check
+          cargo clippy --all-targets -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+
+  unit-tests:
+    name: "Rust core: unit tests"
+    needs: [static-analysis]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: "sdk -> target"
+
+      - name: Unit Tests
+        run: ./scripts/tests --rust-core
