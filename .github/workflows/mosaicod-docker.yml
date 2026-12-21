@@ -1,0 +1,37 @@
+name: mosaicod Docker image
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/mosaicod-docker.yml"
+      - "docker/dockerfiles/Dockerfile.mosaicod"
+      - "docker/testing/compose.yml"
+      - "mosaicod/**"
+      - "proto/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Build and start the image"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/dockerfiles/Dockerfile.mosaicod
+          platforms: linux/amd64
+          build-args: |
+            GIT_HASH=${{ github.sha }}
+          push: false
+          load: true
+          tags: mosaicod:ci
+          cache-from: type=gha,scope=nightly-linux/amd64
