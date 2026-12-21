@@ -1,9 +1,15 @@
 name: PR Labels
 
-# Updates the labels of PRs from forks once `PR Title` succeeds. On
-# `pull_request` they get a read-only token, while this workflow runs from the
-# default branch with a write token. PRs from this repository are labelled by
-# `PR Title` itself
+# Updates the labels of PRs from forks. On `pull_request` these PRs get a
+# read-only token, so `PR Title` cannot label them. This workflow starts when
+# `PR Title` ends and runs from the default branch with a write token. PRs
+# from this repository are labelled by `PR Title` itself
+#
+# `PR Title` uploads its event only when the PR is opened or its title
+# changes, so its other runs label nothing. A valid title adds the labels that
+# it gives. An invalid one makes `PR Title` fail and adds no labels. In both
+# cases, a title edit removes the labels that only the old title gave, and a
+# newly opened PR gets the `triage` label if its author has no write access
 on:
   workflow_run:
     # Must match the `name` of `pr-title.yml`
@@ -14,36 +20,48 @@ jobs:
   update-labels:
     name: "Update labels"
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
+      contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion) &&
       github.event.workflow_run.head_repository.full_name != github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: read # to download the artifact of `PR Title`
       pull-requests: write # to add and remove labels
     steps:
+      # `PR Title` uploads no event when its jobs are skipped, e.g. when only
+      # the description changes. A pattern, unlike a name, does not fail when
+      # no artifact matches it
       - name: Download the event of the PR Title run
         uses: actions/download-artifact@v8.0.2
         with:
-          name: event
+          pattern: event
+          merge-multiple: true
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Read the PR number and the old title
+      - name: Read the PR number, the event and the old title
         uses: actions/github-script@v9.0.0
         id: pr
         with:
           script: |
             // The event of the `PR Title` run
             const fs = require('fs')
+            if (!fs.existsSync('event.json')) {
+              core.info('No event from PR Title, nothing to label')
+              return
+            }
             const event = JSON.parse(fs.readFileSync('event.json', 'utf8'))
             core.setOutput('number', String(event.pull_request?.number))
+            core.setOutput('opened', String(event.action === 'opened'))
             // Set only when the title is edited
             const oldTitle = event.changes?.title?.from
             core.setOutput('old-title', typeof oldTitle === 'string' ? oldTitle : '')
 
       - name: Update the labels
+        if: steps.pr.outputs.number
         uses: mosaico-labs/mosaico/.github/actions/pr-labels@main
         with:
           number: ${{ steps.pr.outputs.number }}
           head-sha: ${{ github.event.workflow_run.head_sha }}
           old-title: ${{ steps.pr.outputs.old-title }}
+          valid-title: ${{ github.event.workflow_run.conclusion == 'success' }}
+          opened: ${{ steps.pr.outputs.opened }}

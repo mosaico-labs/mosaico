@@ -1,8 +1,10 @@
 name: PR labels
 description: >-
   Updates the labels of a PR from its current title. After a title edit, the
-  action also removes the labels that came only from the old title. Needs a
-  token with `pull-requests: write`.
+  action also removes the labels that came only from the old title, even when
+  the new title is invalid. A newly
+  opened PR whose author has no write access also gets the `triage` label.
+  Needs a token with `pull-requests: write`.
 
 inputs:
   number:
@@ -10,12 +12,21 @@ inputs:
     required: true
   head-sha:
     description: >-
-      Latest commit of the PR when its title was checked. If the PR has newer
-      commits, the labels are not updated.
+      Latest commit of the PR when its title was checked. If it is not a
+      commit of the PR, the labels are not updated.
     required: true
   old-title:
     description: Title before the edit, empty when the title was not edited.
     default: ""
+  valid-title:
+    description: >-
+      Whether the current title passed the check. When it is "false", no
+      labels are added from the title, and the labels of the old title are
+      still removed.
+    default: "true"
+  opened:
+    description: Whether the PR was just opened.
+    default: "false"
 
 runs:
   using: composite
@@ -25,6 +36,8 @@ runs:
         NUMBER: ${{ inputs.number }}
         HEAD_SHA: ${{ inputs.head-sha }}
         OLD_TITLE: ${{ inputs.old-title }}
+        VALID_TITLE: ${{ inputs.valid-title }}
+        OPENED: ${{ inputs.opened }}
       with:
         script: |
           // Labels for each type. `feat`, `fix` and `build` have no matching label
@@ -41,7 +54,7 @@ runs:
           const scopeLabels = {
             'mosaicod': ['mosaicod', 'rust'],
             'sdk-py': ['sdk', 'python'],
-            'sdk-rust': ['sdk', 'rust'],
+            'sdk-rs': ['sdk', 'rust'],
             // The CLI is part of the Python SDK
             'cli': ['sdk', 'python'],
             'deps': ['dependencies'],
@@ -81,7 +94,7 @@ runs:
           // The inputs can come from a PR, so the number is checked and the
           // current title and labels are read from the API. The old title can
           // only remove labels listed above
-          const { NUMBER, HEAD_SHA, OLD_TITLE } = process.env
+          const { NUMBER, HEAD_SHA, OLD_TITLE, VALID_TITLE, OPENED } = process.env
           if (!/^[1-9][0-9]*$/.test(NUMBER)) {
             core.setFailed(`Invalid PR number: ${NUMBER}`)
             return
@@ -93,18 +106,30 @@ runs:
             pull_number: number,
           })
 
-          // The title must have been validated on the latest commit of this PR,
-          // so a PR cannot change the labels of another one
-          if (pr.head.sha !== HEAD_SHA) {
-            core.notice(`PR #${number} has moved on from ${HEAD_SHA}, skipping`)
+          // The title must have been validated on a commit of this PR, so a PR
+          // cannot change the labels of another one. Any commit is accepted,
+          // not only the latest, because a push right after the PR is opened
+          // does not label it again
+          const commits = await github.paginate(github.rest.pulls.listCommits, {
+            ...context.repo,
+            pull_number: number,
+            per_page: 100,
+          })
+          if (!commits.some(commit => commit.sha === HEAD_SHA)) {
+            core.notice(`${HEAD_SHA} is not a commit of PR #${number}, skipping`)
             return
           }
 
-          const labels = labelsFrom(pr.title)
+          const labels = new Set()
+
+          if (VALID_TITLE === 'true') {
+            for (const label of labelsFrom(pr.title)) labels.add(label)
+          }
 
           // When the title is edited, remove the labels that only the old title
           // gave, e.g. `mosaicod` and `rust` when `ci(mosaicod):` becomes `ci:`.
-          // Every other label is kept
+          // An invalid new title gives no labels, so it removes all of them,
+          // and the next valid title adds its own. Every other label is kept
           const current = new Set(pr.labels.map(label => label.name))
           for (const label of labelsFrom(OLD_TITLE)) {
             if (!labels.has(label) && current.has(label)) {
@@ -113,6 +138,21 @@ runs:
                 issue_number: number,
                 name: label,
               })
+            }
+          }
+
+          // Only a newly opened PR gets `triage`, so a maintainer who removes
+          // it does not see it come back. Authors with write access are
+          // maintainers. We ask for the permission instead of trusting the
+          // author association, because GitHub hides private organization
+          // membership and reports past contributors as CONTRIBUTOR
+          if (OPENED === 'true') {
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo,
+              username: pr.user.login,
+            })
+            if (!['admin', 'maintain', 'write'].includes(data.role_name)) {
+              labels.add('triage')
             }
           }
 
