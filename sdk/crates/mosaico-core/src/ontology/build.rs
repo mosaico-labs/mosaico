@@ -1,5 +1,5 @@
-//! Builders of nested Arrow columns, such as structs and lists, used by the types of the
-//! `mosaico-ontology` crate to write their fields.
+//! Builders of nested Arrow columns, such as structs and lists, used by ontology types to
+//! write their fields.
 
 use std::marker::PhantomData;
 use std::sync::Arc;

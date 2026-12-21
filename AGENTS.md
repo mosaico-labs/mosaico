@@ -5,7 +5,7 @@ Mosaico is a data platform for robotics and Physical AI. This monorepo holds:
 | Path | What it is |
 |---|---|
 | `mosaicod/` | Rust daemon (Cargo workspace). See `mosaicod/AGENTS.md`. |
-| `sdk/` | SDK (Cargo workspace). `python/`: Python SDK (`mosaicolabs`) and CLI (`mosaicolabs_cli`, `mosaico` command), with the PyO3 binding that builds `mosaicolabs._core` in `python/rust/`. `crates/`: the Rust crates `mosaico-core` and `mosaico-ontology`. See `sdk/python/AGENTS.md`. |
+| `sdk/` | SDK (Cargo workspace). `python/`: Python SDK (`mosaicolabs`) and CLI (`mosaicolabs_cli`, `mosaico` command), with the PyO3 binding that builds `mosaicolabs._core` in `python/rust/`. `crates/`: the Rust crate `mosaico-core`. See `sdk/python/AGENTS.md`. |
 | `proto/mosaico/v1/` | Protobuf messages shared by the daemon and the SDK. |
 | `docs/main/` | User docs, Docusaurus, published at docs.mosaico.dev. |
 | `docs/py/` | Python SDK API reference, MkDocs + mkdocstrings, published at docs.mosaico.dev/python-sdk. |

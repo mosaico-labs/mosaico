@@ -185,7 +185,7 @@ uv run --locked mkdocs build
 
 ## Developing the Rust core
 
-The Rust crates of the SDK (`mosaico-core`, `mosaico-ontology`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
+The Rust core of the SDK (`mosaico-core`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
 
 ```bash
 cd sdk # From the repository root

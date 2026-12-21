@@ -57,8 +57,7 @@ impl SerializationFormat {
     }
 }
 
-/// A data type that describes the records of a topic, such as `Imu` of the `mosaico-ontology`
-/// crate.
+/// A data type that describes the records of a topic, such as the readings of an IMU.
 ///
 /// A type also implements [`Decode`] to be read from topics, [`Encode`] to be written to them, or
 /// both: the documentation of [`Encode`] has an example that implements all three.
@@ -302,8 +301,8 @@ impl<'a, T: Decode + 'a> Message<'a, T> {
     ///
     /// # Errors
     ///
-    /// Returns the error of [`Decode::from_view`]; the types of the `mosaico-ontology` crate
-    /// return a [`crate::ErrorKind::Schema`] error when a required field is null.
+    /// Returns the error of [`Decode::from_view`], such as a [`crate::ErrorKind::Schema`]
+    /// error when a required field is null.
     pub fn to_model(&self) -> Result<T> {
         T::from_view(&self.data)
     }

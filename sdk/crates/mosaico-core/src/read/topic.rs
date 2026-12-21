@@ -519,7 +519,7 @@ impl TopicHandler {
     /// Opens a stream of the messages of the topic, typed as `T`, over a time range.
     ///
     /// `T` is a [`Decode`] type whose [`Ontology::TAG`](crate::Ontology::TAG) equals
-    /// [`Self::ontology_tag`], such as `mosaico_ontology::Imu` for an `IMU` topic. Each message
+    /// [`Self::ontology_tag`], such as an `Imu` type for an `IMU` topic. Each message
     /// holds the timestamp of its row and a view of the row as `T::View`; [`Message::to_model`]
     /// builds a `T` from it. `range` works as in [`Self::get_batch_streamer`]. The schema of
     /// the topic is checked against `T` when the stream opens. A topic with no data gives an

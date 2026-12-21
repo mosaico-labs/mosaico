@@ -18,8 +18,7 @@
 //!   session, and [`MosaicoClient::sequence_update`] opens a new session on an existing
 //!   sequence to add topics to it. Once a session is finalized, its topics can no longer change.
 //! - An **ontology type** implements [`Ontology`], which gives its tag, [`Decode`] to read
-//!   messages as typed views and [`Encode`] to write them. The `mosaico-ontology` crate
-//!   provides them for the standard data types (`Imu`, `Image`, `CompressedImage`, ...).
+//!   messages as typed views and [`Encode`] to write them.
 //!
 //! # Getting started
 //!
@@ -66,8 +65,6 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! The documentation of the `mosaico-ontology` crate shows how to write and read typed messages.
 //!
 //! # Arrow
 //!

@@ -1,5 +1,5 @@
-//! Readers of Arrow columns, used by the types of the `mosaico-ontology` crate: each checks the
-//! type of its column once, and then gives the value of a row.
+//! Readers of Arrow columns, used by ontology types: each checks the type of its column once,
+//! and then gives the value of a row.
 
 use std::ops::Range;
 

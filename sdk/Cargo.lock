@@ -1012,18 +1012,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mosaico-ontology"
-version = "0.10.0"
-dependencies = [
- "arrow-array",
- "arrow-ipc",
- "arrow-schema",
- "bytes",
- "mosaico-core",
- "tokio",
-]
-
-[[package]]
 name = "mosaico-py"
 version = "0.10.0"
 dependencies = [
