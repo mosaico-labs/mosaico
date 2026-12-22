@@ -5,7 +5,7 @@ Provides utility functions for dict manipulation and other things
 """
 
 import ast
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Iterable, Optional
 
 
@@ -165,10 +165,10 @@ def pack_topic_resource_name(sequence_name: str, topic_name: str) -> str:
     Returns:
         str: A combined path string (e.g., "seq_1/topic_name").
     """
-    rbase = Path(sequence_name)
+    rbase = PurePosixPath(sequence_name)
     if rbase.is_absolute():
         rbase = rbase.relative_to("/")  # strip leading '/'
-    sub = Path(topic_name)
+    sub = PurePosixPath(topic_name)
     if sub.is_absolute():
         sub = sub.relative_to("/")  # strip leading '/'
     return str(rbase / sub)
