@@ -35,10 +35,9 @@ pub(super) mod internal {
         exe: &mut impl db::AsExec,
         topic_record: &db::TopicRecord,
     ) -> Result<types::TopicProperties> {
-        let session_locator =
-            db::session_find_by_id(exe, topic_record.session_id, db::RowLocking::None)
-                .await?
-                .locator();
+        let session_locator = db::session_find_by_id(exe, topic_record.session_id)
+            .await?
+            .locator();
 
         Ok(types::TopicProperties {
             locator: topic_record.locator(),
@@ -242,10 +241,7 @@ pub async fn try_create(
 ) -> Result<types::Uuid> {
     let mut tx = context.db.transaction().await?;
 
-    // Session must not be already finalized.
-    // A shared lock is used to avoid a possible concurrent session finalize.
-    // No topic can be created nor deleted during a session finalization.
-    let session_record = db::session_find_by_uuid(&mut tx, session_uuid, db::RowLocking::Shared)
+    let session_record = db::session_lock_for_topic_create(&mut tx, session_uuid)
         .await
         .map_err(|e| match e {
             db::Error::NotFound => {
@@ -544,24 +540,20 @@ pub async fn delete(
     warn!("(data loss) deleting topic '{}'", locator);
     let mut tx = context.db.transaction().await?;
 
-    // Lock the session record exclusively: it prevents races with session finalize and makes
-    // concurrent deletes of topics of the same session run one after the other, so the one
-    // deleting the last topic sees no topics left.
     let topic_record = db::topic_find_by_locator(&mut tx, locator)
         .await
         .map_err(|e| match e {
             db::Error::NotFound => core::Error::not_found(locator.to_string()),
             _ => e.error(),
         })?;
-    let session_record =
-        db::session_find_by_id(&mut tx, topic_record.session_id, db::RowLocking::Exclusive)
-            .await
-            .map_err(|e| match e {
-                db::Error::NotFound => {
-                    core::Error::not_found(format!("session with id {}", topic_record.session_id))
-                }
-                _ => e.error(),
-            })?;
+    let session_record = db::session_lock_for_topic_delete(&mut tx, topic_record.session_id)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => {
+                core::Error::not_found(format!("session with id {}", topic_record.session_id))
+            }
+            _ => e.error(),
+        })?;
 
     db::topic_delete(&mut tx, locator, allowed_data_loss).await?;
 
@@ -825,11 +817,15 @@ impl HandleWriter {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use mosaicod_core::{self as core, types::NotificationType};
     use mosaicod_query as query;
 
     use super::*;
     use crate::{sequence, session};
+
+    const RACE_TIMEOUT: Duration = Duration::from_secs(15);
 
     fn test_context(pool: db::testing::Pool) -> Context {
         let database = db::testing::Database::new(pool);
@@ -1134,15 +1130,42 @@ mod tests {
         .unwrap()
     }
 
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn concurrent_topic_creations_share_the_session_lock(pool: db::testing::Pool) {
+        let context = test_context(pool);
+        let (id, _) = create_session_with_topics(&context, &[], false).await;
+        let session = db::session_find_by_id(&mut context.db.connection(), id)
+            .await
+            .unwrap();
+        let uuid = session.uuid();
+        let mut tx = context.db.transaction().await.unwrap();
+        let locked = db::session_lock_for_topic_create(&mut tx, &uuid)
+            .await
+            .unwrap();
+        assert_eq!(locked, session);
+
+        let locator = "test_sequence/topic".parse().unwrap();
+        let create = try_create(
+            &context,
+            &locator,
+            &uuid,
+            "dummy",
+            types::Format::Default,
+            None,
+        );
+        tokio::time::timeout(RACE_TIMEOUT, create)
+            .await
+            .expect("creating one topic must not block another")
+            .unwrap();
+    }
+
     mod postgres {
         //! Tests that use PostgreSQL lock contention to control the order of operations.
-
-        use std::time::Duration;
 
         use super::*;
 
         const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(10);
-        const RACE_TIMEOUT: Duration = Duration::from_secs(15);
 
         /// The caller must bound the wait because a missing lock leaves no waiter to observe.
         async fn wait_for_waiter(tx: &mut db::Tx<'_>, blocker: i32) -> i32 {
@@ -1383,14 +1406,10 @@ mod tests {
             .await
             .unwrap()
             .session_id;
-        let session_uuid = db::session_find_by_id(
-            &mut context.db.connection(),
-            session_id,
-            db::RowLocking::None,
-        )
-        .await
-        .unwrap()
-        .uuid();
+        let session_uuid = db::session_find_by_id(&mut context.db.connection(), session_id)
+            .await
+            .unwrap()
+            .uuid();
         session::abort(
             &context,
             &types::SessionAbortTarget::Uuid(session_uuid),
@@ -1478,13 +1497,7 @@ mod tests {
     }
 
     async fn session_exists(context: &Context, session_id: i32) -> bool {
-        match db::session_find_by_id(
-            &mut context.db.connection(),
-            session_id,
-            db::RowLocking::None,
-        )
-        .await
-        {
+        match db::session_find_by_id(&mut context.db.connection(), session_id).await {
             Ok(_) => true,
             Err(db::Error::NotFound) => false,
             Err(e) => panic!("unexpected error: {e:?}"),

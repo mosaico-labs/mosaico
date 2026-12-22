@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT * FROM session_t WHERE session_uuid = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_uuid",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "session_uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "locator_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "locator_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sequence_id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "sequence_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "creation_unix_tstamp",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "creation_unix_tstamp"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "completion_unix_tstamp",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "session_t",
+            "name": "completion_unix_tstamp"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "511fed54395b6ca0ded8d4f20176f79a5dd47b8bdc8ec3126d752d772803074a"
+}

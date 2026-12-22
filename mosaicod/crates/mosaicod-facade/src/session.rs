@@ -71,14 +71,15 @@ pub enum FinalizeOutcome {
 pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<FinalizeOutcome> {
     let mut tx = context.db.transaction().await?;
 
-    // Getting this record with an exclusive lock prevents other concurrent session finalize on the
-    // same session (if any) from making a mess.
-    let session_record = db::session_find_by_uuid(&mut tx, uuid, db::RowLocking::Exclusive)
-        .await
-        .map_err(|e| match e {
-            db::Error::NotFound => core::Error::not_found(format!("session with UUID {}", uuid)),
-            _ => e.error(),
-        })?;
+    let session_record =
+        db::session_lock_for_finalize(&mut tx, uuid)
+            .await
+            .map_err(|e| match e {
+                db::Error::NotFound => {
+                    core::Error::not_found(format!("session with UUID {}", uuid))
+                }
+                _ => e.error(),
+            })?;
 
     let session_locator = session_record.locator();
 
@@ -139,7 +140,7 @@ pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<FinalizeO
 /// Returns a not found error if there is no such session.
 pub async fn locator_of(context: &Context, uuid: &types::Uuid) -> Result<types::SessionLocator> {
     let mut cx = context.db.connection();
-    match db::session_find_by_uuid(&mut cx, uuid, db::RowLocking::None).await {
+    match db::session_find_by_uuid(&mut cx, uuid).await {
         Ok(record) => Ok(record.locator()),
         Err(db::Error::NotFound) => {
             Err(core::Error::not_found(format!("session with UUID {uuid}")).into())
@@ -167,11 +168,7 @@ pub async fn abort(
     let outcome = match session {
         types::SessionAbortTarget::Uuid(uuid) => {
             match db::session_abort_by_uuid(&mut cx, uuid, allow_data_loss).await {
-                Err(db::Error::NotFound) => {
-                    db::session_find_by_uuid(&mut cx, uuid, db::RowLocking::None)
-                        .await
-                        .map(Some)
-                }
+                Err(db::Error::NotFound) => db::session_find_by_uuid(&mut cx, uuid).await.map(Some),
                 aborted => aborted.map(|()| None),
             }
         }
@@ -250,13 +247,10 @@ mod tests {
         .await
         .expect("Unable to abort session");
 
-        db::session_find_by_uuid(
-            &mut context.db.connection(),
-            &session_uuid,
-            db::RowLocking::None,
-        )
-        .await
-        .unwrap_err();
+        assert!(matches!(
+            db::session_find_by_uuid(&mut context.db.connection(), &session_uuid).await,
+            Err(db::Error::NotFound)
+        ));
 
         Ok(())
     }
@@ -275,13 +269,9 @@ mod tests {
             .await
             .expect("Error creating session");
 
-        let session_record = db::session_find_by_uuid(
-            &mut context.db.connection(),
-            &session_uuid,
-            db::RowLocking::None,
-        )
-        .await
-        .unwrap();
+        let session_record = db::session_find_by_uuid(&mut context.db.connection(), &session_uuid)
+            .await
+            .unwrap();
         db::session_finalize(
             &mut context.db.connection(),
             session_record.session_id,
@@ -306,13 +296,9 @@ mod tests {
         }
 
         // The session is still there.
-        db::session_find_by_uuid(
-            &mut context.db.connection(),
-            &session_uuid,
-            db::RowLocking::None,
-        )
-        .await
-        .expect("Finalized session must not be deleted");
+        db::session_find_by_uuid(&mut context.db.connection(), &session_uuid)
+            .await
+            .expect("Finalized session must not be deleted");
 
         Ok(())
     }
