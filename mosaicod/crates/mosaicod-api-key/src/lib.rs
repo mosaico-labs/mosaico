@@ -10,6 +10,9 @@ pub use authenticator::ApiKeyAuthenticator;
 mod authorizer;
 pub use authorizer::PermissionsAuthorizer;
 
+mod error;
+pub use error::ApiKeyError;
+
 mod permission;
 pub use permission::{Permission, Permissions};
 

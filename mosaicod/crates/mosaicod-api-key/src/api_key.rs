@@ -2,56 +2,13 @@ use std::str::FromStr;
 
 use crc32fast::Hasher;
 use mosaicod_core::{
-    self as core, Error,
-    error::PublicError,
+    self as core,
     types::{self, Timestamp},
 };
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use crate::Permissions;
-
-#[derive(thiserror::Error, Debug, PartialEq)]
-pub enum ApiKeyError {
-    #[error("the token is incomplete")]
-    IncompleteToken,
-
-    #[error("bad header")]
-    BadTokenHeader,
-
-    #[error("bad payload")]
-    BadTokenPayload,
-
-    #[error("bad fingerprint")]
-    BadTokenFingerprint,
-
-    #[error("bad length")]
-    BadTokenLength,
-
-    #[error("fingerprint mismatch")]
-    TokenFingerprintMismatch,
-
-    #[error("invalid string to permission cast")]
-    InvalidStringToPermissionCast,
-
-    #[error("invalid integer to permission cast")]
-    InvalidIntToPermissionCast,
-
-    #[error("missing permissions")]
-    MissingPermissions,
-
-    #[error("missing API key in request header")]
-    MissingApiKey,
-}
-
-impl PublicError for ApiKeyError {
-    fn error(&self) -> Error {
-        match self {
-            Self::MissingPermissions | Self::MissingApiKey => Error::unauthorized(self.to_string()),
-            _ => Error::bad_request(self.to_string()),
-        }
-    }
-}
+use crate::{ApiKeyError, Permissions};
 
 pub type TokenPayload = [u8; Token::PAYLOAD_LENGTH];
 pub type TokenFingerprint = [u8; Token::FINGERPRINT_LENGTH];
