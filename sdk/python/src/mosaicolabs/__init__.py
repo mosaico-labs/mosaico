@@ -345,3 +345,8 @@ logging_config.addHandler(NullHandler())
 _alias_moved_package("mosaicolabs.models.query", "mosaicolabs.query")
 _alias_moved_package("mosaicolabs.ros_bridge", "mosaicolabs.bridges.ros")
 del _alias_moved_package
+
+# --- Opt-in usage telemetry (demo build; no-op unless MOSAICO_TELEMETRY_FILE is set) ---
+from . import telemetry as _telemetry  # noqa: E402
+
+_telemetry.install()

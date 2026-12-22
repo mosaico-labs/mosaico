@@ -206,6 +206,7 @@ class _BaseSessionWriter:
                 topics = list(self._topics.values())
             for topic in topics:
                 topic._warn_dropped()
+                topic._report_telemetry(with_error=exc is not None)
             if core.left_open_uncertain:
                 logger.error(
                     "the write session '%s' may have been left open on the server%s",

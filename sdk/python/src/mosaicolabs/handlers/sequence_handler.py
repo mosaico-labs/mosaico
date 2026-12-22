@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple, Type, TypeVar, Union, overl
 
 import pyarrow as pa
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.enum import SessionLevelErrorPolicy
 from mosaicolabs.errors import InvalidArgumentError
 from mosaicolabs.handlers.helpers import _user_metadata
@@ -391,7 +391,11 @@ class SequenceHandler:
         except BaseException:
             stream.close()
             raise
-        return SequenceDataStreamer(stream, handlers, readers)
+        return telemetry.tag(
+            SequenceDataStreamer(stream, handlers, readers),
+            sequence=self.name,
+            topics=[h.name for h in handlers],
+        )
 
     def update(
         self, on_error: SessionLevelErrorPolicy = SessionLevelErrorPolicy.Report

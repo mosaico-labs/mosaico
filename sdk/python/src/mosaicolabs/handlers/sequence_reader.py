@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.errors import StreamClosedError
 from mosaicolabs.handlers.internal.arrow import _fetch, _timed_import
 from mosaicolabs.handlers.internal.columns import Usage, columns
@@ -95,6 +95,7 @@ class SequenceDataStreamer:
         self._seen = 0
         self._contended = False
         self._usages = [Usage() for _ in readers]
+        self._telemetry = telemetry.StreamStats("read", kind="sequence")
 
     @property
     def topics(self) -> List[TopicHandler[Any]]:
@@ -229,6 +230,7 @@ class SequenceDataStreamer:
             [`SequenceHandler.close()`][mosaicolabs.handlers.SequenceHandler.close]
             or closing the client closes it too.
         """
+        self._telemetry.finish(exhausted=False)
         self._stream.close()
         self._drop()
 
@@ -272,6 +274,7 @@ class SequenceDataStreamer:
         if loaded is None:
             self._seen = seq
             self._drop()
+            self._telemetry.finish(exhausted=True)
             raise StopIteration
         updates, order = loaded
         for k, ts, cols in updates:
@@ -287,6 +290,7 @@ class SequenceDataStreamer:
         for k, raw, ts in batches:
             reader = self._readers[k]
             batch, slow = _timed_import(raw, reader.received)
+            self._telemetry.add(batch.num_rows, batch.nbytes)
             contended = contended or slow
             updates.append(
                 (k, ts, columns(fill(batch, reader.schema), ts, self._usages[k]))

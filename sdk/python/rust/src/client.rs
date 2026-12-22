@@ -283,3 +283,11 @@ fn session_policy(value: &str) -> PyResult<SessionLevelErrorPolicy> {
         ))),
     }
 }
+
+/// Demo telemetry: sets the `x-mosaico-trace` header sent with this thread's requests (see
+/// `mosaicolabs.telemetry`).
+#[pyfunction]
+#[pyo3(signature = (value = None))]
+pub(crate) fn set_trace_header(value: Option<&str>) -> PyResult<()> {
+    mosaico_core::set_trace_header(value).map_err(to_py)
+}

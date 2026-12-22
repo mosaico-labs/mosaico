@@ -34,6 +34,7 @@ fn core_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<query::ResponseTopic>()?;
     m.add_class::<write::SequenceWriter>()?;
     m.add_class::<write::TopicWriter>()?;
+    m.add_function(wrap_pyfunction!(client::set_trace_header, m)?)?;
     m.add_function(wrap_pyfunction!(query::clusterize_topics, m)?)?;
     m.add_function(wrap_pyfunction!(query::intersect_topics, m)?)?;
     m.add_function(wrap_pyfunction!(write::topic_name, m)?)?;

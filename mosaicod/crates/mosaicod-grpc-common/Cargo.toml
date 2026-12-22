@@ -21,6 +21,9 @@ tonic = { workspace = true }
 tower = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+jiff = { workspace = true }
 
 [lints]
 workspace = true

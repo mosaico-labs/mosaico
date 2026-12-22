@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Generic, List, Optional, Tuple, TypeVar
 
 import pyarrow as pa
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.errors import SchemaError, StreamClosedError
 from mosaicolabs.handlers.internal.arrow import _fetch, _import, _timed_import
 from mosaicolabs.handlers.internal.columns import Usage, columns
@@ -96,6 +96,7 @@ class TopicBatchStreamer:
         self._stream = stream
         self._schema = schema
         self._seen = 0
+        self._telemetry = telemetry.StreamStats("read", kind="batch")
 
     @property
     def schema(self) -> pa.Schema:
@@ -143,7 +144,9 @@ class TopicBatchStreamer:
         )
         self._seen = seq
         if batch is None:
+            self._telemetry.finish(exhausted=True)
             raise StopIteration
+        self._telemetry.add(batch.num_rows, batch.nbytes)
         return batch
 
     def __arrow_c_stream__(self, requested_schema: Optional[object] = None) -> object:
@@ -192,6 +195,7 @@ class TopicBatchStreamer:
         Later calls on the streamer raise `StreamClosedError`. Calling `close()`
         again does nothing.
         """
+        self._telemetry.finish(exhausted=False)
         self._stream.close()
 
     def __enter__(self) -> TopicBatchStreamer:
@@ -291,6 +295,7 @@ class TopicDataStreamer(Generic[T]):
         self._seen = 0
         self._contended = False
         self._usage = Usage()
+        self._telemetry = telemetry.StreamStats("read", kind="data")
 
     def __iter__(self) -> TopicDataStreamer[T]:
         """
@@ -366,6 +371,7 @@ class TopicDataStreamer(Generic[T]):
         [`TopicHandler`][mosaicolabs.handlers.TopicHandler] or the client closes
         the streamer too.
         """
+        self._telemetry.finish(exhausted=False)
         self._stream.close()
         self._drop()
 
@@ -407,12 +413,14 @@ class TopicDataStreamer(Generic[T]):
         if loaded is None:
             self._seen = seq
             self._drop()
+            self._telemetry.finish(exhausted=True)
             raise StopIteration
         ts, cols = loaded
         self._ts, self._cols, self._i, self._n, self._seen = ts, cols, 0, len(ts), seq
 
     def _build(self, raw: _core.RawBatch) -> Tuple[List[int], Any]:
         batch, self._contended = _timed_import(raw, self._received)
+        self._telemetry.add(batch.num_rows, batch.nbytes)
         timestamps = batch.column("timestamp_ns")
         if timestamps.null_count:
             raise SchemaError("null in required field timestamp_ns")

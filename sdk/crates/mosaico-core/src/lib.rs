@@ -156,6 +156,7 @@ pub use arrow_array;
 pub use arrow_schema;
 pub use client::{MosaicoClient, Notification, NotificationType};
 pub use comm::connection::{Compression, ConnectOptions, SemVerItem, ServerConfig, ServerInfo};
+pub use comm::trace::set_trace_header;
 pub use error::{Error, ErrorKind, Result};
 pub use listing::{PageStart, SequenceCursor, SequenceNames, SequenceOrder, SequencePage};
 pub use locator::{check_sequence_name, topic_name};

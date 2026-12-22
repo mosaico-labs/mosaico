@@ -14,7 +14,7 @@ from typing import Any, Dict, Generic, Literal, Optional, Tuple, Type, TypeVar
 import pandas as pd
 import pyarrow as pa
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.enum import SerializationFormat
 from mosaicolabs.errors import (
     InvalidArgumentError,
@@ -452,7 +452,11 @@ class TopicHandler(Generic[T]):
         except BaseException:
             stream.close()
             raise
-        return TopicDataStreamer(stream, reader.spec, reader.received, reader.schema)
+        return telemetry.tag(
+            TopicDataStreamer(stream, reader.spec, reader.received, reader.schema),
+            sequence=self.sequence_name,
+            topic=self.name,
+        )
 
     def get_batch_streamer(
         self,
@@ -496,7 +500,11 @@ class TopicHandler(Generic[T]):
             ```
         """
         stream, received, _ = self._open(start_timestamp_ns, end_timestamp_ns)
-        return TopicBatchStreamer(stream, received)
+        return telemetry.tag(
+            TopicBatchStreamer(stream, received),
+            sequence=self.sequence_name,
+            topic=self.name,
+        )
 
     def to_arrow(
         self,
@@ -543,7 +551,11 @@ class TopicHandler(Generic[T]):
             ```
         """
         stream, received, schema = self._open(start_timestamp_ns, end_timestamp_ns)
-        with TopicBatchStreamer(stream, received) as batches:
+        with telemetry.tag(
+            TopicBatchStreamer(stream, received),
+            sequence=self.sequence_name,
+            topic=self.name,
+        ) as batches:
             collected = list(batches)
         if not received.equals(schema):
             collected = [fill(b, schema) for b in collected]

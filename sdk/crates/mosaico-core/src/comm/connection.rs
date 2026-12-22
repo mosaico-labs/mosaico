@@ -426,6 +426,11 @@ impl Interceptor for ApiKey {
         if let Some(key) = &self.0 {
             request.metadata_mut().insert(API_KEY_HEADER, key.clone());
         }
+        if let Some(trace) = super::trace::trace_header() {
+            request
+                .metadata_mut()
+                .insert(super::trace::TRACE_HEADER, trace);
+        }
         Ok(request)
     }
 }

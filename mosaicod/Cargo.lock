@@ -2889,9 +2889,12 @@ name = "mosaicod-grpc-common"
 version = "0.10.0"
 dependencies = [
  "http",
+ "jiff",
  "mosaicod-core",
  "mosaicod-facade",
+ "serde_json",
  "thiserror",
+ "tokio",
  "tokio-util",
  "tonic",
  "tower",
@@ -2918,6 +2921,7 @@ dependencies = [
  "mosaicod-rw",
  "mosaicod-store",
  "semver",
+ "serde_json",
  "tokio",
  "tokio-stream",
  "tonic",

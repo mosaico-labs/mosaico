@@ -14,7 +14,7 @@ from typing import Any, Optional, Type, Union
 
 import pyarrow as pa
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.enum import TopicWriterStatus
 from mosaicolabs.errors import InvalidArgumentError
 from mosaicolabs.handlers.internal.columns import (
@@ -157,6 +157,7 @@ class TopicWriter:
             ontology if self._generic and encodes_by_fields(ontology, schema) else None
         )
         self._dropped_warned = False
+        self._telemetry = telemetry.StreamStats("write")
 
     def __enter__(self) -> TopicWriter:
         """
@@ -655,6 +656,27 @@ class TopicWriter:
             )
         finally:
             self._warn_dropped()
+            self._report_telemetry(with_error=error is not None)
+
+    def _report_telemetry(self, with_error: bool = False) -> None:
+        if not telemetry.enabled():
+            return
+        try:
+            topic: Optional[str] = self.name
+            written, dropped = self.written_record_count, self.dropped_record_count
+            status = self.status.value
+        except Exception:
+            topic = written = dropped = status = None
+        self._telemetry.finish(
+            topic=topic,
+            rows=written,
+            # Batching and encoding happen in the Rust core: the server's do_put has bytes.
+            batches=None,
+            bytes=None,
+            dropped_oversized=dropped,
+            status=status,
+            with_error=with_error,
+        )
 
     def _warn_dropped(self) -> None:
         if self._dropped_warned:

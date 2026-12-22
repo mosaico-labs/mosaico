@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple, Type
 
-from mosaicolabs import _core
+from mosaicolabs import _core, telemetry
 from mosaicolabs.errors import InvalidArgumentError
 from mosaicolabs.query.builders import (
     Query,
@@ -174,8 +174,13 @@ def _run_query(
         raise InvalidArgumentError("Expected input queries or a 'Query' object")
     if not isinstance(query, Query):
         raise TypeError(f"query must be a Query, not {type(query).__name__}")
-    items = core.query(*_query_entries(query), _timeout(timeout))
-    return QueryResponse(
+    entries = _query_entries(query)
+    if telemetry.enabled():
+        telemetry.annotate(
+            query=dict(zip(("sequence", "topic", "ontology"), entries)),
+        )
+    items = core.query(*entries, _timeout(timeout))
+    response = QueryResponse(
         [
             QueryResponseItem(
                 QueryResponseItemSequence(name=sequence_name),
@@ -184,3 +189,9 @@ def _run_query(
             for sequence_name, topics in items
         ]
     )
+    if telemetry.enabled():
+        telemetry.annotate(
+            result_sequences=len(response),
+            result_topics=sum(len(it.topics) for it in response),
+        )
+    return response
