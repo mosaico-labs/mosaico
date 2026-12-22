@@ -186,6 +186,12 @@ pub mod testing {
     /// Connection pool for database tests.
     pub type Pool = sqlx::Pool<super::DatabaseType>;
 
+    /// PostgreSQL-specific helpers for testing lock contention.
+    #[cfg(feature = "postgres")]
+    pub mod postgres {
+        pub use crate::sql::pg_queries::lock_testing::{lock_topic_table, waiting_pid};
+    }
+
     /// A wrapper around the [`Database`] struct for testing purposes.
     pub struct Database {
         inner: super::Database,
