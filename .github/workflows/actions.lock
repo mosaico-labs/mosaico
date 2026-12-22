@@ -44,12 +44,12 @@ workflows:
         - 'docker/setup-buildx-action@v4.4.1'
     '.github/workflows/pr-labels.yml':
         - 'actions/download-artifact@v8.0.2'
+        - 'actions/github-script@v9'
         - 'actions/github-script@v9.0.0'
-        - 'mosaico-labs/mosaico@main'
     '.github/workflows/pr-title.yml':
+        - 'actions/github-script@v9'
         - 'actions/upload-artifact@v7.0.2'
         - 'amannn/action-semantic-pull-request@v6.1.4'
-        - 'mosaico-labs/mosaico@main'
     '.github/workflows/publish.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
@@ -198,13 +198,6 @@ dependencies:
         commit: 'sha1-bb119f768ea239e765aeaef5769558d4f21213aa'
         owner_id: 44887257
         repo_id: 228054692
-    'mosaico-labs/mosaico@main':
-        ref: 'main'
-        commit: 'sha1-bf7b124b14bdf9010162800917b5e60ff996fb94'
-        owner_id: 214657134
-        repo_id: 1113066912
-        uses:
-            - 'actions/github-script@v9'
     'orhun/git-cliff-action@v4.9.1':
         ref: 'v4.9.1'
         commit: 'sha1-a9a95522b26fe6403f7bb24031f21fb573d0f5ff'

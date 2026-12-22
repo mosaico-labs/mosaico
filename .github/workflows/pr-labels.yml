@@ -58,7 +58,7 @@ jobs:
 
       - name: Update the labels
         if: steps.pr.outputs.number
-        uses: mosaico-labs/mosaico/.github/actions/pr-labels@main
+        uses: $/.github/actions/pr-labels
         with:
           number: ${{ steps.pr.outputs.number }}
           head-sha: ${{ github.event.workflow_run.head_sha }}
