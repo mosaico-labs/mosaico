@@ -48,6 +48,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: "mosaicod -> target"
 
       - name: Install Dependencies (Linux)
         run: |
