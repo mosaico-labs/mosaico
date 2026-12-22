@@ -10,5 +10,8 @@ pub use authenticator::ApiKeyAuthenticator;
 mod authorizer;
 pub use authorizer::PermissionsAuthorizer;
 
+mod permission;
+pub use permission::{Permission, Permissions};
+
 mod api_key;
 pub use api_key::*;
