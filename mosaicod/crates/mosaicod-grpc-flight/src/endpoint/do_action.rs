@@ -90,17 +90,7 @@ pub async fn do_action(
         }
 
         // Topic
-        ActionRequest::TopicCreate(data) => topic::create(
-            ctx,
-            auth,
-            data.locator,
-            data.session_uuid,
-            data.serialization_format,
-            data.ontology_tag,
-            &data.user_metadata,
-        )
-        .await?
-        .into_stream(),
+        ActionRequest::TopicCreate(data) => topic::create(ctx, auth, data).await?.into_stream(),
         ActionRequest::TopicDelete(data) => {
             topic::delete(ctx, auth, data.locator).await?.into_stream()
         }

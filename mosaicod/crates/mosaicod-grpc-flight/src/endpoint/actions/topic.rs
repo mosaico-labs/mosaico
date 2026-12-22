@@ -58,39 +58,44 @@ pub async fn metadata(
     Ok(ActionResponse::topic_metadata(items)?)
 }
 
-/// Creates a new topic with the given name and metadata.
+/// Creates the topic described by `request`, in the session it names, and returns its UUID.
+///
+/// # Errors
+///
+/// Returns an error if the caller isn't allowed to create the topic, if the locator, the
+/// serialization format, the user metadata or the session UUID is malformed, or if the topic
+/// can't be created in the session (see [`facade::topic::try_create`]).
 pub async fn create(
     ctx: &facade::Context,
     auth: &AuthContext,
-    name: String,
-    session_uuid: String,
-    serialization_format: i32,
-    ontology_tag: String,
-    user_metadata: &[u8],
+    request: requests::TopicCreate,
 ) -> grpc_common::Result<ActionResponse> {
-    info!("requested resource {} creation", name);
+    info!("requested resource {} creation", request.locator);
 
-    let topic_locator = name.parse::<types::TopicLocator>()?;
+    let topic_locator = request.locator.parse::<types::TopicLocator>()?;
     auth.authorize_topic(&topic_locator)?;
 
-    let serialization_format = marshal::try_format_from_i32(serialization_format)?;
+    let serialization_format = marshal::try_format_from_i32(request.serialization_format)?;
 
     // Empty `user_metadata` means no metadata was provided, not malformed JSON.
-    let user_mdata = if user_metadata.is_empty() {
+    let user_mdata = if request.user_metadata.is_empty() {
         None
     } else {
-        Some(marshal::JsonMetadataBlob::try_from_slice(user_metadata)?)
+        Some(marshal::JsonMetadataBlob::try_from_slice(
+            &request.user_metadata,
+        )?)
     };
 
-    let received_session_uuid: types::Uuid = session_uuid
+    let received_session_uuid: types::Uuid = request
+        .session_uuid
         .parse()
-        .map_err(|_| core::Error::bad_uuid(session_uuid))?;
+        .map_err(|_| core::Error::bad_uuid(request.session_uuid))?;
 
     let topic_uuid = facade::topic::try_create(
         ctx,
         &topic_locator,
         &received_session_uuid,
-        &ontology_tag,
+        &request.ontology_tag,
         serialization_format,
         user_mdata,
     )
