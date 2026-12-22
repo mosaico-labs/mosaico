@@ -1,6 +1,6 @@
 //! A hash that tells ontology schema versions apart.
 //!
-//! [`SchemaHash`] is the SHA-256 of a canonical encoding of an Arrow [`Schema`]. Any difference in
+//! [`SchemaHash`] is the SHA-256 of an Arrow [`Schema`]'s [canonical encoding]. Any difference in
 //! meaning changes it, and so does field order: schema metadata, and each field's name,
 //! nullability, `dict_is_ordered`, metadata and type, with the parameters that change what a type
 //! means (widths, units, time zones, precision and scale, fixed sizes).
@@ -22,7 +22,15 @@
 //! matches on Arrow's enums have no wildcard arm, `Schema` is destructured without `..`, and a test
 //! pins `Field`'s properties.
 //!
-//! Changing the encoding changes every stored hash, so do it on purpose, by bumping `DOMAIN`.
+//! # Canonical encoding
+//!
+//! The canonical encoding is the byte string that [`SchemaHash::new`] writes for a schema, starting
+//! with `mosaico.schema.v1` (`DOMAIN`). Every value in it either has a fixed width or starts with
+//! its length, count, presence flag or type tag, so two schemas get the same bytes only when they
+//! agree on everything listed above. Changing the encoding changes every stored hash, so any change
+//! to it must also bump `DOMAIN`.
+//!
+//! [canonical encoding]: #canonical-encoding
 
 use std::collections::HashMap;
 use std::fmt;
