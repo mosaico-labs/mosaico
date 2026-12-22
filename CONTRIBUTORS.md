@@ -38,4 +38,7 @@ list. Usernames are case-insensitive.
 - @harshitsin3566-gif
 - @akx-vishnu
 - @cc90202
+- @mido-99
+- @Khanetic
+- @hskl18
 
