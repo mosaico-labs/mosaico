@@ -29,6 +29,32 @@ pub enum RowLocking {
     Exclusive,
 }
 
+/// External callers can accept an executor through [`AsExec`].
+///
+/// ```
+/// use mosaicod_db::AsExec;
+///
+/// fn accepts_executor(_: &mut impl AsExec) {}
+/// ```
+///
+/// External crates cannot implement [`AsExec`].
+///
+/// ```compile_fail,E0277
+/// use mosaicod_db::AsExec;
+///
+/// struct ExternalConnection;
+/// impl AsExec for ExternalConnection {}
+/// ```
+///
+/// Even a generic caller cannot access the executor.
+///
+/// ```compile_fail,E0624
+/// use mosaicod_db::*;
+///
+/// fn access_executor(connection: &mut impl AsExec) {
+///     let _ = connection.as_exec();
+/// }
+/// ```
 pub(crate) trait Sealed {
     #[cfg_attr(
         not(feature = "postgres"),
