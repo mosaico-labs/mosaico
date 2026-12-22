@@ -1,4 +1,4 @@
-name: Rust core
+name: SDK Core (Rust)
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
         with:
           workspaces: "sdk -> target"
 
-      - name: Rust core Lint
+      - name: SDK Core Lint
         working-directory: sdk
         run: |
           rustup toolchain install nightly --profile minimal -c rustfmt
@@ -51,7 +51,7 @@ jobs:
           RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 
   unit-tests:
-    name: "Rust core: unit tests"
+    name: "Unit tests"
     needs: [static-analysis]
     runs-on: ubuntu-latest
     steps:
@@ -65,4 +65,4 @@ jobs:
           workspaces: "sdk -> target"
 
       - name: Unit Tests
-        run: ./scripts/tests --rust-core
+        run: ./scripts/tests --sdk-core

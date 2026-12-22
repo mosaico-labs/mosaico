@@ -8,7 +8,7 @@ Two workflows are involved. `release.yml` tests `main`, tags it with a signed
 tag and bumps the version. The push of that tag starts `publish.yml`, which
 builds every artifact and publishes them only if all of them were built: the
 container image on GHCR, the Python SDK on PyPI, the docs online and the GitHub
-release. The Rust core is tested with the rest, but not published.
+release. The SDK Core (Rust) is tested with the rest, but not published.
 
 Both workflows run as a dry run when `release.yml` is started with `dry_run`
 ticked. Every job runs on the commit to release, but nothing is pushed or
@@ -35,7 +35,7 @@ flowchart TD
 
     subgraph prep["#emsp;#emsp;#emsp;#emsp;#emsp;#emsp;prepare"]
         onMain{"Started<br/>from main?"}
-        sameVersion{"mosaicod version =<br/>Python SDK version =<br/>Rust core version?"}
+        sameVersion{"mosaicod version =<br/>Python SDK version =<br/>SDK Core (Rust) version?"}
         releaseVersion{"Version in the<br/>form 0.N.0?"}
         tagExists{"Tag v0.N.0<br/>already exists?"}
     end
@@ -44,7 +44,7 @@ flowchart TD
         mosaicodCi["mosaicod-ci.yml<br/>static analysis,<br/>unit tests"]
         pyCi["py-ci.yml<br/>static analysis,<br/>unit tests,<br/>sdist test"]
         sdkRsCi["sdk-rs-ci.yml<br/>static analysis,<br/>unit tests"]
-        ci["ci.yml<br/>full-stack tests,<br/>Python SDK,<br/>Rust core"]
+        ci["ci.yml<br/>full-stack tests,<br/>Python SDK,<br/>SDK Core (Rust)"]
         cargoDeny["cargo-deny.yml<br/>mosaicod dependencies,<br/>security advisories"]
     end
 
@@ -107,14 +107,14 @@ A maintainer starts the workflow by hand from the Actions tab. Releases are cut
 only from `main`, so a run started from another branch skips every job.
 
 1. **prepare** reads the versions of `mosaicod`, of the Python SDK and of the
-   Rust core. They must be equal, because they are versioned together. The
+   SDK Core (Rust). They must be equal, because they are versioned together. The
    version must also be in the form `0.N.0`: this workflow cuts only `0.N.0`
    releases, while security updates are tagged by hand. Finally, the tag
    `v0.N.0` must not exist yet, so the same release can't be cut twice.
 2. **Tests.** The checks that run on pull requests also run on the commit to
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
-   of the Python SDK (`py-ci.yml`) and of the Rust core (`sdk-rs-ci.yml`), the
-   full-stack tests of the Python SDK and of the Rust core (`ci.yml`) and the
+   of the Python SDK (`py-ci.yml`) and of the SDK Core (`sdk-rs-ci.yml`), the
+   full-stack tests of the Python SDK and of the SDK Core (`ci.yml`) and the
    dependency checks of `mosaicod` (`cargo-deny.yml`). Unlike on pull requests,
    the dependency checks also look up the security advisories, so they fail
    on any crate with a known vulnerability.

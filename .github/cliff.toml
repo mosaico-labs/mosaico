@@ -12,7 +12,7 @@
 [changelog]
 body = """
 {%- set components = ["mosaicod", "sdk-py", "sdk-rs", "cli", "docs"] -%}
-{%- set titles = ["mosaicod", "Python SDK", "Rust core", "CLI", "Docs"] -%}
+{%- set titles = ["mosaicod", "Python SDK", "SDK Core (Rust)", "CLI", "Docs"] -%}
 
 {%- macro author(commit) -%}
 {%- if commit.remote.username %}by @{{ commit.remote.username }}{% elif commit.author.name %}by {{ commit.author.name }}{% endif -%}

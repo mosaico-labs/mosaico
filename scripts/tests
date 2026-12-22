@@ -127,14 +127,14 @@ Usage: tests.sh [OPTIONS]
 Options:
     --mosaicod                  Run mosaicod unit tests (requires Docker for PostgreSQL)
     --sdk-python                Run Python SDK unit tests (no Docker required)
-    --rust-core                 Run Rust core unit tests (no Docker required)
+    --sdk-core                  Run SDK Core (Rust) unit tests (no Docker required)
     --full-stack                Run full-stack tests (requires Docker + mosaicod build)
     --full-stack-tls            Run full-stack tests with TLS, including the database connection (requires Docker + mosaicod build)
     --full-stack-api-key        Run full-stack tests on API KEY (requires Docker + mosaicod build)
     --full-stack-gzip           Run full-stack tests with gzip compression enabled (requires Docker + mosaicod build)
     --full-stack-python         Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
-    --full-stack-rust-core      Run the Rust core end-to-end tests (requires Docker + mosaicod build)
-    --full-stack-all            Run all full-stack tests of the Python SDK and the Rust core (requires Docker + mosaicod build)
+    --full-stack-sdk-core       Run the SDK Core (Rust) end-to-end tests (requires Docker + mosaicod build)
+    --full-stack-all            Run all full-stack tests of the Python SDK and the SDK Core (requires Docker + mosaicod build)
     --all                       Run all tests (default)
     --wheel <path>              Run the Python SDK tests against this wheel instead of the sources. With a folder,
                                 against its wheel for the Python version that uv runs the tests with
@@ -177,8 +177,8 @@ run_mosaicod_tests() {
     fi
 }
 
-run_rust_core_tests() {
-    title "rust core (unit tests)" "-"
+run_sdk_core_tests() {
+    title "sdk core (unit tests)" "-"
     cd "${SDK_PATH}"
 
     if $VERBOSE; then
@@ -355,7 +355,7 @@ run_full_stack_tests() {
         --mosaicod-bin "${MOSAICOD_BIN}"
 }
 
-run_full_stack_rust_core_tests() {
+run_full_stack_sdk_core_tests() {
     export MOSAICOD_TLS_ENABLED=false
     export MOSAICOD_GZIP_ENABLED=false
     export MOSAICOD_API_KEY_ENABLED=false
@@ -363,11 +363,11 @@ run_full_stack_rust_core_tests() {
 
     cleanup
     start_docker
-    title "[ rust core end-to-end tests ]" "-"
+    title "[ sdk core end-to-end tests ]" "-"
     build_mosaicod
     start_mosaicod
 
-    title "running rust core end-to-end tests" "." "${BLUE}"
+    title "running sdk core end-to-end tests" "." "${BLUE}"
     cd "${SDK_PATH}"
     if $VERBOSE; then
         MOSAICO_PORT=6276 cargo test --jobs 6 -- --include-ignored
@@ -389,12 +389,12 @@ main() {
 
     local run_mosaicod=false
     local run_sdk_python=false
-    local run_rust_core=false
+    local run_sdk_core=false
     local run_full_stack=false
     local run_full_stack_tls=false
     local run_full_stack_gzip=false
     local run_full_stack_api_key=false
-    local run_full_stack_rust_core=false
+    local run_full_stack_sdk_core=false
     local run_all=false
     local run_selected=false # true if at least a run option is selected
 
@@ -415,8 +415,8 @@ main() {
                 run_selected=true
                 shift
                 ;;
-            --rust-core)
-                run_rust_core=true
+            --sdk-core)
+                run_sdk_core=true
                 run_selected=true
                 shift
                 ;;
@@ -448,8 +448,8 @@ main() {
                 run_selected=true
                 shift
                 ;;
-            --full-stack-rust-core)
-                run_full_stack_rust_core=true
+            --full-stack-sdk-core)
+                run_full_stack_sdk_core=true
                 run_selected=true
                 shift
                 ;;
@@ -458,7 +458,7 @@ main() {
                 run_full_stack_tls=true
                 run_full_stack_gzip=true
                 run_full_stack_api_key=true
-                run_full_stack_rust_core=true
+                run_full_stack_sdk_core=true
                 run_selected=true
                 shift
                 ;;
@@ -525,12 +525,12 @@ main() {
     if [ "$run_all" = true ]; then
         run_mosaicod_tests
         run_sdk_python_tests
-        run_rust_core_tests
+        run_sdk_core_tests
         run_full_stack_tests --title "full-stack tests"
         run_full_stack_tests --title "full-stack tests (TLS)" --tls
         run_full_stack_tests --title "full-stack tests (API KEY)" --api-key
         run_full_stack_tests --title "full-stack tests (GZIP)" --gzip
-        run_full_stack_rust_core_tests
+        run_full_stack_sdk_core_tests
     else
         if [ "$run_mosaicod" = true ]; then
             run_mosaicod_tests
@@ -538,8 +538,8 @@ main() {
         if [ "$run_sdk_python" = true ]; then
             run_sdk_python_tests
         fi
-        if [ "$run_rust_core" = true ]; then
-            run_rust_core_tests
+        if [ "$run_sdk_core" = true ]; then
+            run_sdk_core_tests
         fi
         if [ "$run_full_stack" = true ]; then
             run_full_stack_tests --title "full-stack tests" 
@@ -553,8 +553,8 @@ main() {
         if [ "$run_full_stack_api_key" = true ]; then
             run_full_stack_tests --title "full-stack tests (API KEY)" --api-key
         fi
-        if [ "$run_full_stack_rust_core" = true ]; then
-            run_full_stack_rust_core_tests
+        if [ "$run_full_stack_sdk_core" = true ]; then
+            run_full_stack_sdk_core_tests
         fi
     fi
 

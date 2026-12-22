@@ -183,7 +183,7 @@ uv sync --locked
 uv run --locked mkdocs build
 ```
 
-## Developing the Rust core
+## Developing the SDK Core (Rust)
 
 The Rust core of the SDK (`mosaico-core`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
 
@@ -203,7 +203,7 @@ The end-to-end tests are ignored by default, because they need a running `mosaic
 MOSAICO_PORT=6276 cargo test -- --include-ignored
 ```
 
-`./scripts/tests --full-stack-rust-core` does the same from the repository root, against a disposable `mosaicod` that it builds and starts with a PostgreSQL database in Docker, as CI does.
+`./scripts/tests --full-stack-sdk-core` does the same from the repository root, against a disposable `mosaicod` that it builds and starts with a PostgreSQL database in Docker, as CI does.
 
 ## Testing
 
