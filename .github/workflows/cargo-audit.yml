@@ -4,8 +4,8 @@ name: cargo-audit
 # - What: every crate in `Cargo.lock`, including dependencies of dependencies, compared
 #   with the RustSec advisory database, which covers more than GitHub's Dependabot alerts.
 # - Fails on: vulnerabilities. Unmaintained and yanked crates are only reported. On `main`,
-#   each result gets an Issue, which is closed once the result is gone. Ignored advisories,
-#   with their reasons, are in `mosaicod/.cargo/audit.toml`.
+#   each result gets an Issue labeled `security report`, which is closed once the result
+#   is gone. Ignored advisories, with their reasons, are in `mosaicod/.cargo/audit.toml`.
 # - When: weekly, because a new advisory can be published for a crate we already use,
 #   even if `Cargo.lock` did not change. It can also be started by hand.
 on:
@@ -24,7 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Lets the audit action open, update and close the issues for advisories and warnings
+      # Lets the audit action open, update and close an issue for each advisory and warning,
+      # and lets the last step label these issues
       issues: write
     steps:
       - uses: actions/checkout@v7.0.1
@@ -35,3 +36,38 @@ jobs:
         uses: actions-rust-lang/audit@v1.2.7
         with:
           workingDirectory: mosaicod
+
+      # The audit action opens its issues without labels, so this step labels
+      # them. It runs on `main`, the only branch where the action opens issues,
+      # and also after a failure, because the audit fails when it finds a
+      # vulnerability
+      - name: Label the security reports
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/github-script@v9.0.0
+        with:
+          script: |
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              creator: 'github-actions[bot]',
+            })
+
+            // The audit action starts each issue title with the advisory ID,
+            // as in `RUSTSEC-2026-0542: ...`, or with the crate of a warning,
+            // as in `Crate foo 1.2.3 is yanked`. The list also holds pull
+            // requests, which are left out
+            const reports = issues.filter(issue =>
+              !issue.pull_request &&
+              (issue.title.startsWith('RUSTSEC-') || issue.title.startsWith('Crate ')) &&
+              !issue.labels.some(label => label.name === 'security report'))
+
+            for (const issue of reports) {
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issue.number,
+                labels: ['security report'],
+              })
+              core.info(`Labeled #${issue.number}`)
+            }

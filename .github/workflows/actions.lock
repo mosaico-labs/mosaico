@@ -6,6 +6,7 @@ workflows:
     '.github/workflows/cargo-audit.yml':
         - 'actions-rust-lang/audit@v1.2.7'
         - 'actions/checkout@v7.0.1'
+        - 'actions/github-script@v9.0.0'
     '.github/workflows/cargo-deny.yml':
         - 'actions/checkout@v7.0.1'
         - 'embarkstudios/cargo-deny-action@v2.1.5'
@@ -23,6 +24,8 @@ workflows:
     '.github/workflows/docs-py.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.4.2'
+    '.github/workflows/manage-issue.yml':
+        - 'actions/github-script@v9.0.0'
     '.github/workflows/miri.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/github-script@v9.0.0'

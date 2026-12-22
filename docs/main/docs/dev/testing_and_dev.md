@@ -133,7 +133,7 @@ The `cargo-audit` workflow runs [`cargo audit`](https://github.com/rustsec/rusts
 
 The workflow checks `Cargo.lock`, including the crates that other crates pull in, against the [RustSec advisory database](https://rustsec.org/). GitHub's Dependabot alerts don't cover all of these advisories.
 
-On `main`, the audit opens or updates an issue for each advisory, and also for warnings such as unmaintained or yanked crates, which don't fail the run. It closes open issues whose title starts with `RUSTSEC-` or `Crate ` once they no longer match a result, so don't use these prefixes for other issues.
+On `main`, the audit opens or updates an issue for each advisory and for each warning, such as an unmaintained or yanked crate, and labels it `security report`. Warnings don't fail the run. When a result is gone, the audit closes its issue, which it finds by a title starting with `RUSTSEC-` or `Crate `, so don't use these prefixes for other issues.
 
 To run the same check locally:
 

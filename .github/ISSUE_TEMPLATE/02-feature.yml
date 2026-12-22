@@ -1,7 +1,6 @@
 name: Feature request
 description: Propose a new feature or an improvement.
 type: Feature
-labels: [triage]
 body:
   - type: markdown
     attributes:
@@ -13,7 +12,7 @@ body:
 
         Before opening an Issue, check that there isn't already one on the same topic. Give it a title that describes the problem, not the solution. See [Opening Issues](https://github.com/mosaico-labs/mosaico/blob/main/CONTRIBUTING.md#opening-issues) for more details.
 
-        The Issue gets the `triage` label until a maintainer reviews it.
+        An Issue from a contributor gets the `triage` label until a maintainer reviews it.
   - type: dropdown
     id: components
     attributes:
@@ -24,7 +23,6 @@ body:
         - mosaicod
         - Python SDK
         - CLI
-        - Other
     validations:
       required: true
   - type: textarea
