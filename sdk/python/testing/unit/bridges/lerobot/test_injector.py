@@ -40,7 +40,7 @@ def recording_client(monkeypatch):
     sequences = {}
 
     class _SequenceWriter:
-        session_status = SessionStatus.Finalized
+        status = SessionStatus.Finalized
 
         def __enter__(self):
             return self
