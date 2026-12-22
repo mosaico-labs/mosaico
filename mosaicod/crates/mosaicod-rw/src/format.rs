@@ -18,6 +18,10 @@ use parquet::{
     schema::types::ColumnPath,
 };
 
+/// ZSTD compression level of the ragged and image formats, a good balance between
+/// compression ratio and speed.
+const ZSTD_COMPRESSION_LEVEL: i32 = 5;
+
 // ////////////////////////////////////////////////////////////////////////////
 // Format Properties Traits
 // ////////////////////////////////////////////////////////////////////////////
@@ -76,6 +80,24 @@ pub trait ParquetFormatProperties: FormatProperties {
 // Formats Implementation
 // ////////////////////////////////////////////////////////////////////////////
 
+/// Writer properties of the ragged and image formats, described on [`RaggedFormatProperties`].
+fn zstd_writer_properties() -> WriterProperties {
+    let ts_path = ColumnPath::from(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP);
+
+    WriterProperties::builder()
+        .set_writer_version(WriterVersion::PARQUET_2_0)
+        .set_compression(Compression::ZSTD(
+            ZstdLevel::try_new(ZSTD_COMPRESSION_LEVEL).expect("valid ZSTD compression level"),
+        ))
+        .set_dictionary_enabled(false)
+        .set_statistics_enabled(EnabledStatistics::None)
+        // Timestamp column: uncompressed for fast seeking
+        .set_column_compression(ts_path.clone(), Compression::UNCOMPRESSED)
+        .set_column_statistics_enabled(ts_path.clone(), EnabledStatistics::Page)
+        .set_column_bloom_filter_enabled(ts_path, true)
+        .build()
+}
+
 /// Strategy for standard columnar data with fixed-width columns.
 /// Uses Parquet 2.0 with default compression settings.
 pub struct DefaultFormatProperties;
@@ -102,17 +124,12 @@ impl ParquetFormatProperties for DefaultFormatProperties {
 
 /// Properties for ragged/variable-length data (nested or list-like structures).
 ///
-/// Uses ZSTD level 5 compression with optimized timestamp column handling:
+/// Uses Parquet 2.0 with ZSTD compression at level 5, without dictionary encoding or
+/// statistics, and optimized timestamp column handling:
 /// - Timestamp column is uncompressed for fast range queries
 /// - Bloom filters enabled on timestamp for efficient filtering
 /// - Page-level statistics on timestamp for predicate pushdown.
 pub struct RaggedFormatProperties;
-
-impl RaggedFormatProperties {
-    /// ZSTD compression level 5 provides good balance between compression ratio
-    /// and speed for variable-length data structures.
-    const COMPRESSION_LEVEL: i32 = 5;
-}
 
 impl AsExtension for RaggedFormatProperties {
     fn as_extension(&self) -> String {
@@ -128,36 +145,14 @@ impl FormatProperties for RaggedFormatProperties {
 
 impl ParquetFormatProperties for RaggedFormatProperties {
     fn writer_properties(&self) -> WriterProperties {
-        let ts_path = ColumnPath::from(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP);
-
-        WriterProperties::builder()
-            .set_writer_version(WriterVersion::PARQUET_2_0)
-            .set_compression(Compression::ZSTD(
-                ZstdLevel::try_new(Self::COMPRESSION_LEVEL).expect("valid ZSTD compression level"),
-            ))
-            .set_dictionary_enabled(false)
-            .set_statistics_enabled(EnabledStatistics::None)
-            // Timestamp column: uncompressed for fast seeking
-            .set_column_compression(ts_path.clone(), Compression::UNCOMPRESSED)
-            .set_column_statistics_enabled(ts_path.clone(), EnabledStatistics::Page)
-            .set_column_bloom_filter_enabled(ts_path, true)
-            .build()
+        zstd_writer_properties()
     }
 }
 
 /// Format properties for images and dense multi-dimensional arrays.
 ///
-/// Uses ZSTD level 5 compression with optimized timestamp column handling:
-/// - Timestamp column is uncompressed for fast range queries
-/// - Bloom filters enabled on timestamp for efficient filtering
-/// - Page-level statistics on timestamp for predicate pushdown.
+/// Writes with the same settings as [`RaggedFormatProperties`], with a larger writer buffer.
 pub struct ImageFormatProperties;
-
-impl ImageFormatProperties {
-    /// ZSTD compression level 5 provides good balance between compression ratio
-    /// and speed for image data.
-    const COMPRESSION_LEVEL: i32 = 5;
-}
 
 impl AsExtension for ImageFormatProperties {
     fn as_extension(&self) -> String {
@@ -173,20 +168,7 @@ impl FormatProperties for ImageFormatProperties {
 
 impl ParquetFormatProperties for ImageFormatProperties {
     fn writer_properties(&self) -> WriterProperties {
-        let ts_path = ColumnPath::from(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP);
-
-        WriterProperties::builder()
-            .set_writer_version(WriterVersion::PARQUET_2_0)
-            .set_compression(Compression::ZSTD(
-                ZstdLevel::try_new(Self::COMPRESSION_LEVEL).expect("valid ZSTD compression level"),
-            ))
-            .set_dictionary_enabled(false)
-            .set_statistics_enabled(EnabledStatistics::None)
-            // Timestamp column: uncompressed for fast seeking
-            .set_column_compression(ts_path.clone(), Compression::UNCOMPRESSED)
-            .set_column_statistics_enabled(ts_path.clone(), EnabledStatistics::Page)
-            .set_column_bloom_filter_enabled(ts_path, true)
-            .build()
+        zstd_writer_properties()
     }
 
     fn buffer_capacity(&self) -> usize {
@@ -293,19 +275,34 @@ mod tests {
     }
 
     #[test]
-    fn parquet_strategy_writer_properties() {
-        let _ = Format::Default
-            .to_parquet_properties()
-            .unwrap()
-            .writer_properties();
-        let _ = Format::Ragged
-            .to_parquet_properties()
-            .unwrap()
-            .writer_properties();
-        let _ = Format::Image
-            .to_parquet_properties()
-            .unwrap()
-            .writer_properties();
+    fn zstd_formats_compress_data_and_index_the_timestamp_column() {
+        let zstd = Compression::ZSTD(ZstdLevel::try_new(5).unwrap());
+        let data = ColumnPath::from("data");
+        let timestamp = ColumnPath::from(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP);
+
+        for format in [Format::Ragged, Format::Image] {
+            let properties = format.to_parquet_properties().unwrap().writer_properties();
+
+            assert_eq!(properties.writer_version(), WriterVersion::PARQUET_2_0);
+
+            assert_eq!(properties.compression(&data), zstd);
+            assert!(!properties.dictionary_enabled(&data));
+            assert_eq!(
+                properties.statistics_enabled(&data),
+                EnabledStatistics::None
+            );
+            assert!(properties.bloom_filter_properties(&data).is_none());
+
+            assert_eq!(
+                properties.compression(&timestamp),
+                Compression::UNCOMPRESSED
+            );
+            assert_eq!(
+                properties.statistics_enabled(&timestamp),
+                EnabledStatistics::Page
+            );
+            assert!(properties.bloom_filter_properties(&timestamp).is_some());
+        }
     }
 
     #[test]
