@@ -604,6 +604,7 @@ mod tests {
     /// port. The drain reports the server as not ready at once, keeps it alive and serving
     /// during the delay, then stops the server.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn drain_reports_not_ready_then_stops(pool: sqlx::Pool<db::DatabaseType>) {
         use health::{LIVENESS_SERVICE, READINESS_SERVICE};
         use tonic_health::ServingStatus;
