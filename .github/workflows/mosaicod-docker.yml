@@ -7,8 +7,6 @@ on:
       - ".github/workflows/mosaicod-docker.yml"
       - "docker/dockerfiles/Dockerfile.mosaicod"
       - "docker/testing/compose.yml"
-      - "mosaicod/**"
-      - "proto/**"
   workflow_dispatch:
 
 permissions:
