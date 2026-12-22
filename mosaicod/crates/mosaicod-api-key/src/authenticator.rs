@@ -2,17 +2,14 @@
 
 use std::sync::Arc;
 
-use mosaicod_api_key::{
-    self as api_key, PermissionsAuthorizer,
-    registry::{self, TokenError},
-};
 use mosaicod_core::{self as core, error::BoxPublicError, types::authorization::Authorizer};
 use mosaicod_db as db;
+use mosaicod_grpc_common::{Authenticator, AuthenticatorFactory, BoxFuture, Result};
 use tracing::warn;
 
 use crate::{
-    authenticator::{Authenticator, AuthenticatorFactory, BoxFuture},
-    error::Result,
+    self as api_key, PermissionsAuthorizer,
+    registry::{self, TokenError},
 };
 
 /// The header carrying the API key.

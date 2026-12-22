@@ -138,7 +138,7 @@ impl ServerBuilder {
         if let Some(factory) = self.authenticator {
             opts.authenticator(factory);
         } else if self.enable_api_key {
-            opts.authenticator(grpc::ApiKeyAuthenticator::factory());
+            opts.authenticator(api_key::ApiKeyAuthenticator::factory());
         }
 
         let shutdown = grpc_common::ShutdownNotifier::default();

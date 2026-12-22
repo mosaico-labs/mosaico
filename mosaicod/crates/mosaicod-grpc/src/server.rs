@@ -119,8 +119,7 @@ impl Options {
         self.gzip = enable;
     }
 
-    /// Authenticates the requests with the authenticator built by `factory`, e.g.
-    /// [`ApiKeyAuthenticator::factory`](grpc_common::ApiKeyAuthenticator::factory).
+    /// Authenticates the requests with the authenticator built by `factory`.
     pub fn authenticator(&mut self, factory: AuthenticatorFactory) {
         self.authenticator = Some(factory);
     }

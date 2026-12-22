@@ -14,6 +14,9 @@ name = "mosaicod_api_key"
 [dependencies]
 mosaicod-core = { workspace = true }
 mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-grpc-common = { workspace = true }
+http = { workspace = true }
+tracing = { workspace = true }
 thiserror = { workspace = true }
 crc32fast = { workspace = true }
 subtle = { workspace = true }

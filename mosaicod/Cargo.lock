@@ -2741,12 +2741,15 @@ name = "mosaicod-api-key"
 version = "0.10.0"
 dependencies = [
  "crc32fast",
+ "http",
  "mosaicod-core",
  "mosaicod-db",
+ "mosaicod-grpc-common",
  "sha2",
  "sqlx",
  "subtle",
  "thiserror",
+ "tracing",
 ]
 
 [[package]]
@@ -2904,7 +2907,6 @@ name = "mosaicod-grpc-common"
 version = "0.10.0"
 dependencies = [
  "http",
- "mosaicod-api-key",
  "mosaicod-core",
  "mosaicod-db",
  "thiserror",
