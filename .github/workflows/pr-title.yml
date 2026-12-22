@@ -101,7 +101,7 @@ jobs:
     permissions:
       pull-requests: write # to add and remove labels
     steps:
-      - uses: mosaico-labs/mosaico/.github/actions/pr-labels@main
+      - uses: $/.github/actions/pr-labels
         with:
           number: ${{ github.event.pull_request.number }}
           head-sha: ${{ github.event.pull_request.head.sha }}

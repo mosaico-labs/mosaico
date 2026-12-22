@@ -72,7 +72,7 @@ jobs:
       # yet: the Release workflow has already verified it.
       - name: Verify release tag
         if: ${{ !inputs.dry_run }}
-        uses: ./.github/actions/verify-release-tag
+        uses: $/.github/actions/verify-release-tag
         with:
           tag: ${{ steps.tag.outputs.tag }}
           public-key: ${{ vars.RELEASE_PUBLIC_KEY }}
