@@ -1,6 +1,6 @@
 use mosaicod_core::types;
 
-/// To inspect inner fields this type needs to be converted in a [`types::ApiKey`].
+/// A row of `api_key_t`: a stored API key, as the database keeps it.
 pub struct ApiKeyRecord {
     /// Unique identifier of the authorization policy used as primary key.
     ///
@@ -24,39 +24,27 @@ pub struct ApiKeyRecord {
     pub(crate) expiration_unix_timestamp: Option<i64>,
 }
 
-impl TryFrom<ApiKeyRecord> for types::ApiKey {
-    type Error = types::auth::ApiKeyError;
-
-    fn try_from(value: ApiKeyRecord) -> Result<Self, Self::Error> {
-        let payload_hash: types::auth::PayloadHash = value
-            .payload_hash
-            .try_into()
-            .map_err(|_| types::auth::ApiKeyError::BadTokenPayload)?;
-
-        let fingerprint: types::auth::TokenFingerprint = value
-            .fingerprint
-            .try_into()
-            .map_err(|_| types::auth::ApiKeyError::BadTokenFingerprint)?;
-
-        Ok(Self {
-            key: types::auth::StoredToken::from_bytes(payload_hash, fingerprint),
-            permission: (value.permissions as u8).try_into()?,
-            description: value.description,
-            created_at: value.creation_unix_timestamp.into(),
-            expires_at: value.expiration_unix_timestamp.map(Into::into),
-        })
+impl ApiKeyRecord {
+    /// The fingerprint of the key's token, as stored.
+    pub fn fingerprint(&self) -> &[u8] {
+        &self.fingerprint
     }
-}
 
-impl From<types::ApiKey> for ApiKeyRecord {
-    fn from(value: types::ApiKey) -> Self {
-        Self {
-            fingerprint: value.fingerprint().as_bytes().into(),
-            payload_hash: value.key.payload_hash().to_vec(),
-            permissions: value.permission.bits() as i16,
-            description: value.description,
-            creation_unix_timestamp: value.created_at.into(),
-            expiration_unix_timestamp: value.expires_at.map(|v| v.into()),
-        }
+    /// The SHA-256 hash of the payload of the key's token.
+    pub fn payload_hash(&self) -> &[u8] {
+        &self.payload_hash
+    }
+
+    /// The permission bits of the key, as stored.
+    pub fn permissions(&self) -> i16 {
+        self.permissions
+    }
+
+    pub fn creation_timestamp(&self) -> types::Timestamp {
+        types::Timestamp::from(self.creation_unix_timestamp)
+    }
+
+    pub fn expiration_timestamp(&self) -> Option<types::Timestamp> {
+        self.expiration_unix_timestamp.map(Into::into)
     }
 }

@@ -13,6 +13,7 @@ name = "mosaicod_facade"
 
 [dependencies]
 mosaicod-config = { workspace = true }
+mosaicod-api-key = { workspace = true }
 mosaicod-core = { workspace = true }
 mosaicod-ext = { workspace = true }
 mosaicod-marshal = { workspace = true }

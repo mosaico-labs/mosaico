@@ -293,7 +293,7 @@ pub async fn serve(
     let auth_factory = opts
         .authenticator
         .unwrap_or_else(PassthroughAuthenticator::factory);
-    let auth_layer = AuthLayer::new(auth_factory(grpc_flight_svc.context()));
+    let auth_layer = AuthLayer::new(auth_factory(db.clone()));
 
     let mut flight_svc =
         arrow_flight::flight_service_server::FlightServiceServer::new(grpc_flight_svc);

@@ -129,8 +129,6 @@ pub enum ErrorKind {
     BadHeader(String),
     #[error("Stream error: {0}")]
     StreamError(String),
-    #[error("Missing API key in request header")]
-    MissingApiKey,
     #[error("Missing schema")]
     MissingSchema,
     #[error("Missing header in request")]
@@ -153,8 +151,6 @@ pub enum ErrorKind {
     UnsupportedTime(String),
     #[error("Internal error: {0}")]
     Internal(String),
-    #[error("Invalid fingerprint `{0}`")]
-    InvalidFingerprint(String),
     #[error("Unsupported ontology type `{0}`")]
     UnsupportedOntologyType(String),
 }
@@ -235,10 +231,6 @@ impl Error {
         Self(ErrorKind::BadHeader(msg))
     }
 
-    pub fn missing_api_key() -> Self {
-        Self(ErrorKind::MissingApiKey)
-    }
-
     pub fn missing_schema() -> Self {
         Self(ErrorKind::MissingSchema)
     }
@@ -294,10 +286,6 @@ impl Error {
 
     pub fn to_public_error(self) -> BoxPublicError {
         self.into()
-    }
-
-    pub fn invalid_fingerprint(fingerprint: String) -> Self {
-        Self(ErrorKind::InvalidFingerprint(fingerprint))
     }
 
     pub fn unsupported_ontology_type(ontology_type: String) -> Self {

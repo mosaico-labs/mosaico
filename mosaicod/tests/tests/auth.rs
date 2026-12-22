@@ -1,9 +1,10 @@
-use mosaicod_core::types::{self, auth::Permission};
+use mosaicod_api_key::{self as api_key, Permission};
+use mosaicod_core::types;
 use mosaicod_db as db;
 use mosaicod_proto::v1::query as proto_query;
 use tests::{self, actions, common};
 
-async fn make_client(key: &types::auth::Token, port: u16) -> common::Client {
+async fn make_client(key: &api_key::Token, port: u16) -> common::Client {
     common::ClientBuilder::new(common::HOST, port)
         .enable_tls()
         .with_api_key(key.to_string())
@@ -228,7 +229,7 @@ async fn test_api_key_invalid_token(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let fake_key = types::auth::Token::new().to_string();
+    let fake_key = api_key::Token::new().to_string();
     let mut client_6 = common::ClientBuilder::new(common::HOST, port)
         .enable_tls()
         .with_api_key(fake_key)
@@ -272,26 +273,25 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
 
-    let presented = types::auth::Token::new();
+    let presented = api_key::Token::new();
 
     // Store a key with the same fingerprint as `presented` but a different payload.
     // Distinct payloads can share a fingerprint, since it is a 32-bit checksum. The key
     // grants every permission, so any request the server accepted would show up below.
-    let other = types::auth::Token::new();
-    assert_ne!(other.payload(), presented.payload());
-    let mut stored = types::ApiKey::new(
-        &other,
-        "read|write|delete".parse().unwrap(),
-        String::new(),
-        None,
-    );
-    stored.key = types::auth::StoredToken::from_bytes(
-        *stored.key.payload_hash(),
-        presented.fingerprint().as_bytes().try_into().unwrap(),
-    );
-    db::api_key_create(&mut server.context().db.connection(), stored)
-        .await
-        .unwrap();
+    let (other, _) =
+        api_key::ApiKey::generate("read|write|delete".parse().unwrap(), String::new(), None);
+    assert!(!other.key.matches(&presented));
+    db::api_key_create(
+        &mut server.context().db.connection(),
+        presented.fingerprint(),
+        other.key.payload_hash(),
+        other.permission.bits(),
+        &other.description,
+        other.created_at,
+        other.expires_at,
+    )
+    .await
+    .unwrap();
 
     // `presented` is well formed, so it gets past parsing and is rejected by the payload
     // comparison: PermissionDenied, not the InvalidArgument a malformed token gets.
@@ -312,7 +312,7 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
 
     // A token whose fingerprint is not registered gets exactly the same error, so a
     // client cannot tell whether a fingerprint is registered.
-    let mut unregistered = make_client(&types::auth::Token::new(), server.port()).await;
+    let mut unregistered = make_client(&api_key::Token::new(), server.port()).await;
     let res = actions::sequence_create(&mut unregistered, "payload_mismatch_seq", "")
         .await
         .unwrap_err();

@@ -12,7 +12,9 @@ license.workspace = true
 name = "mosaicod_grpc_common"
 
 [dependencies]
+mosaicod-api-key = { workspace = true }
 mosaicod-core = { workspace = true }
+mosaicod-db = { workspace = true }
 mosaicod-facade = { workspace = true }
 
 thiserror = { workspace = true }

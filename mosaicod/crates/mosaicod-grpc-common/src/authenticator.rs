@@ -3,7 +3,7 @@
 use std::{pin::Pin, sync::Arc};
 
 use mosaicod_core::types::authorization::{AllowAllAuthorizer, Authorizer};
-use mosaicod_facade as facade;
+use mosaicod_db as db;
 
 use crate::error::Result;
 
@@ -22,9 +22,11 @@ pub trait Authenticator: Send + Sync {
     ) -> BoxFuture<'a, Result<Arc<dyn Authorizer>>>;
 }
 
-/// Builds the [`Authenticator`] of the server, given the context of the server.
-pub type AuthenticatorFactory =
-    Arc<dyn Fn(facade::Context) -> Arc<dyn Authenticator> + Send + Sync>;
+/// Builds the [`Authenticator`] of the server, given the database of the server.
+///
+/// The server calls it once it is connected to the database, so an authenticator can use the
+/// database without building its own connection.
+pub type AuthenticatorFactory = Arc<dyn Fn(db::Database) -> Arc<dyn Authenticator> + Send + Sync>;
 
 /// Performs no authentication and allows every request.
 pub struct PassthroughAuthenticator;

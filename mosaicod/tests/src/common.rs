@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use arrow_flight::flight_service_client::FlightServiceClient;
+use mosaicod_api_key as api_key;
 use mosaicod_config::default;
 use mosaicod_core::types;
 use mosaicod_db as db;
@@ -255,15 +256,12 @@ impl Server {
     /// Creates an API key and returns it with the token that authenticates it.
     pub async fn create_api_key(
         &mut self,
-        permissions: types::auth::Permissions,
+        permissions: api_key::Permissions,
         expires_at: Option<types::Timestamp>,
-    ) -> (types::ApiKey, types::auth::Token) {
-        let (handle, token) =
-            facade::auth::create(&self.context(), permissions, "".to_string(), expires_at)
-                .await
-                .expect("Failed to create api.");
-
-        (handle.into(), token)
+    ) -> (api_key::ApiKey, api_key::Token) {
+        facade::api_key::create(&self.db, permissions, "".to_string(), expires_at)
+            .await
+            .expect("Failed to create api.")
     }
 }
 

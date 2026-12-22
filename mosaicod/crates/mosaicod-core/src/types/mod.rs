@@ -36,9 +36,6 @@ pub use listing::*;
 mod hook;
 pub use hook::*;
 
-pub mod auth;
 pub mod authorization;
-pub use auth::ApiKey;
-pub use auth::ApiKeyError;
 
 pub mod flight;

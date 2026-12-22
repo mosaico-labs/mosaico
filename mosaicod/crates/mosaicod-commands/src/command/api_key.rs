@@ -1,12 +1,10 @@
-use std::sync::Arc;
-
 use anstream::println;
 use clap::{ArgGroup, Subcommand};
+use mosaicod_api_key as api_key;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_facade as facade;
-use mosaicod_query as query;
 use owo_colors::OwoColorize;
 use tracing::error;
 
@@ -76,11 +74,7 @@ impl Execute for ApiKey {
 fn auth(auth: ApiKey) -> Result<()> {
     let rt = common::init_runtime()?;
 
-    let store = common::init_store()?;
-
     let params = default::params();
-
-    let ts_gw = Arc::new(query::TimeseriesEngine::try_new(store.clone(), 0)?);
 
     let db = common::init_db(
         &rt,
@@ -97,12 +91,6 @@ fn auth(auth: ApiKey) -> Result<()> {
             max_connections: 1,
         },
     )?;
-
-    let context = facade::Context {
-        store: store.clone(),
-        db: db.clone(),
-        timeseries_querier: ts_gw.clone(),
-    };
 
     match auth {
         ApiKey::Create {
@@ -143,8 +131,8 @@ fn auth(auth: ApiKey) -> Result<()> {
             // If no description is provided use the empty string
             let description = description.unwrap_or_default();
 
-            let (_, token) = rt.block_on(facade::auth::create(
-                &context,
+            let (_, token) = rt.block_on(facade::api_key::create(
+                &db,
                 permissions,
                 description,
                 expiration_datetime,
@@ -156,11 +144,7 @@ fn auth(auth: ApiKey) -> Result<()> {
         ApiKey::Revoke { fingerprints } => {
             let res: core::error::PublicResult<()> = rt.block_on(async {
                 for fingerprint in fingerprints {
-                    let handle = facade::auth::Handle::try_from_fingerprint(&context, &fingerprint)
-                        .await
-                        .map_err(|_| core::Error::invalid_fingerprint(fingerprint.clone()))?;
-
-                    facade::auth::delete(&context, handle).await?;
+                    facade::api_key::delete(&db, &fingerprint).await?;
                 }
 
                 Ok(())
@@ -171,10 +155,9 @@ fn auth(auth: ApiKey) -> Result<()> {
 
         ApiKey::Status { fingerprint } => {
             let res: Result<()> = rt.block_on(async {
-                let handle =
-                    facade::auth::Handle::try_from_fingerprint(&context, &fingerprint).await?;
+                let api_key = facade::api_key::find(&db, &fingerprint).await?;
 
-                print_authz_policy_details(handle.into());
+                print_authz_policy_details(api_key);
 
                 Ok(())
             });
@@ -184,7 +167,7 @@ fn auth(auth: ApiKey) -> Result<()> {
 
         ApiKey::List => {
             let res: Result<()> = rt.block_on(async {
-                let policies = facade::auth::all_keys(&context).await?;
+                let policies = facade::api_key::all(&db).await?;
 
                 print_authz_policy_list(policies);
 
@@ -197,20 +180,11 @@ fn auth(auth: ApiKey) -> Result<()> {
         ApiKey::Purge { all } => {
             let res: Result<()> = rt.block_on(async {
                 let mut errors = Vec::new();
-                let keys = facade::auth::all_keys(&context).await?;
+                let keys = facade::api_key::all(&db).await?;
                 for key in keys.iter().filter(|k| all || k.is_expired()) {
                     let fingerprint = key.fingerprint();
 
-                    let result: Result<()> = async {
-                        let handle =
-                            facade::auth::Handle::try_from_fingerprint(&context, fingerprint)
-                                .await?;
-                        facade::auth::delete(&context, handle).await?;
-                        Ok(())
-                    }
-                    .await;
-
-                    if let Err(e) = result {
+                    if let Err(e) = facade::api_key::delete(&db, fingerprint).await {
                         errors.push((fingerprint, e));
                     }
                 }
@@ -237,7 +211,7 @@ fn auth(auth: ApiKey) -> Result<()> {
     Ok(())
 }
 
-fn print_authz_policy_details(policy: types::ApiKey) {
+fn print_authz_policy_details(policy: api_key::ApiKey) {
     let created_datetime: types::DateTime = policy.created_at.into();
     let expired_datetime: Option<types::DateTime> = policy.expires_at.map(|t| t.into());
 
@@ -268,7 +242,7 @@ fn print_authz_policy_details(policy: types::ApiKey) {
     println!("{:>13} {}", "DESCRIPTION:".bold(), policy.description);
 }
 
-fn print_authz_policy_list(policies: Vec<types::ApiKey>) {
+fn print_authz_policy_list(policies: Vec<api_key::ApiKey>) {
     const W_FINGERPRINT: usize = 12;
     const W_CREATED: usize = 22;
     const W_EXPIRES: usize = 22;

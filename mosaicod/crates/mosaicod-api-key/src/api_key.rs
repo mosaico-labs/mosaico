@@ -1,12 +1,16 @@
 use std::str::FromStr;
 
-use authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint};
 use crc32fast::Hasher;
+use mosaicod_core::{
+    self as core, Error,
+    error::PublicError,
+    types::{
+        self, Timestamp,
+        authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint},
+    },
+};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
-
-use super::*;
-use crate::{Error, error::PublicError, types};
 
 #[derive(thiserror::Error, Debug, PartialEq)]
 pub enum ApiKeyError {
@@ -36,12 +40,15 @@ pub enum ApiKeyError {
 
     #[error("missing permissions")]
     MissingPermissions,
+
+    #[error("missing API key in request header")]
+    MissingApiKey,
 }
 
 impl PublicError for ApiKeyError {
     fn error(&self) -> Error {
         match self {
-            Self::MissingPermissions => Error::unauthorized("missing permissions".to_string()),
+            Self::MissingPermissions | Self::MissingApiKey => Error::unauthorized(self.to_string()),
             _ => Error::bad_request(self.to_string()),
         }
     }
@@ -145,7 +152,7 @@ impl Token {
     /// Generates a new random token.
     pub fn new() -> Self {
         // Use of `.unwrap()` since we are creating a string of known size with alphanumeric chars
-        let payload: TokenPayload = crate::random::alphanumeric(Token::PAYLOAD_LENGTH)
+        let payload: TokenPayload = core::random::alphanumeric(Token::PAYLOAD_LENGTH)
             .to_lowercase()
             .as_bytes()
             .try_into()
@@ -416,43 +423,45 @@ pub struct ApiKey {
 }
 
 impl ApiKey {
-    /// Create a new API key authenticated by `token`.
+    /// Generates a new API key and the token that authenticates it.
     ///
-    /// The key keeps only a hash of the token's payload.
+    /// The key keeps only a hash of the token's payload, so the returned token is the only
+    /// copy of the secret. The key is created now, and isn't stored: see the facade to
+    /// create a key in the system.
     ///
     /// Permissions are granular and independent: each one grants only its own
     /// capability and can be combined explicitly.
     ///
     /// # Example
     /// ```
-    /// use mosaicod_core::types::{ApiKey, auth::{Permission, Permissions, Token}};
+    /// use mosaicod_api_key::{ApiKey, Permission, Permissions};
     ///
     /// // Read-only key.
-    /// let token = Token::new();
-    /// let policy = ApiKey::new(&token, Permission::Read.into(), "dummy key".to_owned(), None);
-    /// assert!(policy.key.matches(&token));
+    /// let (key, token) = ApiKey::generate(Permission::Read.into(), "dummy key".to_owned(), None);
+    /// assert!(key.key.matches(&token));
     ///
     /// // Combined read + write key (write does NOT imply read).
-    /// let policy = ApiKey::new(
-    ///     &Token::new(),
+    /// let (key, _) = ApiKey::generate(
     ///     "read|write".parse::<Permissions>().unwrap(),
     ///     "dummy key".to_owned(),
     ///     None,
     /// );
+    /// assert!(key.permission.can_read() && key.permission.can_write());
     /// ```
-    pub fn new(
-        token: &Token,
+    pub fn generate(
         permission: Permissions,
         description: String,
         expires_at: Option<types::Timestamp>,
-    ) -> Self {
-        Self {
-            key: StoredToken::from_token(token),
+    ) -> (Self, Token) {
+        let token = Token::new();
+        let key = Self {
+            key: StoredToken::from_token(&token),
             permission,
             created_at: Timestamp::now(),
             expires_at,
             description,
-        }
+        };
+        (key, token)
     }
 
     /// Get the fingerprint that identifies this API key.
@@ -801,8 +810,8 @@ mod tests {
     #[test]
     fn resources_are_always_allowed() {
         let authorizer = PermissionsAuthorizer(Permission::Read.into());
-        let sequence: SequenceLocator = "sequence".parse().unwrap();
-        let topic: TopicLocator = "sequence/topic".parse().unwrap();
+        let sequence: types::SequenceLocator = "sequence".parse().unwrap();
+        let topic: types::TopicLocator = "sequence/topic".parse().unwrap();
         for endpoint in ALL_ENDPOINTS {
             assert_eq!(
                 authorizer.authorize_resource(endpoint, AuthResource::Sequence(&sequence)),

@@ -2737,6 +2737,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaicod-api-key"
+version = "0.10.0"
+dependencies = [
+ "crc32fast",
+ "mosaicod-core",
+ "sha2",
+ "subtle",
+ "thiserror",
+]
+
+[[package]]
 name = "mosaicod-build"
 version = "0.10.0"
 dependencies = [
@@ -2753,6 +2764,7 @@ dependencies = [
  "if-addrs",
  "iso8601",
  "jiff",
+ "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-db",
@@ -2790,11 +2802,8 @@ name = "mosaicod-core"
 version = "0.10.0"
 dependencies = [
  "bytes",
- "crc32fast",
  "jiff",
  "rand 0.10.5",
- "sha2",
- "subtle",
  "thiserror",
  "ulid",
  "url",
@@ -2843,6 +2852,7 @@ version = "0.10.0"
 dependencies = [
  "arrow",
  "futures",
+ "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-db",
@@ -2893,7 +2903,9 @@ name = "mosaicod-grpc-common"
 version = "0.10.0"
 dependencies = [
  "http",
+ "mosaicod-api-key",
  "mosaicod-core",
+ "mosaicod-db",
  "mosaicod-facade",
  "thiserror",
  "tokio-util",
@@ -4603,6 +4615,7 @@ dependencies = [
  "futures",
  "httpmock",
  "jiff",
+ "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-db",
