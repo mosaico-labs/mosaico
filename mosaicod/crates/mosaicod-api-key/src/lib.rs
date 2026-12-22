@@ -7,5 +7,8 @@ pub mod registry;
 mod authenticator;
 pub use authenticator::ApiKeyAuthenticator;
 
+mod authorizer;
+pub use authorizer::PermissionsAuthorizer;
+
 mod api_key;
 pub use api_key::*;
