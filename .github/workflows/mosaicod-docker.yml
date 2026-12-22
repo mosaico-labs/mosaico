@@ -1,0 +1,63 @@
+name: mosaicod Docker image
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/mosaicod-docker.yml"
+      - "docker/dockerfiles/Dockerfile.mosaicod"
+      - "docker/testing/compose.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: "Build and start the image"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: docker/dockerfiles/Dockerfile.mosaicod
+          platforms: linux/amd64
+          build-args: |
+            GIT_HASH=${{ github.sha }}
+          push: false
+          load: true
+          tags: mosaicod:ci
+          cache-from: type=gha,scope=nightly-linux/amd64
+
+      - name: Start Postgres
+        run: docker compose -f docker/testing/compose.yml up -d --wait mosaico-pg-testing
+
+      - name: Start mosaicod
+        run: |
+          docker run -d --name mosaicod \
+            --network mosaico-testing_mosaico-pg-testing-net \
+            -e MOSAICOD_DB_URL=postgresql://mosaico-pg-testing:5432/mosaico \
+            -e MOSAICOD_DB_USER=postgres \
+            -e MOSAICOD_DB_PASSWORD=password \
+            -e MOSAICOD_STORE_ENDPOINT=file:/// \
+            -e MOSAICOD_STORE_BUCKET=data \
+            mosaicod:ci server --host 0.0.0.0 --port 6726
+
+      - name: Check that mosaicod is still running
+        run: |
+          # Time for mosaicod to connect to Postgres and run the migrations.
+          sleep 5
+          test "$(docker inspect -f '{{.State.Running}}' mosaicod)" = true
+
+      - name: Show the mosaicod logs
+        if: failure()
+        run: docker logs mosaicod
+
+      - name: Stop the containers
+        if: always()
+        run: docker compose -f docker/testing/compose.yml down -v
