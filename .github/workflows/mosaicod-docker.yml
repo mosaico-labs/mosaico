@@ -50,6 +50,7 @@ jobs:
 
       - name: Check that mosaicod is still running
         run: |
+          # Time for mosaicod to connect to Postgres and run the migrations.
           sleep 5
           test "$(docker inspect -f '{{.State.Running}}' mosaicod)" = true
 
