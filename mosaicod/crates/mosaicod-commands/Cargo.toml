@@ -9,7 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-usage-reporting = ["dep:mosaicod-usage", "mosaicod-grpc/usage-reporting"]
+usage-reporting = ["dep:mosaicod-usage", "mosaicod-grpc/usage-reporting", "dep:sysinfo"]
 
 [dependencies]
 mosaicod-config = { workspace = true }
@@ -30,6 +30,7 @@ dotenvy = { workspace = true }
 anstream = { workspace = true, features = ["auto"] }
 owo-colors = { workspace = true }
 signal-hook = { workspace = true }
+sysinfo = { workspace = true, optional = true, features = ["system"] }
 if-addrs = { workspace = true }
 tokio = { workspace = true }
 iso8601 = { workspace = true }

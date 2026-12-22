@@ -100,6 +100,10 @@ impl UsageReporter {
                 time.strftime(TIME_FORMAT).to_string(),
             )
         });
+        let os_name = config.os_name.map(|name| KeyValue::new("os.name", name));
+        let os_version = config
+            .os_version
+            .map(|version| KeyValue::new("os.version", version));
 
         // Starts empty, without the default detectors, which read `OTEL_SERVICE_NAME` and
         // `OTEL_RESOURCE_ATTRIBUTES`.
@@ -114,8 +118,12 @@ impl UsageReporter {
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
                 KeyValue::new("mosaicod.installation.id", installation_id),
                 KeyValue::new("process.creation.time", process_creation_time),
+                KeyValue::new("os.type", os_type(std::env::consts::OS)),
+                KeyValue::new("host.arch", host_arch(std::env::consts::ARCH)),
             ])
             .with_attributes(installation_creation_time)
+            .with_attributes(os_name)
+            .with_attributes(os_version)
             .build();
 
         // Every value is set, so that no `OTEL_BLRP_*` variable can change it.
@@ -178,5 +186,24 @@ impl Drop for Inner {
         if let Err(e) = self.provider.shutdown_with_timeout(EXPORT_TIMEOUT) {
             debug!("usage reporting stopped without waiting for every report: {e}");
         }
+    }
+}
+
+/// The value of `os.type` for `os`, one of the values of [`std::env::consts::OS`]:
+/// OpenTelemetry calls macOS `darwin`.
+fn os_type(os: &'static str) -> &'static str {
+    match os {
+        "macos" => "darwin",
+        os => os,
+    }
+}
+
+/// The value of `host.arch` for `arch`, one of the values of [`std::env::consts::ARCH`]:
+/// OpenTelemetry calls x86-64 `amd64` and AArch64 `arm64`.
+fn host_arch(arch: &'static str) -> &'static str {
+    match arch {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        arch => arch,
     }
 }
