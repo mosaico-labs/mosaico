@@ -15,7 +15,6 @@ name = "mosaicod_grpc_common"
 mosaicod-api-key = { workspace = true }
 mosaicod-core = { workspace = true }
 mosaicod-db = { workspace = true }
-mosaicod-facade = { workspace = true }
 
 thiserror = { workspace = true }
 tokio-util = { workspace = true }

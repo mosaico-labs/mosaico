@@ -2742,7 +2742,9 @@ version = "0.10.0"
 dependencies = [
  "crc32fast",
  "mosaicod-core",
+ "mosaicod-db",
  "sha2",
+ "sqlx",
  "subtle",
  "thiserror",
 ]
@@ -2852,7 +2854,6 @@ version = "0.10.0"
 dependencies = [
  "arrow",
  "futures",
- "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-db",
@@ -2906,7 +2907,6 @@ dependencies = [
  "mosaicod-api-key",
  "mosaicod-core",
  "mosaicod-db",
- "mosaicod-facade",
  "thiserror",
  "tokio-util",
  "tonic",

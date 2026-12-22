@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use mosaicod_api_key::{self as api_key, PermissionsAuthorizer};
+use mosaicod_api_key::{
+    self as api_key, PermissionsAuthorizer,
+    registry::{self, TokenError},
+};
 use mosaicod_core::{self as core, error::BoxPublicError, types::authorization::Authorizer};
 use mosaicod_db as db;
-use mosaicod_facade::{self as facade, api_key::TokenError};
 use tracing::warn;
 
 use crate::{
@@ -52,7 +54,7 @@ impl Authenticator for ApiKeyAuthenticator {
             let api_key_does_not_exist = || -> BoxPublicError {
                 core::Error::unauthorized("API key does not exist.".to_string()).into()
             };
-            let api_key = facade::api_key::authenticate(&self.db, &token)
+            let api_key = registry::authenticate(&self.db, &token)
                 .await
                 .map_err(|e| match e {
                     TokenError::UnknownFingerprint => api_key_does_not_exist(),

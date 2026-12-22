@@ -119,7 +119,7 @@ fn cast_payload(payload: &str) -> Result<TokenPayload, ApiKeyError> {
 
 /// Perform all checks required to cast fingerprint string to
 /// the [`TokenFingerprint`] fixed size array.
-fn cast_fingerprint(fingerprint: &str) -> Result<TokenFingerprint, ApiKeyError> {
+pub(crate) fn cast_fingerprint(fingerprint: &str) -> Result<TokenFingerprint, ApiKeyError> {
     let fingerprint_size_ok = fingerprint.chars().count() == Token::FINGERPRINT_LENGTH;
 
     let fingerprint_is_alphanumeric: bool = fingerprint
@@ -174,19 +174,14 @@ impl Token {
         })
     }
 
-    pub fn from_bytes(payload: TokenPayload, fingerprint: TokenFingerprint) -> Self {
-        Self {
-            payload,
-            fingerprint,
-        }
-    }
-
+    /// Returns the public fingerprint of the token.
     pub fn fingerprint(&self) -> &str {
-        std::str::from_utf8(&self.fingerprint).unwrap()
+        std::str::from_utf8(&self.fingerprint).expect("checked when the token was built")
     }
 
+    /// Returns the secret payload of the token.
     pub fn payload(&self) -> &str {
-        std::str::from_utf8(&self.payload).unwrap()
+        std::str::from_utf8(&self.payload).expect("checked when the token was built")
     }
 }
 
@@ -220,13 +215,14 @@ impl FromStr for Token {
 }
 
 impl std::fmt::Display for Token {
+    /// Writes the token in the form clients send it.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
             "{header}{separator}{payload}{separator}{checksum}",
             header = Token::HEADER,
-            payload = std::str::from_utf8(&self.payload).unwrap(),
-            checksum = std::str::from_utf8(&self.fingerprint).unwrap(),
+            payload = self.payload(),
+            checksum = self.fingerprint(),
             separator = Token::SEPARATOR,
         )
     }
@@ -250,7 +246,10 @@ pub struct StoredToken {
 
 impl StoredToken {
     /// Builds a stored token from the SHA-256 hash of its payload and its fingerprint.
-    pub fn from_bytes(payload_hash: PayloadHash, fingerprint: TokenFingerprint) -> Self {
+    ///
+    /// The caller must have checked the fingerprint with [`cast_fingerprint`], so
+    /// [`StoredToken::fingerprint`] can't fail.
+    pub(crate) fn from_bytes(payload_hash: PayloadHash, fingerprint: TokenFingerprint) -> Self {
         Self {
             fingerprint,
             payload_hash,
@@ -258,13 +257,13 @@ impl StoredToken {
     }
 
     /// Builds the stored part of `token`.
-    fn from_token(token: &Token) -> Self {
+    pub fn from_token(token: &Token) -> Self {
         Self::from_bytes(hash_payload(&token.payload), token.fingerprint)
     }
 
     /// Returns the public fingerprint that identifies the token.
     pub fn fingerprint(&self) -> &str {
-        std::str::from_utf8(&self.fingerprint).unwrap()
+        std::str::from_utf8(&self.fingerprint).expect("checked when the token was built")
     }
 
     /// Returns the SHA-256 hash of the token's payload.
@@ -426,29 +425,9 @@ impl ApiKey {
     /// Generates a new API key and the token that authenticates it.
     ///
     /// The key keeps only a hash of the token's payload, so the returned token is the only
-    /// copy of the secret. The key is created now, and isn't stored: see the facade to
-    /// create a key in the system.
-    ///
-    /// Permissions are granular and independent: each one grants only its own
-    /// capability and can be combined explicitly.
-    ///
-    /// # Example
-    /// ```
-    /// use mosaicod_api_key::{ApiKey, Permission, Permissions};
-    ///
-    /// // Read-only key.
-    /// let (key, token) = ApiKey::generate(Permission::Read.into(), "dummy key".to_owned(), None);
-    /// assert!(key.key.matches(&token));
-    ///
-    /// // Combined read + write key (write does NOT imply read).
-    /// let (key, _) = ApiKey::generate(
-    ///     "read|write".parse::<Permissions>().unwrap(),
-    ///     "dummy key".to_owned(),
-    ///     None,
-    /// );
-    /// assert!(key.permission.can_read() && key.permission.can_write());
-    /// ```
-    pub fn generate(
+    /// copy of the secret. The key is created now, and isn't stored: keys are created with
+    /// [`registry::create`](crate::registry::create), which stores them.
+    pub(crate) fn generate(
         permission: Permissions,
         description: String,
         expires_at: Option<types::Timestamp>,
@@ -621,15 +600,18 @@ mod tests {
     fn token_eq_compares_payload() {
         let token = Token::new();
         // Without this, an `eq` that always returned false would pass the checks below.
-        assert_eq!(token, Token::from_bytes(token.payload, token.fingerprint));
+        assert_eq!(
+            token,
+            Token::try_from_parts(token.payload(), token.fingerprint()).unwrap()
+        );
 
         // Same fingerprint, different payload.
         let other = Token::new();
-        let mismatched = Token::from_bytes(other.payload, token.fingerprint);
+        let mismatched = Token::try_from_parts(other.payload(), token.fingerprint()).unwrap();
         assert_ne!(token, mismatched);
 
         // Same payload, different fingerprint.
-        let mismatched = Token::from_bytes(token.payload, other.fingerprint);
+        let mismatched = Token::try_from_parts(token.payload(), other.fingerprint()).unwrap();
         assert_ne!(token, mismatched);
     }
 

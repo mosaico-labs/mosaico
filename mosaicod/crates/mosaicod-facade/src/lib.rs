@@ -30,8 +30,6 @@ pub use chunk::*;
 mod query;
 pub use query::*;
 
-pub mod api_key;
-
 pub mod hook;
 
 mod context;

@@ -278,17 +278,19 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
     // Store a key with the same fingerprint as `presented` but a different payload.
     // Distinct payloads can share a fingerprint, since it is a 32-bit checksum. The key
     // grants every permission, so any request the server accepted would show up below.
-    let (other, _) =
-        api_key::ApiKey::generate("read|write|delete".parse().unwrap(), String::new(), None);
-    assert!(!other.key.matches(&presented));
+    let other = api_key::StoredToken::from_token(&api_key::Token::new());
+    assert!(!other.matches(&presented));
     db::api_key_create(
         &mut server.context().db.connection(),
         presented.fingerprint(),
-        other.key.payload_hash(),
-        other.permission.bits(),
-        &other.description,
-        other.created_at,
-        other.expires_at,
+        other.payload_hash(),
+        "read|write|delete"
+            .parse::<api_key::Permissions>()
+            .unwrap()
+            .bits(),
+        "",
+        types::Timestamp::now(),
+        None,
     )
     .await
     .unwrap();

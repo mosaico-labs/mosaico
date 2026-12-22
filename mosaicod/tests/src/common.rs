@@ -259,7 +259,7 @@ impl Server {
         permissions: api_key::Permissions,
         expires_at: Option<types::Timestamp>,
     ) -> (api_key::ApiKey, api_key::Token) {
-        facade::api_key::create(&self.db, permissions, "".to_string(), expires_at)
+        api_key::registry::create(&self.db, permissions, "".to_string(), expires_at)
             .await
             .expect("Failed to create api.")
     }

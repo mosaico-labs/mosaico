@@ -1,16 +1,15 @@
-//! API keys in the system: creating, finding, authenticating and deleting them.
-//!
-//! Unlike the other modules, the functions take the database instead of the whole
-//! [`Context`](crate::Context): the API keys live only in the database, and the authenticator
-//! and the `api-key` command have no other use for a context.
+//! The API keys stored in the system: creating, finding, authenticating and deleting them.
 
-use mosaicod_api_key as api_key;
 use mosaicod_core::{
     self as core,
     error::{BoxPublicError, PublicResult as Result},
     types,
 };
 use mosaicod_db as db;
+
+use crate::{
+    ApiKey, ApiKeyError, PayloadHash, Permissions, StoredToken, Token, api_key::cast_fingerprint,
+};
 
 /// Why [`authenticate`] rejected a token.
 ///
@@ -33,17 +32,23 @@ pub enum TokenError {
 /// The key is looked up by the token's fingerprint, then the hash of the presented payload is
 /// compared with the stored one in constant time. Expired keys are returned as well, and the
 /// caller decides how to handle them.
+///
+/// # Errors
+///
+/// - [`TokenError::UnknownFingerprint`] if no key is registered under the token's fingerprint.
+/// - [`TokenError::PayloadMismatch`] if the registered key has a different payload.
+/// - [`TokenError::Other`] if the lookup fails, or the stored key isn't valid.
 pub async fn authenticate(
     db: &db::Database,
-    token: &api_key::Token,
-) -> std::result::Result<api_key::ApiKey, TokenError> {
+    token: &Token,
+) -> std::result::Result<ApiKey, TokenError> {
     let mut cx = db.connection();
     let record = match db::api_key_find_by_fingerprint(&mut cx, token.fingerprint()).await {
         Ok(record) => record,
         Err(db::Error::NotFound) => return Err(TokenError::UnknownFingerprint),
         Err(e) => return Err(TokenError::Other(e.into())),
     };
-    let api_key = from_record(record).map_err(TokenError::Other)?;
+    let api_key = ApiKey::try_from(record).map_err(TokenError::Other)?;
 
     if !api_key.key.matches(token) {
         return Err(TokenError::PayloadMismatch);
@@ -57,13 +62,16 @@ pub async fn authenticate(
 /// This performs no authentication, since the fingerprint is public. Use it only for
 /// administrative lookups. Authenticate client requests with [`authenticate`].
 ///
-/// Returns a not found error if there is no such key.
-pub async fn find(db: &db::Database, fingerprint: &str) -> Result<api_key::ApiKey> {
+/// # Errors
+///
+/// Returns a not found error if there is no such key, and an error if the lookup fails or the
+/// stored key isn't valid.
+pub async fn find(db: &db::Database, fingerprint: &str) -> Result<ApiKey> {
     let mut cx = db.connection();
     let record = db::api_key_find_by_fingerprint(&mut cx, fingerprint)
         .await
         .map_err(|e| not_found_as_api_key(e, fingerprint))?;
-    from_record(record)
+    ApiKey::try_from(record)
 }
 
 /// Creates a new API key in the system.
@@ -76,11 +84,11 @@ pub async fn find(db: &db::Database, fingerprint: &str) -> Result<api_key::ApiKe
 /// Returns an error if the key can't be stored.
 pub async fn create(
     db: &db::Database,
-    permissions: api_key::Permissions,
+    permissions: Permissions,
     description: String,
     expires_at: Option<types::Timestamp>,
-) -> Result<(api_key::ApiKey, api_key::Token)> {
-    let (api_key, token) = api_key::ApiKey::generate(permissions, description, expires_at);
+) -> Result<(ApiKey, Token)> {
+    let (api_key, token) = ApiKey::generate(permissions, description, expires_at);
     let mut cx = db.connection();
     db::api_key_create(
         &mut cx,
@@ -96,18 +104,24 @@ pub async fn create(
 }
 
 /// Returns every API key in the system.
-pub async fn all(db: &db::Database) -> Result<Vec<api_key::ApiKey>> {
+///
+/// # Errors
+///
+/// Returns an error if the lookup fails or a stored key isn't valid.
+pub async fn all(db: &db::Database) -> Result<Vec<ApiKey>> {
     let mut cx = db.connection();
     db::api_key_find_all(&mut cx)
         .await?
         .into_iter()
-        .map(from_record)
+        .map(ApiKey::try_from)
         .collect()
 }
 
 /// Deletes the key with the given fingerprint.
 ///
-/// Returns a not found error if there is no such key.
+/// # Errors
+///
+/// Returns a not found error if there is no such key, and an error if the deletion fails.
 pub async fn delete(db: &db::Database, fingerprint: &str) -> Result<()> {
     let mut cx = db.connection();
     db::api_key_delete(&mut cx, fingerprint)
@@ -116,30 +130,40 @@ pub async fn delete(db: &db::Database, fingerprint: &str) -> Result<()> {
     Ok(())
 }
 
-/// Rebuilds the key stored in `record`.
-fn from_record(record: db::ApiKeyRecord) -> Result<api_key::ApiKey> {
-    let bad_data =
-        |e: api_key::ApiKeyError| -> BoxPublicError { db::Error::BadData(e.to_string()).into() };
-    let payload_hash: api_key::PayloadHash = record
-        .payload_hash()
-        .try_into()
-        .map_err(|_| bad_data(api_key::ApiKeyError::BadTokenPayload))?;
-    let fingerprint: api_key::TokenFingerprint = record
-        .fingerprint()
-        .try_into()
-        .map_err(|_| bad_data(api_key::ApiKeyError::BadTokenFingerprint))?;
-    let permission = u8::try_from(record.permissions())
-        .map_err(|_| bad_data(api_key::ApiKeyError::InvalidIntToPermissionCast))?
-        .try_into()
-        .map_err(bad_data)?;
+impl TryFrom<db::ApiKeyRecord> for ApiKey {
+    type Error = BoxPublicError;
 
-    Ok(api_key::ApiKey {
-        key: api_key::StoredToken::from_bytes(payload_hash, fingerprint),
-        permission,
-        created_at: record.creation_timestamp(),
-        expires_at: record.expiration_timestamp(),
-        description: record.description,
-    })
+    /// Rebuilds a stored key from its database record.
+    ///
+    /// # Errors
+    ///
+    /// Returns a bad data error if the stored values aren't a valid key: the payload hash has
+    /// the wrong length, the fingerprint isn't a valid token fingerprint, or the permission bits
+    /// are out of range or empty.
+    fn try_from(record: db::ApiKeyRecord) -> Result<Self> {
+        let bad_data =
+            |e: ApiKeyError| -> BoxPublicError { db::Error::BadData(e.to_string()).into() };
+        let payload_hash: PayloadHash = record
+            .payload_hash()
+            .try_into()
+            .map_err(|_| bad_data(ApiKeyError::BadTokenPayload))?;
+        let fingerprint = std::str::from_utf8(record.fingerprint())
+            .map_err(|_| ApiKeyError::BadTokenFingerprint)
+            .and_then(cast_fingerprint)
+            .map_err(bad_data)?;
+        let permission = u8::try_from(record.permissions())
+            .map_err(|_| bad_data(ApiKeyError::InvalidIntToPermissionCast))?
+            .try_into()
+            .map_err(bad_data)?;
+
+        Ok(Self {
+            key: StoredToken::from_bytes(payload_hash, fingerprint),
+            permission,
+            created_at: record.creation_timestamp(),
+            expires_at: record.expiration_timestamp(),
+            description: record.description,
+        })
+    }
 }
 
 /// Reports a missing row as a missing API key, named by its `fingerprint`.
@@ -165,7 +189,7 @@ mod tests {
 
         let (key, token) = create(
             &db,
-            api_key::Permission::Read.into(),
+            crate::Permission::Read.into(),
             "some text".to_owned(),
             None,
         )
@@ -175,7 +199,7 @@ mod tests {
         {
             let mut cx = db.connection();
 
-            let res_key = from_record(
+            let res_key = ApiKey::try_from(
                 db::api_key_find_by_fingerprint(&mut cx, key.fingerprint())
                     .await
                     .unwrap(),
@@ -206,7 +230,7 @@ mod tests {
 
         let (_, token) = create(
             &db,
-            api_key::Permission::Read.into(),
+            crate::Permission::Read.into(),
             "some text".to_owned(),
             None,
         )
@@ -218,11 +242,8 @@ mod tests {
         assert_eq!(key.fingerprint(), token.fingerprint());
 
         // The registered fingerprint with a different payload does not.
-        let other = api_key::Token::new();
-        let mismatched = api_key::Token::from_bytes(
-            other.payload().as_bytes().try_into().unwrap(),
-            token.fingerprint().as_bytes().try_into().unwrap(),
-        );
+        let other = Token::new();
+        let mismatched = Token::try_from_parts(other.payload(), token.fingerprint()).unwrap();
         assert!(matches!(
             authenticate(&db, &mismatched).await,
             Err(TokenError::PayloadMismatch)

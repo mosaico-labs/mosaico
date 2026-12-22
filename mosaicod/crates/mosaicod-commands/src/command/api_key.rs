@@ -4,7 +4,6 @@ use mosaicod_api_key as api_key;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
-use mosaicod_facade as facade;
 use owo_colors::OwoColorize;
 use tracing::error;
 
@@ -131,7 +130,7 @@ fn auth(auth: ApiKey) -> Result<()> {
             // If no description is provided use the empty string
             let description = description.unwrap_or_default();
 
-            let (_, token) = rt.block_on(facade::api_key::create(
+            let (_, token) = rt.block_on(api_key::registry::create(
                 &db,
                 permissions,
                 description,
@@ -144,7 +143,7 @@ fn auth(auth: ApiKey) -> Result<()> {
         ApiKey::Revoke { fingerprints } => {
             let res: core::error::PublicResult<()> = rt.block_on(async {
                 for fingerprint in fingerprints {
-                    facade::api_key::delete(&db, &fingerprint).await?;
+                    api_key::registry::delete(&db, &fingerprint).await?;
                 }
 
                 Ok(())
@@ -155,7 +154,7 @@ fn auth(auth: ApiKey) -> Result<()> {
 
         ApiKey::Status { fingerprint } => {
             let res: Result<()> = rt.block_on(async {
-                let api_key = facade::api_key::find(&db, &fingerprint).await?;
+                let api_key = api_key::registry::find(&db, &fingerprint).await?;
 
                 print_authz_policy_details(api_key);
 
@@ -167,7 +166,7 @@ fn auth(auth: ApiKey) -> Result<()> {
 
         ApiKey::List => {
             let res: Result<()> = rt.block_on(async {
-                let policies = facade::api_key::all(&db).await?;
+                let policies = api_key::registry::all(&db).await?;
 
                 print_authz_policy_list(policies);
 
@@ -180,11 +179,11 @@ fn auth(auth: ApiKey) -> Result<()> {
         ApiKey::Purge { all } => {
             let res: Result<()> = rt.block_on(async {
                 let mut errors = Vec::new();
-                let keys = facade::api_key::all(&db).await?;
+                let keys = api_key::registry::all(&db).await?;
                 for key in keys.iter().filter(|k| all || k.is_expired()) {
                     let fingerprint = key.fingerprint();
 
-                    if let Err(e) = facade::api_key::delete(&db, fingerprint).await {
+                    if let Err(e) = api_key::registry::delete(&db, fingerprint).await {
                         errors.push((fingerprint, e));
                     }
                 }
