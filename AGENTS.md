@@ -38,6 +38,8 @@ What those docs don't say:
 
 Every Issue follows one of the forms in `.github/ISSUE_TEMPLATE/`: an Issue that doesn't follow a form is closed automatically. Either give the user a prefilled link to the form and let them submit it, or open the Issue with `gh issue create`. The link names the form file with `template` and fills in the title and each field by its `id`, with URL-encoded values, for example `https://github.com/mosaico-labs/mosaico/issues/new?template=01-bug.yml&title=...&what-happens=...&how-to-reproduce=...`. With `gh issue create`, write the body as the form would: a `### <label>` section for each field, in the form's order, with the chosen **Components** separated by commas, such as `mosaicod, CI`, and only among the choices of that form. The type and the component labels then come from the body.
 
+Never add yourself as a co-author: no `Co-Authored-By` trailer in commits and no "Generated with" line in PRs. Keep commit messages short: a subject line without commas, and a body only when the change needs one.
+
 The PR title is checked by `.github/workflows/pr-title.yml`, and the release notes are generated from the titles by git-cliff with `.github/cliff.toml`. Always open a PR with `.github/pull_request_template.md`: read its opening comment, then fill in its sections as "Write a clear PR description" in `CONTRIBUTING.md` asks.
 
 ## Review rules that apply everywhere
