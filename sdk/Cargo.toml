@@ -36,6 +36,7 @@ tokio = { version = "1", features = ["rt", "sync", "time"] }
 tokio-util = "0.7"
 futures = { version = "0.3", default-features = false, features = ["alloc"] }
 http = "1"
+hyper = "1.13"
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy"] }
 tower = { version = "0.5", features = ["util"] }
 mosaico-core = { path = "crates/mosaico-core" }

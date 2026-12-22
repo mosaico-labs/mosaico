@@ -27,6 +27,7 @@ tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
 futures.workspace = true
 http.workspace = true
+hyper.workspace = true
 hyper-util.workspace = true
 tower.workspace = true
 serde.workspace = true
