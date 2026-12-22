@@ -79,4 +79,4 @@ The build context is the repository root, because the image copies `proto/` too:
 docker build -f docker/dockerfiles/Dockerfile.mosaicod .
 ```
 
-PR CI builds the image and starts it with the Postgres service of `docker/testing/compose.yml` when the Dockerfile, `mosaicod/` or `proto/` change (`mosaicod-docker` workflow).
+PR CI builds the image and starts it with the Postgres service of `docker/testing/compose.yml` when the Dockerfile or that compose file change (`mosaicod-docker` workflow).
