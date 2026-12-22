@@ -74,7 +74,7 @@ async fn query_topic_locators(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_user_metadata_in_integer(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_user_metadata_in_integer(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -119,7 +119,7 @@ async fn test_query_user_metadata_in_integer(pool: sqlx::Pool<db::DatabaseType>)
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_user_metadata_match_string(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_user_metadata_match_string(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -164,7 +164,7 @@ async fn test_query_user_metadata_match_string(pool: sqlx::Pool<db::DatabaseType
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_with_dict_body_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_with_dict_body_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -192,7 +192,7 @@ async fn test_query_in_with_dict_body_is_rejected(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_with_nested_list_elements_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_with_nested_list_elements_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -220,7 +220,7 @@ async fn test_query_in_with_nested_list_elements_is_rejected(pool: sqlx::Pool<db
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_with_array_value_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_with_array_value_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -245,7 +245,7 @@ async fn test_query_match_with_array_value_is_rejected(pool: sqlx::Pool<db::Data
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_on_integer_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_on_integer_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -270,7 +270,7 @@ async fn test_query_match_on_integer_is_rejected(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_on_boolean_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_on_boolean_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -295,7 +295,7 @@ async fn test_query_match_on_boolean_is_rejected(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_with_booleans_is_allowed(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_with_booleans_is_allowed(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -335,7 +335,7 @@ async fn test_query_in_with_booleans_is_allowed(pool: sqlx::Pool<db::DatabaseTyp
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_with_empty_list_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_with_empty_list_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -367,7 +367,7 @@ async fn test_query_in_with_empty_list_is_rejected(pool: sqlx::Pool<db::Database
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_on_list_valued_field(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_on_list_valued_field(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -401,7 +401,7 @@ async fn test_query_in_on_list_valued_field(pool: sqlx::Pool<db::DatabaseType>) 
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_in_on_dict_valued_field_errors_at_runtime(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_in_on_dict_valued_field_errors_at_runtime(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -455,7 +455,7 @@ async fn test_query_in_on_dict_valued_field_errors_at_runtime(pool: sqlx::Pool<d
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_with_dict_body_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_with_dict_body_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -483,7 +483,7 @@ async fn test_query_match_with_dict_body_is_rejected(pool: sqlx::Pool<db::Databa
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_invalid_regex_errors_at_runtime(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_invalid_regex_errors_at_runtime(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -519,7 +519,7 @@ async fn test_query_match_invalid_regex_errors_at_runtime(pool: sqlx::Pool<db::D
 
 // We expect a query match on a list to return a value because json path in LAX mode unwrap the list into its elements.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_on_list_valued_field_returns_value(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_on_list_valued_field_returns_value(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -556,7 +556,7 @@ async fn test_query_match_on_list_valued_field_returns_value(pool: sqlx::Pool<db
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_on_dict_valued_field_returns_empty(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_on_dict_valued_field_returns_empty(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -592,7 +592,7 @@ async fn test_query_match_on_dict_valued_field_returns_empty(pool: sqlx::Pool<db
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_empty_pattern_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_match_empty_pattern_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -629,7 +629,7 @@ async fn test_query_match_empty_pattern_rejected(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_topic_name_match_percent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_topic_name_match_percent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -662,7 +662,7 @@ async fn test_query_topic_name_match_percent(pool: sqlx::Pool<db::DatabaseType>)
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_topic_name_match_all(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_topic_name_match_all(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -703,7 +703,7 @@ async fn test_query_topic_name_match_all(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_topic_name_match_empty_is_rejected(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_topic_name_match_empty_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -736,7 +736,7 @@ async fn test_query_topic_name_match_empty_is_rejected(pool: sqlx::Pool<db::Data
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_invalid_keys(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_invalid_keys(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -780,7 +780,7 @@ async fn test_query_invalid_keys(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_user_metadata_outside_integer(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_user_metadata_outside_integer(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -835,7 +835,7 @@ async fn test_query_user_metadata_outside_integer(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_user_metadata_key_with_dash_and_space(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_user_metadata_key_with_dash_and_space(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -863,7 +863,7 @@ async fn test_query_user_metadata_key_with_dash_and_space(pool: sqlx::Pool<db::D
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_user_metadata_wildcard_key(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_query_user_metadata_wildcard_key(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

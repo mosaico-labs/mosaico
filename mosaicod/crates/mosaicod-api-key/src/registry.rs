@@ -178,13 +178,13 @@ fn not_found_as_api_key(e: db::Error, fingerprint: &str) -> BoxPublicError {
 mod tests {
     use super::*;
 
-    fn test_db(pool: sqlx::Pool<db::DatabaseType>) -> db::Database {
+    fn test_db(pool: db::testing::Pool) -> db::Database {
         (*db::testing::Database::new(pool)).clone()
     }
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn auth_policy_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn auth_policy_create_and_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
         let db = test_db(pool);
 
         let (key, token) = create(
@@ -225,7 +225,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn authenticate_checks_payload(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn authenticate_checks_payload(pool: db::testing::Pool) {
         let db = test_db(pool);
 
         let (_, token) = create(

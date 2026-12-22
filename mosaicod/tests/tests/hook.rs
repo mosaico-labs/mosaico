@@ -83,9 +83,7 @@ async fn create_and_upload(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_upload_sends_topic_uploaded(
-    pool: sqlx::Pool<db::DatabaseType>,
-) -> sqlx::Result<()> {
+async fn test_topic_upload_sends_topic_uploaded(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -129,9 +127,7 @@ async fn test_topic_upload_sends_topic_uploaded(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_finalize_sends_session_uploaded(
-    pool: sqlx::Pool<db::DatabaseType>,
-) -> sqlx::Result<()> {
+async fn test_session_finalize_sends_session_uploaded(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -185,9 +181,7 @@ async fn test_session_finalize_sends_session_uploaded(
 
 /// A session finalized with no topics is discarded and sends no `session_uploaded` event.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_discarded_session_sends_no_event(
-    pool: sqlx::Pool<db::DatabaseType>,
-) -> sqlx::Result<()> {
+async fn test_discarded_session_sends_no_event(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -252,9 +246,7 @@ async fn test_discarded_session_sends_no_event(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_worker_sends_each_event_to_every_hook(
-    pool: sqlx::Pool<db::DatabaseType>,
-) -> sqlx::Result<()> {
+async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> sqlx::Result<()> {
     let database = db::testing::Database::new(pool);
     let first = MockServer::start_async().await;
     let second = MockServer::start_async().await;

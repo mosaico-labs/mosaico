@@ -11,7 +11,7 @@ use tests::{self, actions, common};
 // Do put
 // ===========================================================================
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -59,7 +59,7 @@ async fn test_do_put(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_nonexistent_topic_uuid(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_nonexistent_topic_uuid(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -87,7 +87,7 @@ async fn test_do_put_nonexistent_topic_uuid(pool: sqlx::Pool<db::DatabaseType>) 
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_on_locked_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_on_locked_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -122,7 +122,7 @@ async fn test_do_put_on_locked_topic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_descriptor_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_descriptor_mismatch(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -153,7 +153,7 @@ async fn test_do_put_descriptor_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_no_schema_empty_batches(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_no_schema_empty_batches(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -179,7 +179,7 @@ async fn test_do_put_no_schema_empty_batches(pool: sqlx::Pool<db::DatabaseType>)
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_schema_with_empty_batches(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_schema_with_empty_batches(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -216,7 +216,7 @@ async fn test_do_put_schema_with_empty_batches(pool: sqlx::Pool<db::DatabaseType
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_nullable_timestamp(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_nullable_timestamp(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -265,7 +265,7 @@ async fn test_do_put_nullable_timestamp(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_put_duplicate_field(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_put_duplicate_field(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

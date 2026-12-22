@@ -14,7 +14,7 @@ use url::Url;
 use super::Error;
 
 /// The concrete database type used throughout this module.
-pub type DatabaseType = sqlx::Postgres;
+pub(crate) type DatabaseType = sqlx::Postgres;
 
 /// If the record has this id is not registered in the database.
 pub const UNREGISTERED: i32 = -1;
@@ -175,6 +175,9 @@ pub mod testing {
 
     use std::ops::Deref;
 
+    /// Connection pool for database tests.
+    pub type Pool = sqlx::Pool<super::DatabaseType>;
+
     /// A wrapper around the [`Database`] struct for testing purposes.
     pub struct Database {
         inner: super::Database,
@@ -182,14 +185,14 @@ pub mod testing {
 
     impl Database {
         /// Creates a new [`Database`] instance for testing using the provided database pool.
-        pub fn new(pool: sqlx::Pool<super::DatabaseType>) -> Self {
+        pub fn new(pool: Pool) -> Self {
             Self {
                 inner: super::Database { pool },
             }
         }
 
         /// Provides access to the inner database pool.
-        pub fn pool(&self) -> &sqlx::Pool<super::DatabaseType> {
+        pub fn pool(&self) -> &Pool {
             &self.inner.pool
         }
     }

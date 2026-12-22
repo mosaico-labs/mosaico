@@ -91,7 +91,7 @@ impl grpc::Authenticator for TestAuthenticator {
 }
 
 async fn start(
-    pool: sqlx::Pool<db::DatabaseType>,
+    pool: db::testing::Pool,
     authorizer: TestAuthorizer,
 ) -> (common::Server, common::Client) {
     let authorizer = Arc::new(authorizer);
@@ -129,7 +129,7 @@ async fn setup(client: &mut common::Client) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_denied_call_rejects_the_whole_call(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_denied_call_rejects_the_whole_call(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().deny_call(Endpoint::TopicInfo);
     let (server, mut client) = start(pool, authorizer).await;
     setup(&mut client).await;
@@ -145,7 +145,7 @@ async fn test_denied_call_rejects_the_whole_call(pool: sqlx::Pool<db::DatabaseTy
 
 /// A call has no resource to hide, so hiding it denies it with a generic message.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_hidden_call_is_denied(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_hidden_call_is_denied(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().hide_call(Endpoint::TopicInfo);
     let (server, mut client) = start(pool, authorizer).await;
     setup(&mut client).await;
@@ -160,7 +160,7 @@ async fn test_hidden_call_is_denied(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_denied_resource(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_denied_resource(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .deny(Endpoint::DoGet, TOPIC)
         .hide(Endpoint::GetSchema, TOPIC);
@@ -182,7 +182,7 @@ async fn test_denied_resource(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_batch_items(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_batch_items(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .hide(Endpoint::TopicInfo, TOPIC)
         .deny(Endpoint::TopicInfo, OTHER_TOPIC);
@@ -208,7 +208,7 @@ async fn test_batch_items(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_lists_only_allowed_topics(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_lists_only_allowed_topics(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .deny(Endpoint::GetFlightInfo, TOPIC)
         .hide(Endpoint::SequenceInfo, OTHER_TOPIC);
@@ -239,7 +239,7 @@ async fn test_sequence_lists_only_allowed_topics(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_checks_the_sequence(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_checks_the_sequence(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().hide(Endpoint::SessionAbortByUuid, SEQUENCE);
     let (server, mut client) = start(pool, authorizer).await;
 
@@ -268,7 +268,7 @@ async fn test_session_abort_checks_the_sequence(pool: sqlx::Pool<db::DatabaseTyp
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_finalize_checks_the_sequence(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_finalize_checks_the_sequence(pool: db::testing::Pool) {
     const OTHER_SEQUENCE: &str = "other_sequence";
     let authorizer = TestAuthorizer::default()
         .hide(Endpoint::SessionFinalize, SEQUENCE)
@@ -318,7 +318,7 @@ fn assert_code<T>(result: std::result::Result<T, tonic::Status>, code: tonic::Co
 /// the call fail. `list_flights`, `query` and
 /// `info` act on no single resource.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_every_endpoint_checks_its_resource(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_every_endpoint_checks_its_resource(pool: db::testing::Pool) {
     const OPEN_SEQUENCE: &str = "open_sequence";
     const EMPTY_SEQUENCE: &str = "empty_sequence";
     const NEW_SEQUENCE: &str = "new_sequence";
