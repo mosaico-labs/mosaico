@@ -46,7 +46,7 @@ pub enum Error {
     InvalidEndpoint(String),
     #[error("unable to create directory `{0}`: {1}")]
     DirCreationFailed(String, std::io::Error),
-    #[error("connection to storage backend timed out after {timeout:?}{}", failure_suffix(.last_failure))]
+    #[error("connection to storage backend timed out after {timeout:?}{}", failure_suffix(.last_failure.as_deref()))]
     ConnectionTimeout {
         timeout: Duration,
         /// Why the last request of the check failed, such as a refused connection or a
@@ -65,6 +65,7 @@ impl Error {
     /// Returns `true` when the check timed out or its request got no answer, such as an
     /// unreachable endpoint. Returns `false` when the object store answered with an error,
     /// such as for wrong credentials or a missing bucket, and for every other error.
+    #[must_use]
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::ConnectionTimeout { .. } => true,
@@ -72,7 +73,7 @@ impl Error {
                 // `object_store` reports every failed list request on S3 as `Generic`,
                 // so only the error chain tells a failed request from an error answer.
                 std::iter::successors(std::error::Error::source(e), |e| e.source())
-                    .any(|e| e.is::<HttpError>())
+                    .any(<dyn std::error::Error>::is::<HttpError>)
             }
             _ => false,
         }
@@ -114,7 +115,7 @@ impl mosaicod_core::error::PublicError for Error {
                 "object store connection".to_owned(),
                 format!(
                     "timed out after {timeout:?}{}: check that the endpoint is reachable and, when no access/secret keys are set, that instance credentials (e.g. IMDS) are available.",
-                    failure_suffix(last_failure)
+                    failure_suffix(last_failure.as_deref())
                 ),
             ),
             Self::ConnectivityCheckFailed(err) => {
@@ -125,7 +126,7 @@ impl mosaicod_core::error::PublicError for Error {
     }
 }
 
-/// Converts a filesystem path to an object_store Path.
+/// Converts a filesystem path to an `object_store` path.
 #[inline]
 fn to_object_path(path: impl AsRef<std::path::Path>) -> object_store::path::Path {
     object_store::path::Path::from(path.as_ref().to_string_lossy().into_owned())
@@ -153,7 +154,7 @@ fn is_valid_region(region: &str) -> bool {
 
 #[inline]
 /// Check if a given access key is valid. Providers pick their own allowed characters
-/// (e.g. MinIO accepts `/` and `=`), so only what breaks the header itself is rejected.
+/// (e.g. `MinIO` accepts `/` and `=`), so only what breaks the header itself is rejected.
 fn is_valid_access_key(access_key: &str) -> bool {
     !access_key.is_empty()
         && !access_key
@@ -164,8 +165,8 @@ fn is_valid_access_key(access_key: &str) -> bool {
 #[inline]
 /// Check if a given secret key is valid. The secret is only used as the HMAC key when
 /// signing, so no character can break a request, and inner whitespace is accepted by
-/// some providers (e.g. MinIO). Surrounding whitespace never works: AWS secrets don't
-/// contain whitespace, and MinIO trims its own secret.
+/// some providers (e.g. `MinIO`). Surrounding whitespace never works: AWS secrets don't
+/// contain whitespace, and `MinIO` trims its own secret.
 fn is_valid_secret_key(secret_key: &str) -> bool {
     !secret_key.is_empty() && secret_key.trim() == secret_key
 }
@@ -203,6 +204,8 @@ pub struct Builder {
 }
 
 impl Builder {
+    /// Creates a builder for the store at `endpoint`, in the given `bucket`.
+    #[must_use]
     pub fn new(endpoint: url::Url, bucket: String) -> Self {
         Self {
             endpoint,
@@ -214,6 +217,7 @@ impl Builder {
     }
 
     /// Configure credentials to access the object store.
+    #[must_use]
     pub fn with_credentials(mut self, key: String, secret: String) -> Self {
         self.access_key = Some(key);
         self.secret_key = Some(secret);
@@ -221,24 +225,34 @@ impl Builder {
     }
 
     /// Configure the access key to access the object store.
+    #[must_use]
     pub fn with_access_key(mut self, key: String) -> Self {
         self.access_key = Some(key);
         self
     }
 
     /// Configure the secret key to access the object store.
+    #[must_use]
     pub fn with_secret_key(mut self, secret: String) -> Self {
         self.secret_key = Some(secret);
         self
     }
 
     /// Configure the region of the object store.
+    #[must_use]
     pub fn with_region(mut self, region: String) -> Self {
         self.region = Some(region);
         self
     }
 
     /// Create a new store backend.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - the bucket, the endpoint, the region, the access key or the secret key is not valid;
+    /// - only one of the access key and the secret key is set;
+    /// - the store cannot be created.
     pub fn build(self) -> Result<Store, Error> {
         if !is_valid_bucket_name(&self.bucket) {
             return Err(Error::InvalidBucket(self.bucket));
@@ -259,7 +273,7 @@ impl Builder {
             let path = self
                 .endpoint
                 .to_file_path()
-                .map_err(|_| Error::InvalidEndpoint(self.endpoint.to_string()))?;
+                .map_err(|()| Error::InvalidEndpoint(self.endpoint.to_string()))?;
 
             let path = path.join(self.bucket);
             return Store::try_from_filesystem(&path);
@@ -292,7 +306,7 @@ impl Builder {
 
         Store::try_from_s3_store(
             self.endpoint,
-            self.bucket,
+            &self.bucket,
             self.region,
             access_key,
             secret_key,
@@ -301,7 +315,7 @@ impl Builder {
 }
 
 pub struct ObjectMeta {
-    pub size: usize,
+    pub size: u64,
     pub last_modified: jiff::Timestamp,
 }
 
@@ -337,6 +351,11 @@ pub type StoreRef = Arc<Store>;
 
 impl Store {
     /// Create a new store configured to work with the local filesystem.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the directory at `path` cannot be created or cannot be used as a
+    /// store.
     pub fn try_from_filesystem(path: impl AsRef<std::path::Path>) -> Result<Self, Error> {
         // Create the directory structure if not existing
         std::fs::create_dir_all(&path).map_err(|e| {
@@ -346,8 +365,8 @@ impl Store {
         let storage =
             Arc::new(LocalFileSystem::new_with_prefix(path.as_ref())?.with_automatic_cleanup(true));
 
-        // Here we use unwrap since `file://` IS a valid url
-        let bucket_url = Url::parse("file://").unwrap();
+        let bucket_url =
+            Url::parse("file://").map_err(|_| Error::InvalidEndpoint("file://".to_owned()))?;
 
         // Create object store registry (for datafusion support)
         let registry = Arc::new(DefaultObjectStoreRegistry::default());
@@ -364,9 +383,14 @@ impl Store {
     }
 
     /// Create a new store configured to work with an s3-compatible system.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `bucket` cannot be used in a URL or if the S3 client cannot be
+    /// built.
     pub fn try_from_s3_store(
         endpoint: url::Url,
-        bucket: String,
+        bucket: &str,
         region: Option<String>,
         access_key: Option<String>,
         secret_key: Option<String>,
@@ -378,7 +402,7 @@ impl Store {
 
         // We map a url parse error into a bad bucket since `s3://` is a valid url
         // and only problem we can get from this is a bucket name non url safe
-        let bucket_url = Url::parse(&format!("s3://{}", bucket))
+        let bucket_url = Url::parse(&format!("s3://{bucket}"))
             .map_err(|_| Error::InvalidBucket("non URL safe string".to_owned()))?;
 
         // The `object_store` HTTP client is built without a bundled crypto
@@ -390,7 +414,7 @@ impl Store {
         // Setup connection with object storage service
         let mut s3_builder = AmazonS3Builder::new()
             .with_endpoint(endpoint.to_string())
-            .with_bucket_name(&bucket)
+            .with_bucket_name(bucket)
             .with_allow_http(true);
 
         if let (Some(access_key), Some(secret_key)) = (access_key, secret_key) {
@@ -437,14 +461,29 @@ impl Store {
         })
     }
 
+    /// Returns the object store registry to give to a `DataFusion` runtime.
+    ///
+    /// The registry has one entry, which maps [`Store::url_schema`] (`file://` or
+    /// `s3://<bucket>`) to the client of the object store. A `DataFusion` runtime built with
+    /// this registry can then read the files saved in the object store through that URL.
+    #[must_use]
     pub fn registry(&self) -> Arc<dyn ObjectStoreRegistry> {
         self.registry.clone()
     }
 
+    /// Returns where the data of this store is kept.
+    #[must_use]
     pub fn target(&self) -> &Target {
         &self.target
     }
 
+    /// Reads the object at `path`.
+    ///
+    /// Returns the content of the object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the object does not exist or cannot be read.
     pub async fn read_bytes(&self, path: impl AsRef<std::path::Path>) -> Result<Vec<u8>, Error> {
         Ok(self
             .driver
@@ -455,6 +494,11 @@ impl Store {
             .into())
     }
 
+    /// Writes `bytes` to the object at `path`, replacing it if it exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the object cannot be written.
     pub async fn write_bytes(
         &self,
         path: impl AsRef<std::path::Path>,
@@ -471,6 +515,10 @@ impl Store {
     ///
     /// If an extension is provided, the results will be filtered to include only
     /// the elements whose extension matches exactly.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the objects cannot be listed.
     pub async fn list(
         &self,
         path: impl AsRef<std::path::Path>,
@@ -501,10 +549,13 @@ impl Store {
         Ok(locations)
     }
 
-    /// Returns a list of elements located at the given `path`.
+    /// Lists the folders located directly under the given `path`.
     ///
-    /// If an extension is provided, the results will be filtered to include only
-    /// the elements whose extension matches exactly.
+    /// Returns the path of each folder.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the folders cannot be listed.
     pub async fn list_subfolders(
         &self,
         path: impl AsRef<std::path::Path>,
@@ -515,12 +566,19 @@ impl Store {
             .await?
             .common_prefixes
             .into_iter()
-            .map(|p| p.into())
+            .map(Into::into)
             .collect();
 
         Ok(subfolders)
     }
 
+    /// Checks whether an object exists at `path`.
+    ///
+    /// Returns `true` if the object exists, and `false` otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the store cannot tell whether the object exists.
     pub async fn exists(&self, path: impl AsRef<std::path::Path>) -> Result<bool, Error> {
         match self.driver.head(&to_object_path(&path)).await {
             Ok(_) => Ok(true),
@@ -529,6 +587,15 @@ impl Store {
         }
     }
 
+    /// Reads the metadata of the object at `path`.
+    ///
+    /// Returns the size and the last modification time of the object, or `None` if it does
+    /// not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the store cannot be queried or if the last modification time is
+    /// not supported.
     pub async fn meta(
         &self,
         path: impl AsRef<std::path::Path>,
@@ -541,18 +608,27 @@ impl Store {
                     head.last_modified,
                 ))
                 .map_err(Error::UnsupportedLastModified)?,
-                size: head.size as usize,
+                size: head.size,
             })),
             Err(object_store::Error::NotFound { .. }) => Ok(None),
             Err(e) => Err(e)?,
         }
     }
 
+    /// Deletes the object at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the object cannot be deleted.
     pub async fn delete(&self, path: impl AsRef<std::path::Path>) -> Result<(), Error> {
         Ok(self.driver.delete(&to_object_path(&path)).await?)
     }
 
     /// Deletes recursively all objects under a given path.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the objects cannot be listed or one of them cannot be deleted.
     pub async fn delete_recursive(&self, path: impl AsRef<std::path::Path>) -> Result<(), Error> {
         self.driver
             .list(Some(&to_object_path(&path)))
@@ -574,6 +650,11 @@ impl Store {
     /// returns [`Error::ConnectionTimeout`] with the reason of the last failed request. Any
     /// other error answer, such as for wrong credentials or a missing bucket, is returned at
     /// once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::ConnectionTimeout`] if the check does not succeed before `timeout`, and
+    /// [`Error::ConnectivityCheckFailed`] if the object store answers with any other error.
     pub async fn check_connectivity(&self, timeout: Duration) -> Result<(), Error> {
         self.check_failure.take();
         let mut list_stream = self.check_driver.list(None);
@@ -620,10 +701,9 @@ impl traits::AsyncWriteToPath for Store {
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use std::ops::Deref;
+    use std::sync::Arc;
 
     use tracing::error;
-
-    use super::*;
 
     #[derive(Clone)]
     pub struct Store {
@@ -636,11 +716,15 @@ pub mod testing {
         ///
         /// The path **must not** exist, as it will be created by this function
         /// and recursively deleted when the returned [`Store`] is dropped.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if `path` already exists or if the store cannot be created there.
         pub fn new(path: impl AsRef<std::path::Path>) -> Result<Self, Box<dyn std::error::Error>> {
             if path.as_ref().exists() {
                 Err(format!(
-                    "directory {:?} already exist, can't be used as temporary store since at the end will be deleted",
-                    path.as_ref()
+                    "directory {} already exist, can't be used as temporary store since at the end will be deleted",
+                    path.as_ref().display()
                 ))?;
             }
 
@@ -656,9 +740,13 @@ pub mod testing {
         ///
         /// The store's directory will be automatically deleted when the [`Store`] is dropped.
         /// The directory name is based on the current timestamp.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the store cannot be created.
         pub fn new_random_on_tmp() -> Result<Self, Box<dyn std::error::Error>> {
             let random_location = mosaicod_core::random::alphabetic(10);
-            let path: std::path::PathBuf = format!("/tmp/{}", random_location).parse()?;
+            let path: std::path::PathBuf = format!("/tmp/{random_location}").parse()?;
             Self::new(path)
         }
     }
@@ -684,11 +772,8 @@ pub mod testing {
 }
 
 /// Formats `last_failure` to end the message of [`Error::ConnectionTimeout`].
-fn failure_suffix(last_failure: &Option<String>) -> String {
-    last_failure
-        .as_ref()
-        .map(|failure| format!(", last failure: {failure}"))
-        .unwrap_or_default()
+fn failure_suffix(last_failure: Option<&str>) -> String {
+    last_failure.map_or_default(|failure| format!(", last failure: {failure}"))
 }
 
 /// The reason of the last failed request sent through a [`RecordingConnector`].
@@ -774,7 +859,7 @@ mod test {
         assert!(!Error::ConnectivityCheckFailed(error_answer).is_retryable());
     }
 
-    /// Checks that filesystem store works, writing and reading data to `/tmp`` directory
+    /// Checks that filesystem store works, writing and reading data to `/tmp` directory
     ///
     /// To avoid to delete system files the test directories are created in `/tmp` and are not removed automatically.
     #[tokio::test]
@@ -791,7 +876,7 @@ mod test {
                 .is_ok()
         );
 
-        let sample = r#"Some example text"#;
+        let sample = "Some example text";
         let buffer = sample.as_bytes();
 
         let target = "write_text";
@@ -1024,7 +1109,7 @@ mod test {
             .build()
             .unwrap();
 
-        let sample = r#"Some example text"#;
+        let sample = "Some example text";
         let buffer = sample.as_bytes();
 
         let target = "write_text";
@@ -1034,7 +1119,7 @@ mod test {
     }
 
     /// Checks that custom region names are accepted, since S3-compatible
-    /// services (e.g. MinIO, Ceph) allow them.
+    /// services (e.g. `MinIO`, Ceph) allow them.
     #[test]
     #[cfg_attr(miri, ignore = "Miri cannot execute aws-lc C code")]
     fn test_remote_store_custom_region() {
