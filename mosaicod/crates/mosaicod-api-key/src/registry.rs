@@ -8,7 +8,7 @@ use mosaicod_core::{
 use mosaicod_db as db;
 
 use crate::{
-    ApiKey, ApiKeyError, PayloadHash, Permissions, StoredToken, Token, api_key::cast_fingerprint,
+    ApiKey, ApiKeyError, PayloadHash, Permissions, StoredToken, Token, token::cast_fingerprint,
 };
 
 /// Why [`authenticate`] rejected a token.

@@ -1,0 +1,378 @@
+//! The tokens clients authenticate with, and what the server keeps of them.
+
+use std::str::FromStr;
+
+use crc32fast::Hasher;
+use mosaicod_core as core;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+
+use crate::ApiKeyError;
+
+pub type TokenPayload = [u8; Token::PAYLOAD_LENGTH];
+pub type TokenFingerprint = [u8; Token::FINGERPRINT_LENGTH];
+/// SHA-256 hash of a [`TokenPayload`], as raw bytes: a SHA-256 hash is 32 bytes long.
+pub type PayloadHash = [u8; 32];
+
+/// Mosaico API Key.
+///
+/// Equality runs in constant time (see the [`ConstantTimeEq`] impl): the payload is a
+/// secret, and an early-exit comparison would leak how many leading bytes matched.
+#[derive(Clone, Copy)]
+pub struct Token {
+    payload: TokenPayload,
+    fingerprint: TokenFingerprint,
+}
+
+/// Shows only the fingerprint: the payload is the secret.
+impl std::fmt::Debug for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Token")
+            .field("fingerprint", &String::from_utf8_lossy(&self.fingerprint))
+            .finish_non_exhaustive()
+    }
+}
+
+impl ConstantTimeEq for Token {
+    fn ct_eq(&self, other: &Self) -> subtle::Choice {
+        self.payload.ct_eq(&other.payload) & self.fingerprint.ct_eq(&other.fingerprint)
+    }
+}
+
+impl PartialEq for Token {
+    fn eq(&self, other: &Self) -> bool {
+        self.ct_eq(other).into()
+    }
+}
+
+fn compute_fingerprint(payload: &TokenPayload) -> TokenFingerprint {
+    let mut hasher = Hasher::new();
+    hasher.update(payload);
+    let hash = hasher.finalize();
+
+    let tmp = format!("{:0length$x}", hash, length = Token::FINGERPRINT_LENGTH);
+    let bytes = tmp.as_bytes();
+
+    bytes.try_into().unwrap()
+}
+
+/// Perform all checks required to cast a payload string to
+/// the [`TokenPayload`] fixed size array.
+fn cast_payload(payload: &str) -> Result<TokenPayload, ApiKeyError> {
+    let payload_size_ok = payload.chars().count() == Token::PAYLOAD_LENGTH;
+
+    let payload_is_alphanumeric: bool = payload
+        .chars()
+        .all(|c| c.is_ascii_digit() || (c.is_ascii_alphabetic() && c.is_lowercase()));
+
+    if !(payload_size_ok && payload_is_alphanumeric) {
+        return Err(ApiKeyError::BadTokenPayload);
+    }
+
+    Ok(payload.as_bytes().try_into().unwrap())
+}
+
+/// Perform all checks required to cast fingerprint string to
+/// the [`TokenFingerprint`] fixed size array.
+pub(crate) fn cast_fingerprint(fingerprint: &str) -> Result<TokenFingerprint, ApiKeyError> {
+    let fingerprint_size_ok = fingerprint.chars().count() == Token::FINGERPRINT_LENGTH;
+
+    let fingerprint_is_alphanumeric: bool = fingerprint
+        .chars()
+        .all(|c| c.is_ascii_digit() || (c.is_ascii_alphabetic() && c.is_lowercase()));
+
+    if !(fingerprint_size_ok && fingerprint_is_alphanumeric) {
+        return Err(ApiKeyError::BadTokenFingerprint);
+    }
+
+    Ok(fingerprint.as_bytes().try_into().unwrap())
+}
+
+impl Token {
+    /// Header included in the token.
+    pub const HEADER: &str = "msco";
+
+    /// Number of characters used to generate the token payload.
+    const PAYLOAD_LENGTH: usize = 32;
+
+    /// Number of characters used to store the fingerprint.
+    ///
+    /// The fingerprint is set to 8 characters since is also used as general
+    /// token identifier to perform actions like: list, revoke, etc.
+    const FINGERPRINT_LENGTH: usize = 8;
+
+    /// Character used to separate header, payload and checksum in the token.
+    const SEPARATOR: &str = "_";
+
+    /// Generates a new random token.
+    pub fn new() -> Self {
+        // Use of `.unwrap()` since we are creating a string of known size with alphanumeric chars
+        let payload: TokenPayload = core::random::alphanumeric(Token::PAYLOAD_LENGTH)
+            .to_lowercase()
+            .as_bytes()
+            .try_into()
+            .unwrap();
+
+        Self {
+            fingerprint: compute_fingerprint(&payload),
+            payload,
+        }
+    }
+
+    pub fn try_from_parts(payload: &str, checksum: &str) -> Result<Self, ApiKeyError> {
+        let payload = cast_payload(payload)?;
+        let checksum = cast_fingerprint(checksum)?;
+
+        Ok(Self {
+            payload,
+            fingerprint: checksum,
+        })
+    }
+
+    /// Returns the public fingerprint of the token.
+    pub fn fingerprint(&self) -> &str {
+        std::str::from_utf8(&self.fingerprint).expect("checked when the token was built")
+    }
+
+    /// Returns the secret payload of the token.
+    pub fn payload(&self) -> &str {
+        std::str::from_utf8(&self.payload).expect("checked when the token was built")
+    }
+}
+
+impl FromStr for Token {
+    type Err = ApiKeyError;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let parts: Vec<&str> = s.split(Token::SEPARATOR).collect();
+
+        if parts.len() != 3 {
+            return Err(ApiKeyError::IncompleteToken);
+        }
+
+        let (header, payload, checksum) = (parts[0], parts[1], parts[2]);
+
+        if header != Token::HEADER {
+            return Err(ApiKeyError::BadTokenHeader);
+        }
+
+        let payload = cast_payload(payload)?;
+        let checksum = cast_fingerprint(checksum)?;
+
+        if checksum != compute_fingerprint(&payload) {
+            return Err(ApiKeyError::TokenFingerprintMismatch);
+        }
+
+        Ok(Self {
+            payload,
+            fingerprint: checksum,
+        })
+    }
+}
+
+impl std::fmt::Display for Token {
+    /// Writes the token in the form clients send it.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{header}{separator}{payload}{separator}{checksum}",
+            header = Token::HEADER,
+            payload = self.payload(),
+            checksum = self.fingerprint(),
+            separator = Token::SEPARATOR,
+        )
+    }
+}
+
+impl Default for Token {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// What the server keeps of a [`Token`]: its fingerprint and a SHA-256 hash of its payload.
+///
+/// The payload cannot be recovered from the hash, so a stored token cannot be used to
+/// authenticate. Check a token presented by a client with [`StoredToken::matches`].
+#[derive(Clone, Copy, Debug)]
+pub struct StoredToken {
+    fingerprint: TokenFingerprint,
+    payload_hash: PayloadHash,
+}
+
+impl StoredToken {
+    /// Builds a stored token from the SHA-256 hash of its payload and its fingerprint.
+    ///
+    /// The caller must have checked the fingerprint with [`cast_fingerprint`], so
+    /// [`StoredToken::fingerprint`] can't fail.
+    pub(crate) fn from_bytes(payload_hash: PayloadHash, fingerprint: TokenFingerprint) -> Self {
+        Self {
+            fingerprint,
+            payload_hash,
+        }
+    }
+
+    /// Builds the stored part of `token`.
+    pub fn from_token(token: &Token) -> Self {
+        Self::from_bytes(hash_payload(&token.payload), token.fingerprint)
+    }
+
+    /// Returns the public fingerprint that identifies the token.
+    pub fn fingerprint(&self) -> &str {
+        std::str::from_utf8(&self.fingerprint).expect("checked when the token was built")
+    }
+
+    /// Returns the SHA-256 hash of the token's payload.
+    pub fn payload_hash(&self) -> &PayloadHash {
+        &self.payload_hash
+    }
+
+    /// Returns `true` if `token` is the token this was made from.
+    ///
+    /// Runs in constant time: an early-exit comparison would leak how many leading bytes
+    /// of the hash matched.
+    #[must_use]
+    pub fn matches(&self, token: &Token) -> bool {
+        let presented_hash = hash_payload(&token.payload);
+        (self.fingerprint.ct_eq(&token.fingerprint) & self.payload_hash.ct_eq(&presented_hash))
+            .into()
+    }
+}
+
+fn hash_payload(payload: &TokenPayload) -> PayloadHash {
+    Sha256::digest(payload).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_create_and_parse() {
+        let key = Token::new();
+        dbg!(&key.to_string());
+
+        let key_str = key.to_string();
+
+        let _: Token = key_str.parse().expect("Error parsing API key");
+    }
+
+    #[test]
+    fn token_eq_compares_payload() {
+        let token = Token::new();
+        // Without this, an `eq` that always returned false would pass the checks below.
+        assert_eq!(
+            token,
+            Token::try_from_parts(token.payload(), token.fingerprint()).unwrap()
+        );
+
+        // Same fingerprint, different payload.
+        let other = Token::new();
+        let mismatched = Token::try_from_parts(other.payload(), token.fingerprint()).unwrap();
+        assert_ne!(token, mismatched);
+
+        // Same payload, different fingerprint.
+        let mismatched = Token::try_from_parts(token.payload(), other.fingerprint()).unwrap();
+        assert_ne!(token, mismatched);
+    }
+
+    /// `Debug` output can end up in logs, so it must not reveal the payload.
+    #[test]
+    fn token_debug_hides_payload() {
+        let token = Token::new();
+        assert_eq!(
+            format!("{token:?}"),
+            format!("Token {{ fingerprint: {:?}, .. }}", token.fingerprint()),
+        );
+    }
+
+    #[test]
+    fn stored_token_hashes_payload() {
+        let token: Token = "msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530"
+            .parse()
+            .unwrap();
+        let stored = StoredToken::from_token(&token);
+
+        // SHA-256 of "vrfeceju4lqivysxgaseefa3tsxs0vrl".
+        let expected: PayloadHash = [
+            0xc9, 0x10, 0x6d, 0x6d, 0xa5, 0xae, 0x04, 0xc6, 0x57, 0xed, 0xef, 0x12, 0x5e, 0x73,
+            0xa1, 0xdb, 0x5d, 0xe2, 0x25, 0x04, 0x61, 0x88, 0x4e, 0x9b, 0x29, 0x5e, 0x09, 0xed,
+            0xfa, 0x51, 0xbe, 0xdc,
+        ];
+        assert_eq!(stored.payload_hash(), &expected);
+        assert_eq!(stored.fingerprint(), token.fingerprint());
+    }
+
+    #[test]
+    fn stored_token_matches_only_its_token() {
+        let token = Token::try_from_parts("vrfeceju4lqivysxgaseefa3tsxs0vrl", "1b676530").unwrap();
+        let stored = StoredToken::from_token(&token);
+        assert!(stored.matches(&token));
+
+        // Same fingerprint, different payload hash.
+        assert!(!StoredToken::from_bytes([0; 32], token.fingerprint).matches(&token));
+
+        // Same payload, different fingerprint.
+        let other = Token::try_from_parts("vrfeceju4lqivysxgaseefa3tsxs0vrl", "00000000").unwrap();
+        assert!(!stored.matches(&other));
+    }
+
+    #[test]
+    fn token_parse_ok() {
+        let _: Token = "msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530"
+            .parse()
+            .expect("Unable to parse APi key token");
+    }
+
+    #[test]
+    fn token_parse_bad() {
+        // Change header with a longer string
+        let res: Result<Token, ApiKeyError> =
+            "mosaico_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        assert!(matches!(res, Err(ApiKeyError::BadTokenHeader)));
+
+        // Change header with a string of same length
+        let res: Result<Token, ApiKeyError> =
+            "xyzw_vrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        assert!(matches!(res, Err(ApiKeyError::BadTokenHeader)));
+
+        // Removed char in payload
+        let res: Result<Token, ApiKeyError> =
+            "msco_rfeceju4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        assert!(matches!(res, Err(ApiKeyError::BadTokenPayload)));
+
+        // Added char in payload
+        let res: Result<Token, ApiKeyError> =
+            "msco_xvrfeceju4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        assert!(matches!(res, Err(ApiKeyError::BadTokenPayload)));
+
+        // Add special ascii char in payload
+        let res: Result<Token, ApiKeyError> =
+            "msco_vrfecej!4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        dbg!(&res);
+        assert!(matches!(res, Err(ApiKeyError::BadTokenPayload)));
+
+        // Add uppercase letter in payload
+        let res: Result<Token, ApiKeyError> =
+            "msco_vrfecejU4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        dbg!(&res);
+        assert!(matches!(res, Err(ApiKeyError::BadTokenPayload)));
+
+        // Add special ascii char in payload
+        let res: Result<Token, ApiKeyError> =
+            "msco_vrfecej©4lqivysxgaseefa3tsxs0vrl_1b676530".parse();
+        dbg!(&res);
+        assert!(matches!(res, Err(ApiKeyError::BadTokenPayload)));
+
+        // Added non ascii char in fingerprint
+        let res: Result<Token, ApiKeyError> =
+            "msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_©1b676530".parse();
+        dbg!(&res);
+        assert!(matches!(res, Err(ApiKeyError::BadTokenFingerprint)));
+
+        // Removed char from fingerprint
+        let res: Result<Token, ApiKeyError> =
+            "msco_vrfeceju4lqivysxgaseefa3tsxs0vrl_b676530".parse();
+        dbg!(&res);
+        assert!(matches!(res, Err(ApiKeyError::BadTokenFingerprint)));
+    }
+}

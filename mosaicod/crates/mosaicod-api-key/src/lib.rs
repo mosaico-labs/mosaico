@@ -16,5 +16,8 @@ pub use error::ApiKeyError;
 mod permission;
 pub use permission::{Permission, Permissions};
 
+mod token;
+pub use token::*;
+
 mod api_key;
-pub use api_key::*;
+pub use api_key::ApiKey;
