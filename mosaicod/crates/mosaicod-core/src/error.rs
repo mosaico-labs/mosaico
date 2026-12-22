@@ -99,8 +99,8 @@ pub enum ErrorKind {
     AlreadyExists(String),
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
-    #[error("Unauthenticated")]
-    Unauthenticated,
+    #[error("Unauthenticated: {0}")]
+    Unauthenticated(String),
     #[error("Unimplemented")]
     Unimplemented,
     #[error("Session `{0}` already finalized.")]
@@ -199,8 +199,8 @@ impl Error {
         Self(ErrorKind::Unauthorized(msg))
     }
 
-    pub fn unauthenticated() -> Self {
-        Self(ErrorKind::Unauthenticated)
+    pub fn unauthenticated(msg: String) -> Self {
+        Self(ErrorKind::Unauthenticated(msg))
     }
 
     pub fn unimplemented() -> Self {

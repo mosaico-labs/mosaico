@@ -190,6 +190,7 @@ async fn test_api_key_combined_permissions(pool: sqlx::Pool<db::DatabaseType>) {
     server.shutdown().await;
 }
 
+/// A malformed, empty or unknown key is refused as unauthenticated.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_api_key_invalid_token(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool)
@@ -238,27 +239,27 @@ async fn test_api_key_invalid_token(pool: sqlx::Pool<db::DatabaseType>) {
 
     let res = actions::sequence_create(&mut client_1, "test_1", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_create(&mut client_2, "test_2", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_create(&mut client_3, "test_3", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_create(&mut client_4, "test_4", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_create(&mut client_5, "test_5", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_create(&mut client_6, "test_6", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     server.shutdown().await;
 }
@@ -296,20 +297,20 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
     .unwrap();
 
     // `presented` is well formed, so it gets past parsing and is rejected by the payload
-    // comparison: PermissionDenied, not the InvalidArgument a malformed token gets.
+    // comparison.
     let mut client = make_client(&presented, server.port()).await;
 
     let mismatch = actions::sequence_create(&mut client, "payload_mismatch_seq", "")
         .await
         .unwrap_err();
-    assert_eq!(mismatch.code(), tonic::Code::PermissionDenied);
+    assert_eq!(mismatch.code(), tonic::Code::Unauthenticated);
 
     let res = actions::sequence_delete(&mut client, "payload_mismatch_seq").await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     assert_eq!(
         try_read(&mut client).await,
-        Some(tonic::Code::PermissionDenied)
+        Some(tonic::Code::Unauthenticated)
     );
 
     // A token whose fingerprint is not registered gets exactly the same error, so a
@@ -354,7 +355,7 @@ async fn test_api_key_expiration(pool: sqlx::Pool<db::DatabaseType>) {
 
     let res = actions::sequence_create(&mut client_expiring, "test_after_expiry", "").await;
     dbg!(&res);
-    assert_eq!(res.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     // A non-expiring key keeps working.
     let res = actions::sequence_create(&mut client_stable, "test_stable", "").await;

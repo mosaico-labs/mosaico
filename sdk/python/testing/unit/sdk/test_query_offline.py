@@ -389,6 +389,7 @@ def test_server_errors(client: m.MosaicoClient, server: FakeServer) -> None:
     for error, kind in (
         (pa.ArrowInvalid("bad filter"), m.InvalidArgumentError),
         (fl.FlightServerError("boom"), m.ServerError),
+        (fl.FlightUnauthenticatedError("no key"), m.UnauthenticatedError),
         (fl.FlightUnauthorizedError("denied"), m.PermissionDeniedError),
     ):
         server.reply("query", failing(error))

@@ -2,7 +2,7 @@
 
 use mosaicod_core::{Error, error::PublicError};
 
-/// Why an API-key operation failed: a malformed token, invalid permissions, or a missing key.
+/// Why an API-key operation failed: a malformed token or invalid permissions.
 #[derive(thiserror::Error, Debug, PartialEq)]
 pub enum ApiKeyError {
     #[error("the token is incomplete")]
@@ -31,15 +31,12 @@ pub enum ApiKeyError {
 
     #[error("missing permissions")]
     MissingPermissions,
-
-    #[error("missing API key in request header")]
-    MissingApiKey,
 }
 
 impl PublicError for ApiKeyError {
     fn error(&self) -> Error {
         match self {
-            Self::MissingPermissions | Self::MissingApiKey => Error::unauthorized(self.to_string()),
+            Self::MissingPermissions => Error::unauthorized(self.to_string()),
             _ => Error::bad_request(self.to_string()),
         }
     }

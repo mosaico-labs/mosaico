@@ -2,7 +2,7 @@ import pytest
 
 from mosaicolabs.comm import MosaicoClient
 from mosaicolabs.enum import SessionLevelErrorPolicy
-from mosaicolabs.errors import InvalidArgumentError, PermissionDeniedError
+from mosaicolabs.errors import PermissionDeniedError, UnauthenticatedError
 from mosaicolabs.models.sensors.imu import IMU
 from mosaicolabs.query.builders import QuerySequence
 from testing.integration.config import UPLOADED_GPS_TOPIC, UPLOADED_SEQUENCE_NAME
@@ -154,7 +154,7 @@ def test_no_auth_failure(
     if not with_auth:
         pytest.skip("Tests run without '--api-key'")
 
-    with pytest.raises(PermissionDeniedError):
+    with pytest.raises(UnauthenticatedError):
         MosaicoClient.connect(host=host, port=port, timeout=1)
 
 
@@ -166,7 +166,7 @@ def test_wrong_auth(
     if not with_auth:
         pytest.skip("Tests run without '--api-key'")
 
-    with pytest.raises(InvalidArgumentError):
+    with pytest.raises(UnauthenticatedError):
         MosaicoClient.connect(
             host=host, port=port, timeout=1, api_key="msco_wrongauthapikey123_abc12345"
         )

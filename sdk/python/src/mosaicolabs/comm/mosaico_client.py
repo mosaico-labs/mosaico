@@ -171,7 +171,8 @@ class MosaicoClient:
     [`Message.get_data()`][mosaicolabs.models.core.Message.get_data] does, can
     raise pydantic's `ValidationError`. Besides the errors listed by each method,
     a call that reaches the server can raise `ConnectError` when the connection
-    fails, `PermissionDeniedError` when the API key does not allow the call, and
+    fails, `UnauthenticatedError` when the server cannot authenticate the client,
+    `PermissionDeniedError` when the client is not allowed to make the call, and
     `ServerError` when the server fails the request.
 
     Important: Scope
@@ -292,16 +293,15 @@ class MosaicoClient:
                 if the server certificate is not trusted, for example when
                 `tls_cert_path` is the server certificate instead of the
                 certificate of the CA that signed it.
-            PermissionDeniedError: If the server requires an API key and none is
-                given, or the key is unknown or expired. Connecting needs no
-                permission.
+            UnauthenticatedError: If the server cannot authenticate the client:
+                it requires credentials and none are given, or the ones given are
+                malformed, unknown or expired. Connecting needs no permission.
             InvalidArgumentError: If an argument is invalid: a host that is not
                 only a host name or an IPv4 address, such as a URL, a port outside
                 1-65535, a timeout that is not positive, an unknown compression,
-                a malformed API key, an empty `tls_cert_path`, a certificate
-                file that cannot be read, holds a malformed PEM block or holds
-                no valid PEM certificate (such as a DER file, or a PEM file with
-                only a private key), or a
+                an empty `tls_cert_path`, a certificate file that cannot be read,
+                holds a malformed PEM block or holds no valid PEM certificate
+                (such as a DER file, or a PEM file with only a private key), or a
                 `read_window_size` or `max_streams_per_connection` out of range.
             FileNotFoundError: If `tls_cert_path` does not exist.
             ServerError: If the server refuses the connection, for example
@@ -360,9 +360,9 @@ class MosaicoClient:
         Raises:
             ConnectError: If the server cannot be reached within `timeout`, or
                 if the server certificate is not trusted.
-            PermissionDeniedError: If the server requires an API key and none is
-                given, or the key is unknown or expired. Connecting needs no
-                permission.
+            UnauthenticatedError: If the server cannot authenticate the client:
+                it requires credentials and none are given, or the ones given are
+                malformed, unknown or expired. Connecting needs no permission.
             InvalidArgumentError: If an argument is invalid, or
                 `MOSAICO_TLS_CERT_FILE` is set but empty, or names a file that
                 cannot be read, holds a malformed PEM block or holds no valid

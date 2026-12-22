@@ -131,12 +131,27 @@ class StateError(MosaicoError):
     """
 
 
+class UnauthenticatedError(MosaicoError):
+    """
+    Raised when the server cannot authenticate the client.
+
+    The server needs credentials and none were given, or the ones given are
+    malformed, unknown or expired. A client that is authenticated but not allowed
+    to make a call gets
+    [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] instead.
+
+    It subclasses no builtin exception other than `Exception`.
+    """
+
+
 class PermissionDeniedError(MosaicoError, PermissionError):
     """
-    Raised when the server refuses the credentials.
+    Raised when the client is not allowed to make the call.
 
-    The API key is missing or wrong, or it lacks the permission that the call needs.
-    Also a `PermissionError`.
+    The server authenticated the client but refuses the call. A client that cannot
+    be authenticated gets
+    [`UnauthenticatedError`][mosaicolabs.errors.UnauthenticatedError] instead. Also a
+    `PermissionError`.
     """
 
 

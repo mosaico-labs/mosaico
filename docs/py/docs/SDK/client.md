@@ -79,7 +79,7 @@ with MosaicoClient.connect(
     print(client.info().version)
 ```
 
-A wrong or missing API key raises a [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] when the client connects (see [Connection Errors](#connection-errors)).
+A wrong or missing API key raises an [`UnauthenticatedError`][mosaicolabs.errors.UnauthenticatedError] when the client connects (see [Connection Errors](#connection-errors)).
 
 !!! warning "API-Key and TLS"
     TLS is not mandatory for connecting via API-keys. It is recommended to enable the support for TLS in the server, to avoid sensitive credentials being sent over unencrypted channels.
@@ -184,7 +184,7 @@ The errors of the connection and of the server are subclasses of [`MosaicoError`
 | Error | Raised when |
 | :--- | :--- |
 | [`ConnectError`][mosaicolabs.errors.ConnectError] | The server cannot be reached within `timeout`, or its certificate is not trusted; the second case is raised at once, with a message that says what to change. It is also a `ConnectionError`. |
-| [`PermissionDeniedError`][mosaicolabs.errors.PermissionDeniedError] | The API key is wrong or missing. It is also a `PermissionError`, not a `ConnectionError`. |
-| [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] | An argument is invalid, such as a port outside 1-65535, a malformed API key, an unknown compression or a certificate file that is not a valid PEM certificate. It is raised before any call to the server, and it is also a `ValueError`. |
+| [`UnauthenticatedError`][mosaicolabs.errors.UnauthenticatedError] | The server cannot authenticate the client: the credentials are missing, malformed, unknown or expired. It is not a `ConnectionError`. |
+| [`InvalidArgumentError`][mosaicolabs.errors.InvalidArgumentError] | An argument is invalid, such as a port outside 1-65535, an API key with characters other than visible ASCII, an unknown compression or a certificate file that is not a valid PEM certificate. It is raised before any call to the server, and it is also a `ValueError`. |
 | [`ServerError`][mosaicolabs.errors.ServerError] | The server refuses the connection settings, for example `"gzip"` compression on a server without it. |
 | `FileNotFoundError` | The certificate file given as `tls_cert_path` does not exist. |
