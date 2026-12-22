@@ -52,12 +52,9 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2.9.3
         with:
-          workspaces: "mosaicod -> target"
-
-      - name: Install Dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpq-dev
+          workspaces: |
+            mosaicod -> target
+            sdk -> target
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -79,11 +76,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-
-      - name: Install Dependencies (Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libpq-dev
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: |
+            mosaicod -> target
+            sdk -> target
 
       - name: End-to-end Tests
         run: ./scripts/tests --full-stack-sdk-core
