@@ -173,13 +173,14 @@ pub async fn notification_purge(context: &Context, locator: &types::SequenceLoca
     Ok(())
 }
 
-/// Returns the information required to read all topics in the given sequence.
+/// Returns the information required to read the topics in the given sequence for which
+/// `include` returns `true`.
 /// Data statistics are computed over `time_window`, or over the entire topic if no window is provided.
-/// is given.
 pub async fn topics_read_info(
     context: &Context,
     locator: &types::SequenceLocator,
     time_window: Option<types::TimestampRange>,
+    include: impl Fn(&types::TopicLocator) -> bool,
 ) -> Result<Vec<types::TopicReadInfo>> {
     let mut cx = context.db.connection();
 
@@ -194,6 +195,9 @@ pub async fn topics_read_info(
 
     let mut res = Vec::with_capacity(topics.len());
     for topic_record in topics {
+        if !include(&topic_record.locator()) {
+            continue;
+        }
         res.push(
             topic::internal::read_info(
                 &mut cx,

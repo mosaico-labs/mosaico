@@ -170,6 +170,7 @@ fn item_error(action: ActionKind, locator: &str, error: &BatchItemError) -> Erro
     let kind = match error.code() {
         batch_item_error::Code::NotFound => ErrorKind::NotFound,
         batch_item_error::Code::InvalidArgument => ErrorKind::InvalidArgument,
+        batch_item_error::Code::Unauthorized => ErrorKind::PermissionDenied,
         batch_item_error::Code::Unspecified => ErrorKind::Protocol,
     };
     let owner = resource(action);
@@ -208,6 +209,7 @@ mod tests {
                     let code = match locator.as_str() {
                         "missing" => batch_item_error::Code::NotFound.into(),
                         "bad" => batch_item_error::Code::InvalidArgument.into(),
+                        "denied" => batch_item_error::Code::Unauthorized.into(),
                         "unset" => batch_item_error::Code::Unspecified.into(),
                         _ => 99,
                     };
@@ -225,7 +227,7 @@ mod tests {
             ])
         })
         .await;
-        let asked = ["missing", "bad", "unset", "new"].map(str::to_owned);
+        let asked = ["missing", "bad", "denied", "unset", "new"].map(str::to_owned);
         let mut items = sequence_infos(&connection, &asked).await.unwrap();
         let errors = asked.each_ref().map(|locator| {
             let error = take(&mut items, locator).unwrap_err();
@@ -236,6 +238,10 @@ mod tests {
             [
                 (ErrorKind::NotFound, "sequence 'missing': why".to_owned()),
                 (ErrorKind::InvalidArgument, "sequence 'bad': why".to_owned()),
+                (
+                    ErrorKind::PermissionDenied,
+                    "sequence 'denied': why".to_owned()
+                ),
                 (ErrorKind::Protocol, "sequence 'unset': why".to_owned()),
                 (ErrorKind::Protocol, "sequence 'new': why".to_owned()),
             ]

@@ -9,4 +9,5 @@
 pub mod health;
 
 mod server;
+pub use mosaicod_grpc_common::{ApiKeyAuthenticator, Authenticator, AuthenticatorFactory};
 pub use server::*;

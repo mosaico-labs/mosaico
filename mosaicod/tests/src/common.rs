@@ -48,6 +48,7 @@ pub struct ServerBuilder {
     tls: Option<grpc::TlsConfig>,
     db: db::testing::Database,
     enable_api_key: bool,
+    authenticator: Option<grpc::AuthenticatorFactory>,
     heartbeat_interval: Option<Duration>,
 }
 
@@ -60,12 +61,20 @@ impl ServerBuilder {
             tls: None,
             db,
             enable_api_key: false,
+            authenticator: None,
             heartbeat_interval: None,
         }
     }
 
     pub fn enable_api_key(mut self) -> Self {
         self.enable_api_key = true;
+        self
+    }
+
+    /// Authenticates the requests with the authenticator built by `factory`, in place of the
+    /// API keys.
+    pub fn authenticator(mut self, factory: grpc::AuthenticatorFactory) -> Self {
+        self.authenticator = Some(factory);
         self
     }
 
@@ -125,8 +134,10 @@ impl ServerBuilder {
             opts.tls(tls);
         }
 
-        if self.enable_api_key {
-            opts.enable_api_key_management();
+        if let Some(factory) = self.authenticator {
+            opts.authenticator(factory);
+        } else if self.enable_api_key {
+            opts.authenticator(grpc::ApiKeyAuthenticator::factory());
         }
 
         let shutdown = grpc_common::ShutdownNotifier::default();
