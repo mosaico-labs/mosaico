@@ -35,11 +35,12 @@ permissions:
 
 jobs:
   full-stack-tests:
-    name: "Tests on (Py ${{ matrix.python-version }})"
+    name: "Tests on (Py ${{ matrix.python-version }}, ${{ matrix.variant }})"
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        variant: [full-stack, full-stack-tls, full-stack-gzip, full-stack-api-key]
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
@@ -68,8 +69,7 @@ jobs:
           cache-dependency-glob: sdk/python/uv.lock
 
       - name: Integration Tests
-        run: |
-          ./scripts/tests --full-stack-python
+        run: ./scripts/tests --${{ matrix.variant }}
 
   rust-e2e-tests:
     name: "Tests on SDK Core (Rust)"
