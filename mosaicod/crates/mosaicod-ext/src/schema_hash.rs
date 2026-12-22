@@ -32,11 +32,10 @@
 //!
 //! [canonical encoding]: #canonical-encoding
 
-use std::collections::HashMap;
 use std::fmt;
 
 use arrow::datatypes::{
-    DataType, Field, Fields, IntervalUnit, Schema, TimeUnit, UnionFields, UnionMode,
+    DataType, Field, Fields, IntervalUnit, Metadata, Schema, TimeUnit, UnionFields, UnionMode,
 };
 use sha2::{Digest, Sha256};
 
@@ -107,11 +106,9 @@ impl Encoder {
         }
     }
 
-    fn metadata(&mut self, metadata: &HashMap<String, String>) {
-        let mut pairs: Vec<_> = metadata.iter().collect();
-        pairs.sort_unstable();
-        self.count(pairs.len());
-        for (key, value) in pairs {
+    fn metadata(&mut self, metadata: &Metadata) {
+        self.count(metadata.len());
+        for (key, value) in metadata {
             self.str(key);
             self.str(value);
         }
@@ -280,7 +277,7 @@ fn union_mode_tag(mode: &UnionMode) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeSet, HashMap};
     use std::sync::Arc;
 
     use super::*;
@@ -290,10 +287,7 @@ mod tests {
     }
 
     fn hash_with_metadata(fields: Vec<Field>, metadata: &[(&str, &str)]) -> SchemaHash {
-        let metadata = metadata
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let metadata: Metadata = metadata.iter().copied().collect();
         SchemaHash::new(&Schema::new_with_metadata(fields, metadata))
     }
 

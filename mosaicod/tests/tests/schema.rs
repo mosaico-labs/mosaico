@@ -134,7 +134,7 @@ async fn test_schema_hash_round_trip(pool: sqlx::Pool<db::DatabaseType>) {
         (
             "large_list",
             large_list(DataType::Float32),
-            list(DataType::Float32),
+            large_list(DataType::Float32),
         ),
         ("utf8_list", list(DataType::Utf8), list(DataType::Utf8)),
     ];
