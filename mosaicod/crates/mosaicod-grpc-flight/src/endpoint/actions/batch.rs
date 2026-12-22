@@ -2,7 +2,11 @@
 
 use std::str::FromStr;
 
-use mosaicod_core::{self as core, error::PublicResult, types::authorization::Decision};
+use mosaicod_core::{
+    self as core,
+    error::PublicResult,
+    types::authorization::{Decision, Denial},
+};
 use mosaicod_grpc_common as grpc_common;
 use mosaicod_marshal::responses::{self, BatchItemResult};
 
@@ -11,9 +15,9 @@ use mosaicod_marshal::responses::{self, BatchItemResult};
 ///
 /// Each locator is parsed as a locator of kind `L`: one that is malformed or of another kind
 /// becomes an `INVALID_ARGUMENT` item. Each valid one is then checked with `authorize`: a
-/// denied one becomes a `NOT_FOUND` item if the denial hides it, an `UNAUTHORIZED` item
-/// otherwise. The allowed ones are passed to `lookup` in a single call, which must return one
-/// result per locator, in the same order, `None` meaning not found.
+/// denied one becomes an `UNAUTHORIZED` item, or a `NOT_FOUND` one if the denial hides it.
+/// The allowed ones are passed to `lookup` in a single call, which must return one result per
+/// locator, in the same order, `None` meaning not found.
 pub(crate) async fn lookup<L, T, A, F>(
     locators: Vec<String>,
     authorize: A,
@@ -30,11 +34,11 @@ where
             let res = match locator.parse::<L>() {
                 Ok(parsed) => match authorize(&parsed) {
                     Decision::Allow => Ok(parsed),
-                    Decision::Deny(denial) if denial.hide_resource => {
-                        Err(responses::batch_item_not_found(&locator))
+                    Decision::Deny(Denial::Unauthorized(reason)) => {
+                        Err(responses::batch_item_unauthorized(&reason))
                     }
-                    Decision::Deny(denial) => {
-                        Err(responses::batch_item_unauthorized(&denial.reason))
+                    Decision::Deny(Denial::HideResource) => {
+                        Err(responses::batch_item_not_found(&locator))
                     }
                 },
                 Err(err) => Err(responses::batch_item_invalid_argument(&err)),

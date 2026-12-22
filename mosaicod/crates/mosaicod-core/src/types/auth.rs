@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use authorization::{AuthResource, Authorizer, Decision, Endpoint};
+use authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint};
 use crc32fast::Hasher;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -490,10 +490,10 @@ impl Authorizer for PermissionsAuthorizer {
         if granted {
             Decision::Allow
         } else {
-            Decision::deny(format!(
+            Decision::Deny(Denial::Unauthorized(format!(
                 "provided API key does not have {name} permission to call the `{}` endpoint.",
                 endpoint.name()
-            ))
+            )))
         }
     }
 
@@ -779,11 +779,13 @@ mod tests {
     #[test]
     fn denial_names_the_permission_and_the_endpoint() {
         let authorizer = PermissionsAuthorizer(Permission::Read.into());
-        let Decision::Deny(denial) = authorizer.authorize_call(Endpoint::SequenceCreate) else {
+        let Decision::Deny(Denial::Unauthorized(reason)) =
+            authorizer.authorize_call(Endpoint::SequenceCreate)
+        else {
             panic!("sequence_create is allowed without the write permission");
         };
         assert_eq!(
-            denial.reason,
+            reason,
             "provided API key does not have WRITE permission to call the `sequence_create` endpoint."
         );
     }

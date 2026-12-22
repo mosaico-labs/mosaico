@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaicod_core::types::{
     self,
-    authorization::{AuthResource, Authorizer, Decision, Endpoint},
+    authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint},
 };
 use mosaicod_db as db;
 use mosaicod_ext as ext;
@@ -25,6 +25,7 @@ const REASON: &str = "denied by the test";
 #[derive(Clone, Default)]
 struct TestAuthorizer {
     denied_calls: Vec<Endpoint>,
+    hidden_calls: Vec<Endpoint>,
     /// Endpoint, locator of the resource, and the decision for it.
     rules: Vec<(Endpoint, &'static str, Decision)>,
 }
@@ -35,14 +36,23 @@ impl TestAuthorizer {
         self
     }
 
+    fn hide_call(mut self, endpoint: Endpoint) -> Self {
+        self.hidden_calls.push(endpoint);
+        self
+    }
+
     fn hide(mut self, endpoint: Endpoint, locator: &'static str) -> Self {
         self.rules
-            .push((endpoint, locator, Decision::hide_resource()));
+            .push((endpoint, locator, Decision::Deny(Denial::HideResource)));
         self
     }
 
     fn deny(mut self, endpoint: Endpoint, locator: &'static str) -> Self {
-        self.rules.push((endpoint, locator, Decision::deny(REASON)));
+        self.rules.push((
+            endpoint,
+            locator,
+            Decision::Deny(Denial::Unauthorized(REASON.to_owned())),
+        ));
         self
     }
 }
@@ -50,7 +60,9 @@ impl TestAuthorizer {
 impl Authorizer for TestAuthorizer {
     fn authorize_call(&self, endpoint: Endpoint) -> Decision {
         if self.denied_calls.contains(&endpoint) {
-            Decision::deny(REASON)
+            Decision::Deny(Denial::Unauthorized(REASON.to_owned()))
+        } else if self.hidden_calls.contains(&endpoint) {
+            Decision::Deny(Denial::HideResource)
         } else {
             Decision::Allow
         }
@@ -127,6 +139,22 @@ async fn test_denied_call_rejects_the_whole_call(pool: sqlx::Pool<db::DatabaseTy
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::PermissionDenied);
     assert!(err.message().contains(REASON));
+
+    server.shutdown().await;
+}
+
+/// A call has no resource to hide, so hiding it denies it with a generic message.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_hidden_call_is_denied(pool: sqlx::Pool<db::DatabaseType>) {
+    let authorizer = TestAuthorizer::default().hide_call(Endpoint::TopicInfo);
+    let (server, mut client) = start(pool, authorizer).await;
+    setup(&mut client).await;
+
+    let err = actions::topic_info(&mut client, &[TOPIC])
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::PermissionDenied);
+    assert!(err.message().contains("`topic_info`"));
 
     server.shutdown().await;
 }

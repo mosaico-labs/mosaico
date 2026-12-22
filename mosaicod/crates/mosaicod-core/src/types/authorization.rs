@@ -98,39 +98,26 @@ impl std::fmt::Display for AuthResource<'_> {
 /// The outcome of an authorization check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
+    /// The call or the resource is allowed.
     Allow,
+    /// The call or the resource is denied.
     Deny(Denial),
 }
 
-/// Why a request was denied, and how the denial is reported to the caller.
+/// How a denial is reported to the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Denial {
-    /// If `true`, the caller is answered as if the resource didn't exist, so it can't tell a
-    /// resource it may not see from a missing one. If `false`, the caller is told it isn't
-    /// authorized. Ignored by [`Authorizer::authorize_call`], which has no resource to hide.
-    pub hide_resource: bool,
-    /// Message sent to the caller when the denial is reported as unauthorized. It must not
-    /// name the resource: the resource checked can differ from the one the caller asked for,
-    /// e.g. the parent sequence of a session.
-    pub reason: String,
-}
-
-impl Decision {
-    /// A denial reported to the caller as unauthorized, with `reason`.
-    pub fn deny(reason: impl Into<String>) -> Self {
-        Self::Deny(Denial {
-            hide_resource: false,
-            reason: reason.into(),
-        })
-    }
-
-    /// A denial reported to the caller as if the resource didn't exist.
-    pub fn hide_resource() -> Self {
-        Self::Deny(Denial {
-            hide_resource: true,
-            reason: String::new(),
-        })
-    }
+pub enum Denial {
+    /// The caller is told it isn't authorized, with this message.
+    ///
+    /// The message must not name the resource: the resource checked can differ from the one the
+    /// caller asked for, e.g. the parent sequence of a session.
+    Unauthorized(String),
+    /// The caller is answered as if the resource didn't exist, so it can't tell a resource it
+    /// may not see from a missing one.
+    ///
+    /// [`Authorizer::authorize_call`] has no resource to hide: there it is reported as
+    /// unauthorized, with a generic message.
+    HideResource,
 }
 
 /// Decides what the caller of a request is allowed to do.
