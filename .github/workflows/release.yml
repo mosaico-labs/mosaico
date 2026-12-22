@@ -203,7 +203,7 @@ jobs:
 
       # The Publish release workflow only builds tags signed with the release key: check it first.
       - name: Verify release tag
-        uses: ./.github/actions/verify-release-tag
+        uses: $/.github/actions/verify-release-tag
         with:
           tag: v${{ env.VERSION }}
           public-key: ${{ vars.RELEASE_PUBLIC_KEY }}
