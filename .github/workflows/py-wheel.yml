@@ -135,7 +135,7 @@ jobs:
   # Every Linux wheel, on its platform and Python version. The unit tests also start every console
   # script of the wheel.
   test-wheel:
-    name: "Test wheel (${{ matrix.platform.name }}, Py ${{ matrix.python-version }})"
+    name: Test Linux wheel
     needs: [wheels, mosaicod]
     strategy:
       fail-fast: false
