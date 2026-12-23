@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n            topic_id AS \"topic_id!\",\n            COUNT(*) as \"chunks_count!\",\n            COALESCE(SUM(size_bytes), 0)::BIGINT as \"total_size_bytes!\",\n            COALESCE(SUM(row_count), 0)::BIGINT as \"total_row_count!\",\n            COALESCE(\n                SUM(COALESCE(arrow_size_bytes, size_bytes))\n                    / NULLIF(SUM(row_count), 0),\n                0\n            )::BIGINT as \"avg_bytes_per_row!\"\n        FROM chunk_t\n        WHERE topic_id = ANY($1)\n        GROUP BY topic_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "topic_id!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "chunk_t",
+            "name": "topic_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "chunks_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "total_size_bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "total_row_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "avg_bytes_per_row!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4a7692dcba4d3b60e8e4729be41c61b7167a6e5d102ebbbfb4cad8f01a5ce854"
+}
