@@ -84,21 +84,30 @@ pub fn check_store_connectivity(
     Ok(())
 }
 
+/// Gets or creates this installation.
+#[inline]
+pub fn init_installation(
+    rt: &tokio::runtime::Runtime,
+    db: &db::Database,
+) -> std::result::Result<db::InstallationRecord, db::Error> {
+    rt.block_on(db::installation_get_or_create(&mut db.connection()))
+}
+
 /// Starts usage reporting, unless the user turned it off: mosaicod then sends events about
 /// how it is used to Mosaico, or to the endpoint the user set (see [`usage`]). The first
 /// one, sent right away, says that this process started, along with its installation and
 /// instance IDs.
 ///
-/// `instance` is this process's entry in the instance registry.
+/// `instance` is this process's entry in the instance registry, and `installation` comes
+/// from [`init_installation`].
 ///
 /// Usage reporting never stops a command from starting: when it can't start, the command
 /// runs without it. Keep the returned reporter until the command ends: dropping it sends
 /// what is still queued.
 #[cfg(feature = "usage-reporting")]
 pub fn init_usage_reporting(
-    rt: &tokio::runtime::Runtime,
-    db: &db::Database,
     instance: &db::InstanceRegistryRecord,
+    installation: Option<&db::InstallationRecord>,
 ) -> Option<usage::UsageReporter> {
     let params = default::params();
 
@@ -106,18 +115,11 @@ pub fn init_usage_reporting(
         return None;
     }
 
-    // When the installation can't be read, reporting goes on with the nil UUID.
-    let installation = rt
-        .block_on(db::installation_get_or_create(&mut db.connection()))
-        .ok();
-
     let reporter = usage::UsageReporter::new(usage::Config {
         endpoint: params.usage_reporting_endpoint.value.clone(),
         edition: params.edition,
-        installation_id: installation.as_ref().map(db::InstallationRecord::uuid),
-        installation_creation_time: installation
-            .as_ref()
-            .map(db::InstallationRecord::creation_timestamp),
+        installation_id: installation.map(db::InstallationRecord::uuid),
+        installation_creation_time: installation.map(db::InstallationRecord::creation_timestamp),
         instance_id: instance.instance_id,
         instance_creation_time: instance.started_datetime(),
         os_name: System::name().ok(),

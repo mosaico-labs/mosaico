@@ -8,9 +8,13 @@ use mosaicod_store as store;
 use owo_colors::OwoColorize;
 use tracing::error;
 
+/// The width the startup info pads its labels to, the names before each value such as `Store`
+/// or `Installation ID`, so that the values line up.
+const LABEL_WIDTH: usize = 15;
+
 fn format_addr(is_loopback: bool, msg: String) {
     println!(
-        " {} {:10} {}",
+        " {} {:LABEL_WIDTH$} {}",
         "=".bold().purple(),
         if is_loopback { "Local" } else { "Network" },
         msg,
@@ -29,6 +33,7 @@ pub fn startup_info(
     port: u16,
     store: &str,
     db_config: &db::Config,
+    installation: Option<&db::InstallationRecord>,
     version: &str,
     startup_time: &Instant,
 ) {
@@ -61,13 +66,26 @@ pub fn startup_info(
     }
 
     println!(" {}", "|".bold().purple());
-    println!(" {} {:10} {}", "=".bold().purple(), "Store", store);
     println!(
-        " {} {:10} {}",
+        " {} {:LABEL_WIDTH$} {}",
+        "=".bold().purple(),
+        "Store",
+        store
+    );
+    println!(
+        " {} {:LABEL_WIDTH$} {}",
         "=".bold().purple(),
         "Database",
         db_config.db_url.to_string().yellow()
     );
+    if let Some(installation) = installation {
+        println!(
+            " {} {:LABEL_WIDTH$} {}",
+            "=".bold().purple(),
+            "Installation ID",
+            installation.uuid()
+        );
+    }
     println!();
     println!("{}", "Press Ctrl+C to stop.".dimmed());
     println!();
