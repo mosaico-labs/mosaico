@@ -114,14 +114,51 @@ mod tests {
         assert_eq!(authorizer.authorize_call(Endpoint::Info), Decision::Allow);
     }
 
+    /// The permission each endpoint requires, written out independently of
+    /// [`required_permission`] to double-check the mapping.
+    fn expected_permission(endpoint: Endpoint) -> Option<Permission> {
+        match endpoint {
+            Endpoint::ListFlights
+            | Endpoint::GetFlightInfo
+            | Endpoint::GetSchema
+            | Endpoint::DoGet
+            | Endpoint::Query
+            | Endpoint::SequenceInfo
+            | Endpoint::SequenceMetadata
+            | Endpoint::SequenceNotificationList
+            | Endpoint::TopicInfo
+            | Endpoint::TopicMetadata
+            | Endpoint::TopicNotificationList
+            | Endpoint::TopicFilterClusterize
+            | Endpoint::TopicFilterIntersect => Some(Permission::Read),
+
+            Endpoint::DoPut
+            | Endpoint::SequenceCreate
+            | Endpoint::SequenceNotificationCreate
+            | Endpoint::SessionCreate
+            | Endpoint::SessionFinalize
+            | Endpoint::TopicCreate
+            | Endpoint::TopicNotificationCreate => Some(Permission::Write),
+
+            Endpoint::SequenceDelete
+            | Endpoint::SequenceNotificationPurge
+            | Endpoint::SessionAbortByUuid
+            | Endpoint::SessionAbortByLocator
+            | Endpoint::TopicDelete
+            | Endpoint::TopicNotificationPurge => Some(Permission::Delete),
+
+            Endpoint::Info => None,
+        }
+    }
+
     #[test]
     fn each_permission_allows_only_its_endpoints() {
         for permission in [Permission::Read, Permission::Write, Permission::Delete] {
             let authorizer = PermissionsAuthorizer(permission.into());
             for endpoint in ALL_ENDPOINTS {
-                let expected = match required_permission(endpoint) {
+                let expected = match expected_permission(endpoint) {
                     None => true,
-                    Some(verb) => verb == permission,
+                    Some(required) => required == permission,
                 };
                 let allowed = authorizer.authorize_call(endpoint) == Decision::Allow;
                 assert_eq!(allowed, expected, "{permission:?} on {endpoint:?}");
