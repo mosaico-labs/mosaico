@@ -4,7 +4,11 @@ use mosaicod_query as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
-use crate::{Error, core::AsExec, sql::schema};
+use crate::{
+    Error,
+    core::{AsExec, DatabaseType},
+    sql::schema,
+};
 
 fn cast_topic_data(row: PgRow) -> Result<schema::TopicRecord, Error> {
     Ok(schema::TopicRecord {
@@ -392,31 +396,20 @@ pub async fn topic_delete_path_in_store(
     Ok(res.rows_affected() != 0)
 }
 
-pub async fn topic_from_query_filter(
-    exe: &mut impl AsExec,
-    filter_seq: Option<query::SequenceFilter>,
-    filter_top: Option<query::TopicFilter>,
-) -> Result<Vec<schema::TopicRecord>, Error> {
-    // Return empty vector if there is nothing to filter
-    if filter_seq.is_none() && filter_top.is_none() {
-        return Ok(Vec::new());
-    }
-
-    let select = r#"
-        SELECT topic.*
-        FROM topic_t topic
-        INNER JOIN sequence_t sequence
-            ON topic.sequence_id = sequence.sequence_id
-    "#;
-
+/// Compiles the sequence and topic conditions into SQL clauses over the aliases
+/// `topic` (`topic_t`) and `sequence` (`sequence_t`), with their values in order.
+/// No clauses means that nothing is filtered.
+pub(super) fn topic_filter_clauses(
+    sequence: Option<query::SequenceFilter>,
+    topic: Option<query::TopicFilter>,
+    placeholder: query::Placeholder,
+) -> Result<(Vec<String>, Vec<query::Value>), Error> {
     let mut qb = query::ClausesCompiler::new();
-
-    let placeholder = query::Placeholder::new();
 
     let mut sql_fmt = super::SqlQueryCompiler::new(placeholder.clone());
     let mut json_fmt = super::JsonQueryCompiler::new(placeholder);
 
-    if let Some(seq) = filter_seq {
+    if let Some(seq) = sequence {
         if let Some(op) = seq.name {
             qb = qb.expr("sequence.locator_name", op, &mut sql_fmt);
         }
@@ -432,7 +425,7 @@ pub async fn topic_from_query_filter(
         }
     }
 
-    if let Some(top) = filter_top {
+    if let Some(top) = topic {
         if let Some(op) = top.name {
             // Substring has a +1 for zero based indexing
             //
@@ -466,28 +459,17 @@ pub async fn topic_from_query_filter(
 
     let qr = qb.compile()?;
 
-    // If the query has no filters skip, to avoid retuning too much elements
-    if qr.is_unfiltered() {
-        return Ok(Vec::new());
-    }
+    Ok((qr.clauses, qr.values))
+}
 
-    // Since we have done an early-return is the query is unfiltered there is always a WHERE clause
-    let query = format!("{select} WHERE {}", qr.clauses.join(" AND "));
+/// Binds the values of compiled clauses to a statement, in order.
+pub(super) fn bind_filter_values<'q>(
+    statement: sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>,
+    values: Vec<query::Value>,
+) -> Result<sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>, Error> {
+    let mut r = statement;
 
-    trace!("query values: {:?}", qr.values);
-    trace!("generated SQL query: {}", query);
-
-    // Do not cache the prepared statement: sqlx caches statements by query text, and
-    // the same text is built for operands of different types (e.g. `3` and `3.5`).
-    // A cached statement keeps the parameter types of its first execution, so an
-    // operand of another type would be silently misread (an integer decoded as a float).
-    //
-    // SAFETY (SQL): the only user input in `query` is the `user_metadata` keys,
-    // which `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts
-    // to a safe set of characters. All values are bound as parameters.
-    let mut r = sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false);
-
-    for v in qr.values.into_iter() {
+    for v in values.into_iter() {
         match v {
             query::Value::Integer(v) => r = r.bind(v),
             query::Value::Float(v) => r = r.bind(v),
@@ -504,6 +486,54 @@ pub async fn topic_from_query_filter(
             }
         }
     }
+
+    Ok(r)
+}
+
+pub async fn topic_from_query_filter(
+    exe: &mut impl AsExec,
+    filter_seq: Option<query::SequenceFilter>,
+    filter_top: Option<query::TopicFilter>,
+) -> Result<Vec<schema::TopicRecord>, Error> {
+    // Return empty vector if there is nothing to filter
+    if filter_seq.is_none() && filter_top.is_none() {
+        return Ok(Vec::new());
+    }
+
+    let select = r#"
+        SELECT topic.*
+        FROM topic_t topic
+        INNER JOIN sequence_t sequence
+            ON topic.sequence_id = sequence.sequence_id
+    "#;
+
+    let placeholder = query::Placeholder::new();
+
+    let (clauses, values) = topic_filter_clauses(filter_seq, filter_top, placeholder)?;
+
+    // If the query has no filters skip, to avoid retuning too much elements
+    if clauses.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Since we have done an early-return is the query is unfiltered there is always a WHERE clause
+    let query = format!("{select} WHERE {}", clauses.join(" AND "));
+
+    trace!("query values: {:?}", values);
+    trace!("generated SQL query: {}", query);
+
+    // Do not cache the prepared statement: sqlx caches statements by query text, and
+    // the same text is built for operands of different types (e.g. `3` and `3.5`).
+    // A cached statement keeps the parameter types of its first execution, so an
+    // operand of another type would be silently misread (an integer decoded as a float).
+    //
+    // SAFETY (SQL): the only user input in `query` is the `user_metadata` keys,
+    // which `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts
+    // to a safe set of characters. All values are bound as parameters.
+    let r = bind_filter_values(
+        sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false),
+        values,
+    )?;
 
     let r = r.map(cast_topic_data).fetch_all(exe.as_exec()).await?;
     trace!("query returned {} results", r.len());
