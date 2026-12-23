@@ -2915,7 +2915,6 @@ dependencies = [
  "mosaicod-hook",
  "mosaicod-marshal",
  "mosaicod-query",
- "mosaicod-rw",
  "mosaicod-store",
  "semver",
  "tokio",

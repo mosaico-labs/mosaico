@@ -11,7 +11,6 @@ use mosaicod_facade as facade;
 use mosaicod_grpc_common as grpc_common;
 use mosaicod_hook as hook;
 use mosaicod_marshal as marshal;
-use mosaicod_rw as rw;
 use tracing::{debug, info};
 
 pub struct DoPutContext {
@@ -137,15 +136,7 @@ async fn do_put_topic_data(
                 let serialized_chunk = writer.write(batch).await?;
                 drop(permit);
 
-                on_chunk_created(
-                    &ctx,
-                    &topic_uuid,
-                    writer.ontology_tag(),
-                    serialized_chunk.path,
-                    serialized_chunk.ontology_stats,
-                    serialized_chunk.metadata,
-                )
-                .await?;
+                writer.record_chunk(serialized_chunk).await?;
             }
             DecodedPayload::Schema(_) => Err(core::Error::unsupported_stream_message())?,
             DecodedPayload::None => Err(core::Error::unsupported_stream_message())?,
@@ -161,30 +152,5 @@ async fn do_put_topic_data(
 
     ctx.dispatcher
         .emit(types::HookEvent::TopicUploaded(topic_props));
-    Ok(())
-}
-
-async fn on_chunk_created(
-    ctx: &DoPutContext,
-    topic_uuid: &types::Uuid,
-    ontology_tag: &str,
-    target_path: impl AsRef<std::path::Path>,
-    cstats: types::OntologyModelStats,
-    chunk_metadata: rw::ChunkMetadata,
-) -> grpc_common::Result<()> {
-    let mut tx = ctx.db.transaction().await?;
-
-    facade::update_chunk_stats(
-        &mut tx,
-        topic_uuid,
-        &target_path,
-        chunk_metadata,
-        ontology_tag,
-        cstats,
-    )
-    .await?;
-
-    tx.commit().await?;
-
     Ok(())
 }

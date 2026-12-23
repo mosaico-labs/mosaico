@@ -16,7 +16,6 @@ mosaicod-config = { workspace = true }
 mosaicod-grpc-common = { workspace = true }
 mosaicod-core = { workspace = true }
 mosaicod-marshal = { workspace = true }
-mosaicod-rw = { workspace = true }
 mosaicod-ext = { workspace = true }
 mosaicod-db = { workspace = true }
 mosaicod-facade = { workspace = true }
