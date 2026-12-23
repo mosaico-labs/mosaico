@@ -8,7 +8,7 @@ use futures::TryStreamExt;
 use mosaicod_core as core;
 use mosaicod_core::types;
 use mosaicod_facade as facade;
-use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_hook as hook;
 use mosaicod_marshal as marshal;
 use tracing::{debug, info};
@@ -26,9 +26,13 @@ impl std::ops::Deref for DoPutContext {
     }
 }
 
-pub async fn do_put(ctx: DoPutContext, decoder: &mut FlightDataDecoder) -> grpc_common::Result<()> {
+pub async fn do_put(
+    ctx: DoPutContext,
+    auth: &AuthContext,
+    decoder: &mut FlightDataDecoder,
+) -> grpc_common::Result<()> {
     let (cmd, schema) = extract_command_and_schema_from_header_message(decoder).await?;
-    do_put_topic_data(ctx, decoder, schema, cmd).await
+    do_put_topic_data(ctx, auth, decoder, schema, cmd).await
 }
 
 async fn extract_command_and_schema_from_header_message(
@@ -75,6 +79,7 @@ fn extract_command_from_flight_data(
 
 async fn do_put_topic_data(
     ctx: DoPutContext,
+    auth: &AuthContext,
     decoder: &mut FlightDataDecoder,
     schema: SchemaRef,
     cmd: types::flight::DoPutCmd,
@@ -88,9 +93,11 @@ async fn do_put_topic_data(
         uuid = uuid_str,
     );
 
-    mosaicod_ext::arrow::check_schema(&schema)?;
-
     let topic_locator = locator.parse::<types::TopicLocator>()?;
+
+    auth.authorize_topic(&topic_locator)?;
+
+    mosaicod_ext::arrow::check_schema(&schema)?;
 
     // Perform the match between received uuid string and topic uuid
     let topic_uuid: types::Uuid = uuid_str

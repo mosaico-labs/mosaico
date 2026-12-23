@@ -4,7 +4,7 @@ use arrow_flight::{
 };
 use mosaicod_core::{self as core, types};
 use mosaicod_facade as facade;
-use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal as marshal;
 use tracing::{info, trace};
 
@@ -14,6 +14,7 @@ const UNABLE_TO_BUILD_SCHEMA_RESULT: &str = "unable to build schema result";
 /// Returns the [`SchemaResult`] for the requested Topic.
 pub async fn get_schema(
     ctx: &facade::Context,
+    auth: &AuthContext,
     desc: FlightDescriptor,
 ) -> grpc_common::Result<SchemaResult> {
     match desc.r#type() {
@@ -26,6 +27,8 @@ pub async fn get_schema(
             let topic_locator = resource_name.parse::<types::TopicLocator>().map_err(|_| {
                 core::Error::locator_kind_mismatch(resource_name.clone(), "topic".to_owned())
             })?;
+
+            auth.authorize_topic(&topic_locator)?;
 
             let schema = facade::topic::schema(ctx, &topic_locator).await?;
 

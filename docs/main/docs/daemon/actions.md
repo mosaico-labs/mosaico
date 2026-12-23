@@ -42,6 +42,7 @@ The response holds one item per locator, in the order of the request. Each item 
 | --- | --- |
 | `CODE_NOT_FOUND` | The resource does not exist. |
 | `CODE_INVALID_ARGUMENT` | The locator is malformed, or it locates a resource of another kind. |
+| `CODE_UNAUTHORIZED` | The caller is not authorized to access the resource. |
 
 ## Session Management
 

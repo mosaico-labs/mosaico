@@ -39,6 +39,9 @@ pub struct GlobalArgs {
 pub struct Context {
     pub is_json_output: bool,
     pub grpc_layer: Option<grpc::Layer>,
+    /// Authenticates the requests of the server in place of the API keys, whatever the
+    /// configuration says about them.
+    pub authenticator: Option<grpc::AuthenticatorFactory>,
 }
 
 impl Context {
@@ -46,6 +49,7 @@ impl Context {
         Self {
             is_json_output: matches!(log_settings.format, log::Format::Json),
             grpc_layer: None,
+            authenticator: None,
         }
     }
 }

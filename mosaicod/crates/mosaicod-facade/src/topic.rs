@@ -1084,7 +1084,7 @@ mod tests {
             .expect("ranged topic info must not fail without chunks");
         assert_eq!(info.time_window.row_count, 0);
 
-        let topics = sequence::topics_read_info(&context, &seq_locator, Some(window))
+        let topics = sequence::topics_read_info(&context, &seq_locator, Some(window), |_| true)
             .await
             .expect("ranged sequence info must not fail without chunks");
         assert_eq!(topics.len(), 1);

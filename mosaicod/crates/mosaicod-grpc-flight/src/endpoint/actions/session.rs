@@ -1,18 +1,20 @@
 //! Session related actions.
 use mosaicod_core::{self as core, types};
 use mosaicod_facade as facade;
-use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_hook as hook;
 use mosaicod_marshal::ActionResponse;
 use tracing::{info, trace, warn};
 
 pub async fn create(
     ctx: &facade::Context,
+    auth: &AuthContext,
     sequence_locator: String,
 ) -> grpc_common::Result<ActionResponse> {
     info!("requested resource {} creation", sequence_locator);
 
     let sequence_locator = sequence_locator.parse::<types::SequenceLocator>()?;
+    auth.authorize_sequence(&sequence_locator)?;
     let (session_locator, session_uuid) =
         facade::session::try_create(ctx, sequence_locator).await?;
 
@@ -27,8 +29,10 @@ pub async fn create(
     ))
 }
 
+/// Finalizes a session. The caller is authorized on the sequence of the session.
 pub async fn finalize(
     ctx: &facade::Context,
+    auth: &AuthContext,
     dispatcher: &hook::Dispatcher,
     session_uuid: String,
 ) -> grpc_common::Result<ActionResponse> {
@@ -37,6 +41,9 @@ pub async fn finalize(
     let uuid: types::Uuid = session_uuid
         .parse()
         .map_err(|_| core::Error::bad_uuid(session_uuid))?;
+
+    let session_locator = facade::session::locator_of(ctx, &uuid).await?;
+    auth.authorize_session(&session_locator, format!("session with UUID {uuid}"))?;
 
     match facade::session::finalize(ctx, &uuid).await? {
         facade::session::FinalizeOutcome::Finalized(metadata) => {
@@ -51,11 +58,19 @@ pub async fn finalize(
     }
 }
 
+/// Aborts a session. The caller is authorized on the sequence of the session.
 pub async fn abort(
     ctx: &facade::Context,
+    auth: &AuthContext,
     session: types::SessionAbortTarget,
 ) -> grpc_common::Result<ActionResponse> {
     warn!("aborting {}", session);
+
+    let session_locator = match &session {
+        types::SessionAbortTarget::Locator(locator) => locator.clone(),
+        types::SessionAbortTarget::Uuid(uuid) => facade::session::locator_of(ctx, uuid).await?,
+    };
+    auth.authorize_session(&session_locator, &session)?;
 
     facade::session::abort(ctx, &session, types::allow_data_loss()).await?;
 

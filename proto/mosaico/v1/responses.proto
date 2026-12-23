@@ -32,6 +32,8 @@ message BatchItemError {
     CODE_NOT_FOUND = 1;
     // The locator is malformed or locates a resource of another kind.
     CODE_INVALID_ARGUMENT = 2;
+    // The caller is not authorized to access the resource.
+    CODE_UNAUTHORIZED = 3;
   }
   Code code = 1;
   string message = 2;

@@ -134,6 +134,20 @@ pub async fn finalize(context: &Context, uuid: &types::Uuid) -> Result<FinalizeO
     }))
 }
 
+/// Returns the locator of the session with the given UUID.
+///
+/// Returns a not found error if there is no such session.
+pub async fn locator_of(context: &Context, uuid: &types::Uuid) -> Result<types::SessionLocator> {
+    let mut cx = context.db.connection();
+    match db::session_find_by_uuid(&mut cx, uuid, db::RowLocking::None).await {
+        Ok(record) => Ok(record.locator()),
+        Err(db::Error::NotFound) => {
+            Err(core::Error::not_found(format!("session with UUID {uuid}")).into())
+        }
+        Err(e) => Err(e.error().into()),
+    }
+}
+
 /// Aborts an open session, deleting it together with all its topics.
 ///
 /// Topics still being uploaded are deleted too: their writers fail when they finalize.

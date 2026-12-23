@@ -1,4 +1,4 @@
-use mosaicod_core as core;
+use mosaicod_core::{self as core, types::authorization::Endpoint};
 use mosaicod_ext as ext;
 use prost::Message;
 use thiserror::Error;
@@ -146,6 +146,45 @@ macro_rules! parse_action_req {
 }
 
 impl ActionRequest {
+    /// Returns the endpoint of the action, as checked by an
+    /// [`Authorizer`](core::types::authorization::Authorizer). A `session_abort` is
+    /// [`Endpoint::SessionAbortByLocator`] when it carries a session locator, and
+    /// [`Endpoint::SessionAbortByUuid`] otherwise.
+    pub fn endpoint(&self) -> Endpoint {
+        match self {
+            Self::SequenceCreate(_) => Endpoint::SequenceCreate,
+            Self::SequenceDelete(_) => Endpoint::SequenceDelete,
+            Self::SequenceInfo(_) => Endpoint::SequenceInfo,
+            Self::SequenceMetadata(_) => Endpoint::SequenceMetadata,
+            Self::SequenceNotificationCreate(_) => Endpoint::SequenceNotificationCreate,
+            Self::SequenceNotificationList(_) => Endpoint::SequenceNotificationList,
+            Self::SequenceNotificationPurge(_) => Endpoint::SequenceNotificationPurge,
+            Self::TopicCreate(_) => Endpoint::TopicCreate,
+            Self::TopicDelete(_) => Endpoint::TopicDelete,
+            Self::TopicInfo(_) => Endpoint::TopicInfo,
+            Self::TopicMetadata(_) => Endpoint::TopicMetadata,
+            Self::TopicNotificationCreate(_) => Endpoint::TopicNotificationCreate,
+            Self::TopicNotificationList(_) => Endpoint::TopicNotificationList,
+            Self::TopicNotificationPurge(_) => Endpoint::TopicNotificationPurge,
+            Self::TopicFilterClusterize(_) => Endpoint::TopicFilterClusterize,
+            Self::TopicFilterIntersect(_) => Endpoint::TopicFilterIntersect,
+            Self::SessionCreate(_) => Endpoint::SessionCreate,
+            Self::SessionFinalize(_) => Endpoint::SessionFinalize,
+            Self::SessionAbort(data) => match data.target {
+                Some(requests::session_abort::Target::SessionLocator(_)) => {
+                    Endpoint::SessionAbortByLocator
+                }
+                // A request with an empty target passes here as an abort by UUID.
+                // It is rejected later, when the body is validated.
+                Some(requests::session_abort::Target::SessionUuid(_)) | None => {
+                    Endpoint::SessionAbortByUuid
+                }
+            },
+            Self::Query(_) => Endpoint::Query,
+            Self::Info(_) => Endpoint::Info,
+        }
+    }
+
     pub fn try_new(value: &str, body: &[u8]) -> Result<Self, ActionError> {
         match value {
             "sequence_create" => parse_action_req!(SequenceCreate, body),
@@ -371,6 +410,45 @@ mod tests {
 
     use super::ActionRequest;
     use crate::format::{Format, try_format_from_i32};
+
+    #[test]
+    fn endpoint_name_is_the_action_name() {
+        const ACTIONS: [&str; 21] = [
+            "sequence_create",
+            "sequence_delete",
+            "sequence_info",
+            "sequence_metadata",
+            "sequence_notification_create",
+            "sequence_notification_list",
+            "sequence_notification_purge",
+            "topic_create",
+            "topic_delete",
+            "topic_info",
+            "topic_metadata",
+            "topic_notification_create",
+            "topic_notification_list",
+            "topic_notification_purge",
+            "topic_filter_clusterize",
+            "topic_filter_intersect",
+            "session_create",
+            "session_finalize",
+            "session_abort",
+            "query",
+            "info",
+        ];
+        for action in ACTIONS {
+            let request = ActionRequest::try_new(action, &[]).unwrap();
+            assert_eq!(request.endpoint().name(), action);
+        }
+
+        let by_locator = super::requests::SessionAbort {
+            target: Some(super::requests::session_abort::Target::SessionLocator(
+                "sequence/session".to_owned(),
+            )),
+        };
+        let request = ActionRequest::try_new("session_abort", &by_locator.encode_to_vec()).unwrap();
+        assert_eq!(request.endpoint().name(), "session_abort");
+    }
 
     /// Ensure that user_metadata field in [`requests::TopicCreate`] is carried
     /// as raw bytes and can be converted to a parsable json if required.

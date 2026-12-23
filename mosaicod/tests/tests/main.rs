@@ -6,6 +6,7 @@
 #![allow(unused_crate_dependencies)]
 
 mod auth;
+mod authorization;
 mod cleanup;
 mod concurrent;
 mod do_get;
