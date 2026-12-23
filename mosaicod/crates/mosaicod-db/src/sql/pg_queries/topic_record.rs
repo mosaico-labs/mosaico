@@ -20,6 +20,7 @@ fn cast_topic_data(row: PgRow) -> Result<schema::TopicRecord, Error> {
         ontology_tag: row.try_get("ontology_tag")?,
         serialization_format: row.try_get("serialization_format")?,
         user_metadata: row.try_get("user_metadata")?,
+        metadata_shape: row.try_get("metadata_shape")?,
         path_in_store: row.try_get("path_in_store")?,
         creation_unix_tstamp: row.try_get("creation_unix_tstamp")?,
         completion_unix_tstamp: row.try_get("completion_unix_tstamp")?,
@@ -176,17 +177,20 @@ pub async fn topic_create(
 ) -> Result<schema::TopicRecord, Error> {
     trace!("creating a new topic {}", locator);
 
+    let metadata_shape = user_metadata
+        .as_ref()
+        .map(|metadata| marshal::metadata_shape(metadata).hash());
     let res = sqlx::query_as!(
         schema::TopicRecord,
         r#"
             INSERT INTO topic_t
                 (
                     topic_uuid, sequence_id, session_id, locator_name, creation_unix_tstamp,
-                    serialization_format, ontology_tag, user_metadata, path_in_store
+                    serialization_format, ontology_tag, user_metadata, path_in_store, metadata_shape
                 )
-            SELECT $1, seq.sequence_id, sess.session_id, $2, $3, $4, $5, $6, $7
+            SELECT $1, seq.sequence_id, sess.session_id, $2, $3, $4, $5, $6, $7, $8
             FROM sequence_t as seq JOIN session_t as sess ON sess.sequence_id = seq.sequence_id
-            WHERE seq.locator_name = $8 AND sess.session_uuid = $9 AND sess.completion_unix_tstamp IS NULL
+            WHERE seq.locator_name = $9 AND sess.session_uuid = $10 AND sess.completion_unix_tstamp IS NULL
             RETURNING topic_t.*
             "#,
         uuid::Uuid::from(types::Uuid::new()),
@@ -196,6 +200,7 @@ pub async fn topic_create(
         ontology_tag,
         user_metadata,
         path_in_store.map(|x| x.to_string()),
+        metadata_shape,
         locator.sequence.to_string(),
         uuid::Uuid::from(session_uuid)
     )
@@ -245,30 +250,6 @@ pub async fn topic_update_ontology_tag(
             RETURNING *
     "#,
         ontology_tag,
-        loc.to_string(),
-    )
-    .fetch_one(exe.as_exec())
-    .await?;
-
-    Ok(res)
-}
-
-pub async fn topic_update_user_metadata(
-    exe: &mut impl AsExec,
-    loc: &types::TopicLocator,
-    user_metadata: marshal::JsonMetadataBlob,
-) -> Result<schema::TopicRecord, Error> {
-    trace!("updating user_metadata for `{}`", loc);
-    let metadata = serde_json::to_value(user_metadata)?;
-    let res = sqlx::query_as!(
-        schema::TopicRecord,
-        r#"
-            UPDATE topic_t
-            SET user_metadata = $1
-            WHERE locator_name = $2
-            RETURNING *
-    "#,
-        metadata,
         loc.to_string(),
     )
     .fetch_one(exe.as_exec())

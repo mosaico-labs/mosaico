@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO topic_t\n                (\n                    topic_uuid, sequence_id, session_id, locator_name, creation_unix_tstamp,\n                    serialization_format, ontology_tag, user_metadata, path_in_store\n                )\n            SELECT $1, seq.sequence_id, sess.session_id, $2, $3, $4, $5, $6, $7\n            FROM sequence_t as seq JOIN session_t as sess ON sess.sequence_id = seq.sequence_id\n            WHERE seq.locator_name = $8 AND sess.session_uuid = $9 AND sess.completion_unix_tstamp IS NULL\n            RETURNING topic_t.*\n            ",
+  "query": "\n            INSERT INTO topic_t\n                (\n                    topic_uuid, sequence_id, session_id, locator_name, creation_unix_tstamp,\n                    serialization_format, ontology_tag, user_metadata, path_in_store, metadata_shape\n                )\n            SELECT $1, seq.sequence_id, sess.session_id, $2, $3, $4, $5, $6, $7, $8\n            FROM sequence_t as seq JOIN session_t as sess ON sess.sequence_id = seq.sequence_id\n            WHERE seq.locator_name = $9 AND sess.session_uuid = $10 AND sess.completion_unix_tstamp IS NULL\n            RETURNING topic_t.*\n            ",
   "describe": {
     "columns": [
       {
@@ -156,6 +156,17 @@
             "name": "optimization_end_unix_tstamp"
           }
         }
+      },
+      {
+        "ordinal": 14,
+        "name": "metadata_shape",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "topic_t",
+            "name": "metadata_shape"
+          }
+        }
       }
     ],
     "parameters": {
@@ -167,6 +178,7 @@
         "Text",
         "Jsonb",
         "Text",
+        "Int8",
         "Text",
         "Uuid"
       ]
@@ -185,8 +197,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "b5ba013d6db54fcd3330529e2d8edbbebb66da65ba01fce291a873fb120d6d53"
+  "hash": "773ecb7a47bc2a74f1e8aae7d60205a56645bbb3fff21a0b48a3a0b526843205"
 }

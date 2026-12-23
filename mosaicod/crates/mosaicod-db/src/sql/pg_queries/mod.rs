@@ -45,3 +45,6 @@ pub use hook_record::*;
 
 mod installation;
 pub use installation::*;
+
+#[cfg(test)]
+mod metadata_shape_tests;

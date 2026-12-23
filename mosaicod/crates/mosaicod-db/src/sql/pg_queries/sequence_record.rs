@@ -1,4 +1,5 @@
 use mosaicod_core::types;
+use mosaicod_marshal as marshal;
 use tracing::{trace, warn};
 
 use crate::{Error, core::AsExec, sql::schema};
@@ -284,13 +285,16 @@ pub async fn sequence_create(
     user_metadata: Option<serde_json::Value>,
 ) -> Result<schema::SequenceRecord, Error> {
     trace!("creating a new sequence {}", locator);
+    let metadata_shape = user_metadata
+        .as_ref()
+        .map(|metadata| marshal::metadata_shape(metadata).hash());
     let res = sqlx::query_as!(
         schema::SequenceRecord,
         r#"
             INSERT INTO sequence_t
-                (sequence_uuid, locator_name, creation_unix_tstamp, user_metadata, path_in_store)
+                (sequence_uuid, locator_name, creation_unix_tstamp, user_metadata, path_in_store, metadata_shape)
             VALUES 
-                ($1, $2, $3, $4, $5)
+                ($1, $2, $3, $4, $5, $6)
             RETURNING 
                 *
     "#,
@@ -298,7 +302,8 @@ pub async fn sequence_create(
         locator.to_string(),
         types::Timestamp::now().as_i64(),
         user_metadata,
-        path_in_store.to_string()
+        path_in_store.to_string(),
+        metadata_shape
     )
     .fetch_one(exe.as_exec())
     .await?;
