@@ -17,7 +17,9 @@ keywords = [
 requires-python = ">=3.11,<4"
 dependencies = [
     "pyarrow>=22.0.0",
-    "numpy>=2.0.0,<2.5.0",
+    "numpy>=2.0.0,<2.5.0; python_version < '3.15'",
+    # NumPy 2.5 provides wheels for Python 3.15.
+    "numpy>=2.0.0,<2.6.0; python_version >= '3.15'",
     "pillow>=13.0.0,<14.0.0",
     "pandas>=2.3.3,<4.0.0",
     "pydantic>=2.12.5,<3.0.0",
