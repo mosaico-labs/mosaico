@@ -8,13 +8,14 @@ use mosaicod_core::{
     types::{self, MetadataBlob, TopicLocator},
 };
 use mosaicod_ext as ext;
+use mosaicod_ext::arrow_filter::{Cluster, ClusteringError, topic_filter_clusterize};
 use mosaicod_facade::{self as facade};
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal::{self as marshal, ActionResponse, requests};
 use mosaicod_query as query;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
-use tracing::{Instrument, info, trace, warn};
+use tracing::{Instrument, error, info, trace, warn};
 
 use crate::flight::DoActionStream;
 
@@ -223,8 +224,7 @@ pub async fn query_by_timestamp(
     Ok(result.stream().await?)
 }
 
-type ClusteringResult =
-    std::result::Result<ext::arrow_filter::Cluster, ext::arrow_filter::ClusteringError>;
+type ClusteringResult = Result<Cluster, ClusteringError>;
 
 pub async fn filter_clusterize(
     ctx: &facade::Context,
@@ -304,33 +304,43 @@ async fn spawn_cluster_stream(
     // data at the exact position where they happened.
     let (tx, rx) = mpsc::channel::<ClusteringResult>(MAX_BUFFER_CHANNEL_SIZE);
 
-    // A spawned task doesn't inherit the span that the embedding program may have opened.
-    tokio::spawn(
-        async move {
-            let _ = ext::arrow_filter::topic_filter_clusterize(
-                batch_stream,
-                dt_ns,
-                &timestamp_column,
-                tx,
-            )
-            .await;
-        }
-        .in_current_span(),
-    );
+    spawn_clustering_task(tx.clone(), async move {
+        topic_filter_clusterize(batch_stream, dt_ns, &timestamp_column, tx).await
+    });
 
     Ok(ReceiverStream::new(rx))
 }
 
-/// Converts a [`Cluster`](ext::arrow_filter::Cluster) into an [`arrow_flight::Result`] payload.
+/// Runs a clustering task in the background. The task sends its results to `out`.
+///
+/// If `task` panics, the client receives an error as the last item of the stream. Without this
+/// error, the stream would end normally, and the client could not tell that clusters are missing.
+fn spawn_clustering_task(
+    out: mpsc::Sender<ClusteringResult>,
+    task: impl Future<Output = Result<(), ClusteringError>> + Send + 'static,
+) {
+    // A spawned task doesn't inherit the span that the embedding program may have opened.
+    tokio::spawn(
+        async move {
+            if let Err(e) = tokio::spawn(task.in_current_span()).await {
+                error!("clustering task failed: {e}");
+                let _ = out.send(Err(ClusteringError::Interrupted)).await;
+            }
+        }
+        .in_current_span(),
+    );
+}
+
+/// Converts a [`Cluster`] into an [`arrow_flight::Result`] payload.
 ///
 /// `F` is a one-shot closure that selects the correct [`ActionResponse`] variant
 /// for the operation being performed, either a clusterize or an intersect result.
 fn cluster_to_flight_result<F>(
-    cluster: ext::arrow_filter::Cluster,
+    cluster: Cluster,
     action_builder: F,
-) -> std::result::Result<arrow_flight::Result, tonic::Status>
+) -> Result<arrow_flight::Result, tonic::Status>
 where
-    F: FnOnce(ext::arrow_filter::Cluster) -> ActionResponse,
+    F: FnOnce(Cluster) -> ActionResponse,
 {
     let bytes = action_builder(cluster).bytes();
     Ok(arrow_flight::Result::new(bytes))
@@ -391,12 +401,9 @@ pub async fn filter_intersect(
 
     let (out_tx, out_rx) = mpsc::channel::<ClusteringResult>(MAX_BUFFER_CHANNEL_SIZE);
 
-    // A spawned task doesn't inherit the span that the embedding program may have opened.
-    tokio::spawn(
-        async move {
-            let _ = intersect_cluster_streams(receivers, intersect_dt_ns, out_tx).await;
-        }
-        .in_current_span(),
+    spawn_clustering_task(
+        out_tx.clone(),
+        intersect_cluster_streams(receivers, intersect_dt_ns, out_tx),
     );
 
     let stream = ReceiverStream::new(out_rx).map(|res| match res {
@@ -419,8 +426,8 @@ async fn intersect_cluster_streams(
     streams: Vec<ReceiverStream<ClusteringResult>>,
     intersect_dt_ns: u64,
     out: mpsc::Sender<ClusteringResult>,
-) -> std::result::Result<(), ext::arrow_filter::ClusteringError> {
-    let mut current_cluster: Vec<ext::arrow_filter::Cluster> = Vec::new();
+) -> Result<(), ClusteringError> {
+    let mut current_cluster: Vec<Cluster> = Vec::new();
     let mut active_streams: Vec<ReceiverStream<ClusteringResult>> = Vec::new();
 
     for mut stream in streams {
@@ -433,7 +440,7 @@ async fn intersect_cluster_streams(
             Err(e) => {
                 out.send(Err(e))
                     .await
-                    .map_err(|_| ext::arrow_filter::ClusteringError::ChannelClosed)?;
+                    .map_err(|_| ClusteringError::ChannelClosed)?;
                 return Ok(());
             }
         }
@@ -483,12 +490,12 @@ async fn intersect_cluster_streams(
                     min_end.saturating_add_unsigned(hi),
                 )
             };
-            out.send(Ok(ext::arrow_filter::Cluster {
+            out.send(Ok(Cluster {
                 id: cluster_id,
                 timestamp_range: types::TimestampRange::between(start_ns.into(), end_ns.into()),
             }))
             .await
-            .map_err(|_| ext::arrow_filter::ClusteringError::ChannelClosed)?;
+            .map_err(|_| ClusteringError::ChannelClosed)?;
             cluster_id += 1;
         }
 
@@ -498,7 +505,7 @@ async fn intersect_cluster_streams(
             Err(e) => {
                 out.send(Err(e))
                     .await
-                    .map_err(|_| ext::arrow_filter::ClusteringError::ChannelClosed)?;
+                    .map_err(|_| ClusteringError::ChannelClosed)?;
                 return Ok(());
             }
         }
@@ -512,10 +519,52 @@ async fn intersect_cluster_streams(
 #[inline]
 async fn advance_one(
     stream: &mut ReceiverStream<ClusteringResult>,
-) -> std::result::Result<Option<ext::arrow_filter::Cluster>, ext::arrow_filter::ClusteringError> {
+) -> Result<Option<Cluster>, ClusteringError> {
     match stream.next().await {
         Some(Ok(c)) => Ok(Some(c)),
         Some(Err(e)) => Err(e),
         None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cluster(id: u64) -> Cluster {
+        Cluster {
+            id,
+            timestamp_range: types::TimestampRange::between(10.into(), 20.into()),
+        }
+    }
+
+    #[tokio::test]
+    async fn panic_in_clustering_task_ends_stream_with_error() {
+        let (tx, mut rx) = mpsc::channel::<ClusteringResult>(MAX_BUFFER_CHANNEL_SIZE);
+
+        spawn_clustering_task(tx.clone(), async move {
+            tx.send(Ok(cluster(0))).await.unwrap();
+            panic!("intentional panic after the first cluster");
+        });
+
+        assert_eq!(rx.recv().await.unwrap().unwrap(), cluster(0));
+        assert!(matches!(
+            rx.recv().await,
+            Some(Err(ClusteringError::Interrupted))
+        ));
+        assert!(rx.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn completed_clustering_task_ends_stream_without_error() {
+        let (tx, mut rx) = mpsc::channel::<ClusteringResult>(MAX_BUFFER_CHANNEL_SIZE);
+
+        spawn_clustering_task(tx.clone(), async move {
+            tx.send(Ok(cluster(0))).await.unwrap();
+            Ok(())
+        });
+
+        assert_eq!(rx.recv().await.unwrap().unwrap(), cluster(0));
+        assert!(rx.recv().await.is_none());
     }
 }

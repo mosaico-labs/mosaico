@@ -24,6 +24,9 @@ pub enum ClusteringError {
     #[error("clustering_dt_ns must be greater than 0")]
     UnsupportedClusteringDt,
 
+    #[error("clustering stopped unexpectedly")]
+    Interrupted,
+
     #[error(transparent)]
     Arrow(#[from] ArrowError),
 }
@@ -42,6 +45,7 @@ impl ClusteringError {
             ClusteringError::UnsupportedClusteringDt => {
                 Status::invalid_argument("clustering_dt_ns must be greater than 0")
             }
+            ClusteringError::Interrupted => Status::internal("clustering stopped unexpectedly"),
             ClusteringError::Arrow(arr) => Status::internal(format!("arrow error: {arr}")),
             ClusteringError::ChannelClosed => Status::cancelled("client disconnected"),
         }

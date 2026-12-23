@@ -119,13 +119,11 @@ tower = { version = "0.5.3", default-features = false }
 http = { version = "1.4.0", default-features = false }
 
 [profile.release]
-strip = true    # Strip symbols from binary
-panic = "abort" # Smaller binary, no unwinding
+strip = true # Strip symbols from binary
 
 [profile.profiling]
 inherits = "release"
 strip = "none"
-panic = "unwind"
 debug = true
 
 [profile.optimized]

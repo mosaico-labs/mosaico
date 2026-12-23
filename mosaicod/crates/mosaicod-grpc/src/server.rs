@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
+use std::panic::resume_unwind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -231,8 +232,11 @@ impl Server {
 
             on_start();
 
-            let _ = handle_flight.await;
-            let _ = handle_heartbeat.await;
+            // Both tasks run until shutdown. If one panics, stop waiting for the other and end the
+            // process with the same panic, so that it can be restarted.
+            if let Err(e) = tokio::try_join!(handle_flight, handle_heartbeat) {
+                resume_unwind(e.into_panic());
+            }
 
             Ok(())
         });
