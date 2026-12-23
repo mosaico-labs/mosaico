@@ -253,8 +253,9 @@ class LeRobotInjector:
     def failed_episodes(self) -> List[int]:
         """
         The indexes of the episodes that failed to be ingested (skipped by the validation or
-        failed while uploading) in the last `run()`. Empty before the first run, and after a
-        run where every episode was ingested.
+        failed while uploading) in the last `run()`. It is filled while the run goes on, so
+        after an error or a `KeyboardInterrupt` it holds the episodes that failed before it.
+        Empty before the first run, and after a run where every episode was ingested.
         """
         return list(self._failed_episodes)
 
@@ -441,7 +442,13 @@ class LeRobotInjector:
         self._quality = self._assess_quality(lerobot_loader, invalid_episodes)
         self._report_quality_flags()
 
-        if sequence_names:
+        # A selection may skip episodes, so its sequences are listed instead of a range
+        if self._cfg.episodes is not None:
+            listed = ", ".join(f"'{name}'" for name in sequence_names)
+            self._console.print(
+                f"The selected episodes would be ingested as the sequences {listed}."
+            )
+        elif sequence_names:
             self._console.print(
                 f"Episodes would be ingested as the sequences '{sequence_names[0]}' "
                 f"to '{sequence_names[-1]}'."
@@ -675,13 +682,15 @@ class LeRobotInjector:
         self._quality = {}
         self._ingested_episodes = []
 
-        if self._cfg.dry_run:
-            self._dry_run_report()
-            return InjectionStatus.DRY_RUN
-
-        logger.info(f"Connecting to Mosaico at '{self._cfg.host}:{self._cfg.port}'...")
-
         try:
+            if self._cfg.dry_run:
+                self._dry_run_report()
+                return InjectionStatus.DRY_RUN
+
+            logger.info(
+                f"Connecting to Mosaico at '{self._cfg.host}:{self._cfg.port}'..."
+            )
+
             # Context: Mosaico Client (Network Connection)
             with MosaicoClient.connect(
                 host=self._cfg.host,

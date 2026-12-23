@@ -87,7 +87,7 @@ An episode that fails to upload does not stop the ingestion. Its sequence applie
 
 If every episode fails, nothing is ingested and `run()` raises a `RuntimeError`. A fatal error outside an episode (connecting to the server, opening the dataset, no column left after filtering, an episode in `episodes` that is not in the dataset) is logged and re-raised.
 
-`LeRobotInjector.ingested_episodes` lists the episodes whose sequence was created, including those in `incomplete_episodes`. It is filled while the run goes on, so after a fatal error or a `KeyboardInterrupt` it lists the episodes ingested before it.
+`LeRobotInjector.ingested_episodes` lists the episodes whose sequence was created, including those in `incomplete_episodes`. It is filled while the run goes on, so after a fatal error or a `KeyboardInterrupt` it lists the episodes ingested before it. `failed_episodes` is filled the same way.
 
 #### Episode Checks
 

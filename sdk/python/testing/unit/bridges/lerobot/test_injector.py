@@ -64,9 +64,11 @@ def recording_client(monkeypatch):
     return sequences
 
 
-def _injector(root, episodes=None) -> LeRobotInjector:
+def _injector(root, episodes=None, dry_run=False) -> LeRobotInjector:
     return LeRobotInjector(
-        LeRobotInjectionConfig(file_path=root, sequence_name="seq", episodes=episodes)
+        LeRobotInjectionConfig(
+            file_path=root, sequence_name="seq", episodes=episodes, dry_run=dry_run
+        )
     )
 
 
@@ -203,6 +205,22 @@ def test_run_leaves_the_config_metadata_unchanged(recording_client, lerobot_data
     ]
 
 
+def test_only_the_selected_episodes_are_assessed_for_quality(
+    recording_client, capsys, lerobot_dataset
+):
+    config = LeRobotInjectionConfig(
+        file_path=lerobot_dataset,
+        sequence_name="seq",
+        episodes=[0, 1],
+        quality_thresholds=LeRobotQualityThresholds(min_duration_s=0.3),
+    )
+
+    assert LeRobotInjector(config).run() is InjectionStatus.COMPLETED
+
+    assert "Quality flags: none" in capsys.readouterr().err
+    assert sorted(recording_client) == ["seq_episode_000000", "seq_episode_000001"]
+
+
 def test_dry_run_prints_the_quality_flag_counts(capsys, lerobot_dataset):
     config = LeRobotInjectionConfig(
         file_path=lerobot_dataset,
@@ -276,6 +294,38 @@ def test_ingested_episodes_lists_the_episodes_before_an_interrupt(
 
     assert injector.run() is InjectionStatus.CANCELLED
     assert injector.ingested_episodes == [0]
+
+
+def test_failed_episodes_lists_the_episodes_before_an_interrupt(
+    monkeypatch, offline, lerobot_dataset_factory
+):
+    root = lerobot_dataset_factory()
+    lengthen_first_episode(root)
+    _fail_upload_of(monkeypatch, 2, KeyboardInterrupt())
+    injector = _injector(root)
+
+    assert injector.run() is InjectionStatus.CANCELLED
+    assert injector.failed_episodes == [0]
+    assert injector.ingested_episodes == [1]
+
+
+def test_dry_run_lists_the_sequences_of_the_selected_episodes(capsys, lerobot_dataset):
+    injector = _injector(lerobot_dataset, episodes=[0, 2], dry_run=True)
+
+    assert injector.run() is InjectionStatus.DRY_RUN
+    output = " ".join(capsys.readouterr().err.split())
+    assert "'seq_episode_000000', 'seq_episode_000002'." in output
+    assert "episode_000001" not in output
+
+
+def test_dry_run_logs_an_episode_that_is_not_in_the_dataset(capsys, lerobot_dataset):
+    injector = _injector(lerobot_dataset, episodes=[9], dry_run=True)
+
+    with pytest.raises(ValueError):
+        injector.run()
+    output = " ".join(capsys.readouterr().err.split())
+    # The traceback logged by `run()`, which the CLI relies on
+    assert "ValueError: Episodes not found in the dataset: [9]" in output
 
 
 def test_ingested_episodes_lists_the_episodes_before_a_fatal_error(
