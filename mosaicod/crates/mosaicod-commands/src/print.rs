@@ -8,7 +8,8 @@ use mosaicod_store as store;
 use owo_colors::OwoColorize;
 use tracing::error;
 
-/// The width of the labels in the startup info.
+/// The width the startup info pads its labels to, the names before each value such as `Store`
+/// or `Installation ID`, so that the values line up.
 const LABEL_WIDTH: usize = 15;
 
 fn format_addr(is_loopback: bool, msg: String) {

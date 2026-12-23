@@ -151,7 +151,9 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
     ))?;
     let instance_id = instance.instance_id;
 
-    let installation = common::init_installation(&rt, &db);
+    let installation = common::init_installation(&rt, &db)
+        .inspect_err(|e| warn!("unable to read the installation ID: {e}"))
+        .ok();
 
     // The server holds the reporter until the function returns, then dropping it sends what
     // is still queued.

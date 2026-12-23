@@ -11,7 +11,6 @@ use mosaicod_store as store;
 use mosaicod_usage as usage;
 #[cfg(feature = "usage-reporting")]
 use sysinfo::System;
-use tracing::warn;
 
 /// Stores startup time.
 static STARTUP_TIME: OnceLock<std::time::Instant> = OnceLock::new();
@@ -85,14 +84,12 @@ pub fn check_store_connectivity(
     Ok(())
 }
 
-/// Gets or creates this installation, returns `None` on error.
+/// Gets or creates this installation.
 pub fn init_installation(
     rt: &tokio::runtime::Runtime,
     db: &db::Database,
-) -> Option<db::InstallationRecord> {
+) -> std::result::Result<db::InstallationRecord, db::Error> {
     rt.block_on(db::installation_get_or_create(&mut db.connection()))
-        .inspect_err(|e| warn!("unable to read the installation ID: {e}"))
-        .ok()
 }
 
 /// Starts usage reporting, unless the user turned it off: mosaicod then sends events about
