@@ -162,7 +162,7 @@ flowchart TD
     end
 
     allBuilt{"All built?"}
-    noneFailed{"None failed?<br/>(skipped is fine)"}
+    allPublished{"All published?<br/>(PyPI can be skipped<br/>in dry run, docs<br/>if not latest)"}
     ghRelease(["github-release<br/>notes, binaries,<br/>wheels, sdist"])
     failSign(["FAIL: nothing built<br/>or published"])
     failVersion(["FAIL: versions<br/>differ from the tag"])
@@ -178,9 +178,9 @@ flowchart TD
     build --> allBuilt
     allBuilt -. no .-> failBuild
     allBuilt -- yes --> pub
-    pub --> noneFailed
-    noneFailed -. no .-> failPublish
-    noneFailed -- yes --> ghRelease
+    pub --> allPublished
+    allPublished -. no .-> failPublish
+    allPublished -- yes --> ghRelease
     dryTrigger -- "tag not created yet,<br/>signature already checked" --> versions
 
     classDef start fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -193,7 +193,7 @@ flowchart TD
     linkStyle 1,3,7,10 stroke:#dc2626,stroke-width:2px
 
     class trigger,dryTrigger start
-    class signed,versions,allBuilt,noneFailed check
+    class signed,versions,allBuilt,allPublished check
     class highest,binaries,pythonSdk step
     class docsMain,docsPy,container step
     class pubImage,pubPypi,pubDocs,ghRelease done
