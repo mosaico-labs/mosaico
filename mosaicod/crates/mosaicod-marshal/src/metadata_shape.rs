@@ -1,4 +1,4 @@
-use mosaicod_core::types::{MetadataShape, MetadataType};
+use mosaicod_core::types::{MetadataShape, MetadataType, Uuid};
 use serde_json::Value;
 
 /// Numbers from this absolute value on are integers, however they are written. The database
@@ -12,11 +12,12 @@ const FLOAT_LIMIT: f64 = 1e16;
 /// not listed. For example `{"logs": [{"id": 1}]}` gives `logs`, `logs[*]` and `logs[*].id`.
 pub fn metadata_shape(document: &Value) -> MetadataShape {
     let mut shape = MetadataShape::default();
-    visit_children(&mut shape, None, document);
+    visit(&mut shape, None, document);
     shape
 }
 
-fn visit_children(shape: &mut MetadataShape, path: Option<&str>, value: &Value) {
+/// Adds `value` and everything inside it to the shape. The root has no path and isn't added.
+fn visit(shape: &mut MetadataShape, path: Option<String>, value: &Value) {
     match value {
         Value::Object(members) => {
             for (key, child) in members {
@@ -25,26 +26,24 @@ fn visit_children(shape: &mut MetadataShape, path: Option<&str>, value: &Value) 
                 } else {
                     key.as_str()
                 };
-                let child_path = match path {
+                let child_path = match &path {
                     Some(path) => format!("{path}.{key}"),
                     None => key.to_owned(),
                 };
-                visit(shape, child_path, child);
+                visit(shape, Some(child_path), child);
             }
         }
         Value::Array(elements) => {
-            let child_path = format!("{}[*]", path.unwrap_or_default());
+            let child_path = format!("{}[*]", path.as_deref().unwrap_or_default());
             for child in elements {
-                visit(shape, child_path.clone(), child);
+                visit(shape, Some(child_path.clone()), child);
             }
         }
         _ => {}
     }
-}
-
-fn visit(shape: &mut MetadataShape, path: String, value: &Value) {
-    visit_children(shape, Some(&path), value);
-    shape.insert(path, type_of(value));
+    if let Some(path) = path {
+        shape.insert(path, type_of(value));
+    }
 }
 
 fn type_of(value: &Value) -> MetadataType {
@@ -63,18 +62,9 @@ fn type_of(value: &Value) -> MetadataType {
 
 /// True for a UUID with dashes, 16 or more hexadecimal digits, or 8 or more decimal digits.
 fn is_identifier(key: &str) -> bool {
-    let is_hex = |part: &str| part.bytes().all(|b| b.is_ascii_hexdigit());
-    let is_uuid = || {
-        let mut parts = key.split('-');
-        [8, 4, 4, 4, 12]
-            .into_iter()
-            .all(|len| parts.next().is_some_and(|p| p.len() == len && is_hex(p)))
-            && parts.next().is_none()
-    };
-
-    (key.len() >= 16 && is_hex(key))
+    (key.len() == 36 && key.parse::<Uuid>().is_ok())
+        || (key.len() >= 16 && key.bytes().all(|b| b.is_ascii_hexdigit()))
         || (key.len() >= 8 && key.bytes().all(|b| b.is_ascii_digit()))
-        || is_uuid()
 }
 
 #[cfg(test)]
@@ -102,7 +92,7 @@ mod tests {
                 "a": {"b": [[1], [2.5]]},
                 "c": [{"d": null}, {"d": true}],
                 "e": 20.0,
-                "f": 1e16
+                "f": -1e16
             })),
             expected(&[
                 ("a", Type::Object),

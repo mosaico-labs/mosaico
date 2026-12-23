@@ -187,7 +187,7 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 
 ### Database schema changes
 
-This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10. Before upgrading, also read [User metadata](#user-metadata): it explains how long that startup can take, how much disk space it needs and what to run afterwards.
+This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10. Before upgrading, also read [User metadata](#user-metadata).
 
 ### API keys
 
@@ -210,9 +210,9 @@ This release rewrites the sequence and topic tables, to store a summary of the k
 
 - Stop every `mosaicod` instance and back up your database.
 - Make sure the database has enough free disk space for a second copy of both tables and their indexes, plus the write-ahead log produced while they are rewritten.
-- Plan for downtime. `mosaicod` 0.10 rewrites the tables on its first startup, before it accepts requests, and the tables are locked meanwhile. Allow up to about one minute for 600,000 sequences and topics in total (measured: 18 to 36 seconds), and don't interrupt the startup.
+- Plan for downtime: on its first startup, `mosaicod` 0.10 accepts no requests until the tables are rewritten. The tables are locked meanwhile. Allow up to about one minute for 600,000 sequences and topics in total (measured: 18 to 36 seconds), and don't interrupt the startup.
 
-After `mosaicod` 0.10 has started, run the command below with `psql`. Use the host, port and database of [`MOSAICOD_DB_URL`](env.md#mosaicod-db-url), and the user and password configured for `mosaicod`. PostgreSQL doesn't run this maintenance on its own right after the tables are rewritten, and until the command completes, some requests on the whole catalog are slower.
+After `mosaicod` 0.10 has started, run the command below with `psql`, using the same database and credentials configured for `mosaicod`. PostgreSQL doesn't run this maintenance on its own right after the tables are rewritten, and until the command completes, some requests on the whole catalog are slower.
 
 ```bash
 psql "postgresql://<user>:<password>@<host>:<port>/<database>" -c "VACUUM ANALYZE sequence_t, topic_t;"
