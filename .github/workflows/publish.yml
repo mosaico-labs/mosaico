@@ -438,13 +438,20 @@ jobs:
         run: aws s3 sync docs-py s3://mosaico-docs/python-sdk --delete ${DRY_RUN:+"$DRY_RUN"} --endpoint-url "$ENDPOINT" --region auto
 
   # Last, so the release is announced only once the container, the Python SDK and the docs are
-  # published. It also runs when the docs are skipped (security update of an older release), never
-  # after a failure. A dry run generates the notes and collects the files without creating the
-  # release.
+  # published. Only two jobs can be skipped:
+  #   - publish-pypi, in a dry run
+  #   - publish-docs, in a security update of an older release
+  # `!failure()` is not enough to check this: it is also true when a build job is cancelled because
+  # it got no runner, and the release would be created with nothing else published.
+  # A dry run writes the notes and collects the files, but does not create the release.
   github-release:
     name: Publish GitHub release
     needs: [verify, publish-container, publish-pypi, publish-docs]
-    if: ${{ !failure() && !cancelled() }}
+    if: >-
+      ${{ !cancelled() &&
+      needs.publish-container.result == 'success' &&
+      (needs.publish-pypi.result == 'success' || inputs.dry_run) &&
+      (needs.publish-docs.result == 'success' || needs.verify.outputs.latest == 'false') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
