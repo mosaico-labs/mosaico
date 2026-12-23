@@ -9,7 +9,7 @@ the JSON text stored on the server.
 
 import json
 import string
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Dict, Optional
 
 from mosaicolabs import _core
@@ -89,7 +89,7 @@ def _validate_sequence_name(name: str):
 
     # managed malformed names pathlib cannot handle
     try:
-        nbase = Path(name)
+        nbase = PurePosixPath(name)
         if nbase.is_absolute():
             nbase = nbase.relative_to("/")
     except Exception as e:
@@ -117,7 +117,7 @@ def _validate_topic_name(name: str):
 
     # managed malformed names pathlib cannot handle
     try:
-        nbase = Path(name)
+        nbase = PurePosixPath(name)
         if nbase.is_absolute():
             nbase = nbase.relative_to("/")
     except Exception as e:
