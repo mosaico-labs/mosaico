@@ -1,5 +1,5 @@
 use arrow::array::AsArray;
-use arrow::datatypes::Int64Type;
+use arrow::datatypes::{DataType, Int64Type};
 use arrow::error::ArrowError;
 use arrow::record_batch::RecordBatch;
 use futures::{Stream, StreamExt};
@@ -14,6 +14,9 @@ pub enum ClusteringError {
 
     #[error("timestamp column `{0}` has null values")]
     HasNulls(String),
+
+    #[error("timestamp column `{0}` has type {1} instead of Int64")]
+    WrongColumnType(String, DataType),
 
     #[error("output channel closed")]
     ChannelClosed,
@@ -35,6 +38,7 @@ impl ClusteringError {
             ClusteringError::HasNulls(col) => {
                 Status::data_loss(format!("timestamp column `{col}` has null values"))
             }
+            ClusteringError::WrongColumnType(..) => Status::failed_precondition(self.to_string()),
             ClusteringError::UnsupportedClusteringDt => {
                 Status::invalid_argument("clustering_dt_ns must be greater than 0")
             }
@@ -81,7 +85,7 @@ async fn forward_err(
 ///
 /// * `batch_stream`: stream of `Result<RecordBatch, ArrowError>` produced upstream.
 /// * `clustering_dt_ns`: inclusive gap threshold in nanoseconds.
-/// * `timestamp_column`: name of the `UInt64` column carrying timestamps.
+/// * `timestamp_column`: name of the `Int64` column carrying timestamps.
 /// * `out`: channel for emitted [`Cluster`]s. On any error, the error is sent
 ///   as the last item on `out`, then `out` is dropped, closing the channel so
 ///   the receiver sees the stream end immediately after the error with no
@@ -173,13 +177,16 @@ fn extract_timestamps<'a>(
         return Err(ClusteringError::HasNulls(column.to_string()));
     }
 
-    // unwrap here is safe because the timestamp's datatype is enforced in do_put session.
-    let timestamp_array = timestamp_array
+    let timestamps = timestamp_array
         .as_primitive_opt::<Int64Type>()
-        .unwrap()
-        .values();
+        .ok_or_else(|| {
+            ClusteringError::WrongColumnType(
+                column.to_string(),
+                timestamp_array.data_type().clone(),
+            )
+        })?;
 
-    Ok(timestamp_array)
+    Ok(timestamps.values())
 }
 
 #[cfg(test)]
@@ -188,7 +195,6 @@ mod tests {
 
     use arrow::array::Int64Array;
     use arrow::array::UInt64Array;
-    use arrow::datatypes::DataType;
     use arrow::datatypes::{Field, Schema};
     use futures::stream;
 
@@ -449,6 +455,19 @@ mod tests {
 
         let err = run_err(vec![b], 5, "ts").await;
         assert!(matches!(err, ClusteringError::HasNulls(name) if name == "ts"));
+    }
+
+    #[tokio::test]
+    async fn wrong_column_type_returns_error() {
+        let schema = Arc::new(Schema::new(vec![Field::new("ts", DataType::UInt64, false)]));
+        let arr = UInt64Array::from(vec![1_u64, 2, 3]);
+        let b = RecordBatch::try_new(schema, vec![Arc::new(arr)]).unwrap();
+
+        let err = run_err(vec![b], 5, "ts").await;
+        assert!(matches!(
+            err,
+            ClusteringError::WrongColumnType(name, DataType::UInt64) if name == "ts"
+        ));
     }
 
     #[tokio::test]
