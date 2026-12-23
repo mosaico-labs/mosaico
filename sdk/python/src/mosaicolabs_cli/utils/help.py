@@ -25,6 +25,9 @@ _COMPLETION_OPTIONS = ("install_completion", "show_completion")
 _METAVAR = re.compile(r"\s<([^>]*)>$")
 _TYPES = {"str": "string", "int": "int", "float": "float", "path": "path"}
 
+AGENT_HINT = "AI agent? Run: mosaico skills"
+"""Where an AI agent finds the instructions for the CLI."""
+
 Row = Tuple[str, str]
 
 
@@ -39,6 +42,21 @@ def heading(title: str) -> str:
             when the help is not written to a terminal.
     """
     return typer.style(title, bold=True) + "\n"
+
+
+def examples_help(*examples: Row) -> str:
+    """Format the EXAMPLES section of a command's help page.
+
+    Pass the result as the `epilog` of the command, after any other section.
+
+    Args:
+        *examples (Row): The examples, each as what it does and the full command.
+
+    Returns:
+        str: The section, with each command under its description.
+    """
+    lines = [f"  # {description}\n  $ {command}" for description, command in examples]
+    return heading("EXAMPLES") + "\n\n".join(lines)
 
 
 def _flag_row(record: Row) -> Row:
@@ -107,7 +125,8 @@ def _write_rows(formatter, title: str, rows: List[Row]) -> None:
 def _usage(command, ctx: typer.Context, is_group: bool) -> str:
     pieces = [ctx.command_path]
     if is_group:
-        pieces.append("<command>")
+        optional = command.invoke_without_command
+        pieces.append("[<command>]" if optional else "<command>")
     for param in command.params:
         if param.param_type_name != "argument":
             continue

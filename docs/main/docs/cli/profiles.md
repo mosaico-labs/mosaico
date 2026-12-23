@@ -186,6 +186,7 @@ Sometimes you want to override a single connection detail for one shell session,
 | `MOSAICO_CERT_PATH` | Overrides the path to a custom TLS CA certificate. |
 | `MOSAICO_CONFIG_PATH` | Overrides the configuration file path (default `~/.mosaico/config.toml`). |
 | `MOSAICO_DEBUG` | Set to any value to print the full Python traceback of an unexpected error, instead of a one-line message. |
+| `MOSAICO_NO_SKILL_CHECK` | Set to any value to turn off the warning about an installed [AI agent skill](commands.md#mosaico-skills) that comes from another version of the CLI. |
 
 Resolution order is:
 

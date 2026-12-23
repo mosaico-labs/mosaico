@@ -37,6 +37,35 @@ class TestAppEntrypoint:
         result = runner.invoke(app, ["nonexistent-command-xyz"])
         assert result.exit_code != 0
 
+    @pytest.mark.parametrize("args", [[], ["--help"]])
+    def test_help_points_ai_agents_to_the_skill(self, args):
+        result = runner.invoke(app, args, prog_name="mosaico")
+        commands = result.output.partition("COMMANDS\n")[2]
+        assert " ".join(commands.split()).startswith(
+            "skills: Instructions for AI agents on how to use this CLI. "
+            "Read this before starting."
+        )
+        assert result.output.count("AI agent? Run: mosaico skills") == 1
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["nonexistent-command-xyz"],
+            ["--nonexistent-option"],
+            ["profile", "default"],
+            ["inject", "mcap", "missing.mcap"],
+        ],
+    )
+    def test_usage_errors_end_with_the_hint_for_ai_agents(
+        self, args, monkeypatch, tmp_path
+    ):
+        monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(tmp_path / "c.toml"))
+        monkeypatch.setenv("PATH", str(tmp_path))
+        result = runner.invoke(app, args)
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert result.stderr.splitlines()[-1] == "AI agent? Run: mosaico skills"
+
 
 class TestMainCallback:
     def test_profile_flag_propagates(self, monkeypatch, tmp_path):
