@@ -121,7 +121,7 @@ class MosaicoType:
 
         Returns:
             Any: An `Annotated[list, pa.ListType]` alias ready to be used as a
-            field annotation in a `Serializable` subclass.
+                field annotation in a `Serializable` subclass.
 
         Raises:
             ValueError: If `source_type` does not resolve to a valid
