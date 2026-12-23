@@ -151,10 +151,12 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
     ))?;
     let instance_id = instance.instance_id;
 
+    let installation = common::init_installation(&rt, &db);
+
     // The server holds the reporter until the function returns, then dropping it sends what
     // is still queued.
     #[cfg(feature = "usage-reporting")]
-    if let Some(usage) = common::init_usage_reporting(&rt, &db, &instance) {
+    if let Some(usage) = common::init_usage_reporting(&instance, installation.as_ref()) {
         server.options.usage_reporting(usage);
     }
 
@@ -165,6 +167,7 @@ fn server(args: Server, json_format: bool, grpc_layer: Option<grpc::Layer>) -> R
                 port,
                 &store_display_name,
                 &db_config,
+                installation.as_ref(),
                 &default::version(),
                 common::startup_time(),
             );
