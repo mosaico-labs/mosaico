@@ -2,14 +2,14 @@ use tracing::trace;
 
 use crate::{
     Error,
-    core::{AsExec, Tx},
+    core::{AsExec, Sealed, Tx},
     sql::schema,
 };
 
 /// Acquires a transaction-level advisory lock to prevent race conditions. The caller must run
-/// this on a connection held open for the duration of a single transaction (see `AsExec` impl
-/// for `Tx`): if run through a bare pooled connection, each statement below is auto-committed
-/// separately, and the lock is useless.
+/// this on a connection held open for the duration of a single transaction: if run through a
+/// bare pooled connection, each statement below is auto-committed separately, and the lock is
+/// useless.
 pub async fn acquire_transaction_lock(exe: &mut Tx<'_>, lock_id: i64) -> Result<(), Error> {
     sqlx::query!(r#"SELECT pg_advisory_xact_lock($1)"#, lock_id)
         .execute(exe.as_exec())

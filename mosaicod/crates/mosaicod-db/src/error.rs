@@ -2,8 +2,13 @@ use mosaicod_core::{self as core};
 
 #[derive(Debug)]
 pub enum Error {
-    /// An error occurred in the underlying SQL database backend (e.g., connection, query execution).
-    BackendError(sqlx::Error),
+    /// An error occurred in the database backend.
+    BackendError {
+        /// The original backend error, including its diagnostic details.
+        source: Box<dyn std::error::Error + Send + Sync>,
+        /// Whether connecting again may succeed, determined when the error is converted.
+        retryable: bool,
+    },
 
     /// The record already exists.
     AlreadyExists,
@@ -12,7 +17,7 @@ pub enum Error {
     ForeignKeyViolation,
 
     /// An error occurred during database schema migration.
-    MigrationError(sqlx::migrate::MigrateError),
+    MigrationError(Box<dyn std::error::Error + Send + Sync>),
 
     /// An error occurred during serialization or deserialization of data,
     /// typically to or from JSON in the database.
@@ -44,22 +49,20 @@ impl Error {
     /// unless it needs a change of configuration: wrong credentials, a missing database, an
     /// invalid configuration or a TLS failure. Returns `false` for every other error.
     pub fn is_retryable(&self) -> bool {
-        match self {
-            Self::BackendError(sqlx::Error::Configuration(_) | sqlx::Error::Tls(_)) => false,
-            // SQLSTATE classes 28 (invalid authorization) and 3D (missing database).
-            Self::BackendError(sqlx::Error::Database(e)) => !e
-                .code()
-                .is_some_and(|code| code.starts_with("28") || code.starts_with("3D")),
-            Self::BackendError(_) => true,
-            _ => false,
-        }
+        matches!(
+            self,
+            Self::BackendError {
+                retryable: true,
+                ..
+            }
+        )
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BackendError(_) => write!(f, "backend error"),
+            Self::BackendError { .. } => write!(f, "backend error"),
             Self::AlreadyExists => write!(f, "already exists"),
             Self::ForeignKeyViolation => write!(f, "foreign key violation"),
             Self::MigrationError(_) => write!(f, "migration error"),
@@ -77,8 +80,8 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::BackendError(err) => Some(err),
-            Self::MigrationError(err) => Some(err),
+            Self::BackendError { source, .. } => Some(source.as_ref()),
+            Self::MigrationError(err) => Some(err.as_ref()),
             Self::SerializationError(err) => Some(err),
             Self::QueryError(err) => Some(err),
 
@@ -90,24 +93,33 @@ impl std::error::Error for Error {
 impl From<sqlx::Error> for Error {
     fn from(value: sqlx::Error) -> Self {
         match &value {
-            sqlx::Error::Database(err) => {
-                if err.is_unique_violation() {
-                    Self::AlreadyExists
-                } else if err.is_foreign_key_violation() {
-                    Self::ForeignKeyViolation
-                } else {
-                    Self::BackendError(value)
-                }
+            sqlx::Error::Database(err) if err.is_unique_violation() => Self::AlreadyExists,
+            sqlx::Error::Database(err) if err.is_foreign_key_violation() => {
+                Self::ForeignKeyViolation
             }
             sqlx::Error::RowNotFound => Self::NotFound,
-            _ => Self::BackendError(value),
+            _ => Self::BackendError {
+                retryable: is_retryable_backend_error(&value),
+                source: Box::new(value),
+            },
         }
+    }
+}
+
+fn is_retryable_backend_error(err: &sqlx::Error) -> bool {
+    match err {
+        sqlx::Error::Configuration(_) | sqlx::Error::Tls(_) => false,
+        // SQLSTATE classes 28 (invalid authorization) and 3D (missing database).
+        sqlx::Error::Database(err) => !err
+            .code()
+            .is_some_and(|code| code.starts_with("28") || code.starts_with("3D")),
+        _ => true,
     }
 }
 
 impl From<sqlx::migrate::MigrateError> for Error {
     fn from(value: sqlx::migrate::MigrateError) -> Self {
-        Self::MigrationError(value)
+        Self::MigrationError(Box::new(value))
     }
 }
 

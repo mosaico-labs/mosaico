@@ -28,14 +28,20 @@ pub enum RowLocking {
     Exclusive,
 }
 
-/// A trait for types that can provide a [`sqlx::Executor`].
-///
-/// This trait establishes a generic contract, allowing functions to operate
-/// on any type that can supply the necessary execution interface.
-pub trait AsExec {
-    /// Returns a reference to the underlying execution interface.
+pub(crate) trait Sealed {
+    #[cfg_attr(
+        not(feature = "postgres"),
+        expect(dead_code, reason = "Only PostgreSQL queries use the executor")
+    )]
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType>;
 }
+
+/// A connection ([`Cx`]) or transaction ([`Tx`]) that database operations can use.
+#[expect(
+    private_bounds,
+    reason = "Only this crate can implement AsExec or access the executor"
+)]
+pub trait AsExec: Sealed {}
 
 /// A wrapper struct for a database **Transaction**.
 ///
@@ -58,7 +64,9 @@ impl<'a> Tx<'a> {
     }
 }
 
-impl<'a> AsExec for Tx<'a> {
+impl AsExec for Tx<'_> {}
+
+impl Sealed for Tx<'_> {
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType> {
         &mut *self.inner
     }
@@ -69,11 +77,9 @@ pub struct Cx<'a> {
     inner: &'a Pool<DatabaseType>,
 }
 
-impl<'a> AsExec for Cx<'a> {
-    /// Returns a reference to the inner resource pool as the execution interface.
-    ///
-    /// Since the inner `Pool` itself typically fulfills the `Executor` contract,
-    /// this method simply returns the reference to the internal resource.
+impl AsExec for Cx<'_> {}
+
+impl Sealed for Cx<'_> {
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType> {
         self.inner
     }
