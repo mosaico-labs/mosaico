@@ -1046,17 +1046,24 @@ fn decode_reply<R: Message + Default>(action: ActionKind, body: Bytes) -> Result
     })
 }
 
+fn never_sent(status: &Status) -> bool {
+    std::iter::successors(StdError::source(status), |&error| error.source())
+        .filter_map(|error| error.downcast_ref::<hyper::Error>())
+        .any(hyper::Error::is_canceled)
+}
+
 async fn each_body<T>(
     mut client: Client,
     action: ActionKind,
     body: Vec<u8>,
     mut each: impl FnMut(Bytes) -> Result<T>,
 ) -> Result<Vec<T>> {
-    let response = client
-        .do_action(Action::new(action.as_str(), body))
-        .await
-        .map_err(Error::from_status)?;
-    let mut results = response.into_inner();
+    let action = Action::new(action.as_str(), body);
+    let mut response = client.do_action(action.clone()).await;
+    if response.as_ref().is_err_and(never_sent) {
+        response = client.do_action(action).await;
+    }
+    let mut results = response.map_err(Error::from_status)?.into_inner();
     let mut items = Vec::new();
     while let Some(result) = results.message().await.map_err(Error::from_status)? {
         items.push(each(result.body)?);
@@ -1633,38 +1640,39 @@ mod tests {
         assert_eq!(connection.lane_streams(), [0, 0, 0]);
     }
 
+    async fn serve(socket: TcpStream, limit: u32) {
+        let mut conn = h2::server::Builder::new()
+            .max_concurrent_streams(limit)
+            .handshake::<_, bytes::Bytes>(socket)
+            .await
+            .unwrap();
+        while let Some(Ok((request, mut respond))) = conn.accept().await {
+            tokio::spawn(async move {
+                let response = http::Response::builder()
+                    .header("content-type", "application/grpc")
+                    .body(())
+                    .unwrap();
+                if request.uri().path().ends_with("/DoAction") {
+                    let mut body = request.into_body();
+                    while let Some(Ok(chunk)) = body.data().await {
+                        body.flow_control().release_capacity(chunk.len()).unwrap();
+                    }
+                    let mut send = respond.send_response(response, false).unwrap();
+                    let mut trailers = http::HeaderMap::new();
+                    trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+                    send.send_trailers(trailers).unwrap();
+                } else {
+                    respond.send_response(response, false).unwrap();
+                    std::future::pending::<()>().await;
+                }
+            });
+        }
+    }
+
     async fn limited_server(listener: TcpListener, limit: u32) {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
-            tokio::spawn(async move {
-                let mut conn = h2::server::Builder::new()
-                    .max_concurrent_streams(limit)
-                    .handshake::<_, bytes::Bytes>(socket)
-                    .await
-                    .unwrap();
-                while let Some(Ok((request, mut respond))) = conn.accept().await {
-                    tokio::spawn(async move {
-                        let action = request.uri().path().ends_with("/DoAction");
-                        let mut body = request.into_body();
-                        let response = http::Response::builder()
-                            .header("content-type", "application/grpc")
-                            .body(())
-                            .unwrap();
-                        if action {
-                            while let Some(Ok(chunk)) = body.data().await {
-                                let _ = body.flow_control().release_capacity(chunk.len());
-                            }
-                        }
-                        let mut send = respond.send_response(response, false).unwrap();
-                        if !action {
-                            std::future::pending::<()>().await;
-                        }
-                        let mut trailers = http::HeaderMap::new();
-                        trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
-                        let _ = send.send_trailers(trailers);
-                    });
-                }
-            });
+            tokio::spawn(serve(socket, limit));
         }
     }
 
@@ -1723,6 +1731,49 @@ mod tests {
             .unwrap()
             .unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Closed);
+    }
+
+    #[tokio::test]
+    async fn unsent_actions_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connection = Connection::offline_at(1 << 20, port);
+        let accept = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(serve(socket, 1)).abort_handle()
+        };
+        let (server, held) = tokio::join!(accept, connection.do_get(Ticket::new("t")));
+        let _held = held.unwrap();
+        let mut waiting = std::pin::pin!(futures::future::try_join_all(
+            (0..2).map(|_| connection.do_action(ActionKind::Info, Vec::new()))
+        ));
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut waiting).await;
+        assert!(early.is_err(), "the actions did not wait for a free stream");
+        server.abort();
+        tokio::spawn(limited_server(listener, 8));
+        tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .expect("an action hung")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn sent_action_not_retried() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connection = Connection::offline_at(1 << 20, port);
+        let server = async {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut conn = h2::server::handshake(socket).await.unwrap();
+            conn.accept().await.unwrap().unwrap();
+        };
+        let call = connection.do_action(ActionKind::Info, Vec::new());
+        let both = async { tokio::join!(server, call) };
+        let ((), reply) = tokio::time::timeout(Duration::from_secs(5), both)
+            .await
+            .expect("the action was sent again");
+        let error = reply.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Connection, "{error}");
     }
 
     fn frame(kind: u8, flags: u8, stream: u32, body: &[u8]) -> Vec<u8> {
