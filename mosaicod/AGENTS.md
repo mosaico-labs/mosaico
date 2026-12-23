@@ -52,7 +52,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - **Imports:** alias internal crates by their short name: `use mosaicod_db as db;`, `use mosaicod_marshal as marshal;`.
 - **Modules:** keep `lib.rs` thin (`mod x; pub use x::*;`) with crate-level `//!` docs. Export only what other crates need.
 - **Types:** use enums instead of strings or boolean flags. Give constants the type they are used with, so no casts are needed, and declare named `const`s at the top of the module.
-- **Docs:** `///` on public items and struct fields. Say what a function takes and returns, with an example when it isn't obvious.
+- **Docs:** `///` on public items and struct fields. Say what a function takes and returns, with an example when it isn't obvious. A public function, or a method of a public trait, that returns an error or can panic lists the cases in an `# Errors` or `# Panics` section; on a trait method, the section says which errors and panics the implementations may produce. A trait implementation documents its own cases when they are more specific than the trait's. A public `unsafe` function or trait states what the caller must guarantee in a `# Safety` section, as in the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html#c-failure). For private items the sections are optional.
 - **Config parameters:** a new `MOSAICOD_*` parameter is a documented field on `Params`, and is added to `docs/main/docs/daemon/config.md` / `env.md`.
 
 ## Dependencies
