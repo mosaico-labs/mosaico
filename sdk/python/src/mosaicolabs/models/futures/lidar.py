@@ -71,7 +71,7 @@ class Lidar(
     X coordinates of each point in the cloud, in meters.
 
     ### Querying with the **`.Q` Proxy**
-    The X cordinates value are queryable via the `x` field. Since it represents a list of values,
+    The X coordinates are queryable via the `x` field. Since it represents a list of values,
     use `all()`, `any()` or index access `[i]` to narrow down to the list element and compose a
     correct expression. 
         - Lidar.Q.x.all()       -> invalid expression 
@@ -119,7 +119,7 @@ class Lidar(
     Y coordinates of each point in the cloud, in meters.
 
     ### Querying with the **`.Q` Proxy**
-    The Y cordinates value are queryable via the `y` field. Since it represents a list of values,
+    The Y coordinates are queryable via the `y` field. Since it represents a list of values,
     use `all()`, `any()` or index access `[i]` to narrow down to the list element and compose a
     correct expression. 
         - Lidar.Q.y.all()       -> invalid expression 
@@ -167,7 +167,7 @@ class Lidar(
     Z coordinates of each point in the cloud, in meters.
 
     ### Querying with the **`.Q` Proxy**
-    The Z cordinates value are queryable via the `y` field. Since it represents a list of values,
+    The Z coordinates are queryable via the `z` field. Since it represents a list of values,
     use `all()`, `any()` or index access `[i]` to narrow down to the list element and compose a
     correct expression. 
         - Lidar.Q.z.all()       -> invalid expression 
