@@ -399,7 +399,7 @@ pub async fn topic_delete_path_in_store(
 /// Compiles the sequence and topic conditions into SQL clauses over the aliases
 /// `topic` (`topic_t`) and `sequence` (`sequence_t`), with their values in order.
 /// No clauses means that nothing is filtered.
-pub(super) fn topic_filter_clauses(
+pub(super) fn compile_filters(
     sequence: Option<query::SequenceFilter>,
     topic: Option<query::TopicFilter>,
     placeholder: query::Placeholder,
@@ -509,7 +509,7 @@ pub async fn topic_from_query_filter(
 
     let placeholder = query::Placeholder::new();
 
-    let (clauses, values) = topic_filter_clauses(filter_seq, filter_top, placeholder)?;
+    let (clauses, values) = compile_filters(filter_seq, filter_top, placeholder)?;
 
     // If the query has no filters skip, to avoid retuning too much elements
     if clauses.is_empty() {
