@@ -3,6 +3,9 @@
 mod metadata_blob;
 pub use metadata_blob::*;
 
+mod metadata_shape;
+pub use metadata_shape::*;
+
 mod time;
 pub use time::*;
 

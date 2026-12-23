@@ -6,6 +6,9 @@ pub use metadata::*;
 mod metadata_file;
 pub use metadata_file::*;
 
+mod metadata_shape;
+pub use metadata_shape::*;
+
 mod hook;
 pub use hook::*;
 

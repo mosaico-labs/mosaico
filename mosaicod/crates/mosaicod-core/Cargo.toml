@@ -17,6 +17,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 jiff = { workspace = true }
 thiserror = { workspace = true }
+sha2 = { workspace = true }
 bytes = { workspace = true }
 ulid = { workspace = true }
 
