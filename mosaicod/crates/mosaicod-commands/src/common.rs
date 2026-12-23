@@ -85,6 +85,7 @@ pub fn check_store_connectivity(
 }
 
 /// Gets or creates this installation.
+#[inline]
 pub fn init_installation(
     rt: &tokio::runtime::Runtime,
     db: &db::Database,
