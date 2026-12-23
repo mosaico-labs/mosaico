@@ -284,6 +284,15 @@ impl tonic::service::Interceptor for ApiKeyInterceptor {
     }
 }
 
+/// Makes a client that connects with TLS and sends the API key `key`.
+pub async fn make_client(key: &api_key::Token, port: u16) -> Client {
+    ClientBuilder::new(HOST, port)
+        .enable_tls()
+        .with_api_key(key.to_string())
+        .build()
+        .await
+}
+
 pub struct ClientBuilder {
     url: url::Url,
     tls: Option<tonic::transport::ClientTlsConfig>,

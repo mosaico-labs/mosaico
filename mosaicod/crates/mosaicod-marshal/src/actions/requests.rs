@@ -113,6 +113,46 @@ pub fn query_filter(value: Query) -> QueryFilter {
     value.filter.unwrap_or_default()
 }
 
+// ////////////////////////////////////////////////////////////////////////////
+// Metadata schema
+// ////////////////////////////////////////////////////////////////////////////
+/// `metadata_schema` action's request payload.
+pub use mosaicod_proto::v1::requests::MetadataSchema;
+
+/// Converts a [`MetadataSchema`] request into the scope and the filter. An absent filter is
+/// treated as an empty one, which matches everything.
+///
+/// Returns an error if the scope is missing or unknown, or if the filter is not valid or has
+/// ontology predicates.
+pub fn metadata_schema_params(
+    value: MetadataSchema,
+) -> Result<(types::MetadataScope, query::Filter), crate::Error> {
+    use mosaicod_proto::v1::requests::metadata_schema::Scope;
+
+    let scope = match Scope::try_from(value.scope) {
+        Ok(Scope::Sequence) => types::MetadataScope::Sequence,
+        Ok(Scope::Topic) => types::MetadataScope::Topic,
+        Ok(Scope::Unspecified) | Err(_) => {
+            return Err(crate::Error::DeserializationError(
+                "a scope is required".to_owned(),
+            ));
+        }
+    };
+
+    let filter = value.filter.unwrap_or_default();
+    if filter
+        .ontology
+        .as_ref()
+        .is_some_and(|o| !o.predicates.is_empty())
+    {
+        return Err(crate::Error::DeserializationError(
+            "ontology filters are not supported".to_owned(),
+        ));
+    }
+
+    Ok((scope, crate::query_filter_from_proto(filter)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

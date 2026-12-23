@@ -102,6 +102,9 @@ pub enum ActionRequest {
     /// Perform a query in the system.
     Query(Box<requests::Query>),
 
+    /// Returns the keys and types of the user metadata of sequences or topics.
+    MetadataSchema(Box<requests::MetadataSchema>),
+
     /// Returns server info: version and the server's configured limits (e.g.
     /// `grpc_max_decode_message_size`, `grpc_max_encode_message_size`,
     /// `grpc_target_encode_message_size`). Replaces the former `version` action.
@@ -133,6 +136,7 @@ impl std::fmt::Display for ActionRequest {
             Self::SessionFinalize(_) => write!(f, "SessionFinalize"),
             Self::SessionAbort(_) => write!(f, "SessionAbort"),
             Self::Query(_) => write!(f, "Query"),
+            Self::MetadataSchema(_) => write!(f, "MetadataSchema"),
             Self::Info(_) => write!(f, "Info"),
         }
     }
@@ -181,6 +185,7 @@ impl ActionRequest {
                 }
             },
             Self::Query(_) => Endpoint::Query,
+            Self::MetadataSchema(_) => Endpoint::MetadataSchema,
             Self::Info(_) => Endpoint::Info,
         }
     }
@@ -210,6 +215,8 @@ impl ActionRequest {
             "session_abort" => parse_action_req!(SessionAbort, body),
 
             "query" => parse_action_req!(Query, body),
+
+            "metadata_schema" => parse_action_req!(MetadataSchema, body),
 
             "info" => parse_action_req!(Info, body),
 
@@ -246,6 +253,8 @@ pub enum ActionResponse {
 
     Query(responses::Query),
 
+    MetadataSchema(responses::MetadataSchema),
+
     Info(responses::ServerInfo),
 }
 
@@ -272,6 +281,7 @@ impl ActionResponse {
             Self::SessionCreate(r) => r.encode_to_vec(),
             Self::SessionFinalize(r) => r.encode_to_vec(),
             Self::Query(r) => r.encode_to_vec(),
+            Self::MetadataSchema(r) => r.encode_to_vec(),
             Self::Info(r) => r.encode_to_vec(),
         }
     }
@@ -398,6 +408,10 @@ impl ActionResponse {
         Self::Query(responses::query_response(groups))
     }
 
+    pub fn metadata_schema(schema: core::types::MetadataSchema) -> Self {
+        Self::MetadataSchema(responses::metadata_schema(schema))
+    }
+
     pub fn info(version: &str, config: responses::ServerConfig) -> Result<Self, semver::Error> {
         Ok(Self::Info(responses::server_info(version, config)?))
     }
@@ -413,7 +427,7 @@ mod tests {
 
     #[test]
     fn endpoint_name_is_the_action_name() {
-        const ACTIONS: [&str; 21] = [
+        const ACTIONS: [&str; 22] = [
             "sequence_create",
             "sequence_delete",
             "sequence_info",
@@ -434,6 +448,7 @@ mod tests {
             "session_finalize",
             "session_abort",
             "query",
+            "metadata_schema",
             "info",
         ];
         for action in ACTIONS {

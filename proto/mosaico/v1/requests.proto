@@ -70,3 +70,16 @@ message TopicFilterIntersect {
 message Query {
   query.Filter filter = 1;
 }
+
+// `metadata_schema` request: asks for the user metadata keys of sequences or topics.
+message MetadataSchema {
+  enum Scope {
+    SCOPE_UNSPECIFIED = 0;
+    SCOPE_SEQUENCE = 1;
+    SCOPE_TOPIC = 2;
+  }
+  // Required.
+  Scope scope = 1;
+  // Absent or empty matches everything. Ontology predicates are rejected.
+  query.Filter filter = 2;
+}

@@ -2,15 +2,10 @@ use mosaicod_api_key::{self as api_key, Permission};
 use mosaicod_core::types;
 use mosaicod_db as db;
 use mosaicod_proto::v1::query as proto_query;
-use tests::{self, actions, common};
-
-async fn make_client(key: &api_key::Token, port: u16) -> common::Client {
-    common::ClientBuilder::new(common::HOST, port)
-        .enable_tls()
-        .with_api_key(key.to_string())
-        .build()
-        .await
-}
+use tests::{
+    self, actions,
+    common::{self, make_client},
+};
 
 /// A read action (query) that is rejected before execution when the key lacks
 /// read permission. Returns the resulting status code (if any).

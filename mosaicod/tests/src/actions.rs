@@ -9,7 +9,9 @@ use futures::TryStreamExt;
 use mosaicod_core::types;
 use mosaicod_ext as ext;
 use mosaicod_marshal::{self as marshal, requests, responses};
-use mosaicod_proto::v1::query as proto_query;
+use mosaicod_proto::v1::{
+    query as proto_query, requests as proto_requests, responses as proto_responses,
+};
 use prost::Message;
 use tonic::Streaming;
 
@@ -752,6 +754,26 @@ pub async fn query(
     }
 
     Ok(items)
+}
+
+/// Returns the keys of the user metadata of the sequences or topics, with their types and counts.
+pub async fn metadata_schema(
+    client: &mut Client,
+    request: proto_requests::MetadataSchema,
+) -> Result<proto_responses::MetadataSchema, tonic::Status> {
+    let action = action("metadata_schema", &request);
+
+    let mut response = None;
+    let mut stream = client.do_action(action).await?.into_inner();
+    while let Some(result) = stream.message().await? {
+        assert!(response.is_none(), "expected a single response message");
+        response = Some(
+            proto_responses::MetadataSchema::decode(result.body.as_ref())
+                .map_err(|e| tonic::Status::internal(format!("failed to decode response: {e}")))?,
+        );
+    }
+
+    response.ok_or_else(|| tonic::Status::internal("Unable to return response"))
 }
 
 /// Helper function to create sequence notifications.

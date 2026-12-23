@@ -315,7 +315,7 @@ fn assert_code<T>(result: std::result::Result<T, tonic::Status>, code: tonic::Co
 
 /// Every endpoint acting on a sequence or a topic checks it with its own [`Endpoint`]: hiding
 /// the resource from that endpoint alone, or denying it to the endpoints that create it, makes
-/// the call fail. `list_flights`, `query` and
+/// the call fail. `list_flights`, `query`, `metadata_schema` and
 /// `info` act on no single resource.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_every_endpoint_checks_its_resource(pool: sqlx::Pool<db::DatabaseType>) {

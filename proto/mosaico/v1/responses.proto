@@ -165,3 +165,29 @@ message ServerInfo {
   SemVerItem semver = 2;
   ServerConfig config = 3;
 }
+
+// A user metadata key with one of its types. A key with two types has two fields.
+message MetadataField {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    TYPE_NULL = 1;
+    TYPE_BOOLEAN = 2;
+    TYPE_INTEGER = 3;
+    TYPE_FLOAT = 4;
+    TYPE_STRING = 5;
+    TYPE_OBJECT = 6;
+    TYPE_ARRAY = 7;
+  }
+  // Written as in a query filter, e.g. `vehicle.speed` or `logs[*].id`.
+  string path = 1;
+  Type type = 2;
+  // Number of sequences or topics that have this path with this type.
+  uint64 count = 3;
+}
+
+// `metadata_schema` response. Fields are ordered by path, then by type.
+message MetadataSchema {
+  repeated MetadataField fields = 1;
+  // True when some keys may be missing and some counts may be too low.
+  bool incomplete = 2;
+}
