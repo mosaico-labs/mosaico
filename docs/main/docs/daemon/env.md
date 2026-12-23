@@ -80,7 +80,7 @@ A variable set to an empty value (e.g. `MOSAICOD_STORE_BUCKET=`) is treated as u
 
 - <Link id="mosaicod-db-password" />`MOSAICOD_DB_PASSWORD`: Database password used to establish the connection. Default is an empty string, as some databases do not require a password to be specified. May also be provided via `MOSAICOD_DB_PASSWORD_FILE`, set to the path of a file containing the password, instead of setting it directly; setting both `MOSAICOD_DB_PASSWORD` and `MOSAICOD_DB_PASSWORD_FILE` is an error. Trailing newlines in the file are ignored; any other whitespace is kept and considered part of the password.
 
-- <Link id="mosaicod-max-db-connections" />`MOSAICOD_MAX_DB_CONNECTIONS`: Maximum number of database connections that can be established. Must be greater than `0`. Default is `10`.
+- <Link id="mosaicod-max-db-connections" />`MOSAICOD_MAX_DB_CONNECTIONS`: Maximum number of database connections that can be established. Must be greater than `0`. Default is `10`. When all of these connections are in use, new requests wait until one is free. To log how long each request waits for a connection, set [`RUST_LOG=sqlx::pool::acquire=debug`](#rust-log). If requests wait too long, increase `MOSAICOD_MAX_DB_CONNECTIONS`.
 
 ## Store
 

@@ -2807,6 +2807,7 @@ name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
  "jiff",
+ "log",
  "mosaicod-core",
  "mosaicod-marshal",
  "mosaicod-query",
@@ -2814,6 +2815,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "url",
  "uuid",
 ]

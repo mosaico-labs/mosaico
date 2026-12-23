@@ -5,6 +5,7 @@
 //! methods for interacting with the database. Error handling is unified through the
 //! [`Error`] enum.
 
+use log::LevelFilter;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, Pool};
 use tracing::debug;
@@ -119,6 +120,7 @@ impl Database {
         debug!("creating database connection pool");
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(config.max_connections)
+            .acquire_time_level(LevelFilter::Debug)
             .connect_with(connect_options(config)?)
             .await?;
 
@@ -199,5 +201,61 @@ pub mod testing {
         fn deref(&self) -> &Self::Target {
             &self.inner
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use sqlx::postgres::PgPoolOptions;
+    use tracing::{Event, Level, Subscriber};
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::{Context, SubscriberExt};
+
+    use super::*;
+
+    /// Records the level of each log that sqlx writes when a connection is taken
+    /// from the pool.
+    #[derive(Clone, Default)]
+    struct AcquireLevels(Arc<Mutex<Vec<Level>>>);
+
+    impl<S: Subscriber> Layer<S> for AcquireLevels {
+        fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == "sqlx::pool::acquire" {
+                self.0.lock().unwrap().push(*event.metadata().level());
+            }
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn every_connection_wait_is_logged(_: PgPoolOptions, options: PgConnectOptions) {
+        let mut db_url: Url = std::env::var("DATABASE_URL").unwrap().parse().unwrap();
+        let user = db_url.username().to_owned();
+        let password = db_url.password().unwrap_or_default().to_owned();
+        db_url.set_path(options.get_database().unwrap());
+
+        let levels = AcquireLevels::default();
+        let _guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(levels.clone()));
+
+        let db = Database::connect(&Config {
+            db_url,
+            user,
+            password,
+            max_connections: 1,
+        })
+        .await
+        .unwrap();
+        levels.0.lock().unwrap().clear();
+
+        db.transaction().await.unwrap().commit().await.unwrap();
+        sqlx::query("SELECT 1")
+            .execute(db.connection().as_exec())
+            .await
+            .unwrap();
+
+        assert_eq!(*levels.0.lock().unwrap(), [Level::DEBUG, Level::DEBUG]);
     }
 }
