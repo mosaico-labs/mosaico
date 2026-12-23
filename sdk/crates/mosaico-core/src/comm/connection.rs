@@ -1648,24 +1648,23 @@ mod tests {
             .unwrap();
         while let Some(Ok((request, mut respond))) = conn.accept().await {
             tokio::spawn(async move {
-                let action = request.uri().path().ends_with("/DoAction");
-                let mut body = request.into_body();
                 let response = http::Response::builder()
                     .header("content-type", "application/grpc")
                     .body(())
                     .unwrap();
-                if action {
+                if request.uri().path().ends_with("/DoAction") {
+                    let mut body = request.into_body();
                     while let Some(Ok(chunk)) = body.data().await {
-                        let _ = body.flow_control().release_capacity(chunk.len());
+                        body.flow_control().release_capacity(chunk.len()).unwrap();
                     }
-                }
-                let mut send = respond.send_response(response, false).unwrap();
-                if !action {
+                    let mut send = respond.send_response(response, false).unwrap();
+                    let mut trailers = http::HeaderMap::new();
+                    trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
+                    send.send_trailers(trailers).unwrap();
+                } else {
+                    respond.send_response(response, false).unwrap();
                     std::future::pending::<()>().await;
                 }
-                let mut trailers = http::HeaderMap::new();
-                trailers.insert("grpc-status", http::HeaderValue::from_static("0"));
-                let _ = send.send_trailers(trailers);
             });
         }
     }
