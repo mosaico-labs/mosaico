@@ -1,6 +1,7 @@
 import math
 import sys
 from dataclasses import asdict
+from typing import List
 
 import numpy as np
 import pytest
@@ -505,6 +506,50 @@ class TestIMUAdapter:
         ms_msg = IMUAdapter.translate(imu_w_cov_rosmsg)
 
         assert_imu(ms_msg.get_data(IMU), imu_w_cov_rosmsg.data_field)
+
+    @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
+    @pytest.mark.parametrize(
+        "accel_cov, gyro_cov",
+        [
+            ([-1.0] + [0.0] * 8, [0.0] * 9),
+            ([0.0] * 9, [-1.0] * 9),
+            ([-1.0] * 9, [-1.0] + [0.0] * 8),
+        ],
+    )
+    def test_roundtrip_unavailable_measurements(
+        self,
+        imu_rosmsg: ROSMessage,
+        typestore: Typestore,
+        accel_cov: List[float],
+        gyro_cov: List[float],
+    ):
+        imu_rosmsg.data_field["linear_acceleration_covariance"] = accel_cov.copy()
+        imu_rosmsg.data_field["angular_velocity_covariance"] = gyro_cov.copy()
+
+        restored = IMUAdapter.to_ros(IMUAdapter.translate(imu_rosmsg), typestore)
+
+        assert restored.linear_acceleration_covariance.tolist() == accel_cov
+        assert restored.angular_velocity_covariance.tolist() == gyro_cov
+
+    def test_unavailable_covariances_are_independent(self, imu_rosmsg: ROSMessage):
+        unavailable = [-1.0] * 9
+        imu_rosmsg.data_field["linear_acceleration_covariance"] = unavailable
+        imu_rosmsg.data_field["angular_velocity_covariance"] = unavailable
+
+        imu = IMUAdapter.from_dict(imu_rosmsg.data_field)
+        imu.acceleration.covariance[0] = 0.0
+
+        assert imu.angular_velocity.covariance[0] == -1.0
+        assert unavailable[0] == -1.0
+
+    def test_vectors_without_covariance(self, imu_rosmsg: ROSMessage):
+        del imu_rosmsg.data_field["linear_acceleration_covariance"]
+        del imu_rosmsg.data_field["angular_velocity_covariance"]
+
+        imu = IMUAdapter.from_dict(imu_rosmsg.data_field)
+
+        assert imu.acceleration.covariance is None
+        assert imu.angular_velocity.covariance is None
 
     def test_translate_raise_missing_required_key(self, imu_w_cov_rosmsg: ROSMessage):
         data = imu_w_cov_rosmsg.data_field

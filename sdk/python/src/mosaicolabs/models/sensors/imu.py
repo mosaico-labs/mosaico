@@ -66,6 +66,10 @@ class IMU(
     """
     Linear acceleration component.
 
+    Covariance follows the source format's conventions. In ROS data, if
+    `acceleration.covariance` starts with `-1`, the measurement is unavailable
+    and you should ignore the vector.
+
     ### Querying with the **`.Q` Proxy**
     Acceleration components are queryable through the `acceleration` field prefix.
 
@@ -107,6 +111,10 @@ class IMU(
     )
     """
     Angular velocity component.
+
+    Covariance follows the source format's conventions. In ROS data, if
+    `angular_velocity.covariance` starts with `-1`, the measurement is unavailable
+    and you should ignore the vector.
 
     ### Querying with the **`.Q` Proxy**
     Angular velocities components are queryable through the `angular_velocity` field prefix.
