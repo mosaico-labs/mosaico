@@ -676,6 +676,7 @@ async fn test_sequence_notification_list_empty(pool: sqlx::Pool<db::DatabaseType
     server.shutdown().await;
 }
 
+/// Listing or purging the notifications of a missing sequence fails with not found.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_sequence_notification_list_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
@@ -683,11 +684,15 @@ async fn test_sequence_notification_list_nonexistent(pool: sqlx::Pool<db::Databa
         .build()
         .await;
 
-    let r = actions::sequence_notification_list(&mut client, "ghost_sequence")
+    let err = actions::sequence_notification_list(&mut client, "ghost_sequence")
         .await
-        .unwrap();
-    let notifications = r.notifications;
-    assert_eq!(notifications.len(), 0);
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
+
+    let err = actions::sequence_notification_purge(&mut client, "ghost_sequence")
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
 
     server.shutdown().await;
 }

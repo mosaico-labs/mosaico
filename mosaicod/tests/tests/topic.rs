@@ -2046,3 +2046,31 @@ async fn test_topic_filter_intersect_different_sequences(pool: sqlx::Pool<db::Da
 
     server.shutdown().await;
 }
+
+/// Listing or purging the notifications of a missing topic fails with not found, whether its
+/// sequence exists or not.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_topic_notifications_of_missing_topic(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    actions::sequence_create(&mut client, "existing", "")
+        .await
+        .unwrap();
+
+    for topic in ["existing/missing", "missing/missing"] {
+        let err = actions::topic_notification_list(&mut client, topic)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::NotFound, "list {topic}");
+
+        let err = actions::topic_notification_purge(&mut client, topic)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::NotFound, "purge {topic}");
+    }
+
+    server.shutdown().await;
+}

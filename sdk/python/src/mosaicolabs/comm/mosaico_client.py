@@ -976,10 +976,7 @@ class MosaicoClient:
         Retrieves the notifications stored on the server for a sequence.
 
         Notifications report events such as a failed write session or dropped
-        records. The server can answer with an empty list, rather than with an
-        error, for a sequence that does not exist: use
-        [`sequence_exists()`][mosaicolabs.comm.MosaicoClient.sequence_exists]
-        when the difference matters.
+        records.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -994,8 +991,7 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If the name is invalid.
-            SequenceNotFoundError: If the server reports that the sequence does
-                not exist.
+            SequenceNotFoundError: If the sequence does not exist.
             StreamClosedError: If the client is closed.
 
         Example:
@@ -1016,9 +1012,6 @@ class MosaicoClient:
         """
         Deletes the notifications of a sequence from the server.
 
-        For a sequence that does not exist, the server can do nothing rather
-        than fail.
-
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `delete` permission.
@@ -1028,8 +1021,7 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If the name is invalid.
-            SequenceNotFoundError: If the server reports that the sequence does
-                not exist.
+            SequenceNotFoundError: If the sequence does not exist.
             PermissionDeniedError: If the API key lacks the `delete` permission.
             StreamClosedError: If the client is closed.
         """
@@ -1042,10 +1034,6 @@ class MosaicoClient:
         Retrieves the notifications stored on the server for a topic.
 
         Notifications report events such as a failed upload or dropped records.
-        The server can answer with an empty list, rather than with an error, for
-        a topic that does not exist or whose sequence does not exist: use
-        [`topic_exists()`][mosaicolabs.comm.MosaicoClient.topic_exists] when the
-        difference matters.
 
         Note:
             If using the Authorization middleware (via an API-Key), this method
@@ -1061,8 +1049,7 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If a name is invalid.
-            TopicNotFoundError: If the server reports that the topic, or its
-                sequence, does not exist.
+            TopicNotFoundError: If the topic, or its sequence, does not exist.
             StreamClosedError: If the client is closed.
 
         Example:
@@ -1085,9 +1072,6 @@ class MosaicoClient:
         """
         Deletes the notifications of a topic from the server.
 
-        For a topic that does not exist, or whose sequence does not exist, the
-        server can do nothing rather than fail.
-
         Note:
             If using the Authorization middleware (via an API-Key), this method
             requires the `delete` permission.
@@ -1098,8 +1082,7 @@ class MosaicoClient:
 
         Raises:
             InvalidArgumentError: If a name is invalid.
-            TopicNotFoundError: If the server reports that the topic, or its
-                sequence, does not exist.
+            TopicNotFoundError: If the topic, or its sequence, does not exist.
             PermissionDeniedError: If the API key lacks the `delete` permission.
             StreamClosedError: If the client is closed.
         """
