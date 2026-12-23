@@ -14,7 +14,7 @@
 /mosaicod/Cargo.lock             @cabba @aartoni
 /mosaicod/Cargo.toml             @cabba @aartoni
 
-/docker/                         @cabba
+/docker/                         @cabba @aartoni
 
 /sdk/                            @fdicorato
 /sdk/Cargo.lock                  @fdicorato @aartoni
