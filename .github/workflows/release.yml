@@ -20,6 +20,7 @@ name: Release
 # and the variable:
 #   RELEASE_PUBLIC_KEY                        Public release key (also on keyserver.ubuntu.com),
 #                                             checked by .github/actions/verify-release-tag.
+# The Publish release workflow also needs a self-hosted macOS arm64 runner (see RELEASING.md).
 
 on:
   workflow_dispatch:

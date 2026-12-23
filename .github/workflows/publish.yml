@@ -19,6 +19,7 @@ name: Publish release
 # Requires the variable RELEASE_PUBLIC_KEY (see release.yml) and the secrets R2_ACCOUNT_ID,
 # R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY for the docs. PyPI needs no secret: the `mosaicolabs`
 # project trusts this workflow (Trusted Publishing) when it runs in the `pypi` environment.
+# The macOS jobs, here and in py-wheel.yml, need a self-hosted macOS arm64 runner (see RELEASING.md).
 
 on:
   push:
@@ -127,7 +128,7 @@ jobs:
             runner: ubuntu-24.04-arm
           - target: aarch64-apple-darwin
             arch: macos-arm64
-            runner: macos-latest
+            runner: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@v7.0.1
 

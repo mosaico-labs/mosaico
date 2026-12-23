@@ -30,7 +30,7 @@ jobs:
             target: aarch64
             manylinux: "2_28"
           - name: macos-arm64
-            runner: macos-latest
+            runner: [self-hosted, macOS, ARM64]
             target: aarch64
     runs-on: ${{ matrix.platform.runner }}
     steps:
@@ -183,12 +183,12 @@ jobs:
           chmod +x test-mosaicod/mosaicod
           ./scripts/tests --full-stack-python --wheel dist --mosaicod-bin test-mosaicod/mosaicod
 
-  # Every macOS wheel, in a single job: GitHub has few macOS runners, and a job that gets none is
-  # cancelled after 15 minutes.
+  # Every macOS wheel, in a single job: a self-hosted runner takes one job at a time, so a job per
+  # Python version would not be faster.
   test-wheel-macos:
     name: "Test wheels (macos-arm64, Py 3.11 to 3.15)"
     needs: wheels
-    runs-on: macos-latest
+    runs-on: [self-hosted, macOS, ARM64]
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
     steps:

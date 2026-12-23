@@ -283,5 +283,16 @@ token. It requires:
 - a `pypi` environment in the repository settings, with its deployments
   restricted to the release tags (`v*`), so no other ref can publish.
 
+The macOS jobs of `publish.yml` and `py-wheel.yml` run on a self-hosted runner
+with the labels `self-hosted`, `macOS` and `ARM64`. While no such runner is
+online, these jobs stay queued, and GitHub cancels them after 24 hours. The
+runner needs:
+
+- the Xcode Command Line Tools and [rustup](https://rustup.rs), to build
+  `mosaicod` and the wheels
+- a `/Users/runner/hostedtoolcache` folder that the user of the runner can
+  write to, [required by
+  `setup-python`](https://github.com/actions/setup-python/blob/main/docs/advanced-usage.md#macos)
+
 The secrets and variables of the other jobs are listed at the top of
 `release.yml` and `publish.yml`.
