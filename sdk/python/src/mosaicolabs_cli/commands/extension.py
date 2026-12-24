@@ -4,7 +4,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, List, Optional
 
 import click
 import typer
@@ -61,7 +61,8 @@ class MosaicoRouter(MosaicoGroup):
             return core_cmd
 
         ext_binary = f"mosaico-{cmd_name}"
-        if shutil.which(ext_binary):
+        ext_path = shutil.which(ext_binary)
+        if ext_path:
 
             @click.command(
                 name=cmd_name,
@@ -80,7 +81,7 @@ class MosaicoRouter(MosaicoGroup):
                 if profile is not None:
                     env.update(profile.to_env())
                 try:
-                    result = subprocess.run([ext_binary] + args, env=env)
+                    result = subprocess.run([ext_path] + args, env=env)
                     sys.exit(result.returncode)
                 except Exception as e:
                     print_message(f"Cannot run extension '{ext_binary}': {e}")
@@ -91,18 +92,35 @@ class MosaicoRouter(MosaicoGroup):
         return None
 
 
+def _executable_suffixes() -> List[str]:
+    """Return the lowercase suffixes that make a file executable, from `PATHEXT` on Windows."""
+    if os.name != "nt":
+        return []
+    pathext = os.getenv("PATHEXT") or ".COM;.EXE;.BAT;.CMD"
+    return [ext.lower() for ext in pathext.split(os.pathsep) if ext]
+
+
+def _extension_name(item: Path, suffixes: List[str]) -> Optional[str]:
+    """Return the extension name of an executable `mosaico-<name>` file, or None."""
+    name = item.name[len("mosaico-") :]
+    if suffixes:
+        name, suffix = os.path.splitext(name)
+        if suffix.lower() not in suffixes:
+            return None
+    elif not os.access(item, os.X_OK):
+        return None
+    return name or None
+
+
 def discover_extensions() -> dict[str, str]:
     """
     Scans the system PATH to discover all executable files prefixed with 'mosaico-'.
     Returns a dictionary mapping the extension name to its absolute binary path.
     """
     extensions = {}
+    suffixes = _executable_suffixes()
 
-    path_env = os.getenv("PATH", "")
-
-    path_separator = ";" if os.name == "nt" else ":"
-
-    for path_dir in path_env.split(path_separator):
+    for path_dir in os.getenv("PATH", "").split(os.pathsep):
         if not path_dir:
             continue
 
@@ -114,11 +132,9 @@ def discover_extensions() -> dict[str, str]:
         try:
             for item in dir_path.iterdir():
                 if item.name.startswith("mosaico-") and item.is_file():
-                    if os.access(item, os.X_OK):
-                        ext_name = item.name.replace("mosaico-", "", 1)
-
-                        if ext_name not in extensions:
-                            extensions[ext_name] = str(item.absolute())
+                    ext_name = _extension_name(item, suffixes)
+                    if ext_name and ext_name not in extensions:
+                        extensions[ext_name] = str(item.absolute())
         except (PermissionError, FileNotFoundError):
             continue
 
