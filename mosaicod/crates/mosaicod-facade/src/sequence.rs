@@ -217,18 +217,26 @@ pub async fn topics_read_info(
             _ => e.error(),
         })?;
 
-    let topics = db::sequence_find_all_topics(&mut cx, sequence_record.sequence_id).await?;
+    let topics: Vec<_> = db::sequence_find_all_topics(&mut cx, sequence_record.sequence_id)
+        .await?
+        .into_iter()
+        .filter(|topic_record| include(&topic_record.locator()))
+        .collect();
+
+    let topic_ids: Vec<i32> = topics
+        .iter()
+        .map(|topic_record| topic_record.topic_id)
+        .collect();
+    let mut stats = db::topics_get_stats(&mut cx, &topic_ids).await?;
 
     let mut res = Vec::with_capacity(topics.len());
-    for topic_record in topics {
-        if !include(&topic_record.locator()) {
-            continue;
-        }
+    for topic_record in &topics {
+        let topic_stats = stats.remove(&topic_record.topic_id).unwrap_or_default();
         res.push(
             topic::internal::read_info(
-                &mut cx,
                 &context.timeseries_querier,
-                &topic_record,
+                topic_record,
+                &topic_stats,
                 time_window,
             )
             .await?,

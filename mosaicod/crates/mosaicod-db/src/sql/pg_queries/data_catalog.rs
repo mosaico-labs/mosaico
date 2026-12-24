@@ -400,13 +400,17 @@ pub async fn topic_chunk_max_avg_row_size(
     Ok(res.max_row_size)
 }
 
-/// Returns aggregated size and row count statistics for all chunks belonging to a topic.
-pub async fn topic_get_stats(
+/// Returns aggregated size and row count statistics of the chunks of each topic in `topic_ids`,
+/// keyed by topic id.
+///
+/// A topic without chunks, or an unknown id, has no entry.
+pub async fn topics_get_stats(
     exec: &mut impl AsExec,
-    topic_id: i32,
-) -> Result<types::TopicChunksStats, Error> {
-    let res = sqlx::query!(
+    topic_ids: &[i32],
+) -> Result<HashMap<i32, types::TopicChunksStats>, Error> {
+    let rows = sqlx::query!(
         r#"SELECT
+            topic_id AS "topic_id!",
             COUNT(*) as "chunks_count!",
             COALESCE(SUM(size_bytes), 0)::BIGINT as "total_size_bytes!",
             COALESCE(SUM(row_count), 0)::BIGINT as "total_row_count!",
@@ -416,16 +420,129 @@ pub async fn topic_get_stats(
                 0
             )::BIGINT as "avg_bytes_per_row!"
         FROM chunk_t
-        WHERE topic_id = $1"#,
-        topic_id
+        WHERE topic_id = ANY($1)
+        GROUP BY topic_id"#,
+        topic_ids
     )
-    .fetch_one(exec.as_exec())
+    .fetch_all(exec.as_exec())
     .await?;
 
-    Ok(types::TopicChunksStats {
-        chunks_count: res.chunks_count as u64,
-        total_size_bytes: res.total_size_bytes as u64,
-        total_row_count: res.total_row_count as u64,
-        avg_bytes_per_row: res.avg_bytes_per_row as u64,
-    })
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.topic_id,
+                types::TopicChunksStats {
+                    chunks_count: row.chunks_count as u64,
+                    total_size_bytes: row.total_size_bytes as u64,
+                    total_row_count: row.total_row_count as u64,
+                    avg_bytes_per_row: row.avg_bytes_per_row as u64,
+                },
+            )
+        })
+        .collect())
+}
+
+/// Returns aggregated size and row count statistics for all chunks belonging to a topic.
+///
+/// A topic without chunks, or an unknown id, has all the statistics set to zero.
+pub async fn topic_get_stats(
+    exec: &mut impl AsExec,
+    topic_id: i32,
+) -> Result<types::TopicChunksStats, Error> {
+    let mut stats = topics_get_stats(exec, &[topic_id]).await?;
+    Ok(stats.remove(&topic_id).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::Pool;
+
+    use super::*;
+    use crate::{
+        core::{DatabaseType, testing},
+        sequence_create, session_create, topic_create,
+    };
+
+    /// Creates one topic for each name, all in the same sequence, and returns their ids.
+    async fn create_topics<const N: usize>(cx: &mut impl AsExec, names: [&str; N]) -> [i32; N] {
+        let sequence = sequence_create(
+            cx,
+            &"my_sequence".parse().unwrap(),
+            &"/my/path/in/store".to_owned().into(),
+            None,
+        )
+        .await
+        .unwrap();
+        let session = session_create(cx, &types::SessionLocator::new(sequence.locator()))
+            .await
+            .unwrap();
+
+        let mut ids = [0; N];
+        for (id, name) in ids.iter_mut().zip(names) {
+            *id = topic_create(
+                cx,
+                &format!("my_sequence/{name}").parse().unwrap(),
+                session.uuid(),
+                "dummy",
+                "default",
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .topic_id;
+        }
+        ids
+    }
+
+    async fn create_chunk(
+        cx: &mut impl AsExec,
+        topic_id: i32,
+        size_bytes: i64,
+        arrow_size_bytes: Option<i64>,
+        row_count: i64,
+    ) {
+        let mut chunk =
+            schema::ChunkRecord::new(topic_id, "data_file", size_bytes, 0, row_count, 0, 0);
+        chunk.arrow_size_bytes = arrow_size_bytes;
+        chunk_create(cx, &chunk).await.unwrap();
+    }
+
+    /// Returns `(chunks_count, total_size_bytes, total_row_count, avg_bytes_per_row)`.
+    fn totals(stats: &types::TopicChunksStats) -> (u64, u64, u64, u64) {
+        (
+            stats.chunks_count,
+            stats.total_size_bytes,
+            stats.total_row_count,
+            stats.avg_bytes_per_row,
+        )
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn topics_get_stats_groups_chunks_by_topic(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+        let [mixed, one, no_chunks] = create_topics(&mut cx, ["mixed", "one", "no_chunks"]).await;
+        create_chunk(&mut cx, mixed, 100, Some(1000), 10).await;
+        create_chunk(&mut cx, mixed, 310, None, 10).await;
+        create_chunk(&mut cx, one, 70, Some(140), 7).await;
+
+        let stats = topics_get_stats(&mut cx, &[mixed, one, no_chunks])
+            .await
+            .unwrap();
+
+        assert_eq!(stats.len(), 2);
+        // The average uses the Arrow size of a chunk, or its stored size if missing:
+        // (1000 + 310) / 20 = 65.5, rounded to 66.
+        assert_eq!(totals(&stats[&mixed]), (2, 410, 20, 66));
+        assert_eq!(totals(&stats[&one]), (1, 70, 7, 20));
+
+        for topic_id in [mixed, one, no_chunks] {
+            let single = topic_get_stats(&mut cx, topic_id).await.unwrap();
+            let expected = stats.get(&topic_id).map_or((0, 0, 0, 0), totals);
+            assert_eq!(totals(&single), expected);
+        }
+    }
 }

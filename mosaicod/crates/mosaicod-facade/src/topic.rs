@@ -26,7 +26,6 @@ pub struct TopicStreamingReadParams {
 }
 
 pub(super) mod internal {
-    use mosaicod_core::error::PublicError;
     use mosaicod_core::types::TopicTimeWindowInfo;
 
     use super::*;
@@ -74,20 +73,10 @@ pub(super) mod internal {
     /// Computes the statistics of the topic data within `time_window`, reading the data.
     async fn compute_time_window_info(
         ts_engine: &query::TimeseriesEngineRef,
-        topic_record: &db::TopicRecord,
+        path_in_store: &types::TopicPathInStore,
+        format: types::Format,
         time_window: types::TimestampRange,
     ) -> Result<types::TopicTimeWindowInfo> {
-        let Some(path_in_store) = &topic_record.path_in_store() else {
-            return Ok(types::TopicTimeWindowInfo {
-                row_count: 0,
-                timestamp_range: None,
-            });
-        };
-
-        let format = topic_record
-            .serialization_format()
-            .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?;
-
         let path = path_in_store.data_folder_path();
 
         let mut query_result = ts_engine.read(&path, format, None).await?;
@@ -104,13 +93,11 @@ pub(super) mod internal {
         })
     }
 
-    /// Returns the statistics of all the data of the topic, from the database only.
-    pub async fn data_info(
-        exe: &mut impl db::AsExec,
+    /// Returns the info of all the data of the topic, given the statistics of its chunks.
+    pub fn data_info(
         topic_record: &db::TopicRecord,
-    ) -> Result<types::TopicDataInfo> {
-        let stats = db::topic_get_stats(exe, topic_record.topic_id).await?;
-
+        stats: &types::TopicChunksStats,
+    ) -> types::TopicDataInfo {
         // A topic without chunks has no range. The stored range is not read, because topics
         // finalized without data by older versions store `i64::MIN` and `i64::MAX` in it.
         let ts_range = if stats.chunks_count == 0 {
@@ -122,59 +109,51 @@ pub(super) mod internal {
             topic_record.timestamp_range()
         };
 
-        Ok(types::TopicDataInfo {
+        types::TopicDataInfo {
             total_chunks: stats.chunks_count,
             total_bytes: stats.total_size_bytes,
             timestamp_range: ts_range,
             total_row_count: stats.total_row_count,
-        })
-    }
-
-    /// Returns the info of the topic data within `time_window`.
-    /// If a `time_window` is provided, info needs to be recomputed from the data in the store.
-    pub async fn time_window_info(
-        exe: &mut impl db::AsExec,
-        ts_engine: &query::TimeseriesEngineRef,
-        topic_record: &db::TopicRecord,
-        time_window: Option<types::TimestampRange>,
-    ) -> Result<types::TopicTimeWindowInfo> {
-        let data_info = data_info(exe, topic_record).await?;
-
-        match time_window {
-            None => Ok(TopicTimeWindowInfo {
-                timestamp_range: data_info.timestamp_range,
-                row_count: data_info.total_row_count,
-            }),
-            // A do_put sets path_in_store before writing the first chunk: querying the (still
-            // empty) data folder would fail, so return an empty window instead.
-            // A chunk is recorded only after its file is written, so chunks_count > 0 guarantees
-            // at least one data file.
-            Some(_) if data_info.total_chunks == 0 => Ok(TopicTimeWindowInfo {
-                row_count: 0,
-                timestamp_range: None,
-            }),
-            Some(time_window) => {
-                compute_time_window_info(ts_engine, topic_record, time_window).await
-            }
         }
     }
 
     /// Returns the [`types::TopicReadInfo`] for the given `topic_record`.
     ///
-    /// Data statistics are scoped to `time_window`, or to the entire topic if `time_window` is `None`.
+    /// The returned statistics are scoped to `time_window`, or to the entire topic if `time_window` is `None`.
     pub async fn read_info(
-        exe: &mut impl db::AsExec,
         ts_engine: &query::TimeseriesEngineRef,
         topic_record: &db::TopicRecord,
+        stats: &types::TopicChunksStats,
         time_window: Option<types::TimestampRange>,
     ) -> Result<types::TopicReadInfo> {
+        let format = topic_record
+            .serialization_format()
+            .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?;
+
+        let time_window = match (time_window, topic_record.path_in_store()) {
+            (None, _) => {
+                let data_info = data_info(topic_record, stats);
+                TopicTimeWindowInfo {
+                    timestamp_range: data_info.timestamp_range,
+                    row_count: data_info.total_row_count,
+                }
+            }
+            // Querying an empty data folder would fail. A chunk is recorded only after its file
+            // is written, so chunks_count > 0 guarantees at least one data file.
+            (Some(time_window), Some(path_in_store)) if stats.chunks_count > 0 => {
+                compute_time_window_info(ts_engine, &path_in_store, format, time_window).await?
+            }
+            (Some(_), _) => TopicTimeWindowInfo {
+                row_count: 0,
+                timestamp_range: None,
+            },
+        };
+
         Ok(types::TopicReadInfo {
             locator: topic_record.locator(),
             ontology_tag: topic_record.ontology_tag.clone(),
-            serialization_format: topic_record
-                .serialization_format()
-                .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?,
-            time_window: time_window_info(exe, ts_engine, topic_record, time_window).await?,
+            serialization_format: format,
+            time_window,
         })
     }
 
@@ -219,12 +198,7 @@ pub(super) mod internal {
         exe: &mut impl db::AsExec,
         topic_record: &db::TopicRecord,
     ) -> Result<Option<usize>> {
-        let stats = db::topic_get_stats(exe, topic_record.topic_id)
-            .await
-            .map_err(|e| match e {
-                db::Error::NotFound => core::Error::not_found(topic_record.locator().to_string()),
-                _ => e.error(),
-            })?;
+        let stats = db::topic_get_stats(exe, topic_record.topic_id).await?;
 
         if stats.total_size_bytes == 0 || stats.total_row_count == 0 {
             return Ok(None);
@@ -332,10 +306,11 @@ pub async fn read_info(
             db::Error::NotFound => core::Error::not_found(locator.to_string()),
             _ => e.error(),
         })?;
+    let stats = db::topic_get_stats(&mut cx, topic_record.topic_id).await?;
     internal::read_info(
-        &mut cx,
         &context.timeseries_querier,
         &topic_record,
+        &stats,
         time_window,
     )
     .await
@@ -351,12 +326,15 @@ pub async fn info_batch(
     let mut cx = context.db.connection();
     let records = records_by_locator(&mut cx, locators).await?;
 
+    let topic_ids: Vec<i32> = records.values().map(|record| record.topic_id).collect();
+    let mut stats = db::topics_get_stats(&mut cx, &topic_ids).await?;
+
     let mut res = Vec::with_capacity(locators.len());
     for locator in locators {
         res.push(match records.get(&locator.to_string()) {
             Some(record) => Some(types::TopicInfo {
                 properties: internal::properties(&mut cx, record).await?,
-                data_info: internal::data_info(&mut cx, record).await?,
+                data_info: internal::data_info(record, stats.entry(record.topic_id).or_default()),
             }),
             None => None,
         });
@@ -1434,5 +1412,48 @@ mod tests {
         second.unwrap();
 
         assert!(!session_exists(&context, session_id).await);
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn sequence_read_info_matches_topic_read_info(pool: sqlx::Pool<db::DatabaseType>) {
+        let (context, _store) = test_context_with_store(pool);
+        let (_, topics) =
+            create_session_with_topics(&context, &["finalized", "no_chunks", "hidden"], false)
+                .await;
+        let finalized = &topics[0];
+        let uuid = db::topic_find_by_locator(&mut context.db.connection(), finalized)
+            .await
+            .unwrap()
+            .uuid();
+        let mut writer = writer(context.clone(), finalized.clone(), &uuid, test_schema())
+            .await
+            .unwrap();
+        write_chunk(&mut writer, &[10, 20, 30]).await;
+        write_chunk(&mut writer, &[40, 50]).await;
+        writer.finalize().await.unwrap();
+
+        let sequence = "test_sequence".parse::<types::SequenceLocator>().unwrap();
+        let hidden = &topics[2];
+        let window = types::TimestampRange::between(15.into(), 45.into());
+
+        for (time_window, expected_rows) in [(None, 5), (Some(window), 3)] {
+            let infos = sequence::topics_read_info(&context, &sequence, time_window, |locator| {
+                locator != hidden
+            })
+            .await
+            .unwrap();
+
+            assert_eq!(infos.len(), 2);
+            for info in &infos {
+                assert_ne!(&info.locator, hidden);
+                let single = super::read_info(&context, &info.locator, time_window)
+                    .await
+                    .unwrap();
+                assert_eq!(format!("{info:?}"), format!("{single:?}"));
+            }
+            let rows: u64 = infos.iter().map(|info| info.time_window.row_count).sum();
+            assert_eq!(rows, expected_rows);
+        }
     }
 }
