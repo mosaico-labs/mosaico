@@ -350,15 +350,15 @@ pub async fn info_batch(
     let mut cx = context.db.connection();
     let records = records_by_locator(&mut cx, locators).await?;
 
+    let topic_ids: Vec<i32> = records.values().map(|record| record.topic_id).collect();
+    let mut stats = db::topics_get_stats(&mut cx, &topic_ids).await?;
+
     let mut res = Vec::with_capacity(locators.len());
     for locator in locators {
         res.push(match records.get(&locator.to_string()) {
             Some(record) => Some(types::TopicInfo {
                 properties: internal::properties(&mut cx, record).await?,
-                data_info: internal::data_info(
-                    record,
-                    &db::topic_get_stats(&mut cx, record.topic_id).await?,
-                ),
+                data_info: internal::data_info(record, stats.entry(record.topic_id).or_default()),
             }),
             None => None,
         });
