@@ -290,9 +290,9 @@ The secrets and variables of the other jobs are listed at the top of
 ### macOS runner
 
 The macOS binary and wheels are built and tested by `macos-release.yml` on our
-own Mac, the self-hosted runner `runner-osx-27`, because GitHub cancels the jobs
-that wait too long for one of its Macs. If the Mac is offline, these jobs stay in
-the queue until it comes back, for at most 24 hours.
+own Mac, the self-hosted runner `runner-osx-27`, so that a release does not
+depend on the availability of hosted macOS runners. If the Mac is offline, these
+jobs stay in the queue until it comes back, for at most 24 hours.
 
 The Mac is not wiped between jobs, so it must never run the code of a pull
 request. Two settings ensure it:

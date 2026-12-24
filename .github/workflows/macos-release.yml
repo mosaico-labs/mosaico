@@ -1,7 +1,7 @@
 name: macOS release builds
 
-# Builds the macOS artifacts of a release on our own Mac, because GitHub cancels the jobs that find
-# no free macOS runner. Called by the Publish release and Python SDK Wheel workflows.
+# Builds the macOS artifacts of a release on our own Mac, so that a release does not depend on the
+# availability of hosted macOS runners. Called by the Publish release and Python SDK Wheel workflows.
 #
 # The runner group `open-release` accepts only this workflow from `main`, so callers must use
 # `mosaico-labs/mosaico/.github/workflows/macos-release.yml@main`, also from a release tag. The
@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   mosaicod:
-    name: Build mosaicod (aarch64-apple-darwin)
+    name: Build mosaicod (macOS ARM64)
     if: >-
       inputs.artifact == 'mosaicod' && github.repository == 'mosaico-labs/mosaico' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -40,15 +40,14 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
 
       - name: Build binary
         working-directory: mosaicod
-        run: cargo build --release --bin mosaicod --target aarch64-apple-darwin
+        run: cargo build --release --bin mosaicod
 
       - name: Package binary
         run: |
-          tar -czvf mosaicod-macos-arm64.tar.gz -C mosaicod/target/aarch64-apple-darwin/release mosaicod
+          tar -czvf mosaicod-macos-arm64.tar.gz -C mosaicod/target/release mosaicod
           shasum -a 256 mosaicod-macos-arm64.tar.gz > mosaicod-macos-arm64.tar.gz.sha256
 
       - name: Upload binary
@@ -80,7 +79,6 @@ jobs:
         uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: stable
-          targets: aarch64-apple-darwin
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -98,7 +96,7 @@ jobs:
       - name: Build wheels
         working-directory: sdk/python
         run: >-
-          uvx 'maturin>=1.9,<2' build --release --locked --out dist --target aarch64-apple-darwin
+          uvx 'maturin>=1.9,<2' build --release --locked --out dist
           --interpreter python3.11 python3.12 python3.13 python3.14 python3.15
 
       # `!cancelled()` runs every version even if one fails, to show whether a failure affects one
