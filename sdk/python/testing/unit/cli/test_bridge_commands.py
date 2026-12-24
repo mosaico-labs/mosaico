@@ -377,6 +377,7 @@ class TestLeRobotInject:
         assert cfg.sequence_name == ""
         assert cfg.host == "bridge.test"
         assert cfg.column_names is None
+        assert cfg.episodes is None
         assert cfg.metadata == {}
         assert cfg.topic_metadata is None
         assert cfg.quality_thresholds == LeRobotQualityThresholds()
@@ -394,6 +395,10 @@ class TestLeRobotInject:
                 "observation.*",
                 "--column-names",
                 "!observation.images.*",
+                "--episodes",
+                "0",
+                "--episodes",
+                "3",
                 "--metadata",
                 '{"driver": "alice"}',
                 "--topic-metadata",
@@ -407,6 +412,7 @@ class TestLeRobotInject:
         (cfg,) = fake.configs
         assert cfg.sequence_name == "seq"
         assert cfg.column_names == ["observation.*", "!observation.images.*"]
+        assert cfg.episodes == [0, 3]
         assert cfg.metadata == {"driver": "alice"}
         assert cfg.topic_metadata == {"/timeseries": {"unit": "m"}}
         assert cfg.log_level == "WARNING"

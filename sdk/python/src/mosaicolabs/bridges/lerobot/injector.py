@@ -92,6 +92,8 @@ class LeRobotInjectionConfig(InjectionConfigBase):
             Supports shell-style glob patterns (e.g., ["observation.images.\\*"]).
             Patterns starting with "!" are treated as exclusions (e.g., ["\\!observation.images.\\*"]).
             Patterns are evaluated in ORDER (gitignore-like semantics). If None, all columns are loaded.
+        episodes (Optional[List[int]]): The indexes of the episodes to ingest (e.g. `[0, 3]`).
+            If None, every episode is ingested. Default: None
         metadata (dict): User-defined metadata to attach to every sequence (e.g., operator, location),
             alongside the reserved `_lerobot_` metadata computed by the bridge, which wins on
             conflict (see `LeRobotSchemaMetadata`).
@@ -166,6 +168,12 @@ class LeRobotInjectionConfig(InjectionConfigBase):
     If None, all columns are loaded.
     """
 
+    episodes: Optional[List[int]] = None
+    """
+    The indexes of the episodes to ingest. If None, every episode is ingested. An index that
+    is not in the dataset, or an empty list, fails the run with a `ValueError`.
+    """
+
     on_error: SessionLevelErrorPolicy = SessionLevelErrorPolicy.Delete
     """
     The `SequenceWriter` `on_error` behavior when an episode fails to be uploaded (Report vs
@@ -238,13 +246,16 @@ class LeRobotInjector:
 
         self._quality: Dict[int, QualityReport] = {}
         """The quality report of each assessed episode of the last `run()` (see `_assess_quality`)."""
+        self._ingested_episodes: List[int] = []
+        """The indexes of the episodes ingested in the last `run()`."""
 
     @property
     def failed_episodes(self) -> List[int]:
         """
         The indexes of the episodes that failed to be ingested (skipped by the validation or
-        failed while uploading) in the last `run()`. Empty before the first run, and after a
-        run where every episode was ingested.
+        failed while uploading) in the last `run()`. It is filled while the run goes on, so
+        after an error or a `KeyboardInterrupt` it holds the episodes that failed before it.
+        Empty before the first run, and after a run where every episode was ingested.
         """
         return list(self._failed_episodes)
 
@@ -259,6 +270,16 @@ class LeRobotInjector:
         """
         return list(self._incomplete_episodes)
 
+    @property
+    def ingested_episodes(self) -> List[int]:
+        """
+        The indexes of the episodes whose sequence was created and closed in the last `run()`,
+        including the `incomplete_episodes`. It is filled while the run goes on, so after an
+        error or a `KeyboardInterrupt` it holds the episodes ingested before it. Empty before
+        the first run.
+        """
+        return list(self._ingested_episodes)
+
     def _open_or_get_loader(self, max_batch_size_bytes: int) -> LeRobotLoader:
         """Returns the loader of the dataset, created on the first call."""
         if self._loader is None:
@@ -266,6 +287,7 @@ class LeRobotInjector:
                 file_path=self._cfg.file_path,
                 max_batch_size_bytes=max_batch_size_bytes,
                 columns=self._cfg.column_names,
+                episodes=self._cfg.episodes,
             )
 
         return self._loader
@@ -420,7 +442,13 @@ class LeRobotInjector:
         self._quality = self._assess_quality(lerobot_loader, invalid_episodes)
         self._report_quality_flags()
 
-        if sequence_names:
+        # A selection may skip episodes, so its sequences are listed instead of a range
+        if self._cfg.episodes is not None:
+            listed = ", ".join(f"'{name}'" for name in sequence_names)
+            self._console.print(
+                f"The selected episodes would be ingested as the sequences {listed}."
+            )
+        elif sequence_names:
             self._console.print(
                 f"Episodes would be ingested as the sequences '{sequence_names[0]}' "
                 f"to '{sequence_names[-1]}'."
@@ -621,27 +649,29 @@ class LeRobotInjector:
         """
         Main execution entry point for the injection pipeline.
 
-        Connects to the Mosaico server, opens the dataset and uploads every episode as its own
-        sequence (see `_upload_episode`), with a single progress UI for the whole dataset. Every
-        episode is checked first (see `_validate_episodes`): one with a problem is skipped and
-        counted as failed, without creating its sequence. The remaining episodes are then
-        assessed for quality (see `_assess_quality`): a flagged episode is still uploaded, with
-        its flags stored on its sequence and a warning logged. A failed episode does not stop the ingestion: each one is logged with its error, then a
+        Connects to the Mosaico server, opens the dataset and uploads every selected episode (see
+        `episodes`) as its own sequence (see `_upload_episode`), with a single progress UI for the
+        whole dataset. Every selected episode is checked first (see `_validate_episodes`): one
+        with a problem is skipped and counted as failed, without creating its sequence. The
+        remaining episodes are then assessed for quality (see `_assess_quality`): a flagged
+        episode is still uploaded, with its flags stored on its sequence and a warning logged. A
+        failed episode does not stop the ingestion: each one is logged with its error, then a
         summary is logged once every episode is processed (see `_report_failed_episodes`).
 
         If `dry_run` is set, delegates to `_dry_run_report()` and returns without connecting to
         the server.
 
         Returns:
-            InjectionStatus: `COMPLETED` once every episode is ingested, `PARTIAL` if some of
-                them failed (see `failed_episodes`) or lost rows to a suppressed write error
+            InjectionStatus: `COMPLETED` once every selected episode is ingested, `PARTIAL` if
+                some of them failed (see `failed_episodes`) or lost rows to a suppressed write error
                 (see `incomplete_episodes`; also when no row at all was written but the
                 topics were created: the sequences are kept), `CANCELLED` if the user interrupted the
                 injection (`KeyboardInterrupt`), `DRY_RUN` in dry-run mode.
 
         Raises:
-            RuntimeError: Every episode failed, so nothing was ingested (see
+            RuntimeError: Every selected episode failed, so nothing was ingested (see
                 `failed_episodes`).
+            ValueError: `episodes` is empty or holds an index that is not in the dataset.
             Exception: Any fatal error outside of an episode (e.g. while connecting or opening
                 the dataset) is logged and then re-raised, so callers can detect failure (e.g.
                 `try`/`except` around `run()`, or a non-zero process exit code from the CLI
@@ -650,14 +680,17 @@ class LeRobotInjector:
         self._failed_episodes = []
         self._incomplete_episodes = []
         self._quality = {}
-
-        if self._cfg.dry_run:
-            self._dry_run_report()
-            return InjectionStatus.DRY_RUN
-
-        logger.info(f"Connecting to Mosaico at '{self._cfg.host}:{self._cfg.port}'...")
+        self._ingested_episodes = []
 
         try:
+            if self._cfg.dry_run:
+                self._dry_run_report()
+                return InjectionStatus.DRY_RUN
+
+            logger.info(
+                f"Connecting to Mosaico at '{self._cfg.host}:{self._cfg.port}'..."
+            )
+
             # Context: Mosaico Client (Network Connection)
             with MosaicoClient.connect(
                 host=self._cfg.host,
@@ -670,7 +703,7 @@ class LeRobotInjector:
                 logger.info(f"Opening LeRobot dataset: '{self._cfg.file_path}'")
 
                 lerobot_loader = self._open_or_get_loader(mclient.max_batch_size_bytes)
-                n_episodes = lerobot_loader.n_episodes
+                n_episodes = len(lerobot_loader.episode_indexes)
 
                 # Every episode is checked before the first upload
                 invalid_episodes = self._validate_episodes(lerobot_loader)
@@ -695,6 +728,7 @@ class LeRobotInjector:
                             )
                             ui.finish_episode(succeeded=False)
                         elif self._upload_episode(mclient, episode_loader, ui):
+                            self._ingested_episodes.append(episode_loader.episode_index)
                             continue
 
                         self._failed_episodes.append(episode_loader.episode_index)
@@ -773,6 +807,12 @@ def lerobot_injector():
         ),
     )
 
+    parser.add_argument(
+        "--episodes",
+        nargs="+",
+        type=int,
+        help="Indexes of the episodes to ingest (e.g. '--episodes 0 3'). Defaults to every episode.",
+    )
     # Quality Arguments
     quality_defaults = LeRobotQualityThresholds()
     parser.add_argument(
@@ -886,6 +926,7 @@ def lerobot_injector():
         topic_metadata=user_topic_metadata or None,
         column_names=args.column_names,
         quality_thresholds=quality_thresholds,
+        episodes=args.episodes,
         dry_run=args.dry_run,
         host=args.host,
         port=args.port,
