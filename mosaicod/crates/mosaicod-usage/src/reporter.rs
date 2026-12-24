@@ -13,6 +13,7 @@ use opentelemetry_sdk::logs::{
     SdkLoggerProvider,
 };
 use reqwest::header::HeaderMap;
+use sysinfo::System;
 use tracing::debug;
 
 use crate::{Config, Error};
@@ -100,10 +101,6 @@ impl UsageReporter {
                 time.strftime(TIME_FORMAT).to_string(),
             )
         });
-        let os_name = config.os_name.map(|name| KeyValue::new("os.name", name));
-        let os_version = config
-            .os_version
-            .map(|version| KeyValue::new("os.version", version));
 
         // Starts empty, without the default detectors, which read `OTEL_SERVICE_NAME` and
         // `OTEL_RESOURCE_ATTRIBUTES`.
@@ -118,12 +115,8 @@ impl UsageReporter {
                 KeyValue::new("service.instance.id", config.instance_id.to_string()),
                 KeyValue::new("mosaicod.installation.id", installation_id),
                 KeyValue::new("process.creation.time", process_creation_time),
-                KeyValue::new("os.type", os_type(std::env::consts::OS)),
-                KeyValue::new("host.arch", host_arch(std::env::consts::ARCH)),
             ])
             .with_attributes(installation_creation_time)
-            .with_attributes(os_name)
-            .with_attributes(os_version)
             .build();
 
         // Every value is set, so that no `OTEL_BLRP_*` variable can change it.
@@ -152,7 +145,19 @@ impl UsageReporter {
 
     /// Emits the identity event, which records that this process started.
     pub fn emit_identity_event(&self) {
-        self.inner.emit(IDENTITY_EVENT, []);
+        let os_name = System::name().ok().map(|name| ("os.name", name.into()));
+        let os_version = System::os_version().ok().map(|v| ("os.version", v.into()));
+
+        self.inner.emit(
+            IDENTITY_EVENT,
+            [
+                ("os.type", os_type(std::env::consts::OS).into()),
+                ("host.arch", host_arch(std::env::consts::ARCH).into()),
+            ]
+            .into_iter()
+            .chain(os_name)
+            .chain(os_version),
+        );
     }
 
     /// Emits the heartbeat event.

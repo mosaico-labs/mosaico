@@ -2766,7 +2766,6 @@ dependencies = [
  "mosaicod-usage",
  "owo-colors",
  "signal-hook",
- "sysinfo",
  "tokio",
  "tokio-util",
  "tracing",
@@ -3105,6 +3104,7 @@ dependencies = [
  "opentelemetry_sdk",
  "prost",
  "reqwest",
+ "sysinfo",
  "tracing",
 ]
 
