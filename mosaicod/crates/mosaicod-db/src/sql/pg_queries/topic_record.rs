@@ -4,7 +4,11 @@ use mosaicod_query as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
-use crate::{Error, core::AsExec, sql::schema};
+use crate::{
+    Error,
+    core::{AsExec, DatabaseType},
+    sql::schema,
+};
 
 fn cast_topic_data(row: PgRow) -> Result<schema::TopicRecord, Error> {
     Ok(schema::TopicRecord {
@@ -392,31 +396,19 @@ pub async fn topic_delete_path_in_store(
     Ok(res.rows_affected() != 0)
 }
 
-pub async fn topic_from_query_filter(
-    exe: &mut impl AsExec,
-    filter_seq: Option<query::SequenceFilter>,
-    filter_top: Option<query::TopicFilter>,
-) -> Result<Vec<schema::TopicRecord>, Error> {
-    // Return empty vector if there is nothing to filter
-    if filter_seq.is_none() && filter_top.is_none() {
-        return Ok(Vec::new());
-    }
-
-    let select = r#"
-        SELECT topic.*
-        FROM topic_t topic
-        INNER JOIN sequence_t sequence
-            ON topic.sequence_id = sequence.sequence_id
-    "#;
-
+/// Compiles the sequence and topic conditions into SQL clauses, with their values in order.
+/// The statement must name the two tables `sequence` and `topic`.
+pub(super) fn compile_filters(
+    sequence: Option<query::SequenceFilter>,
+    topic: Option<query::TopicFilter>,
+    placeholder: query::Placeholder,
+) -> Result<query::CompilerResult, Error> {
     let mut qb = query::ClausesCompiler::new();
-
-    let placeholder = query::Placeholder::new();
 
     let mut sql_fmt = super::SqlQueryCompiler::new(placeholder.clone());
     let mut json_fmt = super::JsonQueryCompiler::new(placeholder);
 
-    if let Some(seq) = filter_seq {
+    if let Some(seq) = sequence {
         if let Some(op) = seq.name {
             qb = qb.expr("sequence.locator_name", op, &mut sql_fmt);
         }
@@ -432,7 +424,7 @@ pub async fn topic_from_query_filter(
         }
     }
 
-    if let Some(top) = filter_top {
+    if let Some(top) = topic {
         if let Some(op) = top.name {
             // Substring has a +1 for zero based indexing
             //
@@ -464,14 +456,62 @@ pub async fn topic_from_query_filter(
         }
     }
 
-    let qr = qb.compile()?;
+    Ok(qb.compile()?)
+}
+
+/// Binds the values of compiled clauses to a statement, in order.
+pub(super) fn bind_filter_values<'q>(
+    mut statement: sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>,
+    values: Vec<query::Value>,
+) -> Result<sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>, Error> {
+    for v in values.into_iter() {
+        match v {
+            query::Value::Integer(v) => statement = statement.bind(v),
+            query::Value::Float(v) => statement = statement.bind(v),
+            query::Value::Text(v) => statement = statement.bind(v),
+            query::Value::Boolean(v) => statement = statement.bind(v),
+            query::Value::IntegerArray(_)
+            | query::Value::FloatArray(_)
+            | query::Value::TextArray(_)
+            | query::Value::BooleanArray(_) => {
+                return Err(query::Error::DeserializationError(
+                    "array values are not supported in sequence and topic filters".to_owned(),
+                )
+                .into());
+            }
+        }
+    }
+
+    Ok(statement)
+}
+
+pub async fn topic_from_query_filter(
+    exe: &mut impl AsExec,
+    filter_seq: Option<query::SequenceFilter>,
+    filter_top: Option<query::TopicFilter>,
+) -> Result<Vec<schema::TopicRecord>, Error> {
+    // Return empty vector if there is nothing to filter
+    if filter_seq.is_none() && filter_top.is_none() {
+        return Ok(Vec::new());
+    }
+
+    let select = r#"
+        SELECT topic.*
+        FROM topic_t topic
+        INNER JOIN sequence_t sequence
+            ON topic.sequence_id = sequence.sequence_id
+    "#;
+
+    let placeholder = query::Placeholder::new();
+
+    let qr = compile_filters(filter_seq, filter_top, placeholder)?;
 
     // If the query has no filters skip, to avoid retuning too much elements
     if qr.is_unfiltered() {
         return Ok(Vec::new());
     }
 
-    // Since we have done an early-return is the query is unfiltered there is always a WHERE clause
+    // Since we already did an early return if the query is unfiltered, there is always a WHERE clause
     let query = format!("{select} WHERE {}", qr.clauses.join(" AND "));
 
     trace!("query values: {:?}", qr.values);
@@ -485,25 +525,10 @@ pub async fn topic_from_query_filter(
     // SAFETY (SQL): the only user input in `query` is the `user_metadata` keys,
     // which `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts
     // to a safe set of characters. All values are bound as parameters.
-    let mut r = sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false);
-
-    for v in qr.values.into_iter() {
-        match v {
-            query::Value::Integer(v) => r = r.bind(v),
-            query::Value::Float(v) => r = r.bind(v),
-            query::Value::Text(v) => r = r.bind(v),
-            query::Value::Boolean(v) => r = r.bind(v),
-            query::Value::IntegerArray(_)
-            | query::Value::FloatArray(_)
-            | query::Value::TextArray(_)
-            | query::Value::BooleanArray(_) => {
-                return Err(query::Error::DeserializationError(
-                    "array values are not supported in sequence and topic filters".to_owned(),
-                )
-                .into());
-            }
-        }
-    }
+    let r = bind_filter_values(
+        sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false),
+        qr.values,
+    )?;
 
     let r = r.map(cast_topic_data).fetch_all(exe.as_exec()).await?;
     trace!("query returned {} results", r.len());
