@@ -79,6 +79,7 @@ message MetadataSchema {
   }
   // Required.
   Scope scope = 1;
-  // Absent or empty matches everything. Ontology predicates are rejected.
-  query.Filter filter = 2;
+  // An absent or empty filter matches everything.
+  query.SequenceFilter sequence = 2;
+  query.TopicFilter topic = 3;
 }

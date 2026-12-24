@@ -7,15 +7,17 @@ use proto_responses::metadata_field::Type;
 use serde_json::{Value, json};
 use tests::{actions, common, filter};
 
-/// Asks for the keys of the user metadata of `scope` that match `filter`.
+/// Asks for the keys of the user metadata of `scope` that match the filters.
 async fn schema(
     client: &mut common::Client,
     scope: Scope,
-    filter: proto_query::Filter,
+    sequence: Option<proto_query::SequenceFilter>,
+    topic: Option<proto_query::TopicFilter>,
 ) -> proto_responses::MetadataSchema {
     let request = proto_requests::MetadataSchema {
         scope: scope as i32,
-        filter: Some(filter),
+        sequence,
+        topic,
     };
     actions::metadata_schema(client, request).await.unwrap()
 }
@@ -53,7 +55,7 @@ async fn insert_sequences(
 }
 
 /// The keys come with their types and counts, in order, their paths work in `query`, and
-/// invalid requests are refused.
+/// a request without a scope is refused.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn metadata_schema_describes_keys_usable_in_query(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
@@ -83,7 +85,7 @@ async fn metadata_schema_describes_keys_usable_in_query(pool: sqlx::Pool<db::Dat
     }
 
     // `list[*]` counts once for its two elements: counts are of topics, not of values
-    let answer = schema(&mut client, Scope::Topic, Default::default()).await;
+    let answer = schema(&mut client, Scope::Topic, None, None).await;
     assert_eq!(
         keys(&answer),
         [
@@ -113,23 +115,11 @@ async fn metadata_schema_describes_keys_usable_in_query(pool: sqlx::Pool<db::Dat
         assert!(!items.is_empty(), "query with the path {}", field.path);
     }
 
-    let without_scope = proto_requests::MetadataSchema {
-        scope: Scope::Unspecified as i32,
-        filter: None,
-    };
-    let with_predicates = proto_requests::MetadataSchema {
-        scope: Scope::Sequence as i32,
-        filter: Some(proto_query::Filter {
-            ontology: Some(filter::ontology_filter([("imu.x", filter::ex())])),
-            ..Default::default()
-        }),
-    };
-    for request in [without_scope, with_predicates] {
-        let err = actions::metadata_schema(&mut client, request)
-            .await
-            .unwrap_err();
-        assert_eq!(err.code(), tonic::Code::InvalidArgument);
-    }
+    let without_scope = proto_requests::MetadataSchema::default();
+    let err = actions::metadata_schema(&mut client, without_scope)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
 
     server.shutdown().await;
 }
@@ -178,46 +168,48 @@ async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db:
         name: Some(filter::matches("/front*")),
         ..Default::default()
     });
-    let filtering = |sequence, topic| proto_query::Filter {
-        sequence,
-        topic,
-        ..Default::default()
-    };
 
-    // (filter, keys and counts of the sequences, keys and counts of the topics)
+    // (sequence filter, topic filter, keys and counts of the sequences, keys and counts of the topics)
     let cases = [
         (
-            filtering(None, None),
+            None,
+            None,
             vec![("alice", 1), ("bob", 1), ("driver", 3), ("empty", 1)],
             vec![("front_1", 1), ("front_2", 1), ("front_3", 1), ("rear", 1)],
         ),
         (
-            filtering(driven_by("Alice"), None),
+            driven_by("Alice"),
+            None,
             vec![("alice", 1), ("driver", 2), ("empty", 1)],
             vec![("front_1", 1), ("front_2", 1), ("rear", 1)],
         ),
         (
             // `alice` has two matching topics and is counted once
-            filtering(None, front.clone()),
+            None,
+            front.clone(),
             vec![("alice", 1), ("bob", 1), ("driver", 2)],
             vec![("front_1", 1), ("front_2", 1), ("front_3", 1)],
         ),
         (
-            filtering(driven_by("Alice"), front),
+            driven_by("Alice"),
+            front,
             vec![("alice", 1), ("driver", 1)],
             vec![("front_1", 1), ("front_2", 1)],
         ),
-        (filtering(driven_by("Nobody"), None), vec![], vec![]),
+        (driven_by("Nobody"), None, vec![], vec![]),
     ];
 
-    for (filter, sequences, topics) in cases {
+    for (by_sequence, by_topic, sequences, topics) in cases {
         for (scope, expected) in [(Scope::Sequence, sequences), (Scope::Topic, topics)] {
-            let answer = schema(&mut client, scope, filter.clone()).await;
+            let answer = schema(&mut client, scope, by_sequence.clone(), by_topic.clone()).await;
             let counts: Vec<(&str, u64)> = keys(&answer)
                 .into_iter()
                 .map(|(path, _, count)| (path, count))
                 .collect();
-            assert_eq!(counts, expected, "{scope:?} with {filter:?}");
+            assert_eq!(
+                counts, expected,
+                "{scope:?} with {by_sequence:?} and {by_topic:?}"
+            );
         }
     }
 
@@ -234,19 +226,18 @@ async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseT
         .await;
 
     // The name prefix keeps the rows of each case apart
-    let named = |glob: &str| proto_query::Filter {
-        sequence: Some(proto_query::SequenceFilter {
+    let named = |glob: &str| {
+        Some(proto_query::SequenceFilter {
             name: Some(filter::matches(glob)),
             ..Default::default()
-        }),
-        ..Default::default()
+        })
     };
 
     // The number is too big to be read back
     insert_sequences(&server, "bad/unreadable", r#"{"n": 1e400}"#, 1..=1).await;
     insert_sequences(&server, "bad/readable", r#"{"ok": 1}"#, 2..=2).await;
 
-    let answer = schema(&mut client, Scope::Sequence, named("bad/*")).await;
+    let answer = schema(&mut client, Scope::Sequence, named("bad/*"), None).await;
     assert_eq!(keys(&answer), [("ok", Type::Integer, 1)]);
     assert!(answer.incomplete);
 
@@ -255,7 +246,7 @@ async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseT
     insert_sequences(&server, "many/pair_a", r#"{"pair": true}"#, -1..=-1).await;
     insert_sequences(&server, "many/pair_b", r#"{"pair": true}"#, -1..=-1).await;
 
-    let answer = schema(&mut client, Scope::Sequence, named("many/*")).await;
+    let answer = schema(&mut client, Scope::Sequence, named("many/*"), None).await;
     assert_eq!(
         keys(&answer),
         [("k", Type::Integer, 9999), ("pair", Type::Boolean, 2)]
@@ -270,7 +261,7 @@ async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseT
     insert_sequences(&server, "wide/b", r#"{"other": 1}"#, 2..=2).await;
     insert_sequences(&server, "wide/c", r#"{"other": 1}"#, 2..=2).await;
 
-    let answer = schema(&mut client, Scope::Sequence, named("wide/*")).await;
+    let answer = schema(&mut client, Scope::Sequence, named("wide/*"), None).await;
     assert_eq!(answer.fields.len(), 10_000);
     assert_eq!(keys(&answer).last(), Some(&("other", Type::Integer, 2)));
     assert!(answer.incomplete);

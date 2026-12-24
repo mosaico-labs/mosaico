@@ -119,16 +119,21 @@ pub fn query_filter(value: Query) -> QueryFilter {
 /// `metadata_schema` action's request payload.
 pub use mosaicod_proto::v1::requests::MetadataSchema;
 
-/// Converts a [`MetadataSchema`] request into the scope and the filter. An absent filter
-/// matches everything.
+/// Converts a [`MetadataSchema`] request into the scope and the filters.
 ///
 /// # Errors
 ///
-/// Returns an error if the scope is missing or unknown, or if the filter is not valid or has
-/// ontology predicates.
+/// Returns an error if the scope is missing or unknown, or if a filter is not valid.
 pub fn metadata_schema_params(
     value: MetadataSchema,
-) -> Result<(types::MetadataScope, query::Filter), crate::Error> {
+) -> Result<
+    (
+        types::MetadataScope,
+        Option<query::SequenceFilter>,
+        Option<query::TopicFilter>,
+    ),
+    crate::Error,
+> {
     use mosaicod_proto::v1::requests::metadata_schema::Scope;
 
     let scope = match Scope::try_from(value.scope) {
@@ -141,18 +146,13 @@ pub fn metadata_schema_params(
         }
     };
 
-    let filter = value.filter.unwrap_or_default();
-    if filter
-        .ontology
-        .as_ref()
-        .is_some_and(|o| !o.predicates.is_empty())
-    {
-        return Err(crate::Error::DeserializationError(
-            "ontology filters are not supported".to_owned(),
-        ));
-    }
+    let filter = crate::query_filter_from_proto(QueryFilter {
+        sequence: value.sequence,
+        topic: value.topic,
+        ontology: None,
+    })?;
 
-    Ok((scope, crate::query_filter_from_proto(filter)?))
+    Ok((scope, filter.sequence, filter.topic))
 }
 
 #[cfg(test)]

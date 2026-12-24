@@ -18,11 +18,11 @@ pub async fn schema(
 ) -> grpc_common::Result<ActionResponse> {
     info!("requesting the metadata schema");
 
-    let (scope, filter) = marshal::requests::metadata_schema_params(request)?;
+    let (scope, sequence, topic) = marshal::requests::metadata_schema_params(request)?;
 
-    trace!("metadata schema of {scope:?} with filter {filter:?}");
+    trace!("metadata schema of {scope:?} with filters {sequence:?} {topic:?}");
 
-    let schema = facade::metadata::schema(&ctx.db, scope, filter).await?;
+    let schema = facade::metadata::schema(&ctx.db, scope, sequence, topic).await?;
 
     Ok(ActionResponse::metadata_schema(schema))
 }

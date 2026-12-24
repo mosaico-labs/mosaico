@@ -13,8 +13,8 @@ use tracing::warn;
 const MAX_SHAPES: usize = 10_000;
 const MAX_FIELDS: usize = 10_000;
 
-/// Returns the metadata keys of the sequences or topics that match `filter`, ordered by path and
-/// type. The ontology part of the filter is ignored.
+/// Returns the metadata keys of the sequences or topics that match the filters, ordered by path
+/// and type.
 ///
 /// The answer is incomplete if some metadata can't be read or a limit is exceeded, in which case
 /// the most common shapes and keys are kept.
@@ -25,16 +25,15 @@ const MAX_FIELDS: usize = 10_000;
 pub async fn schema(
     db: &db::Database,
     scope: types::MetadataScope,
-    filter: query::Filter,
+    filter_seq: Option<query::SequenceFilter>,
+    filter_top: Option<query::TopicFilter>,
 ) -> Result<types::MetadataSchema> {
-    let (sequence_filter, topic_filter, _) = filter.into_parts();
-
     let mut connection = db.connection();
     let mut groups = db::metadata_shape_find_groups(
         &mut connection,
         scope,
-        sequence_filter,
-        topic_filter,
+        filter_seq,
+        filter_top,
         MAX_SHAPES + 1,
     )?;
 

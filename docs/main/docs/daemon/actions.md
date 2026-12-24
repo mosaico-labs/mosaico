@@ -72,7 +72,7 @@ Here, `*` can be either `sequence` or `topic`.
 | --- | --- | --- |
 | `metadata_schema` | Lists the user metadata keys of sequences or topics, with their types and counts, to use in [`query`](#query) filters. | `read` |
 
-The request has a `scope`, either `SCOPE_SEQUENCE` or `SCOPE_TOPIC`, and an optional `filter` written as in [`query`](query.md#syntax). Unlike in `query`, a missing or empty filter matches everything. A missing scope, an invalid filter or a filter with ontology predicates is rejected with an *invalid argument* error.
+The request has a `scope`, either `SCOPE_SEQUENCE` or `SCOPE_TOPIC`, and two optional filters, `sequence` and `topic`, written as in [`query`](query.md#syntax). Unlike in `query`, a missing or empty filter matches everything. A missing scope or an invalid filter is rejected with an *invalid argument* error.
 
 | Scope | A sequence filter selects | A topic filter selects |
 | --- | --- | --- |
