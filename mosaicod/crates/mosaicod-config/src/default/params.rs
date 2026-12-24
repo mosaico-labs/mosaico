@@ -293,6 +293,7 @@ impl Params {
 }
 
 /// mosaicod's own parameters, built by [`super::DefaultConfig`].
+#[must_use]
 pub fn params() -> &'static Params {
     crate::get::<Params>()
 }
@@ -302,6 +303,7 @@ pub fn params() -> &'static Params {
 pub const NAME: &str = "mosaicod";
 
 /// Returns mosaicod version.
+#[must_use]
 pub fn version() -> String {
     let mut version = env!("CARGO_PKG_VERSION").to_owned();
     if cfg!(debug_assertions) {
@@ -311,6 +313,7 @@ pub fn version() -> String {
 }
 
 /// The `User-Agent` mosaicod sends with its HTTP requests: `mosaicod/<version>`.
+#[must_use]
 pub fn user_agent() -> String {
     format!("{NAME}/{}", version())
 }

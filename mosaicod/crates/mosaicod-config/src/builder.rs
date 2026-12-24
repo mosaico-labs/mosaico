@@ -60,12 +60,14 @@ pub struct Env {
 impl Env {
     /// Reads the process environment.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn process() -> Self {
         Self::new(false)
     }
 
     /// Behaves as if no variable were set, e.g. for deterministic tests.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn ignored() -> Self {
         Self::new(true)
     }
@@ -109,18 +111,21 @@ pub struct ConfigBuilder {
 }
 
 impl ConfigBuilder {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Skips the environment tier for every source, as if no variable were set.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn ignore_env(mut self, ignore_env: bool) -> Self {
         self.ignore_env = ignore_env;
         self
     }
 
     /// Adds a source. Sources are built in the order they are added.
+    #[must_use]
     pub fn add_conf<S: ConfigSource>(mut self, source: S) -> Self {
         self.sources.push(Box::new(source));
         self
@@ -268,6 +273,7 @@ pub struct Config {
 
 impl Config {
     /// The value built by the source whose output is `T`, if any.
+    #[must_use]
     pub fn get<T: 'static>(&self) -> Option<&T> {
         self.values.get(&TypeId::of::<T>())?.downcast_ref()
     }

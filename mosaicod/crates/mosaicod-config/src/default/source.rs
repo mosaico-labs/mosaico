@@ -27,12 +27,14 @@ impl Default for DefaultConfig {
 }
 
 impl DefaultConfig {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Doesn't require `MOSAICOD_DB_URL`.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn testing() -> Self {
         Self {
             skip_db_config: true,
@@ -42,6 +44,7 @@ impl DefaultConfig {
 
     /// Sets the edition of the binary, read as [`Params::edition`]. Without this call it is
     /// `oss`.
+    #[must_use]
     pub fn with_edition(mut self, edition: &'static str) -> Self {
         self.edition = edition;
         self
