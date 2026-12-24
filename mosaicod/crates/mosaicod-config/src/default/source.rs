@@ -573,13 +573,8 @@ mod tests {
     }
 
     #[test]
-    fn build_params_maps_every_config_file_field_to_the_correct_param() {
-        let password_path = std::env::temp_dir().join("mosaicod_test_load_params_db_password");
-        std::fs::write(&password_path, "db-password-from-file\n").unwrap();
-        let secret_key_path = std::env::temp_dir().join("mosaicod_test_load_params_secret_key");
-        std::fs::write(&secret_key_path, "secret-key-from-file\n").unwrap();
-
-        let config_file = ConfigFile {
+    fn build_params_maps_the_server_section() {
+        let p = params_from(&ConfigFile {
             server: ServerConfig {
                 host: Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1))),
                 port: NonZero::new(1234),
@@ -603,12 +598,67 @@ mod tests {
                     target_encode_message_size: Some(GRPC_MSG_MIN_SIZE_BYTES / 2),
                 },
             },
+            ..Default::default()
+        });
+
+        assert_eq!(p.host.value, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
+        assert_eq!(p.port.value.get(), 1234);
+        assert!(p.gzip_enabled.value);
+        assert!(p.api_key_enabled.value);
+        assert_eq!(p.max_batch_size.value.get(), 4096);
+        assert_eq!(p.default_parallelism.value.get(), 3);
+        assert_eq!(p.max_concurrent_writes.value.get(), 7);
+        assert_eq!(p.health_port.value, 6727);
+        assert_eq!(p.connect_timeout.value, 0);
+        assert_eq!(p.shutdown_delay.value, 5);
+        assert_eq!(p.max_connection_age.value, 600);
+        assert_eq!(p.max_connection_age_grace.value, 300);
+        assert!(p.tls_enabled.value);
+        assert_eq!(p.tls_certificate_file.value, "cert.pem");
+        assert_eq!(p.tls_private_key_file.value, "key.pem");
+        assert_eq!(
+            p.grpc_max_decode_message_size.value,
+            GRPC_MSG_MIN_SIZE_BYTES
+        );
+        assert_eq!(
+            p.grpc_target_encode_message_size.value,
+            GRPC_MSG_MIN_SIZE_BYTES / 2
+        );
+    }
+
+    #[test]
+    fn build_params_maps_the_database_section() {
+        let password_path = std::env::temp_dir().join("mosaicod_test_load_params_db_password");
+        std::fs::write(&password_path, "db-password-from-file\n").unwrap();
+
+        let config_file = ConfigFile {
             database: DatabaseConfig {
                 url: Some("postgresql://host:5432/db".to_owned()),
                 user: Some("dbuser".to_owned()),
                 password_file: Some(password_path.to_str().unwrap().to_owned()),
                 max_connections: NonZero::new(5),
             },
+            ..Default::default()
+        };
+
+        let p = build_params(&Env::ignored(), &config_file, false, "test");
+
+        let _ = std::fs::remove_file(&password_path);
+
+        let p = p.unwrap();
+
+        assert_eq!(p.db_url.value, "postgresql://host:5432/db");
+        assert_eq!(p.db_user.value, "dbuser");
+        assert_eq!(p.db_password.value, "db-password-from-file");
+        assert_eq!(p.max_db_connections.value.get(), 5);
+    }
+
+    #[test]
+    fn build_params_maps_the_store_section() {
+        let secret_key_path = std::env::temp_dir().join("mosaicod_test_load_params_secret_key");
+        std::fs::write(&secret_key_path, "secret-key-from-file\n").unwrap();
+
+        let config_file = ConfigFile {
             store: StoreConfig {
                 endpoint: Some("https://store.example".to_owned()),
                 bucket: Some("bucket-name".to_owned()),
@@ -617,6 +667,26 @@ mod tests {
                 secret_key_file: Some(secret_key_path.to_str().unwrap().to_owned()),
                 connection_timeout: NonZero::new(15),
             },
+            ..Default::default()
+        };
+
+        let p = build_params(&Env::ignored(), &config_file, true, "test");
+
+        let _ = std::fs::remove_file(&secret_key_path);
+
+        let p = p.unwrap();
+
+        assert_eq!(p.store_endpoint.value, "https://store.example");
+        assert_eq!(p.store_bucket.value, "bucket-name");
+        assert_eq!(p.store_region.value, "eu-south-1");
+        assert_eq!(p.store_access_key.value, "access-key");
+        assert_eq!(p.store_secret_key.value, "secret-key-from-file");
+        assert_eq!(p.store_connection_timeout.value.get(), 15);
+    }
+
+    #[test]
+    fn build_params_maps_the_other_sections() {
+        let config_file = ConfigFile {
             query_engine: QueryEngineConfig {
                 memory_pool_size: Some(1000),
                 max_concurrent_chunk_queries: NonZero::new(2),
@@ -642,51 +712,12 @@ mod tests {
                 enabled: Some(false),
                 endpoint: Some("http://collector.example:4318/v1/logs".parse().unwrap()),
             },
+            ..Default::default()
         };
 
-        let p = build_params(&Env::ignored(), &config_file, false, "custom");
-
-        let _ = std::fs::remove_file(&password_path);
-        let _ = std::fs::remove_file(&secret_key_path);
-
-        let p = p.unwrap();
+        let p = build_params(&Env::ignored(), &config_file, true, "custom").unwrap();
 
         assert_eq!(p.edition, "custom");
-        assert_eq!(p.host.value, IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)));
-        assert_eq!(p.port.value.get(), 1234);
-        assert!(p.gzip_enabled.value);
-        assert_eq!(p.health_port.value, 6727);
-        assert_eq!(p.connect_timeout.value, 0);
-        assert_eq!(p.shutdown_delay.value, 5);
-        assert_eq!(p.max_connection_age.value, 600);
-        assert_eq!(p.max_connection_age_grace.value, 300);
-        assert!(p.api_key_enabled.value);
-        assert_eq!(p.max_batch_size.value.get(), 4096);
-        assert_eq!(p.default_parallelism.value.get(), 3);
-        assert_eq!(p.max_concurrent_writes.value.get(), 7);
-        assert!(p.tls_enabled.value);
-        assert_eq!(p.tls_certificate_file.value, "cert.pem");
-        assert_eq!(p.tls_private_key_file.value, "key.pem");
-        assert_eq!(
-            p.grpc_max_decode_message_size.value,
-            GRPC_MSG_MIN_SIZE_BYTES
-        );
-        assert_eq!(
-            p.grpc_target_encode_message_size.value,
-            GRPC_MSG_MIN_SIZE_BYTES / 2
-        );
-
-        assert_eq!(p.db_url.value, "postgresql://host:5432/db");
-        assert_eq!(p.db_user.value, "dbuser");
-        assert_eq!(p.db_password.value, "db-password-from-file");
-        assert_eq!(p.max_db_connections.value.get(), 5);
-
-        assert_eq!(p.store_endpoint.value, "https://store.example");
-        assert_eq!(p.store_bucket.value, "bucket-name");
-        assert_eq!(p.store_region.value, "eu-south-1");
-        assert_eq!(p.store_access_key.value, "access-key");
-        assert_eq!(p.store_secret_key.value, "secret-key-from-file");
-        assert_eq!(p.store_connection_timeout.value.get(), 15);
 
         assert_eq!(p.query_engine_memory_pool_size.value, 1000);
         assert_eq!(p.max_concurrent_chunk_queries.value.get(), 2);
