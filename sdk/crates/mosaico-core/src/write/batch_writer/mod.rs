@@ -1159,6 +1159,68 @@ mod tests {
             .unwrap();
     }
 
+    async fn refused_writer(after: usize) -> (BatchWriter, Arc<crate::mock::Mock>) {
+        let (connection, mock) = crate::mock::serve_uploads(|_, _| unreachable!()).await;
+        mock.refuse(1, after);
+        let reporter = Arc::new(Reporter::new(
+            "/t".to_owned(),
+            "run/t".to_owned(),
+            connection.clone(),
+        ));
+        let writer = BatchWriter::open(
+            &connection,
+            reporter,
+            String::new(),
+            &rows(0..1).schema(),
+            connection.scope().token(),
+            Interrupter::new(),
+            false,
+        );
+        (writer, mock)
+    }
+
+    async fn upload(mut writer: BatchWriter, batches: &[RecordBatch]) -> Result<()> {
+        let upload = async {
+            for batch in batches {
+                writer.enqueue(batch.clone(), None, false, || {}).await?;
+            }
+            writer.finish().await
+        };
+        tokio::time::timeout(Duration::from_secs(5), upload)
+            .await
+            .expect("the upload hung")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refused_upload_resent() {
+        let (writer, mock) = refused_writer(0).await;
+        for _ in 0..200 {
+            if mock.refused() == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(mock.refused(), 1);
+        upload(writer, &[rows(0..3), rows(3..5)]).await.unwrap();
+        assert_eq!(mock.rows(), 5);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refused_empty_upload_resent() {
+        let (writer, mock) = refused_writer(0).await;
+        upload(writer, &[]).await.unwrap();
+        assert_eq!(mock.refused(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cut_rows_not_resent() {
+        let (writer, mock) = refused_writer(16 << 10).await;
+        let error = upload(writer, &[rows(0..4096)]).await.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Connection);
+        assert_eq!(mock.refused(), 1);
+        assert_eq!(mock.rows(), 0);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn written_after_finish() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

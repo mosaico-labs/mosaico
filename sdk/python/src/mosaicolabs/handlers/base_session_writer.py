@@ -182,6 +182,10 @@ class _BaseSessionWriter:
         without topics is deleted instead). After Ctrl+C, the messages not sent
         yet are dropped.
 
+        If the server cannot be reached, for example because it is restarting,
+        the session keeps trying to close for about 30 seconds before it gives
+        up. It does not wait after Ctrl+C.
+
         Args:
             exc_type (Optional[Type[BaseException]]): The type of the exception
                 raised in the block, if any.
@@ -193,7 +197,8 @@ class _BaseSessionWriter:
             RuntimeError: If the session is not inside its `with` block.
             MosaicoError: If the session cannot be finalized, for example
                 because the upload of a topic failed. The error policy is then
-                applied and the status is `Error`.
+                applied, unless the server cannot be reached, and the status is
+                `Error`.
         """
         core = self._entered()
         try:

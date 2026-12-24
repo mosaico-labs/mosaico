@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::time::Instant;
+
 use crate::comm::action::ActionKind;
 use crate::comm::connection::Connection;
 use crate::comm::proto;
@@ -24,7 +26,9 @@ use crate::write::topic::TopicState;
 /// - the topics stop sending the data they still hold;
 /// - [`crate::SequenceWriter::finish`] does not end the session normally: it applies its
 ///   [`SessionLevelErrorPolicy`], as [`crate::SequenceWriter::abort`] does, and returns a
-///   [`crate::ErrorKind::Closed`] error.
+///   [`crate::ErrorKind::Closed`] error;
+/// - the calls that end the session try again only once if the server cannot be reached, instead
+///   of waiting for it.
 ///
 /// The interrupt does not end the session by itself: the task that writes sees its calls fail,
 /// and then ends the session as usual, for example with [`crate::SequenceWriter::complete`].
@@ -74,6 +78,8 @@ impl Interrupter {
 
 const FINALIZE_WAIT: Duration = Duration::from_millis(200);
 const FINALIZE_WAITS: u32 = 10;
+/// Long enough for a restart of the server.
+const SERVER_WAIT: Duration = Duration::from_secs(30);
 
 pub(crate) fn interrupted_error() -> Error {
     Error::new(ErrorKind::Closed, "the write session was interrupted")
@@ -158,6 +164,7 @@ pub(crate) struct Session {
     owns_sequence: bool,
     unconfirmed: Mutex<Vec<String>>,
     interrupter: Interrupter,
+    server_wait: Duration,
 }
 
 impl Session {
@@ -231,6 +238,7 @@ impl Session {
             owns_sequence,
             unconfirmed: Mutex::default(),
             interrupter: Interrupter::new(),
+            server_wait: SERVER_WAIT,
         })
     }
 
@@ -304,6 +312,9 @@ impl Session {
     }
 
     pub(super) async fn abort(self, reason: &str, topics: &[Arc<TopicState>]) -> Result<()> {
+        self.wait_for_server()
+            .await
+            .map_err(Error::session_left_open)?;
         match self.policy {
             SessionLevelErrorPolicy::Report => {
                 let message = format!(
@@ -435,15 +446,41 @@ impl Session {
         let request = proto::requests::SessionUuid {
             session_uuid: self.uuid.clone(),
         };
-        let reply: proto::responses::SessionFinalize = self
-            .connection
-            .action_or_default(ActionKind::SessionFinalize, &request)
-            .await?;
+        let finalize = || {
+            self.connection
+                .action_or_default(ActionKind::SessionFinalize, &request)
+        };
+        let reply: proto::responses::SessionFinalize = self.until_answered(finalize).await?;
         Ok(if reply.discarded {
             SessionStatus::Discarded
         } else {
             SessionStatus::Finalized
         })
+    }
+
+    async fn wait_for_server(&self) -> Result<()> {
+        let info = || self.connection.do_action(ActionKind::Info, Vec::new());
+        match self.until_answered(info).await {
+            Err(error) if error.kind() == ErrorKind::Connection => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    async fn until_answered<T, F>(&self, call: impl Fn() -> F) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        let lost = |error: &Error| error.kind() == ErrorKind::Connection;
+        let mut answer = call().await;
+        let deadline = Instant::now() + self.server_wait;
+        while answer.as_ref().is_err_and(lost) {
+            tokio::time::sleep(FINALIZE_WAIT).await;
+            answer = call().await;
+            if self.interrupter.interrupted() || Instant::now() >= deadline {
+                break;
+            }
+        }
+        answer
     }
 }
 
@@ -502,6 +539,7 @@ impl Session {
             owns_sequence: true,
             unconfirmed: Mutex::default(),
             interrupter: Interrupter::new(),
+            server_wait: 5 * FINALIZE_WAIT,
         }
     }
 }
@@ -514,6 +552,8 @@ impl Drop for Session {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use super::*;
 
     fn offline_session(policy: SessionLevelErrorPolicy) -> Session {
@@ -750,22 +790,79 @@ mod tests {
 
     #[tokio::test]
     async fn lost_finalize_answer() {
-        let (connection, mock) = crate::mock::serve(finalize_replies(vec![
-            tonic::Status::unavailable("connection reset"),
-            tonic::Status::failed_precondition("Session `run:1` already finalized."),
-        ]))
-        .await;
-        let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
-        let topics = [TopicState::offline("/a", None)];
-        let lost = session.finalize(&topics).await.unwrap_err();
-        assert_eq!(lost.kind(), ErrorKind::Connection);
-        session.abort("lost", &topics).await.unwrap();
-        let expected = [
-            "session_finalize",
-            "sequence_notification_create",
-            "session_finalize",
-        ];
-        assert_eq!(mock.actions(), expected);
+        let lost = || tonic::Status::unavailable("connection reset");
+        let finalized = tonic::Status::failed_precondition("Session `run:1` already finalized.");
+        for (replies, interrupted, sent, closed) in [
+            (vec![lost(), lost()], false, 3, true),
+            (vec![lost(), finalized], false, 2, true),
+            (vec![lost()], true, 2, true),
+            (vec![lost(), lost()], true, 2, false),
+        ] {
+            let (connection, mock) = crate::mock::serve(finalize_replies(replies)).await;
+            let session = Session::offline_on(SessionLevelErrorPolicy::Report, connection);
+            if interrupted {
+                session.interrupter().interrupt();
+            }
+            let status = session.finalize(&[TopicState::offline("/a", None)]).await;
+            assert_eq!(status.ok(), closed.then_some(SessionStatus::Finalized));
+            assert_eq!(mock.actions(), vec!["session_finalize"; sent]);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_starts_when_lost() {
+        let session = offline_session(SessionLevelErrorPolicy::Report);
+        let calls = AtomicUsize::new(0);
+        let lost_late = || async {
+            if calls.fetch_add(1, Ordering::Relaxed) == 2 {
+                return Ok(());
+            }
+            tokio::time::sleep(session.server_wait / 2).await;
+            Err(Error::new(ErrorKind::Connection, "connection reset"))
+        };
+        session.until_answered(lost_late).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn interrupt_ends_wait() {
+        let session = offline_session(SessionLevelErrorPolicy::Report);
+        let calls = AtomicUsize::new(0);
+        let lost = || async {
+            if calls.fetch_add(1, Ordering::Relaxed) == 2 {
+                session.interrupter().interrupt();
+            }
+            Err::<(), _>(Error::new(ErrorKind::Connection, "connection reset"))
+        };
+        session.until_answered(lost).await.unwrap_err();
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+    }
+
+    #[tokio::test]
+    async fn abort_waits_for_server() {
+        let report = ["sequence_notification_create", "session_abort"];
+        let delete = ["session_abort", "sequence_delete"];
+        for (policy, steps, interrupted) in [
+            (SessionLevelErrorPolicy::Report, report, false),
+            (SessionLevelErrorPolicy::Delete, delete, false),
+            (SessionLevelErrorPolicy::Report, report, true),
+            (SessionLevelErrorPolicy::Delete, delete, true),
+        ] {
+            let restarting = AtomicBool::new(true);
+            let (connection, mock) = crate::mock::serve(move |_, _| {
+                if restarting.swap(false, Ordering::Relaxed) {
+                    crate::mock::Reply::Refuse(tonic::Status::unavailable("restarting"))
+                } else {
+                    crate::mock::Reply::Bodies(Vec::new())
+                }
+            })
+            .await;
+            let session = Session::offline_on(policy, connection);
+            if interrupted {
+                session.interrupter().interrupt();
+            }
+            session.abort("boom", &[]).await.unwrap();
+            assert_eq!(mock.actions(), [["info", "info"], steps].concat());
+        }
     }
 
     #[tokio::test]
@@ -789,7 +886,7 @@ mod tests {
         );
         assert_eq!(
             mock.actions(),
-            ["sequence_notification_create", "session_abort"]
+            ["info", "sequence_notification_create", "session_abort"]
         );
         let (_, body) = mock.calls().pop().unwrap();
         let abort = proto::requests::SessionAbort::decode(body.as_slice()).unwrap();
@@ -822,7 +919,7 @@ mod tests {
 
     #[tokio::test]
     async fn lost_abort_uncertain() {
-        let (lost, _) = crate::mock::serve(|_, _| {
+        let (lost, mock) = crate::mock::serve(|_, _| {
             crate::mock::Reply::Refuse(tonic::Status::unavailable("connection reset"))
         })
         .await;
@@ -840,6 +937,7 @@ mod tests {
                 assert!(error.left_open_uncertain(), "{policy:?}: {error}");
             }
         }
+        assert!(mock.actions().iter().all(|action| action == "info"));
     }
 
     #[tokio::test]
@@ -848,16 +946,20 @@ mod tests {
             SessionLevelErrorPolicy::Report,
             SessionLevelErrorPolicy::Delete,
         ] {
-            let (connection, mock) = crate::mock::serve(|_, _| crate::mock::Reply::Hang).await;
+            let (connection, mock) = crate::mock::serve(|action, _| match action {
+                "info" => crate::mock::Reply::Bodies(Vec::new()),
+                _ => crate::mock::Reply::Hang,
+            })
+            .await;
             let session = Session::offline_on(policy, connection.clone());
             let abort = tokio::spawn(async move { session.abort("boom", &[]).await });
             for _ in 0..100 {
-                if !mock.actions().is_empty() {
+                if mock.actions().len() > 1 {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            assert_eq!(mock.actions().len(), 1, "{policy:?}");
+            assert_eq!(mock.actions().len(), 2, "{policy:?}");
             connection.close();
             let error = abort.await.unwrap().unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Closed, "{policy:?}");
@@ -900,7 +1002,8 @@ mod tests {
                     Some(status) => crate::mock::Reply::Refuse(status.clone()),
                     None => crate::mock::Reply::Bodies(Vec::new()),
                 },
-                _ => crate::mock::Reply::Refuse(sequence.clone()),
+                "sequence_delete" => crate::mock::Reply::Refuse(sequence.clone()),
+                _ => crate::mock::Reply::Bodies(Vec::new()),
             })
             .await;
             let error = Session::offline_on(SessionLevelErrorPolicy::Delete, connection)

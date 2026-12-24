@@ -26,6 +26,7 @@ mosaicod-proto.workspace = true
 tokio = { workspace = true, features = ["net"] }
 tokio-util.workspace = true
 futures.workspace = true
+h2.workspace = true
 http.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
@@ -36,8 +37,7 @@ png.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
-h2 = "0.4"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "test-util"] }
 bytes = "1"
 
 [lints]
