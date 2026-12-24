@@ -183,6 +183,8 @@ uv sync --locked
 uv run --locked mkdocs build
 ```
 
+Both documentation sites show the version they were built from in the header. Release builds, which the Publish release workflow runs on a `v*` tag, show the tag. Any other build shows `development`. To preview the release label locally, set the variables GitHub Actions sets on a tag push, for example `GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.8.0 uv run --locked mkdocs build`.
+
 ## Developing the SDK Core (Rust)
 
 The Rust core of the SDK (`mosaico-core`) and the PyO3 binding form one Cargo workspace, in `sdk/`. Run the checks from there:
