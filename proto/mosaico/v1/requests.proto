@@ -71,7 +71,7 @@ message Query {
   query.Filter filter = 1;
 }
 
-// `metadata_schema` request: asks for the user metadata keys of sequences or topics.
+// Request of the `metadata_schema` action.
 message MetadataSchema {
   enum Scope {
     SCOPE_UNSPECIFIED = 0;

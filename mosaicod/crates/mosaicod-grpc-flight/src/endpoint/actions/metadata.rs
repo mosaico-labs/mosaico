@@ -7,8 +7,8 @@ use tracing::{info, trace};
 
 /// Returns the keys and types of the user metadata of sequences or topics.
 ///
-/// Like `query`, it doesn't authorize the single sequences and topics, so keys and counts can
-/// come from resources that the caller isn't authorized to access.
+/// Like `query`, it doesn't authorize single sequences and topics: keys and counts can come
+/// from ones that the caller can't access.
 pub async fn schema(
     ctx: &facade::Context,
     request: marshal::requests::MetadataSchema,

@@ -20,10 +20,10 @@ pub struct MetadataShapeGroup {
 /// Groups the sequences or topics that match the filters by the shape of their user metadata,
 /// returning at most `limit` groups, the ones with the most rows first.
 ///
-/// Rows without user metadata are left out. Without filters, every row matches.
+/// Rows without user metadata are left out. Without filters, every row matches. A row deleted
+/// concurrently can't leave a group without its example.
 ///
-/// The groups and their examples are read by one statement, so that a row deleted in
-/// between can't remove an example.
+/// Returns an error if a filter can't be applied or the database can't be read.
 pub async fn metadata_shape_find_groups(
     exe: &mut impl AsExec,
     scope: types::MetadataScope,
@@ -49,7 +49,6 @@ pub async fn metadata_shape_find_groups(
         }
         types::MetadataScope::Topic => {
             clauses.extend(topic.clauses);
-            // Joining the sequences is needed only when a condition refers to them
             let from = if clauses.is_empty() {
                 "topic_t topic"
             } else {

@@ -119,8 +119,8 @@ pub fn query_filter(value: Query) -> QueryFilter {
 /// `metadata_schema` action's request payload.
 pub use mosaicod_proto::v1::requests::MetadataSchema;
 
-/// Converts a [`MetadataSchema`] request into the scope and the filter. An absent filter is
-/// treated as an empty one, which matches everything.
+/// Converts a [`MetadataSchema`] request into the scope and the filter. An absent filter
+/// becomes an empty one, which matches everything.
 ///
 /// Returns an error if the scope is missing or unknown, or if the filter is not valid or has
 /// ontology predicates.

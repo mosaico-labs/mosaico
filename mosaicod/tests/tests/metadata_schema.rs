@@ -108,8 +108,8 @@ async fn create_sequence_with_topics(
     }
 }
 
-/// Inserts a sequence with the user metadata `metadata` and the metadata shape `shape`, with
-/// plain SQL, so that rows that the action can't create can be tested.
+/// Inserts a sequence with plain SQL, to choose its metadata shape `shape` and to store
+/// metadata that `sequence_create` would refuse.
 async fn insert_sequence(server: &common::Server, name: &str, metadata: &str, shape: i64) {
     sqlx::query(
         "INSERT INTO sequence_t
@@ -395,7 +395,6 @@ async fn metadata_schema_rejects_invalid_requests_and_checks_permission(
     let mut reader = common::make_client(&read_token, server.port()).await;
     let mut writer = common::make_client(&write_token, server.port()).await;
 
-    // The scope is missing
     let without_scope = proto_requests::MetadataSchema {
         scope: Scope::Unspecified as i32,
         filter: None,
@@ -405,7 +404,6 @@ async fn metadata_schema_rejects_invalid_requests_and_checks_permission(
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
 
-    // The ontology filter has predicates, which are not supported
     let with_predicates = proto_requests::MetadataSchema {
         scope: Scope::Sequence as i32,
         filter: Some(proto_query::Filter {
@@ -418,7 +416,6 @@ async fn metadata_schema_rejects_invalid_requests_and_checks_permission(
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
 
-    // A key without read permission is refused
     let valid = proto_requests::MetadataSchema {
         scope: Scope::Topic as i32,
         filter: None,

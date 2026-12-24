@@ -15,9 +15,14 @@ const MAX_SHAPES: usize = 10_000;
 const MAX_FIELDS: usize = 10_000;
 
 /// Returns the keys of the user metadata of the sequences or topics that match `filter`,
-/// with their types and counts. The ontology part of the filter is ignored.
+/// with their types and counts, ordered by path and type. The ontology part of the filter is
+/// ignored.
 ///
-/// Returns an error if the database can't be read.
+/// The answer is marked as incomplete when some metadata can't be read, which is logged, or
+/// when there are too many shapes or fields. The most common ones are kept, and among equally
+/// common fields the first by path and type.
+///
+/// Returns an error if a filter can't be applied or the database can't be read.
 pub async fn schema(
     db: &db::Database,
     scope: types::MetadataScope,
@@ -25,7 +30,6 @@ pub async fn schema(
 ) -> Result<types::MetadataSchema> {
     let (sequence_filter, topic_filter, _) = filter.into_parts();
 
-    // One group more than the limit tells whether some are left out
     let mut groups = db::metadata_shape_find_groups(
         &mut db.connection(),
         scope,
@@ -61,7 +65,6 @@ pub async fn schema(
 
     if fields.len() > MAX_FIELDS {
         incomplete = true;
-        // The sort is stable, so among equal counts the first by path and type are kept
         fields.sort_by_key(|field| Reverse(field.count));
         fields.truncate(MAX_FIELDS);
         fields.sort_by(|a, b| (&a.path, a.kind).cmp(&(&b.path, b.kind)));

@@ -68,11 +68,9 @@ Here, `*` can be either `sequence` or `topic`.
 
 ## Metadata
 
-Use this action to find out which user metadata keys you can filter on with [`query`](#query), without downloading all the metadata.
-
 | Action | Description | Permission |
 | --- | --- | --- |
-| `metadata_schema` | Lists the user metadata keys of sequences or topics, with the type of each key and how many of them have it. | `read` |
+| `metadata_schema` | Lists the user metadata keys of sequences or topics, with the type of each key and how many of them have it, so you know what you can filter on with [`query`](#query). | `read` |
 
 The request has a `scope`, either `SCOPE_SEQUENCE` or `SCOPE_TOPIC`, and an optional `filter` written as in [`query`](query.md#syntax). Unlike in `query`, a missing or empty filter matches everything. A missing scope, an invalid filter or a filter with ontology predicates is rejected with an *invalid argument* error.
 
@@ -91,7 +89,7 @@ The response holds a list of `fields` and an `incomplete` flag. Each field has a
 - `{"driver": "Bob", "vehicle": {"speed": 31.2}}`
 - `{"driver": "Carla", "city": "Rome"}`
 
-Asking for the keys of all the sequences returns these fields:
+A `SCOPE_SEQUENCE` request without a filter returns these fields:
 
 | `path` | `type` | `count` |
 | --- | --- | --- |
@@ -101,12 +99,12 @@ Asking for the keys of all the sequences returns these fields:
 | `vehicle.speed` | `TYPE_FLOAT` | 2 |
 
 - **`path`** is written as in a `query` filter: a dot joins the keys of nested objects, and `[*]` stands for the elements of an array. A key that looks like an identifier is replaced by `*`, which matches any key: this applies to UUIDs with dashes, and to keys made only of 16 or more hexadecimal digits or 8 or more decimal digits. Keys stored by versions before 0.6 may contain characters that `query` rejects.
-- **`type`** is `TYPE_NULL`, `TYPE_BOOLEAN`, `TYPE_INTEGER`, `TYPE_FLOAT`, `TYPE_STRING`, `TYPE_OBJECT` or `TYPE_ARRAY`. A number written with a decimal point or an exponent is a float, but from 1e16 in absolute value it is always an integer. A path with two types has two fields.
+- **`type`** is `TYPE_NULL`, `TYPE_BOOLEAN`, `TYPE_INTEGER`, `TYPE_FLOAT`, `TYPE_STRING`, `TYPE_OBJECT` or `TYPE_ARRAY`. A number written with a decimal point or an exponent is a float, unless its absolute value is 1e16 or more: then it is an integer. A path with two types has two fields.
 - **`count`** is the number of sequences or topics that have the path with that type, not the number of values: a list of ten numbers counts once for `list[*]`.
 
-Fields are ordered by path, then by type in the order listed above. No matches give an empty list.
+Fields are ordered by path, then by type in the order listed above.
 
-`incomplete` is true when some keys may be missing and some counts may be too low. This happens when some metadata can't be read, or when a limit is exceeded: `mosaicod` reads at most 10,000 different combinations of keys and types, and returns at most 10,000 fields, keeping the most common ones.
+`incomplete` is true when some keys may be missing and some counts may be too low, because some metadata can't be read or a limit is exceeded. `mosaicod` reads at most 10,000 different sets of paths and types (sequences or topics with the same set count once towards this limit) and returns at most 10,000 fields. Both limits keep the most common ones.
 
 ## Query
 
