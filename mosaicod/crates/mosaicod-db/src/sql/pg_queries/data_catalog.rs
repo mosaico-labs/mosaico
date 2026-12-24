@@ -538,5 +538,11 @@ mod tests {
         // (1000 + 310) / 20 = 65.5, rounded to 66.
         assert_eq!(totals(&stats[&mixed]), (2, 410, 20, 66));
         assert_eq!(totals(&stats[&one]), (1, 70, 7, 20));
+
+        for topic_id in [mixed, one, no_chunks] {
+            let single = topic_get_stats(&mut cx, topic_id).await.unwrap();
+            let expected = stats.get(&topic_id).map_or((0, 0, 0, 0), totals);
+            assert_eq!(totals(&single), expected);
+        }
     }
 }
