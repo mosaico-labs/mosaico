@@ -74,20 +74,10 @@ pub(super) mod internal {
     /// Computes the statistics of the topic data within `time_window`, reading the data.
     async fn compute_time_window_info(
         ts_engine: &query::TimeseriesEngineRef,
-        topic_record: &db::TopicRecord,
+        path_in_store: &types::TopicPathInStore,
+        format: types::Format,
         time_window: types::TimestampRange,
     ) -> Result<types::TopicTimeWindowInfo> {
-        let Some(path_in_store) = &topic_record.path_in_store() else {
-            return Ok(types::TopicTimeWindowInfo {
-                row_count: 0,
-                timestamp_range: None,
-            });
-        };
-
-        let format = topic_record
-            .serialization_format()
-            .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?;
-
         let path = path_in_store.data_folder_path();
 
         let mut query_result = ts_engine.read(&path, format, None).await?;
@@ -128,35 +118,6 @@ pub(super) mod internal {
         }
     }
 
-    /// Returns the info of the topic data within `time_window`.
-    /// If a `time_window` is provided, info needs to be recomputed from the data in the store.
-    pub async fn time_window_info(
-        ts_engine: &query::TimeseriesEngineRef,
-        topic_record: &db::TopicRecord,
-        stats: &types::TopicChunksStats,
-        time_window: Option<types::TimestampRange>,
-    ) -> Result<types::TopicTimeWindowInfo> {
-        let data_info = data_info(topic_record, stats);
-
-        match time_window {
-            None => Ok(TopicTimeWindowInfo {
-                timestamp_range: data_info.timestamp_range,
-                row_count: data_info.total_row_count,
-            }),
-            // A do_put sets path_in_store before writing the first chunk: querying the (still
-            // empty) data folder would fail, so return an empty window instead.
-            // A chunk is recorded only after its file is written, so chunks_count > 0 guarantees
-            // at least one data file.
-            Some(_) if data_info.total_chunks == 0 => Ok(TopicTimeWindowInfo {
-                row_count: 0,
-                timestamp_range: None,
-            }),
-            Some(time_window) => {
-                compute_time_window_info(ts_engine, topic_record, time_window).await
-            }
-        }
-    }
-
     /// Returns the [`types::TopicReadInfo`] for the given `topic_record`.
     ///
     /// The returned statistics are scoped to `time_window`, or to the entire topic if `time_window` is `None`.
@@ -166,13 +127,34 @@ pub(super) mod internal {
         stats: &types::TopicChunksStats,
         time_window: Option<types::TimestampRange>,
     ) -> Result<types::TopicReadInfo> {
+        let format = topic_record
+            .serialization_format()
+            .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?;
+
+        let time_window = match (time_window, topic_record.path_in_store()) {
+            (None, _) => {
+                let data_info = data_info(topic_record, stats);
+                TopicTimeWindowInfo {
+                    timestamp_range: data_info.timestamp_range,
+                    row_count: data_info.total_row_count,
+                }
+            }
+            // Querying an empty data folder would fail. A chunk is recorded only after its file
+            // is written, so chunks_count > 0 guarantees at least one data file.
+            (Some(time_window), Some(path_in_store)) if stats.chunks_count > 0 => {
+                compute_time_window_info(ts_engine, &path_in_store, format, time_window).await?
+            }
+            (Some(_), _) => TopicTimeWindowInfo {
+                row_count: 0,
+                timestamp_range: None,
+            },
+        };
+
         Ok(types::TopicReadInfo {
             locator: topic_record.locator(),
             ontology_tag: topic_record.ontology_tag.clone(),
-            serialization_format: topic_record
-                .serialization_format()
-                .ok_or_else(|| Error::MissingDbData("serialization_format".to_owned()))?,
-            time_window: time_window_info(ts_engine, topic_record, stats, time_window).await?,
+            serialization_format: format,
+            time_window,
         })
     }
 
