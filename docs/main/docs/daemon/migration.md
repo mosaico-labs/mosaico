@@ -212,7 +212,7 @@ This release rewrites the sequence and topic tables, to store a summary of the k
 - Make sure the database has enough free disk space for a second copy of both tables and their indexes, plus the write-ahead log produced while they are rewritten.
 - Plan for downtime: on its first startup, `mosaicod` 0.10 accepts no requests until the tables are rewritten. The tables are locked meanwhile. Allow up to about one minute for 600,000 sequences and topics in total (measured: 18 to 36 seconds), and don't interrupt the startup.
 
-After `mosaicod` 0.10 has started, run the command below with `psql`, using the same database and credentials configured for `mosaicod`. PostgreSQL doesn't run this maintenance on its own right after the tables are rewritten, and until the command completes, some requests on the whole catalog are slower.
+After `mosaicod` 0.10 has started, we recommend running the command below with `psql`, using the same database and credentials configured for `mosaicod`. This step is optional: without it everything works, but some requests on the whole catalog are slower, because PostgreSQL doesn't run this maintenance on its own right after the tables are rewritten.
 
 ```bash
 psql "postgresql://<user>:<password>@<host>:<port>/<database>" -c "VACUUM ANALYZE sequence_t, topic_t;"
