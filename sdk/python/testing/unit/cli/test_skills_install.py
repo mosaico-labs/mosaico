@@ -21,6 +21,7 @@ def home(monkeypatch, tmp_path) -> Path:
     (tmp_path / "home").mkdir()
     (tmp_path / "project/.git").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     monkeypatch.setenv("MOSAICO_CONFIG_PATH", str(tmp_path / "config.toml"))
     monkeypatch.delenv("MOSAICO_NO_SKILL_CHECK")
     monkeypatch.chdir(tmp_path / "project")
