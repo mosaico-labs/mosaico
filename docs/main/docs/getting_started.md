@@ -49,6 +49,20 @@ services:
     image: postgres:18
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 5
+
+  mosaicod-migrate:
+    image: ghcr.io/mosaico-labs/mosaicod:latest
+    environment:
+      MOSAICOD_DB_URL: postgresql://db:5432/postgres
+      MOSAICOD_DB_USER: postgres
+    command: migrate apply
+    depends_on:
+      db:
+        condition: service_healthy
 
   mosaicod:
     image: ghcr.io/mosaico-labs/mosaicod:latest
@@ -59,10 +73,13 @@ services:
       MOSAICOD_STORE_BUCKET: mosaico
     command: server --host 0.0.0.0
     depends_on:
-      - db
+      mosaicod-migrate:
+        condition: service_completed_successfully
     ports:
       - "6726:6726"
 ```
+
+`mosaicod` doesn't apply database migrations on startup. The `mosaicod-migrate` service applies them and exits, then `mosaicod` starts.
 
 This setup will create a data folder at `/tmp/mosaico` on your machine. You can change this by modifying the `MOSAICOD_STORE_ENDPOINT` variable.
 

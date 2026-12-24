@@ -154,8 +154,8 @@ mosaico topic ls --locator "/imu*" | mosaico topic mcat --count 1
 To show hooks, `mosaicod hook ls` lists the registered ones. It takes no host or port: it needs the
 daemon's own environment (database `MOSAICOD_DB_URL` and the store settings), so run it where the
 running `mosaicod` is configured, in Docker `docker exec <mosaicod-container> mosaicod hook ls`. Never
-use a different `mosaicod` binary: `mosaicod hook` applies its own pending database migrations when it
-starts.
+use a different `mosaicod` binary: from 0.10, `mosaicod hook` refuses to run if the database doesn't
+match its version, and up to 0.9 it applied its own pending migrations on startup.
 
 Ask for host and port; do not assume `localhost:6726`. If the connection fails, say so and route to
 **mosaico-setup**: a wrong port and a TLS flag the server does not expect both surface as a

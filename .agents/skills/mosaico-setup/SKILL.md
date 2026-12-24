@@ -240,6 +240,13 @@ yourself: TLS through `MOSAICOD_TLS_*` (the certificate steps of https://docs.mo
 apply), keys in https://docs.mosaico.dev/daemon/api_key, every variable in https://docs.mosaico.dev/daemon/env
 and its `config.toml` key in https://docs.mosaico.dev/daemon/config.
 
+When a 0.10 or later `mosaicod` exits at startup with code `3` and a message about pending migrations, the
+database was not migrated: `mosaicod` no longer migrates on startup, so run `mosaicod migrate apply` with the
+same version, then start it again. Exit code `4` means the database doesn't match that version, for example
+because a newer one migrated it; `mosaicod migrate status` lists the migrations
+(https://docs.mosaico.dev/daemon/cli, sections mosaicod migrate and Exit codes). To the SDK both look like a
+daemon that is down.
+
 When `mosaicod` itself cannot log in to PostgreSQL:
 
 - The URL carries no credentials: `MOSAICOD_DB_URL=postgresql://host:5432/db`, with `MOSAICOD_DB_USER` and

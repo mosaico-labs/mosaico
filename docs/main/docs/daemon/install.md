@@ -12,14 +12,14 @@ Precompiled binaries for `mosaicod` are available for several platforms and can 
 
 For rapid prototyping, we provide a standard compose configuration. This creates an isolated network environment containing the `mosaicod` server and its required PostgreSQL database.
 
-```yaml title="compose.yml", {26,36-39,52}
+```yaml title="compose.yml", {27-31,39-42,55-61}
 name: "mosaico"
 
-# Shared configuration for every `mosaicod` service. The server and the
-# cleanup routine run the same image against the same database, object store
-# and network, so we declare that common setup once here and merge it into
-# each service below with `<<: *mosaicod-common`. This keeps the two services
-# in sync and avoids duplicating the environment variables.
+# Shared configuration for every `mosaicod` service. They run the same image
+# against the same database, object store and network, so we declare that
+# common setup once here and merge it into each service below with
+# `<<: *mosaicod-common`. This keeps the services in sync and avoids
+# duplicating the environment variables.
 x-mosaicod-common: &mosaicod-common
   # There are other available predefined tags that you can use.
   image: ghcr.io/mosaico-labs/mosaicod:latest
@@ -38,9 +38,12 @@ x-mosaicod-common: &mosaicod-common
     MOSAICOD_STORE_BUCKET: data
   volumes:
     - mosaico-data:/data
+  # Start only after `mosaicod-migrate` has applied the migrations.
   depends_on:
     database:
       condition: service_healthy
+    mosaicod-migrate:
+      condition: service_completed_successfully
 
 services:
 
@@ -62,9 +65,19 @@ services:
       timeout: 5s
       retries: 5
 
+  # Applies the database migrations, then exits. Overrides `depends_on`
+  # because it can't wait for itself.
+  mosaicod-migrate:
+    <<: *mosaicod-common
+    container_name: mosaicod-migrate
+    command: migrate apply
+    depends_on:
+      database:
+        condition: service_healthy
+
   # The daemon itself: serves the API and handles read/write requests.
-  # Inherits the shared image, environment, volumes, network and database
-  # dependency from `x-mosaicod-common`.
+  # Inherits the shared image, environment, volumes, network and dependencies
+  # from `x-mosaicod-common`.
   mosaicod-server:
     <<: *mosaicod-common
     container_name: mosaicod
@@ -205,7 +218,7 @@ Before the first start, and after every upgrade, apply the database migrations:
 mosaicod migrate apply
 ```
 
-`mosaicod` doesn't apply them on startup, and refuses to start while migrations are pending. See [`mosaicod migrate`](cli.md#mosaicod-migrate).
+Every other `mosaicod` command refuses to run while migrations are pending. The [compose file above](#running-with-containers) runs this command in the `mosaicod-migrate` service. See [`mosaicod migrate`](cli.md#mosaicod-migrate) and the [migration guide](migration.md).
 
 ### Remote Storage Configuration
 
