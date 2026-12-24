@@ -223,6 +223,7 @@ impl ConfigBuilder {
 }
 
 /// What a key read by a source is, named in the error message of a clash.
+#[derive(Clone, Copy)]
 enum KeyKind {
     /// A top level section of `config.toml`.
     Section,
@@ -546,7 +547,7 @@ mod tests {
             ]
         );
         assert_eq!(serde_introspect::<Renamed>(), ["iam", "other"]);
-        assert!(serde_introspect::<FlattenedFile>().is_empty());
+        assert_eq!(serde_introspect::<FlattenedFile>(), [] as [&str; 0]);
     }
 
     #[test]

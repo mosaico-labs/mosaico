@@ -30,7 +30,7 @@ pub const DEFAULT_STORE_SECRET_KEY: &str = "";
 pub const DEFAULT_STORE_ACCESS_KEY: &str = "";
 pub const DEFAULT_STORE_CONNECTION_TIMEOUT: NonZero<u32> = NonZero::new(5).unwrap();
 pub const DEFAULT_STORE_OPTIMIZER_MEMORY_POOL_SIZE: usize = 0;
-pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+pub const DEFAULT_HOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 pub const DEFAULT_PORT: NonZero<u16> = NonZero::new(6726).unwrap();
 pub const DEFAULT_TLS_ENABLED: bool = false;
 pub const DEFAULT_GZIP: bool = false;
@@ -76,7 +76,7 @@ pub struct Params {
     pub grpc_max_decode_message_size: Param<usize>,
 
     /// Target message size (in bytes) used during data streaming. Mosaicod will try to
-    /// aggregate a number of Arrow RecordBatches to create a sufficiently large
+    /// aggregate a number of Arrow `RecordBatches` to create a sufficiently large
     /// message. If the resulting batch size exceeds the limit, it will be capped by
     /// [`Params::max_batch_size`].
     pub grpc_target_encode_message_size: Param<usize>,
@@ -121,7 +121,7 @@ pub struct Params {
     /// Default is computed at runtime based on the machine.
     pub default_parallelism: Param<NonZero<usize>>,
 
-    /// Defines the amount of memory (in bytes) used by the query engine (DataFusion).
+    /// Defines the amount of memory (in bytes) used by the query engine (`DataFusion`).
     /// Set this value to a number greater than 0 to enforce a hard limit
     /// on the memory allocated by the query engine. Use this setting if
     /// mosaicod encounters OOM (Out Of Memory) errors.
@@ -129,7 +129,7 @@ pub struct Params {
     /// Defaults to 0 (no limit).
     pub query_engine_memory_pool_size: Param<usize>,
 
-    /// Defines the amount of memory (in bytes) used by the store optimizer (DataFusion).
+    /// Defines the amount of memory (in bytes) used by the store optimizer (`DataFusion`).
     /// Set this value to a number greater than 0 to enforce a hard limit
     /// on the memory allocated. Use this setting if mosaicod encounters OOM (Out Of Memory) errors.
     ///
@@ -257,8 +257,7 @@ impl Params {
             || self.grpc_max_decode_message_size.value > GRPC_MSG_MAX_SIZE_BYTES
         {
             let err_msg = format!(
-                "must be in the range: [{}, {}]",
-                GRPC_MSG_MIN_SIZE_BYTES, GRPC_MSG_MAX_SIZE_BYTES
+                "must be in the range: [{GRPC_MSG_MIN_SIZE_BYTES}, {GRPC_MSG_MAX_SIZE_BYTES}]"
             );
 
             Err(error::Error::invalid_configuration(
@@ -270,7 +269,7 @@ impl Params {
         if self.grpc_target_encode_message_size.value == 0
             || self.grpc_target_encode_message_size.value > GRPC_MSG_MAX_SIZE_BYTES
         {
-            let err_msg = format!("must be in the range: (0, {}]", GRPC_MSG_MAX_SIZE_BYTES);
+            let err_msg = format!("must be in the range: (0, {GRPC_MSG_MAX_SIZE_BYTES}]");
 
             Err(error::Error::invalid_configuration(
                 self.grpc_target_encode_message_size.env.clone(),
@@ -364,9 +363,9 @@ mod tests {
             max_connection_age: param(DEFAULT_MAX_CONNECTION_AGE),
             max_connection_age_grace: param(DEFAULT_MAX_CONNECTION_AGE_GRACE),
             api_key_enabled: param(DEFAULT_API_KEY_ENABLED),
-            db_url: param("".to_owned()),
-            db_user: param("".to_owned()),
-            db_password: param("".to_owned()),
+            db_url: param(String::new()),
+            db_user: param(String::new()),
+            db_password: param(String::new()),
             max_db_connections: param(DEFAULT_MAX_DB_CONNECTIONS),
             store_endpoint: param(DEFAULT_STORE_ENDPOINT.to_owned()),
             store_bucket: param(DEFAULT_STORE_BUCKET.to_owned()),

@@ -376,13 +376,13 @@ mod tests {
 
     // `Env::ignored()` makes these deterministic regardless of ambient `MOSAICOD_*`
     // variables set in the developer's shell or CI.
-    fn params_from(config_file: ConfigFile) -> Params {
-        build_params(&Env::ignored(), &config_file, true, "test").unwrap()
+    fn params_from(config_file: &ConfigFile) -> Params {
+        build_params(&Env::ignored(), config_file, true, "test").unwrap()
     }
 
     #[test]
     fn max_concurrent_writes_defaults_to_default_parallelism() {
-        let p = params_from(ConfigFile {
+        let p = params_from(&ConfigFile {
             server: ServerConfig {
                 default_parallelism: NonZero::new(3),
                 ..Default::default()
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn max_concurrent_writes_overrides_default_parallelism() {
-        let p = params_from(ConfigFile {
+        let p = params_from(&ConfigFile {
             server: ServerConfig {
                 default_parallelism: NonZero::new(3),
                 max_concurrent_writes: NonZero::new(7),
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn default_parallelism_falls_back_to_detected_parallelism() {
-        let p = params_from(ConfigFile::default());
+        let p = params_from(&ConfigFile::default());
 
         assert_eq!(
             p.default_parallelism.value,
@@ -558,14 +558,14 @@ mod tests {
 
     #[test]
     fn usage_reporting_is_on_by_default() {
-        let p = params_from(ConfigFile::default());
+        let p = params_from(&ConfigFile::default());
 
         assert!(p.usage_reporting_enabled.value);
     }
 
     #[test]
     fn db_url_keeps_only_tls_parameters() {
-        let p = params_from(ConfigFile {
+        let p = params_from(&ConfigFile {
             database: DatabaseConfig {
                 url: Some(
                     "postgresql://user:secret@host:5432/db?password=secret&sslmode=verify-full\
