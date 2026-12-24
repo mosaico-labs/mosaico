@@ -9,10 +9,9 @@
 //! A failed query also logs a `DEBUG` event inside its span.
 
 use std::panic::Location;
-use std::task::Poll;
 
-use futures::future::{BoxFuture, FutureExt};
-use futures::stream::{self, BoxStream, StreamExt};
+use futures::future::{BoxFuture, FutureExt, TryFutureExt};
+use futures::stream::{self, BoxStream, StreamExt, TryStreamExt};
 use sqlx::{Database, Describe, Either, Error, Execute, Executor, SqlStr};
 use tracing::field::{Empty, display};
 use tracing::{Instrument, Span, debug, debug_span};
@@ -46,6 +45,13 @@ impl<E> TracedExecutor<E> {
         );
         Self { inner, span }
     }
+
+    /// Saves `error` in the `error` field of `span`, the span of the query, and logs that the
+    /// query failed.
+    fn record_failure(span: &Span, error: &Error) {
+        span.record("error", display(error));
+        span.in_scope(|| debug!("query failed"));
+    }
 }
 
 impl<'c, E> Executor<'c> for TracedExecutor<E>
@@ -63,16 +69,12 @@ where
         Q: 'q + Execute<'q, DatabaseType>,
     {
         let Self { inner, span } = self;
-        let mut results = inner.fetch_many(query);
+        let failed = span.clone();
+        let mut results = inner
+            .fetch_many(query)
+            .inspect_err(move |e| Self::record_failure(&failed, e));
 
-        stream::poll_fn(move |cx| {
-            let result = span.in_scope(|| results.poll_next_unpin(cx));
-            if let Poll::Ready(Some(Err(e))) = &result {
-                record_failure(&span, e);
-            }
-            result
-        })
-        .boxed()
+        stream::poll_fn(move |cx| span.in_scope(|| results.poll_next_unpin(cx))).boxed()
     }
 
     fn fetch_optional<'e, 'q: 'e, Q>(self, query: Q) -> BoxFuture<'e, Result<Option<Row>, Error>>
@@ -84,11 +86,7 @@ where
         inner
             .fetch_optional(query)
             .instrument(span.clone())
-            .inspect(move |result| {
-                if let Err(e) = result {
-                    record_failure(&span, e);
-                }
-            })
+            .inspect_err(move |e| Self::record_failure(&span, e))
             .boxed()
     }
 
@@ -109,13 +107,6 @@ where
     {
         self.inner.describe(sql)
     }
-}
-
-/// Saves `error` in the `error` field of `span`, the span of the query, and logs that the query
-/// failed.
-fn record_failure(span: &Span, error: &Error) {
-    span.record("error", display(error));
-    span.in_scope(|| debug!("query failed"));
 }
 
 #[cfg(test)]
