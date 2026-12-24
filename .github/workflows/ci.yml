@@ -35,12 +35,21 @@ permissions:
 
 jobs:
   full-stack-tests:
-    name: "Tests on (Py ${{ matrix.python-version }}, ${{ matrix.variant }})"
+    name: "Tests on (Py ${{ matrix.python.label }}, ${{ matrix.variant }})"
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
-        variant: [full-stack, full-stack-tls, full-stack-gzip, full-stack-api-key]
+        python:
+          - { label: "3.11 + 3.12", first: "3.11", second: "3.12" }
+          - { label: "3.13 + 3.14", first: "3.13", second: "3.14" }
+          - { label: "3.15", first: "3.15" }
+        variant: [full-stack, full-stack-tls, full-stack-api-key]
+        include:
+          - { variant: full-stack-gzip, python: { label: "3.11", first: "3.11" } }
+          - { variant: full-stack-gzip, python: { label: "3.12", first: "3.12" } }
+          - { variant: full-stack-gzip, python: { label: "3.13", first: "3.13" } }
+          - { variant: full-stack-gzip, python: { label: "3.14", first: "3.14" } }
+          - { variant: full-stack-gzip, python: { label: "3.15", first: "3.15" } }
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
@@ -61,11 +70,20 @@ jobs:
         with:
           version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python.first }}
           enable-cache: true
           cache-dependency-glob: sdk/python/uv.lock
+          cache-suffix: ${{ matrix.python.second }}
 
-      - name: Integration Tests
+      - name: Integration Tests (Py ${{ matrix.python.first }})
+        env:
+          UV_PYTHON: ${{ matrix.python.first }}
+        run: ./scripts/tests --${{ matrix.variant }}
+
+      - name: Integration Tests (Py ${{ matrix.python.second }})
+        if: ${{ !cancelled() && matrix.python.second }}
+        env:
+          UV_PYTHON: ${{ matrix.python.second }}
         run: ./scripts/tests --${{ matrix.variant }}
 
   rust-e2e-tests:
