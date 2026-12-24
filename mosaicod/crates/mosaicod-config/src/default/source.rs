@@ -1,11 +1,15 @@
 //! [`DefaultConfig`], the [`ConfigSource`] of mosaicod's own parameters.
 
+use std::net::IpAddr;
+use std::num::NonZero;
+
 use mosaicod_core::error;
+use mosaicod_log as log;
 use url::{Url, form_urlencoded};
 
 use super::*;
 use crate::builder::{ConfigSource, Env};
-use crate::param::Param;
+use crate::param::{Hidden, Param};
 
 /// Query parameters kept in the database URL: the TLS settings.
 const DB_URL_QUERY_KEYS: &[&str] = &["sslmode", "sslrootcert", "sslcert", "sslkey"];
@@ -61,285 +65,436 @@ impl ConfigSource for DefaultConfig {
 }
 
 /// Builds and validates [`Params`], with precedence env var > `config.toml` > hard-coded
-/// default for each field.
+/// default for each field. Each section of `config.toml` is built by its own function.
 fn build_params(
     env: &Env,
     cfg: &ConfigFile,
     skip_db_config: bool,
     edition: &'static str,
 ) -> error::PublicResult<Params> {
-    // An explicit value always wins and startup only fails when nothing is set and detection fails too.
-    let default_parallelism = Param::required(
-        "MOSAICOD_DEFAULT_PARALLELISM",
-        env,
-        cfg.server
-            .default_parallelism
-            .or_else(|| std::thread::available_parallelism().ok()),
-    )?;
-
-    let mut db_url: Param<String> = if skip_db_config {
-        Param::optional(
-            "MOSAICOD_DB_URL",
-            env,
-            cfg.database.url.clone(),
-            String::new(),
-        )?
-    } else {
-        Param::required("MOSAICOD_DB_URL", env, cfg.database.url.clone())?
-    };
-    db_url.value = clean_db_url(&db_url.value);
-
-    let usage_reporting_enabled = Param::optional(
-        "MOSAICOD_USAGE_REPORTING_ENABLED",
-        env,
-        cfg.usage_reporting.enabled,
-        DEFAULT_USAGE_REPORTING_ENABLED,
-    )?;
-
-    let grpc_max_decode_message_size = Param::optional(
-        "MOSAICOD_GRPC_MAX_DECODE_MESSAGE_SIZE",
-        env,
-        cfg.server.grpc.max_decode_message_size,
-        DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE,
-    )?;
-    let grpc_target_encode_message_size = Param::optional(
-        "MOSAICOD_GRPC_TARGET_ENCODE_MESSAGE_SIZE",
-        env,
-        cfg.server.grpc.target_encode_message_size,
-        DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE,
-    )?;
+    let server = server_params(env, &cfg.server)?;
+    let tls = tls_params(env, &cfg.server.tls)?;
+    let grpc = grpc_params(env, &cfg.server.grpc)?;
+    let database = database_params(env, &cfg.database, skip_db_config)?;
+    let store = store_params(env, &cfg.store)?;
+    let query_engine = query_engine_params(env, &cfg.query_engine)?;
+    let store_optimizer = store_optimizer_params(env, &cfg.store_optimizer)?;
+    let cleanup = cleanup_params(env, &cfg.cleanup)?;
+    let logging = logging_params(env, &cfg.logging)?;
+    let usage_reporting = usage_reporting_params(env, &cfg.usage_reporting)?;
 
     let params = Params {
-        // general
         edition,
-        grpc_max_decode_message_size,
-        grpc_target_encode_message_size,
-        max_concurrent_chunk_queries: Param::optional(
-            "MOSAICOD_MAX_CONCURRENT_CHUNK_QUERIES",
-            env,
-            cfg.query_engine.max_concurrent_chunk_queries,
-            DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES,
-        )?,
-        max_size_plain_list_eq: Param::optional(
-            "MOSAICOD_MAX_SIZE_PLAIN_LIST_EQ",
-            env,
-            cfg.query_engine.max_size_plain_list_eq,
-            DEFAULT_MAX_SIZE_PLAIN_LIST_EQ,
-        )?,
-        max_db_connections: Param::optional(
-            "MOSAICOD_MAX_DB_CONNECTIONS",
-            env,
-            cfg.database.max_connections,
-            DEFAULT_MAX_DB_CONNECTIONS,
-        )?,
-        max_concurrent_writes: Param::optional(
-            "MOSAICOD_MAX_CONCURRENT_WRITES",
-            env,
-            cfg.server.max_concurrent_writes,
-            default_parallelism.value,
-        )?,
-        default_parallelism,
+        grpc_max_decode_message_size: grpc.max_decode_message_size,
+        grpc_target_encode_message_size: grpc.target_encode_message_size,
+        max_concurrent_chunk_queries: query_engine.max_concurrent_chunk_queries,
+        max_size_plain_list_eq: query_engine.max_size_plain_list_eq,
+        max_concurrent_writes: server.max_concurrent_writes,
+        max_batch_size: server.max_batch_size,
+        default_parallelism: server.default_parallelism,
+        query_engine_memory_pool_size: query_engine.memory_pool_size,
+        store_optimizer_memory_pool_size: store_optimizer.memory_pool_size,
+        store_optimizer_time_interval: store_optimizer.time_interval,
+        store_optimizer_max_chunk_size: store_optimizer.max_chunk_size,
+        cleanup_time_interval: cleanup.time_interval,
+        cleanup_retention_duration: cleanup.retention_duration,
         parquet_in_memory_encoding_buffer_size: Param::optional(
             "MOSAICOD_PARQUET_IN_MEMORY_ENCODING_BUFFER_SIZE",
             env,
             cfg.encoding.parquet_in_memory_encoding_buffer_size,
             DEFAULT_PARQUET_IN_MEMORY_ENCODING_BUFFER_SIZE,
         )?,
-        max_batch_size: Param::optional(
-            "MOSAICOD_MAX_BATCH_SIZE",
-            env,
-            cfg.server.max_batch_size,
-            DEFAULT_MAX_BATCH_SIZE,
-        )?,
-        query_engine_memory_pool_size: Param::optional(
-            "MOSAICOD_QUERY_ENGINE_MEMORY_POOL_SIZE",
-            env,
-            cfg.query_engine.memory_pool_size,
-            DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE,
-        )?,
-
-        // logging
-        log_level: Param::optional(
-            "MOSAICOD_LOG_LEVEL",
-            env,
-            cfg.logging.level,
-            DEFAULT_LOG_LEVEL,
-        )?,
-        log_format: Param::optional(
-            "MOSAICOD_LOG_FORMAT",
-            env,
-            cfg.logging.format,
-            DEFAULT_LOG_FORMAT,
-        )?,
-
-        // server
-        host: Param::optional("MOSAICOD_HOST", env, cfg.server.host, DEFAULT_HOST)?,
-        port: Param::optional("MOSAICOD_PORT", env, cfg.server.port, DEFAULT_PORT)?,
-        tls_enabled: Param::optional(
-            "MOSAICOD_TLS_ENABLED",
-            env,
-            cfg.server.tls.enabled,
-            DEFAULT_TLS_ENABLED,
-        )?,
-        gzip_enabled: Param::optional(
-            "MOSAICOD_GZIP_ENABLED",
-            env,
-            cfg.server.gzip_enabled,
-            DEFAULT_GZIP,
-        )?,
-        health_port: Param::optional(
-            "MOSAICOD_HEALTH_PORT",
-            env,
-            cfg.server.health_port,
-            DEFAULT_HEALTH_PORT,
-        )?,
-        connect_timeout: Param::optional(
-            "MOSAICOD_CONNECT_TIMEOUT",
-            env,
-            cfg.server.connect_timeout,
-            DEFAULT_CONNECT_TIMEOUT,
-        )?,
-        shutdown_delay: Param::optional(
-            "MOSAICOD_SHUTDOWN_DELAY",
-            env,
-            cfg.server.shutdown_delay,
-            DEFAULT_SHUTDOWN_DELAY,
-        )?,
-        max_connection_age: Param::optional(
-            "MOSAICOD_MAX_CONNECTION_AGE",
-            env,
-            cfg.server.max_connection_age,
-            DEFAULT_MAX_CONNECTION_AGE,
-        )?,
-        max_connection_age_grace: Param::optional(
-            "MOSAICOD_MAX_CONNECTION_AGE_GRACE",
-            env,
-            cfg.server.max_connection_age_grace,
-            DEFAULT_MAX_CONNECTION_AGE_GRACE,
-        )?,
-        api_key_enabled: Param::optional(
-            "MOSAICOD_API_KEY_ENABLED",
-            env,
-            cfg.server.api_key_enabled,
-            DEFAULT_API_KEY_ENABLED,
-        )?,
-
-        // tls
-        tls_certificate_file: Param::optional(
-            "MOSAICOD_TLS_CERT_FILE",
-            env,
-            cfg.server.tls.certificate_file.clone(),
-            DEFAULT_TLS_CERT_FILE.to_owned(),
-        )?,
-        tls_private_key_file: Param::optional(
-            "MOSAICOD_TLS_PRIVATE_KEY_FILE",
-            env,
-            cfg.server.tls.private_key_file.clone(),
-            DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned(),
-        )?,
-
-        // database
-        db_url,
-        // Some databases do not require to specify a user for the connection.
-        db_user: Param::optional(
-            "MOSAICOD_DB_USER",
-            env,
-            cfg.database.user.clone(),
-            String::new(),
-        )?,
-        // Some databases do not require to specify a password for the connection.
-        db_password: Param::optional_or_file(
-            "MOSAICOD_DB_PASSWORD",
-            env,
-            cfg.database.password_file.clone(),
-            String::new(),
-        )?,
-
-        // store
-        store_endpoint: Param::optional(
-            "MOSAICOD_STORE_ENDPOINT",
-            env,
-            cfg.store.endpoint.clone(),
-            DEFAULT_STORE_ENDPOINT.to_owned(),
-        )?,
-        store_bucket: Param::optional(
-            "MOSAICOD_STORE_BUCKET",
-            env,
-            cfg.store.bucket.clone(),
-            DEFAULT_STORE_BUCKET.to_owned(),
-        )?,
-        store_region: Param::optional(
-            "MOSAICOD_STORE_REGION",
-            env,
-            cfg.store.region.clone(),
-            DEFAULT_STORE_REGION.to_owned(),
-        )?,
-        store_secret_key: Param::optional_or_file(
-            "MOSAICOD_STORE_SECRET_KEY",
-            env,
-            cfg.store.secret_key_file.clone(),
-            DEFAULT_STORE_SECRET_KEY.to_owned(),
-        )?,
-        store_access_key: Param::optional(
-            "MOSAICOD_STORE_ACCESS_KEY",
-            env,
-            cfg.store.access_key.clone(),
-            DEFAULT_STORE_ACCESS_KEY.to_owned(),
-        )?,
-        store_connection_timeout: Param::optional(
-            "MOSAICOD_STORE_CONNECTION_TIMEOUT",
-            env,
-            cfg.store.connection_timeout,
-            DEFAULT_STORE_CONNECTION_TIMEOUT,
-        )?,
-
-        // store optimizer
-        store_optimizer_memory_pool_size: Param::optional(
-            "MOSAICOD_STORE_OPTIMIZER_MEMORY_POOL_SIZE",
-            env,
-            cfg.store_optimizer.memory_pool_size,
-            DEFAULT_STORE_OPTIMIZER_MEMORY_POOL_SIZE,
-        )?,
-        store_optimizer_time_interval: Param::optional(
-            "MOSAICOD_STORE_OPTIMIZER_TIME_INTERVAL",
-            env,
-            cfg.store_optimizer.time_interval,
-            DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL,
-        )?,
-        store_optimizer_max_chunk_size: Param::optional(
-            "MOSAICOD_STORE_OPTIMIZER_MAX_CHUNK_SIZE",
-            env,
-            cfg.store_optimizer.max_chunk_size,
-            DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE,
-        )?,
-
-        // cleanup
-        cleanup_time_interval: Param::optional(
-            "MOSAICOD_CLEANUP_TIME_INTERVAL",
-            env,
-            cfg.cleanup.time_interval,
-            DEFAULT_CLEANUP_TIME_INTERVAL,
-        )?,
-        cleanup_retention_duration: Param::optional(
-            "MOSAICOD_CLEANUP_RETENTION_DURATION",
-            env,
-            cfg.cleanup.retention_duration,
-            DEFAULT_CLEANUP_RETENTION_DURATION,
-        )?,
-
-        // usage reporting
-        usage_reporting_enabled,
-        usage_reporting_endpoint: Param::optional(
-            "MOSAICOD_USAGE_REPORTING_ENDPOINT",
-            env,
-            cfg.usage_reporting.endpoint.clone(),
-            DEFAULT_USAGE_REPORTING_ENDPOINT.parse().unwrap(),
-        )?,
+        log_level: logging.level,
+        log_format: logging.format,
+        host: server.host,
+        port: server.port,
+        tls_enabled: tls.enabled,
+        tls_certificate_file: tls.certificate_file,
+        tls_private_key_file: tls.private_key_file,
+        gzip_enabled: server.gzip_enabled,
+        health_port: server.health_port,
+        connect_timeout: server.connect_timeout,
+        shutdown_delay: server.shutdown_delay,
+        max_connection_age: server.max_connection_age,
+        max_connection_age_grace: server.max_connection_age_grace,
+        api_key_enabled: server.api_key_enabled,
+        db_url: database.url,
+        db_user: database.user,
+        db_password: database.password,
+        max_db_connections: database.max_connections,
+        store_endpoint: store.endpoint,
+        store_bucket: store.bucket,
+        store_region: store.region,
+        store_secret_key: store.secret_key,
+        store_access_key: store.access_key,
+        store_connection_timeout: store.connection_timeout,
+        usage_reporting_enabled: usage_reporting.enabled,
+        usage_reporting_endpoint: usage_reporting.endpoint,
     };
 
     params.validate()?;
 
     Ok(params)
+}
+
+/// The parameters of the `[server]` section, without its `[server.tls]` and `[server.grpc]`
+/// subsections.
+struct ServerParams {
+    host: Param<IpAddr>,
+    port: Param<NonZero<u16>>,
+    gzip_enabled: Param<bool>,
+    api_key_enabled: Param<bool>,
+    max_batch_size: Param<NonZero<usize>>,
+    default_parallelism: Param<NonZero<usize>>,
+    max_concurrent_writes: Param<NonZero<usize>>,
+    health_port: Param<u16>,
+    connect_timeout: Param<u32>,
+    shutdown_delay: Param<u32>,
+    max_connection_age: Param<u32>,
+    max_connection_age_grace: Param<u32>,
+}
+
+fn server_params(env: &Env, cfg: &ServerConfig) -> error::PublicResult<ServerParams> {
+    // An explicit value always wins and startup only fails when nothing is set and detection fails too.
+    let default_parallelism = Param::required(
+        "MOSAICOD_DEFAULT_PARALLELISM",
+        env,
+        cfg.default_parallelism
+            .or_else(|| std::thread::available_parallelism().ok()),
+    )?;
+
+    Ok(ServerParams {
+        host: Param::optional("MOSAICOD_HOST", env, cfg.host, DEFAULT_HOST)?,
+        port: Param::optional("MOSAICOD_PORT", env, cfg.port, DEFAULT_PORT)?,
+        gzip_enabled: Param::optional(
+            "MOSAICOD_GZIP_ENABLED",
+            env,
+            cfg.gzip_enabled,
+            DEFAULT_GZIP,
+        )?,
+        api_key_enabled: Param::optional(
+            "MOSAICOD_API_KEY_ENABLED",
+            env,
+            cfg.api_key_enabled,
+            DEFAULT_API_KEY_ENABLED,
+        )?,
+        max_batch_size: Param::optional(
+            "MOSAICOD_MAX_BATCH_SIZE",
+            env,
+            cfg.max_batch_size,
+            DEFAULT_MAX_BATCH_SIZE,
+        )?,
+        max_concurrent_writes: Param::optional(
+            "MOSAICOD_MAX_CONCURRENT_WRITES",
+            env,
+            cfg.max_concurrent_writes,
+            default_parallelism.value,
+        )?,
+        default_parallelism,
+        health_port: Param::optional(
+            "MOSAICOD_HEALTH_PORT",
+            env,
+            cfg.health_port,
+            DEFAULT_HEALTH_PORT,
+        )?,
+        connect_timeout: Param::optional(
+            "MOSAICOD_CONNECT_TIMEOUT",
+            env,
+            cfg.connect_timeout,
+            DEFAULT_CONNECT_TIMEOUT,
+        )?,
+        shutdown_delay: Param::optional(
+            "MOSAICOD_SHUTDOWN_DELAY",
+            env,
+            cfg.shutdown_delay,
+            DEFAULT_SHUTDOWN_DELAY,
+        )?,
+        max_connection_age: Param::optional(
+            "MOSAICOD_MAX_CONNECTION_AGE",
+            env,
+            cfg.max_connection_age,
+            DEFAULT_MAX_CONNECTION_AGE,
+        )?,
+        max_connection_age_grace: Param::optional(
+            "MOSAICOD_MAX_CONNECTION_AGE_GRACE",
+            env,
+            cfg.max_connection_age_grace,
+            DEFAULT_MAX_CONNECTION_AGE_GRACE,
+        )?,
+    })
+}
+
+/// The parameters of the `[server.tls]` section.
+struct TlsParams {
+    enabled: Param<bool>,
+    certificate_file: Param<String>,
+    private_key_file: Param<String>,
+}
+
+fn tls_params(env: &Env, cfg: &ServerTlsConfig) -> error::PublicResult<TlsParams> {
+    Ok(TlsParams {
+        enabled: Param::optional(
+            "MOSAICOD_TLS_ENABLED",
+            env,
+            cfg.enabled,
+            DEFAULT_TLS_ENABLED,
+        )?,
+        certificate_file: Param::optional(
+            "MOSAICOD_TLS_CERT_FILE",
+            env,
+            cfg.certificate_file.clone(),
+            DEFAULT_TLS_CERT_FILE.to_owned(),
+        )?,
+        private_key_file: Param::optional(
+            "MOSAICOD_TLS_PRIVATE_KEY_FILE",
+            env,
+            cfg.private_key_file.clone(),
+            DEFAULT_TLS_PRIVATE_KEY_FILE.to_owned(),
+        )?,
+    })
+}
+
+/// The parameters of the `[server.grpc]` section.
+struct GrpcParams {
+    max_decode_message_size: Param<usize>,
+    target_encode_message_size: Param<usize>,
+}
+
+fn grpc_params(env: &Env, cfg: &ServerGrpcConfig) -> error::PublicResult<GrpcParams> {
+    Ok(GrpcParams {
+        max_decode_message_size: Param::optional(
+            "MOSAICOD_GRPC_MAX_DECODE_MESSAGE_SIZE",
+            env,
+            cfg.max_decode_message_size,
+            DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE,
+        )?,
+        target_encode_message_size: Param::optional(
+            "MOSAICOD_GRPC_TARGET_ENCODE_MESSAGE_SIZE",
+            env,
+            cfg.target_encode_message_size,
+            DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE,
+        )?,
+    })
+}
+
+/// The parameters of the `[database]` section.
+struct DatabaseParams {
+    url: Param<String>,
+    user: Param<String>,
+    password: Param<String, Hidden>,
+    max_connections: Param<NonZero<u32>>,
+}
+
+/// `skip_db_config` makes the URL optional, see [`DefaultConfig::testing`].
+fn database_params(
+    env: &Env,
+    cfg: &DatabaseConfig,
+    skip_db_config: bool,
+) -> error::PublicResult<DatabaseParams> {
+    let mut url: Param<String> = if skip_db_config {
+        Param::optional("MOSAICOD_DB_URL", env, cfg.url.clone(), String::new())?
+    } else {
+        Param::required("MOSAICOD_DB_URL", env, cfg.url.clone())?
+    };
+    url.value = clean_db_url(&url.value);
+
+    Ok(DatabaseParams {
+        url,
+        // Some databases do not require to specify a user for the connection.
+        user: Param::optional("MOSAICOD_DB_USER", env, cfg.user.clone(), String::new())?,
+        // Some databases do not require to specify a password for the connection.
+        password: Param::optional_or_file(
+            "MOSAICOD_DB_PASSWORD",
+            env,
+            cfg.password_file.clone(),
+            String::new(),
+        )?,
+        max_connections: Param::optional(
+            "MOSAICOD_MAX_DB_CONNECTIONS",
+            env,
+            cfg.max_connections,
+            DEFAULT_MAX_DB_CONNECTIONS,
+        )?,
+    })
+}
+
+/// The parameters of the `[store]` section.
+struct StoreParams {
+    endpoint: Param<String>,
+    bucket: Param<String>,
+    region: Param<String>,
+    secret_key: Param<String, Hidden>,
+    access_key: Param<String>,
+    connection_timeout: Param<NonZero<u32>>,
+}
+
+fn store_params(env: &Env, cfg: &StoreConfig) -> error::PublicResult<StoreParams> {
+    Ok(StoreParams {
+        endpoint: Param::optional(
+            "MOSAICOD_STORE_ENDPOINT",
+            env,
+            cfg.endpoint.clone(),
+            DEFAULT_STORE_ENDPOINT.to_owned(),
+        )?,
+        bucket: Param::optional(
+            "MOSAICOD_STORE_BUCKET",
+            env,
+            cfg.bucket.clone(),
+            DEFAULT_STORE_BUCKET.to_owned(),
+        )?,
+        region: Param::optional(
+            "MOSAICOD_STORE_REGION",
+            env,
+            cfg.region.clone(),
+            DEFAULT_STORE_REGION.to_owned(),
+        )?,
+        secret_key: Param::optional_or_file(
+            "MOSAICOD_STORE_SECRET_KEY",
+            env,
+            cfg.secret_key_file.clone(),
+            DEFAULT_STORE_SECRET_KEY.to_owned(),
+        )?,
+        access_key: Param::optional(
+            "MOSAICOD_STORE_ACCESS_KEY",
+            env,
+            cfg.access_key.clone(),
+            DEFAULT_STORE_ACCESS_KEY.to_owned(),
+        )?,
+        connection_timeout: Param::optional(
+            "MOSAICOD_STORE_CONNECTION_TIMEOUT",
+            env,
+            cfg.connection_timeout,
+            DEFAULT_STORE_CONNECTION_TIMEOUT,
+        )?,
+    })
+}
+
+/// The parameters of the `[query_engine]` section.
+struct QueryEngineParams {
+    memory_pool_size: Param<usize>,
+    max_concurrent_chunk_queries: Param<NonZero<usize>>,
+    max_size_plain_list_eq: Param<NonZero<usize>>,
+}
+
+fn query_engine_params(
+    env: &Env,
+    cfg: &QueryEngineConfig,
+) -> error::PublicResult<QueryEngineParams> {
+    Ok(QueryEngineParams {
+        memory_pool_size: Param::optional(
+            "MOSAICOD_QUERY_ENGINE_MEMORY_POOL_SIZE",
+            env,
+            cfg.memory_pool_size,
+            DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE,
+        )?,
+        max_concurrent_chunk_queries: Param::optional(
+            "MOSAICOD_MAX_CONCURRENT_CHUNK_QUERIES",
+            env,
+            cfg.max_concurrent_chunk_queries,
+            DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES,
+        )?,
+        max_size_plain_list_eq: Param::optional(
+            "MOSAICOD_MAX_SIZE_PLAIN_LIST_EQ",
+            env,
+            cfg.max_size_plain_list_eq,
+            DEFAULT_MAX_SIZE_PLAIN_LIST_EQ,
+        )?,
+    })
+}
+
+/// The parameters of the `[store_optimizer]` section.
+struct StoreOptimizerParams {
+    memory_pool_size: Param<usize>,
+    time_interval: Param<u32>,
+    max_chunk_size: Param<NonZero<usize>>,
+}
+
+fn store_optimizer_params(
+    env: &Env,
+    cfg: &StoreOptimizerConfig,
+) -> error::PublicResult<StoreOptimizerParams> {
+    Ok(StoreOptimizerParams {
+        memory_pool_size: Param::optional(
+            "MOSAICOD_STORE_OPTIMIZER_MEMORY_POOL_SIZE",
+            env,
+            cfg.memory_pool_size,
+            DEFAULT_STORE_OPTIMIZER_MEMORY_POOL_SIZE,
+        )?,
+        time_interval: Param::optional(
+            "MOSAICOD_STORE_OPTIMIZER_TIME_INTERVAL",
+            env,
+            cfg.time_interval,
+            DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL,
+        )?,
+        max_chunk_size: Param::optional(
+            "MOSAICOD_STORE_OPTIMIZER_MAX_CHUNK_SIZE",
+            env,
+            cfg.max_chunk_size,
+            DEFAULT_STORE_OPTIMIZER_MAX_CHUNK_SIZE,
+        )?,
+    })
+}
+
+/// The parameters of the `[cleanup]` section.
+struct CleanupParams {
+    time_interval: Param<u32>,
+    retention_duration: Param<u32>,
+}
+
+fn cleanup_params(env: &Env, cfg: &CleanupConfig) -> error::PublicResult<CleanupParams> {
+    Ok(CleanupParams {
+        time_interval: Param::optional(
+            "MOSAICOD_CLEANUP_TIME_INTERVAL",
+            env,
+            cfg.time_interval,
+            DEFAULT_CLEANUP_TIME_INTERVAL,
+        )?,
+        retention_duration: Param::optional(
+            "MOSAICOD_CLEANUP_RETENTION_DURATION",
+            env,
+            cfg.retention_duration,
+            DEFAULT_CLEANUP_RETENTION_DURATION,
+        )?,
+    })
+}
+
+/// The parameters of the `[logging]` section.
+struct LoggingParams {
+    level: Param<log::Level>,
+    format: Param<log::Format>,
+}
+
+fn logging_params(env: &Env, cfg: &LoggingConfig) -> error::PublicResult<LoggingParams> {
+    Ok(LoggingParams {
+        level: Param::optional("MOSAICOD_LOG_LEVEL", env, cfg.level, DEFAULT_LOG_LEVEL)?,
+        format: Param::optional("MOSAICOD_LOG_FORMAT", env, cfg.format, DEFAULT_LOG_FORMAT)?,
+    })
+}
+
+/// The parameters of the `[usage_reporting]` section.
+struct UsageReportingParams {
+    enabled: Param<bool>,
+    endpoint: Param<Url>,
+}
+
+fn usage_reporting_params(
+    env: &Env,
+    cfg: &UsageReportingConfig,
+) -> error::PublicResult<UsageReportingParams> {
+    Ok(UsageReportingParams {
+        enabled: Param::optional(
+            "MOSAICOD_USAGE_REPORTING_ENABLED",
+            env,
+            cfg.enabled,
+            DEFAULT_USAGE_REPORTING_ENABLED,
+        )?,
+        endpoint: Param::optional(
+            "MOSAICOD_USAGE_REPORTING_ENDPOINT",
+            env,
+            cfg.endpoint.clone(),
+            DEFAULT_USAGE_REPORTING_ENDPOINT.parse().unwrap(),
+        )?,
+    })
 }
 
 /// `raw` without its user, its password and every query parameter not in
