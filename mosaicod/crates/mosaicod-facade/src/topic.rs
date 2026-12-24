@@ -623,11 +623,16 @@ pub async fn notify(
 }
 
 /// Returns a list of all notifications for the topic.
+///
+/// # Errors
+///
+/// Returns a not found error if the topic doesn't exist, and an error if the lookup fails.
 pub async fn notification_list(
     context: &Context,
     locator: &types::TopicLocator,
 ) -> Result<Vec<types::Notification<types::TopicLocator>>> {
     let mut cx = context.db.connection();
+    ensure_exists(&mut cx, locator).await?;
     let notifications = db::topic_notifications_find_by_locator(&mut cx, locator).await?;
     Ok(notifications
         .into_iter()
@@ -635,10 +640,31 @@ pub async fn notification_list(
         .collect())
 }
 
-/// Deletes all the notifications associated with the sequence.
+/// Deletes all the notifications associated with the topic.
+///
+/// # Errors
+///
+/// Returns a not found error if the topic doesn't exist, and an error if the deletion fails.
 pub async fn notification_purge(context: &Context, locator: &types::TopicLocator) -> Result<()> {
     let mut cx = context.db.connection();
+    ensure_exists(&mut cx, locator).await?;
     db::topic_notifications_purge(&mut cx, locator).await?;
+    Ok(())
+}
+
+/// Checks that the topic exists.
+///
+/// # Errors
+///
+/// Returns a not found error naming the topic if it doesn't exist, and an error if the lookup
+/// fails.
+async fn ensure_exists(cx: &mut impl db::AsExec, locator: &types::TopicLocator) -> Result<()> {
+    db::topic_find_by_locator(cx, locator)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            _ => e.error(),
+        })?;
     Ok(())
 }
 

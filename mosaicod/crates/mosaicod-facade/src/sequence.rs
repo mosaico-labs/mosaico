@@ -152,12 +152,17 @@ pub async fn notify(
 }
 
 /// Returns a list of all notifications for the sequence.
+///
+/// # Errors
+///
+/// Returns a not found error if the sequence doesn't exist, and an error if the lookup fails.
 pub async fn notification_list(
     context: &Context,
     locator: types::SequenceLocator,
 ) -> Result<Vec<types::Notification<types::SequenceLocator>>> {
     let mut cx = context.db.connection();
 
+    ensure_exists(&mut cx, &locator).await?;
     let notifications = db::sequence_notifications_find_by_locator(&mut cx, &locator).await?;
 
     Ok(notifications
@@ -167,9 +172,30 @@ pub async fn notification_list(
 }
 
 /// Deletes all the notifications associated with the sequence.
+///
+/// # Errors
+///
+/// Returns a not found error if the sequence doesn't exist, and an error if the deletion fails.
 pub async fn notification_purge(context: &Context, locator: &types::SequenceLocator) -> Result<()> {
     let mut cx = context.db.connection();
+    ensure_exists(&mut cx, locator).await?;
     db::sequence_notifications_purge(&mut cx, locator).await?;
+    Ok(())
+}
+
+/// Checks that the sequence exists.
+///
+/// # Errors
+///
+/// Returns a not found error naming the sequence if it doesn't exist, and an error if the lookup
+/// fails.
+async fn ensure_exists(cx: &mut impl db::AsExec, locator: &types::SequenceLocator) -> Result<()> {
+    db::sequence_find_by_locator(cx, locator)
+        .await
+        .map_err(|e| match e {
+            db::Error::NotFound => core::Error::not_found(locator.to_string()),
+            _ => e.error(),
+        })?;
     Ok(())
 }
 

@@ -527,14 +527,12 @@ impl MosaicoClient {
     /// Returns the notifications stored on the server for a sequence.
     ///
     /// The notifications of its topics are not included: see
-    /// [`Self::list_topic_notifications`]. The server can answer with an empty list, rather
-    /// than with an error, for a sequence that does not exist: use [`Self::sequence_exists`]
-    /// when the difference matters.
+    /// [`Self::list_topic_notifications`].
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends.
-    /// - [`ErrorKind::NotFound`] when the server reports that the sequence does not exist.
+    /// - [`ErrorKind::NotFound`] when the sequence does not exist.
     /// - [`ErrorKind::Protocol`] when a notification cannot be decoded.
     pub async fn list_sequence_notifications(
         &self,
@@ -547,13 +545,12 @@ impl MosaicoClient {
 
     /// Deletes the notifications of a sequence from the server.
     ///
-    /// The notifications of its topics stay: see [`Self::clear_topic_notifications`]. For a
-    /// sequence that does not exist, the server can do nothing rather than fail.
+    /// The notifications of its topics stay: see [`Self::clear_topic_notifications`].
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidArgument`] when the name holds a `/` other than at its ends.
-    /// - [`ErrorKind::NotFound`] when the server reports that the sequence does not exist.
+    /// - [`ErrorKind::NotFound`] when the sequence does not exist.
     pub async fn clear_sequence_notifications(&self, sequence_name: &str) -> Result<()> {
         let request = sequence_locator(sequence_name)?;
         self.purge(ActionKind::SequenceNotificationPurge, &request, "sequence")
@@ -562,15 +559,13 @@ impl MosaicoClient {
 
     /// Returns the notifications stored on the server for one topic of a sequence.
     ///
-    /// The topic name is [normalized](crate#concepts). The server can answer with an empty list,
-    /// rather than with an error, for a topic that does not exist: use [`Self::topic_exists`]
-    /// when the difference matters.
+    /// The topic name is [normalized](crate#concepts).
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidArgument`] when the sequence name holds a `/` other than at its
     ///   ends.
-    /// - [`ErrorKind::NotFound`] when the server reports that the topic does not exist.
+    /// - [`ErrorKind::NotFound`] when the topic, or its sequence, does not exist.
     /// - [`ErrorKind::Protocol`] when a notification cannot be decoded.
     pub async fn list_topic_notifications(
         &self,
@@ -584,14 +579,13 @@ impl MosaicoClient {
 
     /// Deletes the notifications of one topic of a sequence from the server.
     ///
-    /// The topic name is [normalized](crate#concepts). For a topic that does not exist, the
-    /// server can do nothing rather than fail.
+    /// The topic name is [normalized](crate#concepts).
     ///
     /// # Errors
     ///
     /// - [`ErrorKind::InvalidArgument`] when the sequence name holds a `/` other than at its
     ///   ends.
-    /// - [`ErrorKind::NotFound`] when the server reports that the topic does not exist.
+    /// - [`ErrorKind::NotFound`] when the topic, or its sequence, does not exist.
     pub async fn clear_topic_notifications(
         &self,
         sequence_name: &str,
