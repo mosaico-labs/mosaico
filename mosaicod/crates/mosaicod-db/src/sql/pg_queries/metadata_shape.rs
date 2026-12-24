@@ -1,3 +1,4 @@
+use futures::{Stream, StreamExt};
 use mosaicod_core::types;
 use mosaicod_query as query;
 use sqlx::Row;
@@ -23,14 +24,19 @@ pub struct MetadataShapeGroup {
 /// Rows without user metadata are left out. Without filters, every row matches. A row deleted
 /// concurrently can't leave a group without its example.
 ///
-/// Returns an error if a filter can't be applied or the database can't be read.
-pub async fn metadata_shape_find_groups(
+/// The groups are read one at a time, because the examples can be large.
+///
+/// # Errors
+///
+/// Returns an error if a filter can't be applied. The stream gives an error if the database
+/// can't be read.
+pub fn metadata_shape_find_groups(
     exe: &mut impl AsExec,
     scope: types::MetadataScope,
     filter_seq: Option<query::SequenceFilter>,
     filter_top: Option<query::TopicFilter>,
     limit: usize,
-) -> Result<Vec<MetadataShapeGroup>, Error> {
+) -> Result<impl Stream<Item = Result<MetadataShapeGroup, Error>>, Error> {
     let placeholder = query::Placeholder::new();
     let sequence = compile_filters(filter_seq, None, placeholder.clone())?;
     let topic = compile_filters(None, filter_top, placeholder)?;
@@ -86,16 +92,12 @@ pub async fn metadata_shape_find_groups(
     let statement = bind_filter_values(statement, sequence.values)?;
     let statement = bind_filter_values(statement, topic.values)?;
 
-    statement
-        .fetch_all(exe.as_exec())
-        .await?
-        .into_iter()
-        .map(|row| {
-            Ok(MetadataShapeGroup {
-                id: row.try_get("id")?,
-                count: row.try_get::<i64, _>("n")? as u64,
-                example: row.try_get("user_metadata")?,
-            })
+    Ok(statement.fetch(exe.as_exec()).map(|row| {
+        let row = row?;
+        Ok(MetadataShapeGroup {
+            id: row.try_get("id")?,
+            count: row.try_get::<i64, _>("n")? as u64,
+            example: row.try_get("user_metadata")?,
         })
-        .collect()
+    }))
 }

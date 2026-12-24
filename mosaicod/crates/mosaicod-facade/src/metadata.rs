@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use futures::TryStreamExt;
 use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_marshal as marshal;
@@ -22,6 +23,8 @@ const MAX_FIELDS: usize = 10_000;
 /// when there are too many shapes or fields. The most common ones are kept, and among equally
 /// common fields the first by path and type.
 ///
+/// # Errors
+///
 /// Returns an error if a filter can't be applied or the database can't be read.
 pub async fn schema(
     db: &db::Database,
@@ -30,20 +33,25 @@ pub async fn schema(
 ) -> Result<types::MetadataSchema> {
     let (sequence_filter, topic_filter, _) = filter.into_parts();
 
+    let mut connection = db.connection();
     let mut groups = db::metadata_shape_find_groups(
-        &mut db.connection(),
+        &mut connection,
         scope,
         sequence_filter,
         topic_filter,
         MAX_SHAPES + 1,
-    )
-    .await?;
+    )?;
 
-    let mut incomplete = groups.len() > MAX_SHAPES;
-    groups.truncate(MAX_SHAPES);
-
+    let mut incomplete = false;
+    let mut shapes = 0;
     let mut counts: BTreeMap<(String, types::MetadataType), u64> = BTreeMap::new();
-    for group in groups {
+    while let Some(group) = groups.try_next().await? {
+        if shapes == MAX_SHAPES {
+            incomplete = true;
+            break;
+        }
+        shapes += 1;
+
         let shape = match marshal::metadata_shape_from_text(&group.example) {
             Ok(shape) => shape,
             Err(e) => {

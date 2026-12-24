@@ -27,6 +27,8 @@ pub fn metadata_shape(document: &Value) -> MetadataShape {
 /// Returns the paths and types of a metadata document given as JSON text, see
 /// [`metadata_shape`].
 ///
+/// # Errors
+///
 /// Returns `Error::DeserializationError` if the text is not valid JSON.
 pub fn metadata_shape_from_text(document: &str) -> Result<MetadataShape, Error> {
     let value: Value =

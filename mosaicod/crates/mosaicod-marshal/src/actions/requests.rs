@@ -122,6 +122,8 @@ pub use mosaicod_proto::v1::requests::MetadataSchema;
 /// Converts a [`MetadataSchema`] request into the scope and the filter. An absent filter
 /// becomes an empty one, which matches everything.
 ///
+/// # Errors
+///
 /// Returns an error if the scope is missing or unknown, or if the filter is not valid or has
 /// ontology predicates.
 pub fn metadata_schema_params(

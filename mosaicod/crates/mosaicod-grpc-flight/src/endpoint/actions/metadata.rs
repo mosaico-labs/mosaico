@@ -9,6 +9,10 @@ use tracing::{info, trace};
 ///
 /// Like `query`, it doesn't authorize single sequences and topics: keys and counts can come
 /// from ones that the caller can't access.
+///
+/// # Errors
+///
+/// Returns an error if the request is invalid or the database can't be read.
 pub async fn schema(
     ctx: &facade::Context,
     request: marshal::requests::MetadataSchema,
