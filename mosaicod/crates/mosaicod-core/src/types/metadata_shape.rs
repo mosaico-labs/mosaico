@@ -40,11 +40,6 @@ impl MetadataShape {
 
     /// Returns the hash that identifies this shape in the database.
     ///
-    /// The hash covers one line for each path and type: the path, a tab, the type name in
-    /// lower case and a newline. The lines are sorted by the bytes of the path and then by
-    /// the bytes of the type name, and the first 8 bytes of their SHA-256 are read as a
-    /// big-endian signed integer.
-    ///
     /// The database migration computed the same hash for the rows that already existed, so
     /// this algorithm must not change unless the stored hashes are computed again.
     pub fn hash(&self) -> i64 {
