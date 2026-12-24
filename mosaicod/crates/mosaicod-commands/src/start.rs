@@ -10,7 +10,10 @@ use std::process::ExitCode;
 
 use clap::Args;
 use mosaicod_config::{self as config, default};
-use mosaicod_core::{self as core, error::PublicResult as Result};
+use mosaicod_core::{
+    self as core,
+    error::{ErrorKind, PublicResult as Result},
+};
 use mosaicod_grpc as grpc;
 use mosaicod_log as log;
 use tracing::debug;
@@ -91,9 +94,20 @@ pub fn start(config: config::ConfigBuilder, cli: impl CommandLine) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
+            let code = exit_code(e.error().kind());
             print::error(e);
-            ExitCode::FAILURE
+            code
         }
+    }
+}
+
+/// The exit code of a failed command: a dedicated one for the errors that scripts may want
+/// to handle, [`ExitCode::FAILURE`] for everything else.
+fn exit_code(kind: &ErrorKind) -> ExitCode {
+    match kind {
+        ErrorKind::MigrationsPending(_) => ExitCode::from(3),
+        ErrorKind::MigrationsOutOfSync(_) => ExitCode::from(4),
+        _ => ExitCode::FAILURE,
     }
 }
 

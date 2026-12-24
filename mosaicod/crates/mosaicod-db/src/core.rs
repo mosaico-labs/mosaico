@@ -78,6 +78,13 @@ pub struct Cx<'a> {
     inner: &'a Pool<DatabaseType>,
 }
 
+impl<'a> Cx<'a> {
+    /// The pool behind the connection, for the APIs of sqlx that need one.
+    pub(crate) fn pool(&self) -> &'a Pool<DatabaseType> {
+        self.inner
+    }
+}
+
 impl AsExec for Cx<'_> {}
 
 impl Sealed for Cx<'_> {
@@ -107,15 +114,7 @@ pub struct Database {
 }
 
 impl Database {
-    /// Connects to the database and runs the migrations.
-    pub async fn try_new(config: &Config) -> Result<Self, Error> {
-        let database = Self::connect(config).await?;
-        database.migrate().await?;
-        Ok(database)
-    }
-
-    /// Connects to the database, without running the migrations. A failure that
-    /// [`Error::is_retryable`] accepts may go away by connecting again later.
+    /// Connects to the database, without applying any migration.
     pub async fn connect(config: &Config) -> Result<Self, Error> {
         debug!("creating database connection pool");
         let pool = sqlx::postgres::PgPoolOptions::new()

@@ -9,7 +9,14 @@ import CollapsibleSection from '@site/src/components/CollapsibleSection';
 
 This page collects the steps required to upgrade `mosaicod` from one version to the next. Each section covers a single upgrade path; if you are skipping versions, apply the sections in order.
 
-Database schema migrations are applied automatically when `mosaicod` starts. Each migration runs inside its own transaction: if it fails, its changes are rolled back, your data is left untouched and `mosaicod` refuses to start. Migrations are not reversible, so **back up your database before upgrading** if you want to be able to roll back to a previous version.
+From 0.10, `mosaicod` doesn't apply database migrations when it starts, and every `mosaicod` command refuses to run while migrations are pending. To upgrade:
+
+1. Stop every `mosaicod` instance. A running instance doesn't check the migrations again, so it would keep working on a database it doesn't match.
+2. Back up your database. Migrations are not reversible: to go back to a previous version you need this backup.
+3. Run [`mosaicod migrate apply`](cli.md#mosaicod-migrate) with the new version. To review the SQL first, print it with `mosaicod migrate show`.
+4. Start the new version.
+
+When you skip versions, a single `mosaicod migrate apply` applies the migrations of every skipped version. Read the sections below in order and run their manual steps, such as the 0.7 checksum fix, before it. Up to 0.9, `mosaicod` applied the migrations when it started, and the sections for those versions say so.
 
 <CollapsibleSection>
 
@@ -185,21 +192,63 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 
 ## From 0.9 to 0.10
 
-### Database schema changes
+### Database migrations
 
-This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
+`mosaicod` 0.10 no longer applies the database migrations when it starts: run [`mosaicod migrate apply`](cli.md#mosaicod-migrate) instead. While migrations are pending, every other `mosaicod` command exits with code `3`. If the database doesn't match the `mosaicod` version, for example because a newer version migrated it, they exit with code `4`. See [exit codes](cli.md#exit-codes).
+
+Unlike `mosaicod server`, `mosaicod migrate apply` doesn't wait for the database to become reachable, so run it once the database is up.
+
+This release also changes the database schema, and its migrations can't be undone. Upgrade with these steps:
+
+1. Stop every `mosaicod` instance, including `mosaicod api-key` commands. After the migrations, 0.9 refuses to start on the database, so don't run 0.9 and 0.10 against the same database.
+2. Back up your database. To go back to 0.9 you need to restore this backup, which also undoes every other database change made after the upgrade. Keys revoked after the upgrade would be valid again, so after a restore, and before letting clients connect, revoke every key with the `mosaicod` 0.9 `api-key revoke` command and create new ones.
+3. Run `mosaicod migrate apply` with `mosaicod` 0.10. To review the SQL first, run `mosaicod migrate show`.
+4. Start `mosaicod` 0.10.
+5. Rotate your API keys, as described in [API keys](#api-keys).
+
+Wherever you start `mosaicod` from a script, a container or a service manager, add a step that runs `mosaicod migrate apply` and finishes before any other `mosaicod` command starts. Run it with exactly the same version as the other commands, and pin that version with an `x.y.z` [image tag](install.md#container-tags): if `mosaicod migrate apply` runs a newer version, the other commands exit with `4` and only a backup can bring the database back.
+
+#### Docker Compose
+
+Add a service that runs `mosaicod migrate apply`, and make every other `mosaicod` service depend on it:
+
+```yaml
+services:
+  mosaicod-migrate:
+    image: ghcr.io/mosaico-labs/mosaicod:0.10.0
+    # Add the same `environment` as the other `mosaicod` services.
+    command: migrate apply
+    depends_on:
+      database:
+        condition: service_healthy
+
+  mosaicod-server:
+    image: ghcr.io/mosaico-labs/mosaicod:0.10.0
+    command: server --host 0.0.0.0
+    depends_on:
+      mosaicod-migrate:
+        condition: service_completed_successfully
+```
+
+For a complete setup, see the [compose file in the installation guide](install.md#running-with-containers).
+
+`docker compose up -d` runs `mosaicod-migrate` while the 0.9 containers are still running. Stop them first, without removing the volumes, then back up the database:
+
+```bash
+docker compose stop mosaicod-server mosaicod-cleanup mosaicod-store-optimizer
+```
+
+#### Kubernetes
+
+If you run `mosaicod migrate apply` in an init container or a Job, a rolling update keeps 0.9 pods running against the migrated database. Scale the `mosaicod` deployments to zero, or use the `Recreate` strategy, before you migrate.
 
 ### API keys
 
-`mosaicod` 0.10 no longer stores the secret part of API keys. It keeps only a hash of it, which can't be used to authenticate. On the first startup a migration replaces the secret of every existing key with its hash, so existing valid keys keep working and clients don't need any change.
+`mosaicod` 0.10 no longer stores the secret part of API keys. It keeps only a hash of it, which can't be used to authenticate. A migration replaces the secret of every existing key with its hash, so existing valid keys keep working and clients don't need any change.
 
-Follow these steps to upgrade:
+Rotate your API keys after the upgrade. It is optional but recommended: backups and archived write-ahead logs taken before the upgrade, including the one from step 2 of the upgrade, still contain the secrets, so anyone who can read them can still use the old keys. `mosaicod api-key list` shows every key. For each old key that hasn't expired:
 
-1. Stop every `mosaicod` instance, including `mosaicod api-key` commands. After the migration, 0.9 refuses to start on the database, so don't run 0.9 and 0.10 against the same database.
-2. Back up your database. The migration can't be undone: to go back to 0.9 you need to restore this backup, which also undoes every other database change made after the upgrade. Keys revoked after the upgrade would be valid again, so after a restore, and before letting clients connect, revoke every key with the `mosaicod` 0.9 `api-key revoke` command and create new ones.
-3. Start `mosaicod` 0.10.
-4. Rotate your API keys. This step is optional but highly recommended: backups and archived write-ahead logs taken before the upgrade, including the one from step 2, still contain the secrets, so anyone who can read them can still use the old keys. `mosaicod api-key list` shows every key. For each old key that hasn't expired:
-   1. Check its permissions and expiration with `mosaicod api-key status <FINGERPRINT>`.
-   2. Create a new key with the same permissions with `mosaicod api-key create`. If the old key expires, set an expiration with `--expires-at` in RFC 3339 format: for an old key that expires at `2027-01-15 12:30 UTC`, pass `--expires-at 2027-01-15T12:30:00Z`. A key created without an expiration never expires.
-   3. Switch every client that uses the old key to the new one.
-   4. Revoke the old key with `mosaicod api-key revoke <FINGERPRINT>`.
+1. Check its permissions and expiration with `mosaicod api-key status <FINGERPRINT>`.
+2. Create a new key with the same permissions with `mosaicod api-key create`. If the old key expires, set an expiration with `--expires-at` in RFC 3339 format: for an old key that expires at `2027-01-15 12:30 UTC`, pass `--expires-at 2027-01-15T12:30:00Z`. A key created without an expiration never expires.
+3. Switch every client that uses the old key to the new one.
+4. Revoke the old key with `mosaicod api-key revoke <FINGERPRINT>`.

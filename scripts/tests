@@ -337,6 +337,9 @@ run_full_stack_tests() {
     # Build mosaicod
     build_mosaicod
 
+    # Apply the database migrations, mosaicod doesn't apply them on startup
+    "${MOSAICOD_BIN}" migrate apply
+
     if $GENERATE_API_KEY; then
         MOSAICO_API_KEY_READ=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p read)
         MOSAICO_API_KEY_WRITE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p write)
@@ -365,6 +368,7 @@ run_full_stack_sdk_core_tests() {
     start_docker
     title "[ sdk core end-to-end tests ]" "-"
     build_mosaicod
+    "${MOSAICOD_BIN}" migrate apply
     start_mosaicod
 
     title "running sdk core end-to-end tests" "." "${BLUE}"

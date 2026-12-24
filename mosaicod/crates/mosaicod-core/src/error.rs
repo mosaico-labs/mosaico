@@ -153,6 +153,13 @@ pub enum ErrorKind {
     Internal(String),
     #[error("Unsupported ontology type `{0}`")]
     UnsupportedOntologyType(String),
+    /// The database has migrations to apply before it can be used.
+    #[error("{0}")]
+    MigrationsPending(String),
+    /// The database doesn't match the migrations of this binary: it is newer than the
+    /// binary, or a migration was modified or never completed.
+    #[error("{0}")]
+    MigrationsOutOfSync(String),
 }
 
 #[derive(Debug, Clone)]
@@ -272,6 +279,14 @@ impl Error {
 
     pub fn unsupported_time(msg: String) -> Self {
         Self(ErrorKind::UnsupportedTime(msg))
+    }
+
+    pub fn migrations_pending(msg: String) -> Self {
+        Self(ErrorKind::MigrationsPending(msg))
+    }
+
+    pub fn migrations_out_of_sync(msg: String) -> Self {
+        Self(ErrorKind::MigrationsOutOfSync(msg))
     }
 
     pub fn internal(details: Option<String>) -> Self {
