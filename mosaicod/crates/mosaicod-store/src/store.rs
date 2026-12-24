@@ -24,6 +24,8 @@ use thiserror::Error;
 use tracing::trace;
 use url::Url;
 
+use crate::trace::TracedStore;
+
 /// Longest wait between two requests of the connectivity check while the object store
 /// answers with an error that may go away, such as `503 Service Unavailable`.
 const CONNECTIVITY_CHECK_MAX_BACKOFF: Duration = Duration::from_secs(1);
@@ -363,8 +365,9 @@ impl Store {
             Error::DirCreationFailed(path.as_ref().to_string_lossy().to_string(), e)
         })?;
 
-        let storage =
-            Arc::new(LocalFileSystem::new_with_prefix(path.as_ref())?.with_automatic_cleanup(true));
+        let storage = Arc::new(TracedStore::new(
+            LocalFileSystem::new_with_prefix(path.as_ref())?.with_automatic_cleanup(true),
+        ));
 
         let bucket_url =
             Url::parse("file://").map_err(|_| Error::InvalidEndpoint("file://".to_owned()))?;
@@ -446,7 +449,7 @@ impl Store {
                 .with_http_connector(RecordingConnector(check_failure.clone()))
                 .build()?,
         );
-        let storage = Arc::new(s3_builder.build()?);
+        let storage = Arc::new(TracedStore::new(s3_builder.build()?));
 
         // Create object store registry (for datafusion support)
         let registry = Arc::new(DefaultObjectStoreRegistry::default());

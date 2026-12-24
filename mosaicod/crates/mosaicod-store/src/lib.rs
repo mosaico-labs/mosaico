@@ -2,4 +2,6 @@
 use reqwest as _;
 
 mod store;
+mod trace;
+
 pub use store::*;
