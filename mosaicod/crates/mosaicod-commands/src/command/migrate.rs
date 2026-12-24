@@ -17,7 +17,7 @@ pub enum Migrate {
     /// Apply the pending migrations.
     Apply,
 
-    /// List the applied and pending migrations. Exits with an error if a migration is pending.
+    /// List the migrations and their status. Exits with an error if the database is not up to date.
     Status,
 
     /// Print the SQL of the pending migrations, without applying them.
@@ -56,6 +56,10 @@ async fn apply(db: &db::Database, config: &db::Config) -> Result<()> {
     );
 
     let applied = facade::migration::apply(db).await?;
+    if applied.is_empty() {
+        println!("Nothing applied, another process applied the migrations.");
+        return Ok(());
+    }
 
     print_table(&applied, "");
     println!(
@@ -111,7 +115,6 @@ fn db_config() -> Result<db::Config> {
         })?,
         user: params.db_user.value.clone(),
         password: params.db_password.value.clone(),
-        // Here we are using only one connection since it's a CLI command
         max_connections: 1,
     })
 }

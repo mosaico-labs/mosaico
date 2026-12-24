@@ -338,7 +338,7 @@ run_full_stack_tests() {
     build_mosaicod
 
     # Apply the database migrations, mosaicod doesn't apply them on startup
-    ./target/debug/mosaicod migrate apply
+    "${MOSAICOD_BIN}" migrate apply
 
     if $GENERATE_API_KEY; then
         MOSAICO_API_KEY_READ=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p read)

@@ -2,6 +2,9 @@
 //! [`Migrator`] of the migrations embedded in the binary and the [`Migrate`] trait of the
 //! connection.
 
+use std::collections::HashMap;
+
+use sqlx::PgConnection;
 use sqlx::migrate::{Migrate, MigrateError, Migrator};
 use tracing::debug;
 
@@ -49,19 +52,65 @@ pub async fn migration_applied(
         .collect())
 }
 
-/// Applies the pending migrations in version order, and stops at the first failure: the
-/// migrations applied before it stay applied.
+/// Applies the pending migrations in version order, and returns the versions it applied.
+/// Stops at the first failure: the migrations applied before it stay applied.
 ///
-/// # Failures
-///
-/// With the `postgres` feature, sqlx holds a session lock while migrating and doesn't release
-/// it when a migration fails: the connection that took it goes back to the pool still holding
-/// it, and any later migration of the same database waits forever. After a failure the
-/// [`crate::Database`] must be dropped, or the process ended, so that the connection is closed
-/// and the lock released.
-pub async fn migration_apply(cx: &mut Cx<'_>) -> Result<(), Error> {
+/// The pending migrations are read while holding the migration lock, so when several
+/// processes apply at the same time, each migration is returned by the one that applied it.
+pub async fn migration_apply(cx: &mut Cx<'_>) -> Result<Vec<i64>, Error> {
     debug!("applying migrations");
-    MIGRATOR.run(cx.pool()).await.map_err(migrate_error)
+    let mut conn = cx.pool().acquire().await?;
+
+    conn.lock().await?;
+    let applied = apply_pending(&mut conn).await;
+    let unlocked = conn.unlock().await;
+
+    let applied = applied.map_err(migrate_error)?;
+    unlocked?;
+    Ok(applied)
+}
+
+async fn apply_pending(conn: &mut PgConnection) -> Result<Vec<i64>, MigrateError> {
+    let table_name = MIGRATOR.table_name.as_ref();
+
+    conn.ensure_migrations_table(table_name).await?;
+
+    if let Some(version) = conn.dirty_version(table_name).await? {
+        return Err(MigrateError::Dirty(version));
+    }
+
+    let applied: HashMap<i64, Vec<u8>> = conn
+        .list_applied_migrations(table_name)
+        .await?
+        .into_iter()
+        .map(|m| (m.version, m.checksum.to_vec()))
+        .collect();
+
+    if let Some(version) = applied
+        .keys()
+        .find(|v| !MIGRATOR.iter().any(|m| m.version == **v))
+    {
+        return Err(MigrateError::VersionMissing(*version));
+    }
+
+    let mut done = Vec::new();
+    for migration in MIGRATOR
+        .iter()
+        .filter(|m| m.migration_type.is_up_migration())
+    {
+        match applied.get(&migration.version) {
+            Some(checksum) if *checksum != *migration.checksum => {
+                return Err(MigrateError::VersionMismatch(migration.version));
+            }
+            Some(_) => {}
+            None => {
+                conn.apply(table_name, migration).await?;
+                done.push(migration.version);
+            }
+        }
+    }
+
+    Ok(done)
 }
 
 fn migrate_error(err: MigrateError) -> Error {

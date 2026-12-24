@@ -59,19 +59,17 @@ pub fn verify(status: &[MigrationStatus]) -> Result<()> {
     Ok(())
 }
 
-/// Applies the pending migrations in version order, and returns them. Stops at the first
-/// failure: the migrations applied before it stay applied.
-///
-/// # Failures
-///
-/// With the `postgres` feature, after a failure a connection of `db` keeps the migration lock
-/// (see [`db::migration_apply`]): the database must be dropped, or the process ended, to
-/// release it.
+/// Applies the pending migrations in version order, and returns the ones this call applied:
+/// none if another process applied them first. Stops at the first failure: the migrations
+/// applied before it stay applied.
 pub async fn apply(db: &db::Database) -> Result<Vec<MigrationScript>> {
     let pending = pending(db).await?;
     let mut cx = db.connection();
-    db::migration_apply(&mut cx).await?;
-    Ok(pending)
+    let applied = db::migration_apply(&mut cx).await?;
+    Ok(pending
+        .into_iter()
+        .filter(|m| applied.contains(&m.version))
+        .collect())
 }
 
 /// Compares the migrations embedded in the binary with the ones applied to the database,
@@ -200,6 +198,17 @@ mod tests {
         assert_eq!(count(&status, MigrationState::Applied), total);
         check(&db).await.unwrap();
         assert!(pending(&db).await.unwrap().is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn concurrent_apply_applies_each_migration_once(pool: sqlx::PgPool) {
+        let db = db::testing::Database::new(pool);
+
+        let (first, second) = futures::future::join(apply(&db), apply(&db)).await;
+
+        let total = first.unwrap().len() + second.unwrap().len();
+        assert_eq!(total, db::migration_embedded().len());
+        check(&db).await.unwrap();
     }
 
     #[sqlx::test(migrations = false)]
