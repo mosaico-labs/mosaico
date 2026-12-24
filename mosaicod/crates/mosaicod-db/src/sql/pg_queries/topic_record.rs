@@ -511,7 +511,7 @@ pub async fn topic_from_query_filter(
         return Ok(Vec::new());
     }
 
-    // Since we have done an early-return is the query is unfiltered there is always a WHERE clause
+    // Since we already did an early return if the query is unfiltered, there is always a WHERE clause
     let query = format!("{select} WHERE {}", qr.clauses.join(" AND "));
 
     trace!("query values: {:?}", qr.values);
