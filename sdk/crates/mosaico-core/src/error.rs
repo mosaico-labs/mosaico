@@ -281,11 +281,11 @@ impl Error {
     /// [`SequenceWriter`](crate::SequenceWriter) methods that end the session. It is `true`
     /// when the cleanup after the failure, such as the one chosen by the
     /// [`SessionLevelErrorPolicy`], failed too, or when the request that created the sequence,
-    /// or the request of [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update)
-    /// that opened the session, was cut by a connection failure or a close
-    /// ([`ErrorKind::Connection`] or [`ErrorKind::Closed`]). [`Self::left_open_uncertain`] is
-    /// `true` as well in the second case, and in the first one when the cleanup request itself
-    /// was cut this way.
+    /// the request of [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update)
+    /// that opened the session, or the request that finalizes it was cut by a connection
+    /// failure or a close ([`ErrorKind::Connection`] or [`ErrorKind::Closed`]).
+    /// [`Self::left_open_uncertain`] is `true` as well in the second case, and in the first one
+    /// when the cleanup request itself was cut this way.
     ///
     /// When the write created the sequence, with
     /// [`MosaicoClient::sequence_create`](crate::MosaicoClient::sequence_create), call
@@ -306,9 +306,9 @@ impl Error {
     ///
     /// This happens when the request that created the sequence, the request of
     /// [`MosaicoClient::sequence_update`](crate::MosaicoClient::sequence_update) that opened the
-    /// session, or the request of the cleanup, failed with [`ErrorKind::Connection`] or
-    /// [`ErrorKind::Closed`]: the server may or may not have received it. When it returns
-    /// `true`, [`Self::left_open`] returns `true` too.
+    /// session, the request that finalizes it, or the request of the cleanup, failed with
+    /// [`ErrorKind::Connection`] or [`ErrorKind::Closed`]: the server may or may not have
+    /// received it. When it returns `true`, [`Self::left_open`] returns `true` too.
     #[must_use]
     pub fn left_open_uncertain(&self) -> bool {
         self.left_open == LeftOpen::Maybe

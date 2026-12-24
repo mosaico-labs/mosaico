@@ -38,6 +38,9 @@ const INTERRUPTED: &str = "interrupted";
 /// long as the Tokio runtime runs and the client is open. [`crate::MosaicoClient::close`] stops
 /// a close that takes too long, and the session can then stay open on the server.
 ///
+/// If the server cannot be reached when the session is closed, for example because it is
+/// restarting, these calls keep trying for about 30 seconds before they fail.
+///
 /// Dropping the writer without one of them applies no policy: the uploads of its topics are
 /// cancelled, the data not uploaded yet is lost, the pushes on the writers of its topics fail
 /// with [`crate::ErrorKind::Closed`], and the session stays open on the server, neither
@@ -309,7 +312,8 @@ impl SequenceWriter {
     /// [`TopicWriter::finalize`] does; the topics already finalized keep their status. Once
     /// every upload has ended, the session is finalized on the server. If any of this fails,
     /// the session is then closed with its [`SessionLevelErrorPolicy`], and the error is
-    /// returned. All of this goes on in the background if the returned future is dropped, see
+    /// returned. The policy is not applied if the server cannot be reached to finalize the
+    /// session. All of this goes on in the background if the returned future is dropped, see
     /// [`SequenceWriter`].
     ///
     /// Returns [`SessionStatus::Finalized`], or [`SessionStatus::Discarded`] if the session
@@ -322,9 +326,10 @@ impl SequenceWriter {
     ///   its cause.
     /// - [`crate::ErrorKind::FailedPrecondition`] if the server refuses to finalize the
     ///   session.
+    /// - [`crate::ErrorKind::Connection`] if the server cannot be reached.
     /// - [`crate::ErrorKind::Closed`] if the client is closed.
     ///
-    /// If the error policy could not close the session either, the message says so and
+    /// If the session could not be closed, the message says so and
     /// [`crate::Error::left_open`] returns `true`: the session, or the sequence, may still be
     /// on the server.
     pub async fn finish(self) -> Result<SessionStatus> {
@@ -349,6 +354,9 @@ impl SequenceWriter {
             Some(error) => error,
             None => match self.session.finalize(&self.topics).await {
                 Ok(status) => return Ok(status),
+                Err(error) if error.kind() == ErrorKind::Connection => {
+                    return Err(error.unanswered(false));
+                }
                 Err(error) => error,
             },
         };
@@ -696,7 +704,7 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Closed, "{error}");
         assert_eq!(
             mock.actions(),
-            ["topic_create", "session_abort", "sequence_delete"]
+            ["topic_create", "info", "session_abort", "sequence_delete"]
         );
     }
 
@@ -734,7 +742,16 @@ mod tests {
         ] {
             let unplugged = std::io::Error::other("camera unplugged");
             let failed: Result<()> = Err(Error::other(unplugged));
-            let error = offline(policy).complete(failed).await.unwrap_err();
+            let (connection, _) = serve_uploads(|action, _| match action {
+                "info" => Reply::Bodies(Vec::new()),
+                _ => Reply::Refuse(tonic::Status::unavailable("connection reset")),
+            })
+            .await;
+            let writer = SequenceWriter {
+                session: Session::offline_on(policy, connection),
+                topics: Vec::new(),
+            };
+            let error = writer.complete(failed).await.unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Other);
             assert!(error.source().unwrap().is::<std::io::Error>());
             assert!(error.left_open() && error.left_open_uncertain());
@@ -788,6 +805,26 @@ mod tests {
         };
         assert_eq!(error.to_string(), interrupted_error().to_string());
         assert!(writer.topics.is_empty());
+    }
+
+    #[tokio::test]
+    async fn lost_server_ends_finish() {
+        let (connection, mock) =
+            serve_uploads(|_, _| Reply::Refuse(tonic::Status::unavailable("connection reset")))
+                .await;
+        let writer = SequenceWriter {
+            session: Session::offline_on(SessionLevelErrorPolicy::Delete, connection),
+            topics: Vec::new(),
+        };
+        let error = writer.finish().await.unwrap_err();
+        assert!(error.left_open_uncertain());
+        assert_eq!(
+            error.to_string(),
+            "connection reset (Unavailable); the session may stay open on the server"
+        );
+        let actions = mock.actions();
+        assert!(actions.iter().all(|action| action == "session_finalize"));
+        assert!(actions.len() <= 6, "{} requests", actions.len());
     }
 
     #[tokio::test]

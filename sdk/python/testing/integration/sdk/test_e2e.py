@@ -1681,35 +1681,26 @@ def test_close_during_finish(
 
 
 def test_cut_during_finish(
-    client: m.MosaicoClient,
-    name: str,
-    proxy: Proxy,
-    caplog: pytest.LogCaptureFixture,
-    connect: Connect,
+    client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
+    def cut() -> None:
+        proxy.cut_last()
+        proxy.release_replies()
+
+    cutter = threading.Timer(0.3, cut)
     with connect(host="127.0.0.1", port=proxy.port) as proxied:
-        seq = proxied.sequence_create(name, {})
-        cutter = threading.Timer(0.3, proxy.close)
         try:
-            with pytest.raises(m.ConnectError, match="may stay open"):
-                with seq:
-                    topic = seq.topic_create("/imu", {}, IMU)
-                    write_imu(topic, 10)
-                    topic.finalize()
-                    proxy.hold_replies()
-                    cutter.start()
+            with proxied.sequence_create(name, {}) as seq:
+                topic = seq.topic_create("/imu", {}, IMU)
+                write_imu(topic, 10)
+                topic.finalize()
+                proxy.hold_replies()
+                cutter.start()
         finally:
             cutter.cancel()
             proxy.release_replies()
-    assert (
-        f"the write session '{seq.session_locator}' may have been left open on the server"
-        in caplog.text
-    )
-    assert (
-        f"if its sessions are not locked (sequence_handler('{name}').sessions)"
-        in caplog.text
-    )
-    assert "was left open" not in caplog.text
+    assert proxy.connections == 2
+    assert seq.status is SessionStatus.Finalized
     handler = client.sequence_handler(name)
     assert all(session.locked for session in handler.sessions)
     assert handler.topic_handler("/imu", ontology_type=IMU).to_arrow().num_rows == 10

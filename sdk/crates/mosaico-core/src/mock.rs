@@ -17,6 +17,8 @@ use arrow_flight::{
 use arrow_schema::{DataType, Field, Schema};
 use futures::{Stream, StreamExt, TryStreamExt};
 use prost::Message as _;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tonic::{Request, Response, Status, Streaming};
 
 use crate::comm::connection::Connection;
@@ -63,6 +65,8 @@ pub(crate) struct Mock {
     rows: AtomicUsize,
     stall_get: AtomicBool,
     info_delay: Mutex<Duration>,
+    refusals: Mutex<(usize, usize)>,
+    refused: AtomicUsize,
 }
 
 impl Mock {
@@ -92,6 +96,20 @@ impl Mock {
 
     pub(crate) fn stall_get(&self) {
         self.stall_get.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn refuse(&self, connections: usize, after_bytes: usize) {
+        *self.refusals.lock().unwrap() = (connections, after_bytes);
+    }
+
+    pub(crate) fn refused(&self) -> usize {
+        self.refused.load(Ordering::SeqCst)
+    }
+
+    fn next_refusal(&self) -> Option<usize> {
+        let mut refusals = self.refusals.lock().unwrap();
+        refusals.0 = refusals.0.checked_sub(1)?;
+        Some(refusals.1)
     }
 }
 
@@ -329,10 +347,18 @@ async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Moc
         rows: AtomicUsize::new(0),
         stall_get: AtomicBool::new(false),
         info_delay: Mutex::new(Duration::ZERO),
+        refusals: Mutex::default(),
+        refused: AtomicUsize::new(0),
     });
-    let incoming = futures::stream::unfold(listener, |listener| async move {
-        let accepted = listener.accept().await.map(|(socket, _)| socket);
-        Some((accepted, listener))
+    let accepting = (listener, mock.clone());
+    let incoming = futures::stream::unfold(accepting, |(listener, mock)| async move {
+        loop {
+            let accepted = listener.accept().await.map(|(socket, _)| socket);
+            match (accepted, mock.next_refusal()) {
+                (Ok(socket), Some(after)) => tokio::spawn(refuse(socket, after, mock.clone())),
+                (accepted, _) => return Some((accepted, (listener, mock))),
+            };
+        }
     });
     let service = FlightServiceServer::new(Service(mock.clone()));
     tokio::spawn(
@@ -341,6 +367,42 @@ async fn spawn(respond: Responder, info: Option<InfoResponder>) -> (u16, Arc<Moc
             .serve_with_incoming(incoming),
     );
     (port, mock)
+}
+
+async fn refuse(mut socket: TcpStream, after: usize, mock: Arc<Mock>) -> std::io::Result<()> {
+    socket.read_exact(&mut [0; 24]).await?;
+    socket.write_all(&frame(4, 0, 0, &[])).await?;
+    let mut opened = false;
+    let mut received = 0;
+    while !opened || received < after {
+        match read_frame(&mut socket).await? {
+            (0, _, _, body) => received += body.len(),
+            (1, ..) => opened = true,
+            _ => {}
+        }
+    }
+    socket.write_all(&frame(7, 0, 0, &[0; 8])).await?;
+    mock.refused.fetch_add(1, Ordering::SeqCst);
+    while read_frame(&mut socket).await.is_ok() {}
+    Ok(())
+}
+
+pub(crate) fn frame(kind: u8, flags: u8, stream: u32, body: &[u8]) -> Vec<u8> {
+    let len = u32::try_from(body.len()).unwrap().to_be_bytes();
+    let mut out = vec![len[1], len[2], len[3], kind, flags];
+    out.extend_from_slice(&stream.to_be_bytes());
+    out.extend_from_slice(body);
+    out
+}
+
+pub(crate) async fn read_frame(socket: &mut TcpStream) -> std::io::Result<(u8, u8, u32, Vec<u8>)> {
+    let mut head = [0u8; 9];
+    socket.read_exact(&mut head).await?;
+    let len = usize::from(head[0]) << 16 | usize::from(head[1]) << 8 | usize::from(head[2]);
+    let mut body = vec![0; len];
+    socket.read_exact(&mut body).await?;
+    let stream = u32::from_be_bytes([head[5], head[6], head[7], head[8]]) & 0x7fff_ffff;
+    Ok((head[3], head[4], stream, body))
 }
 
 pub(crate) fn info_body() -> Vec<u8> {

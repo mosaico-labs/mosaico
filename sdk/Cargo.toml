@@ -35,6 +35,7 @@ mosaicod-proto = { path = "../mosaicod/crates/mosaicod-proto" }
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 tokio-util = "0.7"
 futures = { version = "0.3", default-features = false, features = ["alloc"] }
+h2 = "0.4"
 http = "1"
 hyper = "1.13"
 hyper-util = { version = "0.1", features = ["tokio", "client-legacy"] }
