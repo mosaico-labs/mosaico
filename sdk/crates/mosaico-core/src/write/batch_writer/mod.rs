@@ -973,7 +973,7 @@ mod tests {
         assert!(large.is_ok_and(|permit| permit.is_some()));
     }
 
-    async fn draining_server(listener: tokio::net::TcpListener) {
+    async fn draining_server(listener: tokio::net::TcpListener, pause: Duration) {
         loop {
             let (socket, _) = listener.accept().await.unwrap();
             tokio::spawn(async move {
@@ -982,6 +982,7 @@ mod tests {
                     tokio::spawn(async move {
                         let mut body = request.into_body();
                         while let Some(Ok(chunk)) = body.data().await {
+                            tokio::time::sleep(pause).await;
                             let _ = body.flow_control().release_capacity(chunk.len());
                         }
                         let response = http::Response::builder()
@@ -1088,7 +1089,7 @@ mod tests {
     async fn tiny_batches_no_hang() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        tokio::spawn(draining_server(listener));
+        tokio::spawn(draining_server(listener, Duration::ZERO));
         let connection = Connection::offline_at(1 << 20, port);
         let reporter = Arc::new(Reporter::new(
             "/t".to_owned(),
@@ -1122,10 +1123,47 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn small_messages_slow_server() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(draining_server(listener, Duration::from_millis(5)));
+        let connection = Connection::offline_at(1 << 20, port);
+        let schema = rows(0..1).schema();
+        let uploads = (0..8).map(|_| {
+            let reporter = Arc::new(Reporter::new(
+                "/t".to_owned(),
+                "run/t".to_owned(),
+                connection.clone(),
+            ));
+            let mut writer = BatchWriter::open(
+                &connection,
+                reporter,
+                String::new(),
+                &schema,
+                connection.scope().token(),
+                Interrupter::new(),
+                false,
+            );
+            async move {
+                writer.set_policy(FlushPolicy::default().max_rows(1))?;
+                for i in 0..60 {
+                    writer.enqueue(rows(i..i + 1), None, false, || {}).await?;
+                }
+                writer.finish().await
+            }
+        });
+        let uploads = futures::future::try_join_all(uploads);
+        tokio::time::timeout(Duration::from_secs(20), uploads)
+            .await
+            .expect("an upload hung")
+            .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn written_after_finish() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        tokio::spawn(draining_server(listener));
+        tokio::spawn(draining_server(listener, Duration::ZERO));
         let connection = Connection::offline_at(1 << 20, port);
         let reporter = Arc::new(Reporter::new(
             "/t".to_owned(),

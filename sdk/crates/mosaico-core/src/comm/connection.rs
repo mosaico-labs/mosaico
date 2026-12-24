@@ -41,7 +41,8 @@ const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(60);
 const STREAM_WINDOW: u32 = 16 << 20;
 const CONNECTION_WINDOW: u32 = i32::MAX as u32;
 const READ_WINDOWS: u32 = 1 << 30;
-const MAX_FRAME_SIZE: u32 = (1 << 24) - 1;
+/// Larger frames make small answers wait longer behind downloads, smaller ones make reads slower.
+const MAX_FRAME_SIZE: u32 = 128 << 10;
 const MIN_STREAM_WINDOW: u32 = 2 << 20;
 const MID_STREAM_WINDOW: u32 = 8 << 20;
 const LOW_RTT: Duration = Duration::from_millis(2);
@@ -1891,6 +1892,45 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), reads)
             .await
             .expect("the connection was replaced")
+            .unwrap();
+    }
+
+    async fn narrow_server(listener: TcpListener) {
+        let (socket, _) = listener.accept().await.unwrap();
+        let (read, mut write) = socket.into_split();
+        let (near, far) = tokio::io::duplex(1 << 10);
+        let mut link = far.take(1 << 20);
+        let serve = async {
+            let response = || http::Response::builder().header("content-type", "application/grpc");
+            let mut conn = h2::server::handshake(tokio::io::join(read, near))
+                .await
+                .unwrap();
+            let (_get, mut get) = conn.accept().await.unwrap().unwrap();
+            let mut download = get
+                .send_response(response().body(()).unwrap(), false)
+                .unwrap();
+            let (_action, mut action) = conn.accept().await.unwrap().unwrap();
+            download
+                .send_data(bytes::Bytes::from(vec![0; 8 << 20]), false)
+                .unwrap();
+            let done = response().header("grpc-status", "0").body(()).unwrap();
+            action.send_response(done, true).unwrap();
+            conn.accept().await;
+        };
+        let _ = tokio::join!(tokio::io::copy(&mut link, &mut write), serve);
+    }
+
+    #[tokio::test]
+    async fn call_during_download() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(narrow_server(listener));
+        let mut client = configured_client(port, KEEPALIVE_INTERVAL);
+        let _download = client.do_get(Ticket::new("t")).await.unwrap();
+        let call = client.do_action(Action::new("info", ""));
+        tokio::time::timeout(Duration::from_secs(5), call)
+            .await
+            .expect("the call waited for the download")
             .unwrap();
     }
 

@@ -1,5 +1,5 @@
 //! Encodes batches as messages within the size limit of the server: it splits the batches that are
-//! too large, and drops a single row that exceeds the limit.
+//! too large, drops a single row that exceeds the limit, and fills the messages that are too short.
 
 use std::collections::VecDeque;
 
@@ -13,6 +13,9 @@ use arrow_schema::{DataType, SchemaRef};
 
 use super::ipc;
 use crate::error::{Error, ErrorKind, Result};
+
+/// Shorter messages travel in HTTP/2 frames so small that a busy server can close the connection.
+const MIN_BODY: usize = 512;
 
 pub(super) struct Encoder {
     pub(super) schema: SchemaRef,
@@ -79,6 +82,13 @@ impl Encoder {
                 let half = batch.num_rows() / 2;
                 pending.push_front(batch.slice(half, batch.num_rows() - half));
                 pending.push_front(batch.slice(0, half));
+            }
+        }
+        for (message, _) in &mut out {
+            if message.data_body.len() < MIN_BODY {
+                let mut body = message.data_body.to_vec();
+                body.resize(MIN_BODY, 0);
+                message.data_body = body.into();
             }
         }
         Ok((out, dropped))
@@ -174,12 +184,15 @@ fn list_bytes<O: OffsetSizeTrait>(list: &arrow_array::GenericListArray<O>) -> us
 #[cfg(test)]
 mod tests {
 
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     use arrow_array::{
         ArrayRef, BinaryViewArray, Float64Array, ListArray, StringViewArray, StructArray,
     };
     use arrow_buffer::OffsetBuffer;
+    use arrow_flight::utils::flight_data_to_arrow_batch;
+    use arrow_ipc::CompressionType;
     use arrow_schema::{DataType, Field};
 
     use super::*;
@@ -206,6 +219,28 @@ mod tests {
             assert!((5000..6000).contains(&dropped.largest), "{dropped:?}");
             assert_eq!(flights.len(), 2);
             assert_eq!(flights.iter().map(|(_, rows)| rows).sum::<u64>(), 2);
+        }
+    }
+
+    #[test]
+    fn short_body_filled() {
+        let column: ArrayRef = Arc::new(Float64Array::from(vec![1.5; 20]));
+        let batch = RecordBatch::try_from_iter([("value", column)]).unwrap();
+        for codec in [None, Some(CompressionType::LZ4_FRAME)] {
+            let encoder = Encoder {
+                schema: batch.schema(),
+                options: IpcWriteOptions::default()
+                    .try_with_compression(codec)
+                    .unwrap(),
+                compressed: codec.is_some(),
+                limit: 1 << 20,
+            };
+            let (flights, _) = encoder.encode_all(vec![batch.clone()]).unwrap();
+            let (message, rows) = &flights[0];
+            assert_eq!((flights.len(), *rows), (1, 20));
+            assert_eq!(message.data_body.len(), MIN_BODY);
+            let read = flight_data_to_arrow_batch(message, batch.schema(), &HashMap::new());
+            assert_eq!(read.unwrap(), batch);
         }
     }
 
