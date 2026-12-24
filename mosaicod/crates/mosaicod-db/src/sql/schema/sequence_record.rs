@@ -21,7 +21,7 @@ pub struct SequenceRecord {
     /// should not be exposed.
     pub(crate) user_metadata: Option<serde_json::Value>,
 
-    /// Hash of the paths and types of `user_metadata`, null when there is no metadata.
+    /// Hash of the paths and types of `user_metadata`, `None` when there is no metadata.
     pub(crate) metadata_shape: Option<i64>,
 
     /// UNIX timestamp in milliseconds from the creation.

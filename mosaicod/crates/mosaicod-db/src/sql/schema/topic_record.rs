@@ -16,7 +16,7 @@ pub struct TopicRecord {
     // Do not expose directly this field
     pub(crate) user_metadata: Option<serde_json::Value>,
 
-    /// Hash of the paths and types of `user_metadata`, null when there is no metadata.
+    /// Hash of the paths and types of `user_metadata`, `None` when there is no metadata.
     pub(crate) metadata_shape: Option<i64>,
 
     /// Path inside Object store where to find data and backup files.
