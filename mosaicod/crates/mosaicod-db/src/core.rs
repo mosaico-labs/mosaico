@@ -12,6 +12,7 @@ use tracing::debug;
 use url::Url;
 
 use super::Error;
+use crate::trace::TracedExecutor;
 
 /// The concrete database type used throughout this module.
 pub type DatabaseType = sqlx::Postgres;
@@ -31,9 +32,10 @@ pub enum RowLocking {
 
 pub(crate) trait Sealed {
     #[cfg_attr(
-        not(feature = "postgres"),
+        not(any(test, feature = "postgres")),
         expect(dead_code, reason = "Only PostgreSQL queries use the executor")
     )]
+    #[track_caller]
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType>;
 }
 
@@ -69,7 +71,7 @@ impl AsExec for Tx<'_> {}
 
 impl Sealed for Tx<'_> {
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType> {
-        &mut *self.inner
+        TracedExecutor::new(&mut *self.inner)
     }
 }
 
@@ -82,7 +84,7 @@ impl AsExec for Cx<'_> {}
 
 impl Sealed for Cx<'_> {
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType> {
-        self.inner
+        TracedExecutor::new(self.inner)
     }
 }
 
