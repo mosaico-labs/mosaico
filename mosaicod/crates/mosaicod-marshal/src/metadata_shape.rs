@@ -5,19 +5,33 @@ use serde_json::Value;
 /// stores them without digits after the point, so they are read back as integers.
 const FLOAT_LIMIT: f64 = 1e16;
 
+/// Maximum length of a path, in bytes. Every path repeats the keys that contain it, so without
+/// a limit a small document with a long key could give a huge shape.
+const MAX_PATH_BYTES: usize = 256;
+
 /// Returns the paths and types of the nodes of a metadata document.
 ///
 /// Keys of nested objects are joined with a dot, the elements of an array are all listed
 /// under `[*]`, and keys that look like identifiers are replaced by `*`. The root itself is
 /// not listed. For example `{"logs": [{"id": 1}]}` gives `logs`, `logs[*]` and `logs[*].id`.
+///
+/// Paths longer than 256 bytes are left out, with everything inside them.
 pub fn metadata_shape(document: &Value) -> MetadataShape {
     let mut shape = MetadataShape::default();
     visit(&mut shape, None, document);
     shape
 }
 
-/// Adds `value` and everything inside it to the shape. The root has no path and isn't added.
+/// Adds `value` and everything inside it to the shape, unless its path is too long. The root
+/// has no path and isn't added.
 fn visit(shape: &mut MetadataShape, path: Option<String>, value: &Value) {
+    if path
+        .as_ref()
+        .is_some_and(|path| path.len() > MAX_PATH_BYTES)
+    {
+        return;
+    }
+
     match value {
         Value::Object(members) => {
             for (key, child) in members {
@@ -116,6 +130,16 @@ mod tests {
         assert_eq!(
             shape_of(&json!({"": {"a": 1}})),
             expected(&[("", Type::Object), (".a", Type::Integer)])
+        );
+
+        // A path of 256 bytes is listed, a longer one is left out with what it contains
+        let long = "x".repeat(250);
+        assert_eq!(
+            shape_of(&json!({ &long: {"short": 1, "longer": {"a": 1}} })),
+            expected(&[
+                (&long, Type::Object),
+                (&format!("{long}.short"), Type::Integer),
+            ])
         );
 
         for key in [

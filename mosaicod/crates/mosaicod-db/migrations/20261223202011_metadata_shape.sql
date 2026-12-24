@@ -28,6 +28,8 @@ AS $$
                 CASE WHEN jsonb_typeof(node.value) = 'array' THEN node.value ELSE '[]' END
             ) AS element
         ) AS child(path, value)
+        -- Leave out the paths that are too long, with everything inside them
+        WHERE octet_length(child.path) <= 256
     ),
     field AS (
         SELECT DISTINCT

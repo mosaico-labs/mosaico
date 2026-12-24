@@ -34,6 +34,12 @@ fn documents() -> Vec<Option<Value>> {
         Some(json!({"ab": 1, "a": {"b": 1}, "a-b": 1, "a b": 1, "Z": 1})),
         // An empty key, which must not be confused with the root
         Some(json!({"": {"a": 1}})),
+        // Paths of 256 bytes, which are kept, and longer ones, which are left out. The limit
+        // is in bytes: the last key has 129 characters but 258 bytes
+        Some(json!({
+            "x".repeat(250): {"short": 1, "longer": {"a": 1}},
+            "é".repeat(129): 1
+        })),
     ]
 }
 
