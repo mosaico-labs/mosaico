@@ -403,7 +403,7 @@ pub(super) fn compile_filters(
     sequence: Option<query::SequenceFilter>,
     topic: Option<query::TopicFilter>,
     placeholder: query::Placeholder,
-) -> Result<(Vec<String>, Vec<query::Value>), Error> {
+) -> Result<query::CompilerResult, Error> {
     let mut qb = query::ClausesCompiler::new();
 
     let mut sql_fmt = super::SqlQueryCompiler::new(placeholder.clone());
@@ -457,9 +457,7 @@ pub(super) fn compile_filters(
         }
     }
 
-    let qr = qb.compile()?;
-
-    Ok((qr.clauses, qr.values))
+    Ok(qb.compile()?)
 }
 
 /// Binds the values of compiled clauses to a statement, in order.
@@ -509,17 +507,17 @@ pub async fn topic_from_query_filter(
 
     let placeholder = query::Placeholder::new();
 
-    let (clauses, values) = compile_filters(filter_seq, filter_top, placeholder)?;
+    let qr = compile_filters(filter_seq, filter_top, placeholder)?;
 
     // If the query has no filters skip, to avoid retuning too much elements
-    if clauses.is_empty() {
+    if qr.is_unfiltered() {
         return Ok(Vec::new());
     }
 
     // Since we have done an early-return is the query is unfiltered there is always a WHERE clause
-    let query = format!("{select} WHERE {}", clauses.join(" AND "));
+    let query = format!("{select} WHERE {}", qr.clauses.join(" AND "));
 
-    trace!("query values: {:?}", values);
+    trace!("query values: {:?}", qr.values);
     trace!("generated SQL query: {}", query);
 
     // Do not cache the prepared statement: sqlx caches statements by query text, and
@@ -532,7 +530,7 @@ pub async fn topic_from_query_filter(
     // to a safe set of characters. All values are bound as parameters.
     let r = bind_filter_values(
         sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false),
-        values,
+        qr.values,
     )?;
 
     let r = r.map(cast_topic_data).fetch_all(exe.as_exec()).await?;
