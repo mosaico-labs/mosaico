@@ -44,7 +44,6 @@ where
             ErrorKind::Unauthenticated => Code::Unauthenticated,
             ErrorKind::MissingSchema => Code::InvalidArgument,
             ErrorKind::MissingDescriptor => Code::InvalidArgument,
-            ErrorKind::MissingApiKey => Code::PermissionDenied,
             ErrorKind::StreamError(_) => Code::Cancelled,
             ErrorKind::MissingHeader => Code::InvalidArgument,
             ErrorKind::TopicAlreadyFinalized(_) => Code::FailedPrecondition,
@@ -60,7 +59,6 @@ where
             ErrorKind::UnsupportedOntologyType(_) => Code::InvalidArgument,
             ErrorKind::InvalidConfiguration(_) => Code::Unknown,
             ErrorKind::UnsupportedTime(_) => Code::InvalidArgument,
-            ErrorKind::InvalidFingerprint(_) => Code::InvalidArgument,
             ErrorKind::LocatorKindMismatch(_, _) => Code::InvalidArgument,
         }
     }

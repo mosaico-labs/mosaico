@@ -21,9 +21,6 @@ pub use query::*;
 mod error;
 pub use error::*;
 
-mod cli;
-pub use cli::*;
-
 pub mod flight;
 
 mod time;

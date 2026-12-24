@@ -17,6 +17,7 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 |---|---|
 | `mosaicod-core` | Domain types, errors (`PublicError`), logger. No internal dependencies. |
 | `mosaicod-config` | `config.toml` and `MOSAICOD_*` env vars into `Params` (`src/default/params.rs`). |
+| `mosaicod-api-key` | API keys: tokens, permissions, their storage, the `ApiKeyAuthenticator` of the server and the `PermissionsAuthorizer` that applies them. |
 | `mosaicod-proto` | Prost types generated from `../proto`. No logic. |
 | `mosaicod-marshal` | Conversions between proto/JSON and domain types. Serialization dependencies go here. |
 | `mosaicod-db` | Postgres via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |

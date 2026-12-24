@@ -1,0 +1,30 @@
+[package]
+name = "mosaicod-api-key"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lib]
+name = "mosaicod_api_key"
+
+[dependencies]
+mosaicod-core = { workspace = true }
+mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-grpc-common = { workspace = true }
+http = { workspace = true }
+tracing = { workspace = true }
+thiserror = { workspace = true }
+crc32fast = { workspace = true }
+subtle = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+sqlx = { workspace = true }
+mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
+
+[lints]
+workspace = true

@@ -16,6 +16,7 @@ unused_dependencies = "deny"
 
 [workspace.dependencies]
 # Internal crates
+mosaicod-api-key = { path = "crates/mosaicod-api-key" }
 mosaicod-build = { path = "crates/mosaicod-build" }
 mosaicod-commands = { path = "crates/mosaicod-commands" }
 mosaicod-config = { path = "crates/mosaicod-config" }

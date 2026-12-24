@@ -4,6 +4,7 @@ use std::thread;
 use std::time::Duration;
 
 use clap::Args;
+use mosaicod_api_key as api_key;
 use mosaicod_config::default;
 use mosaicod_core::{self as core, error::PublicResult as Result, types};
 use mosaicod_db as db;
@@ -102,7 +103,7 @@ fn server(
     } else if params.api_key_enabled.value {
         server
             .options
-            .authenticator(grpc::ApiKeyAuthenticator::factory());
+            .authenticator(api_key::ApiKeyAuthenticator::factory());
     }
 
     if params.tls_enabled.value {

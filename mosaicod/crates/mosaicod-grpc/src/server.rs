@@ -119,8 +119,7 @@ impl Options {
         self.gzip = enable;
     }
 
-    /// Authenticates the requests with the authenticator built by `factory`, e.g.
-    /// [`ApiKeyAuthenticator::factory`](grpc_common::ApiKeyAuthenticator::factory).
+    /// Authenticates the requests with the authenticator built by `factory`.
     pub fn authenticator(&mut self, factory: AuthenticatorFactory) {
         self.authenticator = Some(factory);
     }
@@ -293,7 +292,7 @@ pub async fn serve(
     let auth_factory = opts
         .authenticator
         .unwrap_or_else(PassthroughAuthenticator::factory);
-    let auth_layer = AuthLayer::new(auth_factory(grpc_flight_svc.context()));
+    let auth_layer = AuthLayer::new(auth_factory(db.clone()));
 
     let mut flight_svc =
         arrow_flight::flight_service_server::FlightServiceServer::new(grpc_flight_svc);

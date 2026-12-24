@@ -2,18 +2,17 @@ use mosaicod_core::types;
 
 use crate::{Error, core::AsExec, sql::schema};
 
-fn convert(record: schema::ApiKeyRecord) -> Result<types::ApiKey, Error> {
-    record
-        .try_into()
-        .map_err(|e: types::auth::ApiKeyError| Error::BadData(e.to_string()))
-}
-
+/// Stores an API key: the fingerprint and the payload hash of its token, its permission
+/// bits, its description, and when it was created and expires.
 pub async fn api_key_create(
     exe: &mut impl AsExec,
-    policy: types::ApiKey,
-) -> Result<types::ApiKey, Error> {
-    let key: schema::ApiKeyRecord = policy.into();
-
+    fingerprint: &str,
+    payload_hash: &[u8],
+    permissions: u8,
+    description: &str,
+    created_at: types::Timestamp,
+    expires_at: Option<types::Timestamp>,
+) -> Result<schema::ApiKeyRecord, Error> {
     let res = sqlx::query_as!(
         schema::ApiKeyRecord,
         r#"
@@ -31,23 +30,23 @@ pub async fn api_key_create(
         RETURNING
             *
         "#,
-        key.fingerprint,
-        key.payload_hash,
-        key.permissions,
-        key.description,
-        key.creation_unix_timestamp,
-        key.expiration_unix_timestamp
+        fingerprint.as_bytes(),
+        payload_hash,
+        i16::from(permissions),
+        description,
+        created_at.as_i64(),
+        expires_at.map(types::Timestamp::as_i64),
     )
     .fetch_one(exe.as_exec())
     .await?;
 
-    convert(res)
+    Ok(res)
 }
 
 pub async fn api_key_find_by_fingerprint(
     exe: &mut impl AsExec,
     fingerprint: &str,
-) -> Result<types::ApiKey, Error> {
+) -> Result<schema::ApiKeyRecord, Error> {
     let res = sqlx::query_as!(
         schema::ApiKeyRecord,
         r#"
@@ -60,7 +59,7 @@ pub async fn api_key_find_by_fingerprint(
     .fetch_one(exe.as_exec())
     .await?;
 
-    convert(res)
+    Ok(res)
 }
 
 pub async fn api_key_delete(exe: &mut impl AsExec, fingerprint: &str) -> Result<(), Error> {
@@ -78,15 +77,10 @@ pub async fn api_key_delete(exe: &mut impl AsExec, fingerprint: &str) -> Result<
     Ok(())
 }
 
-pub async fn api_key_find_all(exe: &mut impl AsExec) -> Result<Vec<types::ApiKey>, Error> {
+pub async fn api_key_find_all(exe: &mut impl AsExec) -> Result<Vec<schema::ApiKeyRecord>, Error> {
     let keys = sqlx::query_as!(schema::ApiKeyRecord, "SELECT * FROM api_key_t")
         .fetch_all(exe.as_exec())
         .await?;
-
-    let keys = keys
-        .into_iter()
-        .map(convert)
-        .collect::<Result<Vec<types::ApiKey>, Error>>()?;
 
     Ok(keys)
 }
