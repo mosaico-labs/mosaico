@@ -297,7 +297,7 @@ mod tests {
 
         use_every_operation(&TracedStore::new(InMemory::new())).await;
 
-        assert!(logs.ending_with("").is_empty());
+        assert_eq!(logs.ending_with(""), [""; 0]);
     }
 
     #[tokio::test]
