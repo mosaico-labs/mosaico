@@ -26,7 +26,6 @@ pub struct TopicStreamingReadParams {
 }
 
 pub(super) mod internal {
-    use mosaicod_core::error::PublicError;
     use mosaicod_core::types::TopicTimeWindowInfo;
 
     use super::*;
@@ -199,12 +198,7 @@ pub(super) mod internal {
         exe: &mut impl db::AsExec,
         topic_record: &db::TopicRecord,
     ) -> Result<Option<usize>> {
-        let stats = db::topic_get_stats(exe, topic_record.topic_id)
-            .await
-            .map_err(|e| match e {
-                db::Error::NotFound => core::Error::not_found(topic_record.locator().to_string()),
-                _ => e.error(),
-            })?;
+        let stats = db::topic_get_stats(exe, topic_record.topic_id).await?;
 
         if stats.total_size_bytes == 0 || stats.total_row_count == 0 {
             return Ok(None);
