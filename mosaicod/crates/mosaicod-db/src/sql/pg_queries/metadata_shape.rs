@@ -10,26 +10,19 @@ use crate::{Error, core::AsExec};
 /// The rows whose user metadata has the same shape.
 #[derive(Debug)]
 pub struct MetadataShapeGroup {
-    /// The id of one row of the group.
     pub id: i32,
-    /// The number of rows of the group.
     pub count: u64,
     /// The user metadata of the row `id`, as JSON text.
     pub example: String,
 }
 
-/// Groups the sequences or topics that match the filters by the shape of their user metadata,
-/// returning at most `limit` groups, the ones with the most rows first.
-///
-/// Rows without user metadata are left out. Without filters, every row matches. A row deleted
-/// concurrently can't leave a group without its example.
-///
-/// The groups are read one at a time, because the examples can be large.
+/// Groups the matching sequences or topics by the shape of their user metadata, and streams the
+/// `limit` largest groups, largest first. Without filters every row matches. Rows without user
+/// metadata are left out.
 ///
 /// # Errors
 ///
-/// Returns an error if a filter can't be applied. The stream gives an error if the database
-/// can't be read.
+/// Returns an error if a filter can't be applied. The stream fails if the database can't be read.
 pub fn metadata_shape_find_groups(
     exe: &mut impl AsExec,
     scope: types::MetadataScope,
@@ -83,11 +76,10 @@ pub fn metadata_shape_find_groups(
     trace!("query values: {:?} {:?}", sequence.values, topic.values);
     trace!("generated SQL query: {}", sql);
 
-    // Do not cache the prepared statement, for the reason explained in `topic_from_query_filter`.
+    // Not cached, for the reason explained in `topic_from_query_filter`.
     //
-    // SAFETY (SQL): the only user input in `sql` is the `user_metadata` keys, which
-    // `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts to a safe set of
-    // characters. All values are bound as parameters.
+    // SAFETY (SQL): the only user input is the `user_metadata` keys, checked by `valid_key`. All
+    // values are bound as parameters.
     let statement = sqlx::query(sqlx::AssertSqlSafe(sql)).persistent(false);
     let statement = bind_filter_values(statement, sequence.values)?;
     let statement = bind_filter_values(statement, topic.values)?;

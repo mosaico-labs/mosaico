@@ -104,7 +104,7 @@ A `SCOPE_SEQUENCE` request without a filter returns these fields:
 
 Fields are ordered by path, then by type in the order listed above.
 
-`incomplete` is true when some keys may be missing and some counts may be too low, because some metadata can't be read or a limit is exceeded. `mosaicod` reads at most 10,000 different sets of paths and types (sequences or topics with the same set count once towards this limit) and returns at most 10,000 fields. Both limits keep the most common ones.
+`incomplete` is true when some keys may be missing and some counts may be too low, because some metadata can't be read or a limit is exceeded. `mosaicod` reads at most 10,000 different metadata structures and returns at most 10,000 fields, keeping the most common ones.
 
 ## Query
 

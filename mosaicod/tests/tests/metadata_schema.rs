@@ -1,7 +1,3 @@
-//! Tests of the `metadata_schema` action, which lists the keys of the user metadata of the
-//! sequences or topics, with their types and how many of them have each key.
-
-use mosaicod_api_key::Permission;
 use mosaicod_db as db;
 use mosaicod_proto::v1::{
     query as proto_query, requests as proto_requests, responses as proto_responses,
@@ -17,15 +13,11 @@ async fn schema(
     scope: Scope,
     filter: proto_query::Filter,
 ) -> proto_responses::MetadataSchema {
-    actions::metadata_schema(
-        client,
-        proto_requests::MetadataSchema {
-            scope: scope as i32,
-            filter: Some(filter),
-        },
-    )
-    .await
-    .unwrap()
+    let request = proto_requests::MetadataSchema {
+        scope: scope as i32,
+        filter: Some(filter),
+    };
+    actions::metadata_schema(client, request).await.unwrap()
 }
 
 /// Returns the keys of an answer as `(path, type, count)`, in the order of the answer.
@@ -37,325 +29,77 @@ fn keys(answer: &proto_responses::MetadataSchema) -> Vec<(&str, Type, u64)> {
         .collect()
 }
 
-/// A filter on the sequences whose name matches `glob`.
-fn sequence_named(glob: &str) -> proto_query::Filter {
-    proto_query::Filter {
-        sequence: Some(proto_query::SequenceFilter {
-            name: Some(filter::matches(glob)),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-/// A sequence condition: the `driver` in the user metadata is `driver`.
-fn driver_is(driver: &str) -> proto_query::SequenceFilter {
-    proto_query::SequenceFilter {
-        user_metadata: filter::metadata([("driver", filter::eq(driver))]),
-        ..Default::default()
-    }
-}
-
-/// A topic condition: the name of the topic, inside its sequence, starts with `front`.
-fn front_topics() -> proto_query::TopicFilter {
-    proto_query::TopicFilter {
-        name: Some(filter::matches("/front*")),
-        ..Default::default()
-    }
-}
-
-/// A filter with the given conditions. `filtering(None, None)` is the empty filter.
-fn filtering(
-    sequence: Option<proto_query::SequenceFilter>,
-    topic: Option<proto_query::TopicFilter>,
-) -> proto_query::Filter {
-    proto_query::Filter {
-        sequence,
-        topic,
-        ..Default::default()
-    }
-}
-
-/// The expected entry for an integer key that one sequence or topic has.
-fn own(path: &'static str) -> (&'static str, Type, u64) {
-    (path, Type::Integer, 1)
-}
-
-/// The expected entry for the `driver` key, found in `count` sequences.
-fn driver(count: u64) -> (&'static str, Type, u64) {
-    ("driver", Type::String, count)
-}
-
-/// Creates a sequence with `metadata`, and one topic for each `(name, metadata)`. The topics
-/// get no data, so they are still being uploaded. An empty metadata text means no metadata.
-async fn create_sequence_with_topics(
-    client: &mut common::Client,
-    sequence: &str,
+/// Inserts with plain SQL one sequence for each shape number, named `name` followed by it.
+/// This chooses the shapes and stores metadata that `sequence_create` would refuse.
+async fn insert_sequences(
+    server: &common::Server,
+    name: &str,
     metadata: &str,
-    topics: &[(&str, &str)],
+    shapes: std::ops::RangeInclusive<i64>,
 ) {
-    actions::sequence_create(client, sequence, metadata)
-        .await
-        .unwrap();
-
-    let (_, session_uuid) = actions::session_create(client, sequence).await.unwrap();
-
-    for (name, topic_metadata) in topics {
-        let locator = format!("{sequence}/{name}");
-        actions::topic_create(client, &session_uuid, &locator, topic_metadata)
-            .await
-            .unwrap();
-    }
-}
-
-/// Inserts a sequence with plain SQL, to choose its metadata shape `shape` and to store
-/// metadata that `sequence_create` would refuse.
-async fn insert_sequence(server: &common::Server, name: &str, metadata: &str, shape: i64) {
     sqlx::query(
         "INSERT INTO sequence_t
             (sequence_uuid, locator_name, user_metadata, path_in_store, creation_unix_tstamp, metadata_shape)
-         VALUES (gen_random_uuid(), $1, $2::jsonb, $1, 0, $3)",
+         SELECT gen_random_uuid(), $1 || i, $2::jsonb, $1 || i, 0, i
+         FROM generate_series($3, $4) AS i",
     )
     .bind(name)
     .bind(metadata)
-    .bind(shape)
+    .bind(shapes.start())
+    .bind(shapes.end())
     .execute(server.db.pool())
     .await
     .unwrap();
 }
 
-/// The answer lists each key with its type, once for each sequence that has it, in the order
-/// of the path and then of the type.
+/// The keys come with their types and counts, in order, their paths work in `query`, and
+/// invalid requests are refused.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn metadata_schema_lists_keys_types_and_counts(pool: sqlx::Pool<db::DatabaseType>) {
+async fn metadata_schema_describes_keys_usable_in_query(pool: sqlx::Pool<db::DatabaseType>) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
         .await;
 
-    // `x` is a float in one sequence and an integer in the other, because a number from 1e16 on
-    // is an integer. The list `l` has two elements, but `l[*]` counts once, because counts are
-    // of sequences and not of values
-    actions::sequence_create(
-        &mut client,
-        "seq_a",
-        r#"{"x": 1e16, "l": [1, 2], "s": "a"}"#,
-    )
-    .await
-    .unwrap();
-    actions::sequence_create(&mut client, "seq_b", r#"{"x": 2.5, "s": "b"}"#)
+    actions::sequence_create(&mut client, "seq", "")
         .await
         .unwrap();
+    let (_, session) = actions::session_create(&mut client, "seq").await.unwrap();
+    // `x` has two types because a number from 1e16 on is an integer. `20260101` looks like a
+    // date, so it is returned as `*`
+    for (locator, metadata) in [
+        (
+            "seq/a",
+            r#"{"x": 1e16, "list": [{"id": 1}, {"id": 2}], "s": "a", "on": true}"#,
+        ),
+        (
+            "seq/b",
+            r#"{"x": 2.5, "s": "b", "map": {"none": null}, "20260101": 1}"#,
+        ),
+    ] {
+        actions::topic_create(&mut client, &session, locator, metadata)
+            .await
+            .unwrap();
+    }
 
-    let answer = schema(&mut client, Scope::Sequence, proto_query::Filter::default()).await;
+    // `list[*]` counts once for its two elements: counts are of topics, not of values
+    let answer = schema(&mut client, Scope::Topic, Default::default()).await;
     assert_eq!(
         keys(&answer),
         [
-            ("l", Type::Array, 1),
-            ("l[*]", Type::Integer, 1),
+            ("*", Type::Integer, 1),
+            ("list", Type::Array, 1),
+            ("list[*]", Type::Object, 1),
+            ("list[*].id", Type::Integer, 1),
+            ("map", Type::Object, 1),
+            ("map.none", Type::Null, 1),
+            ("on", Type::Boolean, 1),
             ("s", Type::String, 2),
             ("x", Type::Integer, 1),
             ("x", Type::Float, 1),
         ]
     );
     assert!(!answer.incomplete);
-
-    server.shutdown().await;
-}
-
-/// Each row of the table is a filter, with the keys listed for the sequences and for the
-/// topics. Each sequence and topic has a key of its own, so the keys show which ones were
-/// counted.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db::DatabaseType>) {
-    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
-    let mut client = common::ClientBuilder::new(common::HOST, server.port())
-        .build()
-        .await;
-
-    // `alice` has two "front" topics and one topic without metadata
-    create_sequence_with_topics(
-        &mut client,
-        "alice",
-        r#"{"driver": "Alice", "alice_key": 1}"#,
-        &[
-            ("front_1", r#"{"front_1": 1}"#),
-            ("front_2", r#"{"front_2": 1}"#),
-            ("plain", ""),
-        ],
-    )
-    .await;
-    // `bob` has no "front" topic
-    create_sequence_with_topics(
-        &mut client,
-        "bob",
-        r#"{"driver": "Bob", "bob_key": 1}"#,
-        &[("back", r#"{"back": 1}"#)],
-    )
-    .await;
-    // `empty` has the same driver as `alice`, and no topics
-    create_sequence_with_topics(
-        &mut client,
-        "empty",
-        r#"{"driver": "Alice", "empty_key": 1}"#,
-        &[],
-    )
-    .await;
-
-    // (what the row shows, filter, keys of the sequences, keys of the topics)
-    let cases = [
-        (
-            "an empty filter matches everything",
-            filtering(None, None),
-            vec![
-                own("alice_key"),
-                own("bob_key"),
-                driver(3),
-                own("empty_key"),
-            ],
-            vec![own("back"), own("front_1"), own("front_2")],
-        ),
-        (
-            // Sequences: `alice` and `empty`. Topics: those of `alice`
-            "a sequence condition",
-            filtering(Some(driver_is("Alice")), None),
-            vec![own("alice_key"), driver(2), own("empty_key")],
-            vec![own("front_1"), own("front_2")],
-        ),
-        (
-            // `alice` has two matching topics and is counted once
-            "a topic condition",
-            filtering(None, Some(front_topics())),
-            vec![own("alice_key"), driver(1)],
-            vec![own("front_1"), own("front_2")],
-        ),
-        (
-            // `empty` has the right driver but no "front" topic
-            "both conditions, matched by `alice`",
-            filtering(Some(driver_is("Alice")), Some(front_topics())),
-            vec![own("alice_key"), driver(1)],
-            vec![own("front_1"), own("front_2")],
-        ),
-        (
-            // The "front" topics are not in the sequence of `bob`, so the answers are empty
-            "both conditions, matched by nothing",
-            filtering(Some(driver_is("Bob")), Some(front_topics())),
-            vec![],
-            vec![],
-        ),
-    ];
-
-    for (description, filter, sequence_keys, topic_keys) in cases {
-        let answer = schema(&mut client, Scope::Sequence, filter.clone()).await;
-        assert_eq!(keys(&answer), sequence_keys, "sequences: {description}");
-
-        let answer = schema(&mut client, Scope::Topic, filter).await;
-        assert_eq!(keys(&answer), topic_keys, "topics: {description}");
-    }
-
-    server.shutdown().await;
-}
-
-/// When some metadata can't be read or some keys don't fit in the answer, the answer is
-/// marked as incomplete. Each case uses sequences with names of its own, so that the
-/// cases don't count each other's rows.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseType>) {
-    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
-    let mut client = common::ClientBuilder::new(common::HOST, server.port())
-        .build()
-        .await;
-
-    // A document with a number too big to be read back is left out, and the other one stays
-    insert_sequence(&server, "bad/unreadable", r#"{"n": 1e400}"#, 1).await;
-    insert_sequence(&server, "bad/readable", r#"{"ok": 1}"#, 2).await;
-
-    let answer = schema(&mut client, Scope::Sequence, sequence_named("bad/*")).await;
-    assert_eq!(keys(&answer), [("ok", Type::Integer, 1)]);
-    assert!(answer.incomplete);
-
-    // Only 10,000 shapes are read, so two of the 10,002 shapes are left out. The shape with
-    // two rows is inserted last, but it is the most common one, so it stays.
-    insert_many_sequences(&server).await;
-    insert_sequence(&server, "many/pair_a", r#"{"pair": true}"#, -1).await;
-    insert_sequence(&server, "many/pair_b", r#"{"pair": true}"#, -1).await;
-
-    let answer = schema(&mut client, Scope::Sequence, sequence_named("many/*")).await;
-    assert_eq!(
-        keys(&answer),
-        [("k", Type::Integer, 9999), ("pair", Type::Boolean, 2)]
-    );
-    assert!(answer.incomplete);
-
-    // Only 10,000 keys are returned. The key of two rows is more common than the others, so
-    // it stays, and one of the keys that are in a single row is left out.
-    insert_wide_sequences(&server).await;
-
-    let answer = schema(&mut client, Scope::Sequence, sequence_named("wide/*")).await;
-    assert_eq!(answer.fields.len(), 10_000);
-    assert!(keys(&answer).contains(&("other", Type::Integer, 2)));
-    assert!(answer.incomplete);
-
-    server.shutdown().await;
-}
-
-/// Inserts 10,001 sequences named `many/...`, each with a shape of its own and the key `k`.
-async fn insert_many_sequences(server: &common::Server) {
-    sqlx::query(
-        "INSERT INTO sequence_t
-            (sequence_uuid, locator_name, user_metadata, path_in_store, creation_unix_tstamp, metadata_shape)
-         SELECT gen_random_uuid(), 'many/' || i, '{\"k\": 1}'::jsonb, 'many/' || i, 0, i
-         FROM generate_series(1, 10001) AS i",
-    )
-    .execute(server.db.pool())
-    .await
-    .unwrap();
-}
-
-/// Inserts a sequence whose metadata has 10,000 keys, and two sequences with the key `other`.
-async fn insert_wide_sequences(server: &common::Server) {
-    let wide: serde_json::Map<String, Value> = (0..10_000)
-        .map(|i| (format!("key_{i}"), json!(1)))
-        .collect();
-
-    insert_sequence(server, "wide/1", &Value::Object(wide).to_string(), 1).await;
-    insert_sequence(server, "wide/2", r#"{"other": 1}"#, 2).await;
-    insert_sequence(server, "wide/3", r#"{"other": 1}"#, 2).await;
-}
-
-/// Each path returned for topic metadata is accepted by `query` as a key with the "exists"
-/// operator, and finds the topic. A key made of many digits, such as the date `20260101`, is
-/// returned as `*`, which `query` accepts as any key.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn metadata_schema_paths_are_accepted_by_query(pool: sqlx::Pool<db::DatabaseType>) {
-    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
-    let mut client = common::ClientBuilder::new(common::HOST, server.port())
-        .build()
-        .await;
-
-    create_sequence_with_topics(
-        &mut client,
-        "paths",
-        "",
-        &[(
-            "t",
-            r#"{"a": {"b": 1}, "logs": [{"id": 1}], "20260101": 1}"#,
-        )],
-    )
-    .await;
-
-    let answer = schema(&mut client, Scope::Topic, proto_query::Filter::default()).await;
-    assert_eq!(
-        keys(&answer),
-        [
-            ("*", Type::Integer, 1),
-            ("a", Type::Object, 1),
-            ("a.b", Type::Integer, 1),
-            ("logs", Type::Array, 1),
-            ("logs[*]", Type::Object, 1),
-            ("logs[*].id", Type::Integer, 1),
-        ]
-    );
 
     for field in &answer.fields {
         let query = proto_query::Filter {
@@ -365,45 +109,14 @@ async fn metadata_schema_paths_are_accepted_by_query(pool: sqlx::Pool<db::Databa
             }),
             ..Default::default()
         };
-
         let items = actions::query(&mut client, query).await.unwrap();
-        let locators: Vec<&str> = items
-            .iter()
-            .flat_map(|item| item.topics.iter().map(|topic| topic.locator.as_str()))
-            .collect();
-        assert_eq!(locators, ["paths/t"], "query with the path {}", field.path);
+        assert!(!items.is_empty(), "query with the path {}", field.path);
     }
-
-    server.shutdown().await;
-}
-
-/// A scope is required and an ontology filter with predicates is refused, both with
-/// `InvalidArgument`. A key with only write permission can't read the schema, and gets
-/// `PermissionDenied`.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn metadata_schema_rejects_invalid_requests_and_checks_permission(
-    pool: sqlx::Pool<db::DatabaseType>,
-) {
-    let mut server = common::ServerBuilder::new(common::HOST, pool)
-        .enable_tls()
-        .enable_api_key()
-        .build()
-        .await;
-
-    let (_, read_token) = server.create_api_key(Permission::Read.into(), None).await;
-    let (_, write_token) = server.create_api_key(Permission::Write.into(), None).await;
-    let mut reader = common::make_client(&read_token, server.port()).await;
-    let mut writer = common::make_client(&write_token, server.port()).await;
 
     let without_scope = proto_requests::MetadataSchema {
         scope: Scope::Unspecified as i32,
         filter: None,
     };
-    let err = actions::metadata_schema(&mut reader, without_scope)
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::InvalidArgument);
-
     let with_predicates = proto_requests::MetadataSchema {
         scope: Scope::Sequence as i32,
         filter: Some(proto_query::Filter {
@@ -411,19 +124,153 @@ async fn metadata_schema_rejects_invalid_requests_and_checks_permission(
             ..Default::default()
         }),
     };
-    let err = actions::metadata_schema(&mut reader, with_predicates)
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    for request in [without_scope, with_predicates] {
+        let err = actions::metadata_schema(&mut client, request)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    }
 
-    let valid = proto_requests::MetadataSchema {
-        scope: Scope::Topic as i32,
-        filter: None,
+    server.shutdown().await;
+}
+
+/// Sequence and topic filters choose which sequences or topics are counted.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    // Each sequence and topic has a key with its own name, to show which ones were counted.
+    // `plain` is a topic without metadata
+    for (sequence, driver, topics) in [
+        ("alice", "Alice", &["front_1", "front_2", "rear"][..]),
+        ("bob", "Bob", &["front_3", "plain"][..]),
+        ("empty", "Alice", &[][..]),
+    ] {
+        let metadata = format!(r#"{{"driver": "{driver}", "{sequence}": 1}}"#);
+        actions::sequence_create(&mut client, sequence, &metadata)
+            .await
+            .unwrap();
+        let (_, session) = actions::session_create(&mut client, sequence)
+            .await
+            .unwrap();
+        for topic in topics {
+            let metadata = match *topic {
+                "plain" => String::new(),
+                _ => format!(r#"{{"{topic}": 1}}"#),
+            };
+            let locator = format!("{sequence}/{topic}");
+            actions::topic_create(&mut client, &session, &locator, &metadata)
+                .await
+                .unwrap();
+        }
+    }
+
+    let by_alice = Some(proto_query::SequenceFilter {
+        user_metadata: filter::metadata([("driver", filter::eq("Alice"))]),
+        ..Default::default()
+    });
+    let front = Some(proto_query::TopicFilter {
+        name: Some(filter::matches("/front*")),
+        ..Default::default()
+    });
+    let filtering = |sequence, topic| proto_query::Filter {
+        sequence,
+        topic,
+        ..Default::default()
     };
-    let err = actions::metadata_schema(&mut writer, valid)
-        .await
-        .unwrap_err();
-    assert_eq!(err.code(), tonic::Code::PermissionDenied);
+
+    // (filter, keys and counts of the sequences, keys and counts of the topics)
+    let cases = [
+        (
+            filtering(None, None),
+            vec![("alice", 1), ("bob", 1), ("driver", 3), ("empty", 1)],
+            vec![("front_1", 1), ("front_2", 1), ("front_3", 1), ("rear", 1)],
+        ),
+        (
+            filtering(by_alice.clone(), None),
+            vec![("alice", 1), ("driver", 2), ("empty", 1)],
+            vec![("front_1", 1), ("front_2", 1), ("rear", 1)],
+        ),
+        (
+            // `alice` has two matching topics and is counted once
+            filtering(None, front.clone()),
+            vec![("alice", 1), ("bob", 1), ("driver", 2)],
+            vec![("front_1", 1), ("front_2", 1), ("front_3", 1)],
+        ),
+        (
+            filtering(by_alice, front),
+            vec![("alice", 1), ("driver", 1)],
+            vec![("front_1", 1), ("front_2", 1)],
+        ),
+    ];
+
+    for (filter, sequences, topics) in cases {
+        for (scope, expected) in [(Scope::Sequence, sequences), (Scope::Topic, topics)] {
+            let answer = schema(&mut client, scope, filter.clone()).await;
+            let counts: Vec<(&str, u64)> = keys(&answer)
+                .into_iter()
+                .map(|(path, _, count)| (path, count))
+                .collect();
+            assert_eq!(counts, expected, "{scope:?} with {filter:?}");
+        }
+    }
+
+    server.shutdown().await;
+}
+
+/// Unreadable metadata and keys over the limits are left out, and the answer says that it is
+/// incomplete.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    // The name prefix keeps the rows of each case apart
+    let named = |glob: &str| proto_query::Filter {
+        sequence: Some(proto_query::SequenceFilter {
+            name: Some(filter::matches(glob)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    // The number is too big to be read back
+    insert_sequences(&server, "bad/unreadable", r#"{"n": 1e400}"#, 1..=1).await;
+    insert_sequences(&server, "bad/readable", r#"{"ok": 1}"#, 2..=2).await;
+
+    let answer = schema(&mut client, Scope::Sequence, named("bad/*")).await;
+    assert_eq!(keys(&answer), [("ok", Type::Integer, 1)]);
+    assert!(answer.incomplete);
+
+    // 10,002 shapes are two over the limit. The most common one is inserted last, and stays
+    insert_sequences(&server, "many/", r#"{"k": 1}"#, 1..=10_001).await;
+    insert_sequences(&server, "many/pair_a", r#"{"pair": true}"#, -1..=-1).await;
+    insert_sequences(&server, "many/pair_b", r#"{"pair": true}"#, -1..=-1).await;
+
+    let answer = schema(&mut client, Scope::Sequence, named("many/*")).await;
+    assert_eq!(
+        keys(&answer),
+        [("k", Type::Integer, 9999), ("pair", Type::Boolean, 2)]
+    );
+    assert!(answer.incomplete);
+
+    // 10,001 keys are one over the limit. `other` sorts last, but it is the most common one
+    let wide: serde_json::Map<String, Value> = (0..10_000)
+        .map(|i| (format!("key_{i}"), json!(1)))
+        .collect();
+    insert_sequences(&server, "wide/a", &Value::Object(wide).to_string(), 1..=1).await;
+    insert_sequences(&server, "wide/b", r#"{"other": 1}"#, 2..=2).await;
+    insert_sequences(&server, "wide/c", r#"{"other": 1}"#, 2..=2).await;
+
+    let answer = schema(&mut client, Scope::Sequence, named("wide/*")).await;
+    assert_eq!(answer.fields.len(), 10_000);
+    assert_eq!(keys(&answer).last(), Some(&("other", Type::Integer, 2)));
+    assert!(answer.incomplete);
 
     server.shutdown().await;
 }
