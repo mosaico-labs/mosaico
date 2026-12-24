@@ -1,0 +1,77 @@
+//! Discovery of the keys and types of the user metadata.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
+use futures::TryStreamExt;
+use mosaicod_core::{error::PublicResult as Result, types};
+use mosaicod_db as db;
+use mosaicod_marshal as marshal;
+use mosaicod_query as query;
+use tracing::warn;
+
+const MAX_SHAPES: usize = 10_000;
+const MAX_FIELDS: usize = 10_000;
+
+/// Returns the metadata keys of the sequences or topics that match the filters, ordered by path
+/// and type.
+///
+/// The answer is incomplete if some metadata can't be read or a limit is exceeded, in which case
+/// the most common shapes and keys are kept.
+///
+/// # Errors
+///
+/// Returns an error if a filter can't be applied or the database can't be read.
+pub async fn schema(
+    db: &db::Database,
+    scope: types::MetadataScope,
+    filter_seq: Option<query::SequenceFilter>,
+    filter_top: Option<query::TopicFilter>,
+) -> Result<types::MetadataSchema> {
+    let mut connection = db.connection();
+    let mut groups = db::metadata_shape_find_groups(
+        &mut connection,
+        scope,
+        filter_seq,
+        filter_top,
+        MAX_SHAPES + 1,
+    )?;
+
+    let mut incomplete = false;
+    let mut shapes = 0;
+    let mut counts: BTreeMap<(String, types::MetadataType), u64> = BTreeMap::new();
+    while let Some(group) = groups.try_next().await? {
+        if shapes == MAX_SHAPES {
+            incomplete = true;
+            break;
+        }
+        shapes += 1;
+
+        let shape = match marshal::metadata_shape_from_text(&group.example) {
+            Ok(shape) => shape,
+            Err(e) => {
+                warn!("skipping metadata of {scope:?} with id {}: {e}", group.id);
+                incomplete = true;
+                continue;
+            }
+        };
+
+        for field in shape {
+            *counts.entry(field).or_insert(0) += group.count;
+        }
+    }
+
+    let mut fields: Vec<types::MetadataField> = counts
+        .into_iter()
+        .map(|((path, kind), count)| types::MetadataField { path, kind, count })
+        .collect();
+
+    if fields.len() > MAX_FIELDS {
+        incomplete = true;
+        fields.sort_by_key(|field| Reverse(field.count));
+        fields.truncate(MAX_FIELDS);
+        fields.sort_by(|a, b| (&a.path, a.kind).cmp(&(&b.path, b.kind)));
+    }
+
+    Ok(types::MetadataSchema { fields, incomplete })
+}

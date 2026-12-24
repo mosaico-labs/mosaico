@@ -433,6 +433,25 @@ pub async fn sequence_notification_create(
     Ok(())
 }
 
+/// Sends `action` and decodes its single response message.
+async fn single_response<R: Message + Default>(
+    client: &mut Client,
+    action: Action,
+) -> Result<R, tonic::Status> {
+    let mut response = None;
+    let mut stream = client.do_action(action).await?.into_inner();
+    while let Some(result) = stream.message().await? {
+        dbg!(&result);
+        assert!(response.is_none(), "expected a single response message");
+        response = Some(
+            R::decode(result.body.as_ref())
+                .map_err(|e| tonic::Status::internal(format!("failed to decode response: {e}")))?,
+        );
+    }
+
+    response.ok_or_else(|| tonic::Status::internal("Unable to return response"))
+}
+
 /// Sends a batch action taking a list of locators and decodes its single response.
 async fn batch_action<R: Message + Default>(
     client: &mut Client,
@@ -446,17 +465,7 @@ async fn batch_action<R: Message + Default>(
         },
     );
 
-    let mut response = None;
-    let mut stream = client.do_action(action).await?.into_inner();
-    while let Some(result) = stream.message().await? {
-        dbg!(&result);
-        response = Some(
-            R::decode(result.body.as_ref())
-                .map_err(|e| tonic::Status::internal(format!("failed to decode response: {e}")))?,
-        );
-    }
-
-    response.ok_or_else(|| tonic::Status::internal("Unable to return response"))
+    single_response(client, action).await
 }
 
 pub async fn sequence_info(
@@ -752,6 +761,14 @@ pub async fn query(
     }
 
     Ok(items)
+}
+
+/// Returns the keys of the user metadata of the sequences or topics, with their types and counts.
+pub async fn metadata_schema(
+    client: &mut Client,
+    request: requests::MetadataSchema,
+) -> Result<responses::MetadataSchema, tonic::Status> {
+    single_response(client, action("metadata_schema", &request)).await
 }
 
 /// Helper function to create sequence notifications.

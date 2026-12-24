@@ -44,6 +44,7 @@ fn required_permission(endpoint: Endpoint) -> Option<Permission> {
         | Endpoint::GetSchema
         | Endpoint::DoGet
         | Endpoint::Query
+        | Endpoint::MetadataSchema
         | Endpoint::SequenceInfo
         | Endpoint::SequenceMetadata
         | Endpoint::SequenceNotificationList
@@ -78,7 +79,7 @@ mod tests {
 
     use super::*;
 
-    const ALL_ENDPOINTS: [Endpoint; 27] = [
+    const ALL_ENDPOINTS: [Endpoint; 28] = [
         Endpoint::ListFlights,
         Endpoint::GetFlightInfo,
         Endpoint::GetSchema,
@@ -86,6 +87,7 @@ mod tests {
         Endpoint::DoPut,
         Endpoint::Info,
         Endpoint::Query,
+        Endpoint::MetadataSchema,
         Endpoint::SequenceCreate,
         Endpoint::SequenceDelete,
         Endpoint::SequenceInfo,
@@ -123,6 +125,7 @@ mod tests {
             | Endpoint::GetSchema
             | Endpoint::DoGet
             | Endpoint::Query
+            | Endpoint::MetadataSchema
             | Endpoint::SequenceInfo
             | Endpoint::SequenceMetadata
             | Endpoint::SequenceNotificationList
