@@ -30,6 +30,9 @@ use tracing::trace;
 
 use super::{Error, IndexSpecifier, OntologyField, OntologyPredicateGroup, Op, Value};
 
+/// The folder of a topic grows during the upload, so its listing is never cached.
+const LISTING_CACHE_BYTES: usize = 0;
+
 pub type TimeseriesEngineRef = Arc<TimeseriesEngine>;
 
 pub struct TimeseriesEngine {
@@ -45,7 +48,9 @@ impl TimeseriesEngine {
             None
         };
 
-        let mut builder = RuntimeEnvBuilder::new().with_object_store_registry(store.registry());
+        let mut builder = RuntimeEnvBuilder::new()
+            .with_object_store_registry(store.registry())
+            .with_object_list_cache_limit(LISTING_CACHE_BYTES);
 
         if let Some(memory_pool) = memory_pool {
             builder = builder
@@ -950,5 +955,25 @@ mod tests {
         let (row_count, range) = res.count_and_timestamp_range().await.unwrap();
         assert_eq!(row_count, 0);
         assert!(range.is_none());
+    }
+
+    #[tokio::test]
+    async fn read_growing_folder() {
+        mosaicod_config::testing::load();
+
+        let store = store::testing::Store::new_random_on_tmp().unwrap();
+
+        let ts_gw = TimeseriesEngine::try_new((*store).clone(), 0).unwrap();
+
+        for files in 1..=2 {
+            write_dummy_file(&store, &format!("data/{files}.parquet")).await;
+
+            let res = ts_gw
+                .read("data", types::Format::Default, None)
+                .await
+                .unwrap();
+
+            assert_eq!(res.count().await.unwrap(), files * 7);
+        }
     }
 }
