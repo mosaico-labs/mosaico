@@ -202,10 +202,8 @@ async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db:
     for (by_sequence, by_topic, sequences, topics) in cases {
         for (scope, expected) in [(Scope::Sequence, sequences), (Scope::Topic, topics)] {
             let answer = schema(&mut client, scope, by_sequence.clone(), by_topic.clone()).await;
-            let counts: Vec<(&str, u64)> = keys(&answer)
-                .into_iter()
-                .map(|(path, _, count)| (path, count))
-                .collect();
+            let fields = keys(&answer).into_iter();
+            let counts: Vec<_> = fields.map(|(path, _, count)| (path, count)).collect();
             assert_eq!(
                 counts, expected,
                 "{scope:?} with {by_sequence:?} and {by_topic:?}"

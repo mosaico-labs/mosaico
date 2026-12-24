@@ -85,7 +85,7 @@ Sequences without topics are included unless there is a topic condition. Topics 
 
 The response holds a list of `fields`, each with a `path`, a `type` and a `count`, and an `incomplete` flag.
 
-- **`path`** is written as in a `query` filter. A dot joins the keys of nested objects, as in `vehicle.speed`, and `[*]` stands for the elements of an array. A key that looks like an identifier is replaced by `*`, which matches any key: this applies to UUIDs with dashes, and to keys made only of 16 or more hexadecimal digits or 8 or more decimal digits. Paths longer than 256 bytes are not listed. Keys stored by versions before 0.6 may contain characters that `query` rejects.
+- **`path`** is written as in a `query` filter. A dot joins the keys of nested objects, as in `vehicle.speed`, and `[*]` stands for the elements of an array. A key that looks like an identifier is replaced by `*`, which matches any key: this applies to UUIDs with dashes, and to keys made only of 16 or more hexadecimal digits or 8 or more decimal digits. Paths longer than 256 bytes are not listed. Keys stored by versions before 0.6 may not work in a `query` filter.
 - **`type`** is `TYPE_NULL`, `TYPE_BOOLEAN`, `TYPE_INTEGER`, `TYPE_FLOAT`, `TYPE_STRING`, `TYPE_OBJECT` or `TYPE_ARRAY`. A number written with a decimal point or an exponent is a float, unless its absolute value is 1e16 or more: then it is an integer. A path with two types has two fields.
 - **`count`** is the number of sequences or topics that have the path with that type, not the number of values: a list of ten numbers counts once for `list[*]`.
 
