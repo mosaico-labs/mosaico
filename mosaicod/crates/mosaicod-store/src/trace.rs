@@ -8,11 +8,10 @@
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
-use std::task::Poll;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use futures::stream::{self, BoxStream, StreamExt};
+use futures::stream::{self, BoxStream, StreamExt, TryStreamExt};
 use object_store::path::Path;
 use object_store::{
     CopyOptions, Error, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload,
@@ -47,29 +46,24 @@ impl<T> TracedStore<T> {
     }
 
     async fn run<R>(span: Span, request: impl Future<Output = Result<R>>) -> Result<R> {
-        let result = request.instrument(span.clone()).await;
-        if let Err(e) = &result {
-            Self::record_failure(&span, e);
-        }
-        result
+        request
+            .instrument(span.clone())
+            .await
+            .inspect_err(|e| Self::record_failure(&span, e))
     }
 
     fn run_stream<R: 'static>(
         span: Span,
-        mut items: BoxStream<'static, Result<R>>,
+        items: BoxStream<'static, Result<R>>,
     ) -> BoxStream<'static, Result<R>> {
         if span.is_disabled() {
             return items;
         }
 
-        stream::poll_fn(move |cx| {
-            let item = span.in_scope(|| items.poll_next_unpin(cx));
-            if let Poll::Ready(Some(Err(e))) = &item {
-                Self::record_failure(&span, e);
-            }
-            item
-        })
-        .boxed()
+        let failed = span.clone();
+        let mut items = items.inspect_err(move |e| Self::record_failure(&failed, e));
+
+        stream::poll_fn(move |cx| span.in_scope(|| items.poll_next_unpin(cx))).boxed()
     }
 
     fn record_failure(span: &Span, error: &Error) {
@@ -167,7 +161,6 @@ mod tests {
     use std::io::{self, Write};
     use std::sync::{Arc, Mutex};
 
-    use futures::TryStreamExt;
     use object_store::ObjectStoreExt;
     use object_store::memory::InMemory;
     use tracing::subscriber::{DefaultGuard, NoSubscriber};
