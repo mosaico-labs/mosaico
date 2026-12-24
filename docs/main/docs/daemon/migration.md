@@ -203,3 +203,17 @@ Follow these steps to upgrade:
    2. Create a new key with the same permissions with `mosaicod api-key create`. If the old key expires, set an expiration with `--expires-at` in RFC 3339 format: for an old key that expires at `2027-01-15 12:30 UTC`, pass `--expires-at 2027-01-15T12:30:00Z`. A key created without an expiration never expires.
    3. Switch every client that uses the old key to the new one.
    4. Revoke the old key with `mosaicod api-key revoke <FINGERPRINT>`.
+
+### User metadata
+
+This release rewrites the sequence and topic tables, to store a summary of the keys and value types of their user metadata. Before upgrading:
+
+- Stop every `mosaicod` instance and back up your database.
+- Make sure the database has enough free disk space for a second copy of both tables and their indexes, plus the write-ahead log produced while they are rewritten.
+- Plan for downtime: on its first startup, `mosaicod` 0.10 accepts no requests until the tables are rewritten. The tables are locked meanwhile. Allow up to about one minute for 600,000 sequences and topics in total (measured: 18 to 36 seconds), and don't interrupt the startup.
+
+After `mosaicod` 0.10 has started, we recommend running the command below with `psql`, using the same database and credentials configured for `mosaicod`. This step is optional: without it everything works, but some requests on the whole catalog are slower, because PostgreSQL doesn't run this maintenance on its own right after the tables are rewritten.
+
+```bash
+psql "postgresql://<user>:<password>@<host>:<port>/<database>" -c "VACUUM ANALYZE sequence_t, topic_t;"
+```

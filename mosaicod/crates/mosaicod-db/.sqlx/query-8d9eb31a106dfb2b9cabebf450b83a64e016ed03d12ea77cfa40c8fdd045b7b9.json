@@ -156,6 +156,17 @@
             "name": "optimization_end_unix_tstamp"
           }
         }
+      },
+      {
+        "ordinal": 14,
+        "name": "metadata_shape",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "topic_t",
+            "name": "metadata_shape"
+          }
+        }
       }
     ],
     "parameters": {
@@ -176,6 +187,7 @@
       false,
       false,
       false,
+      true,
       true,
       true,
       true,

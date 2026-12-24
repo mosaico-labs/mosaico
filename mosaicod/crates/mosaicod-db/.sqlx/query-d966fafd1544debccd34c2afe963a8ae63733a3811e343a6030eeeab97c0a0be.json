@@ -68,6 +68,17 @@
             "name": "creation_unix_tstamp"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "metadata_shape",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "metadata_shape"
+          }
+        }
       }
     ],
     "parameters": {
@@ -81,7 +92,8 @@
       false,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
   "hash": "d966fafd1544debccd34c2afe963a8ae63733a3811e343a6030eeeab97c0a0be"

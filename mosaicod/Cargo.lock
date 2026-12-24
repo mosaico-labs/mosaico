@@ -2809,6 +2809,7 @@ dependencies = [
  "bytes",
  "jiff",
  "rand 0.10.5",
+ "sha2",
  "thiserror",
  "ulid",
  "url",
