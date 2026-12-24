@@ -125,9 +125,6 @@ jobs:
           - target: aarch64-unknown-linux-musl
             arch: linux-arm64
             runner: ubuntu-24.04-arm
-          - target: aarch64-apple-darwin
-            arch: macos-arm64
-            runner: macos-latest
     steps:
       - uses: actions/checkout@v7.0.1
 
@@ -138,7 +135,6 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Install musl tools
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
           # musl-gcc compiles the C and assembly code of the dependencies (aws-lc, zstd, mimalloc,
@@ -158,7 +154,7 @@ jobs:
         working-directory: mosaicod
         run: cargo build --release --bin mosaicod --target ${{ matrix.target }}
 
-      # Tarball and its checksum. `shasum` is available on both Linux and macOS runners.
+      # Tarball and its checksum.
       - name: Package binary
         run: |
           tar -czvf mosaicod-${{ matrix.arch }}.tar.gz -C mosaicod/target/${{ matrix.target }}/release mosaicod
@@ -172,6 +168,14 @@ jobs:
             mosaicod-${{ matrix.arch }}.tar.gz
             mosaicod-${{ matrix.arch }}.tar.gz.sha256
           if-no-files-found: error
+
+  # On our own Mac: see macos-release.yml for why it is called from `main`.
+  binary-macos:
+    name: macOS
+    needs: verify
+    uses: mosaico-labs/mosaico/.github/workflows/macos-release.yml@main
+    with:
+      artifact: mosaicod
 
   # Builds the wheels and the sdist once and tests them (artifact `python-sdk-dist`).
   python-sdk:
@@ -309,7 +313,7 @@ jobs:
 
   publish-container:
     name: Publish container
-    needs: [verify, binaries, python-sdk, docs-main, docs-py, container]
+    needs: [verify, binaries, binary-macos, python-sdk, docs-main, docs-py, container]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -382,7 +386,7 @@ jobs:
   # Skipped in a dry run, since PyPI has no dry run: the files are tested in phase 1.
   publish-pypi:
     name: Publish Python SDK (PyPI)
-    needs: [verify, binaries, python-sdk, docs-main, docs-py, container]
+    needs: [verify, binaries, binary-macos, python-sdk, docs-main, docs-py, container]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     environment:
@@ -408,7 +412,7 @@ jobs:
   # Only the docs of the highest release are online (see docs/main/docs/dev/release_cycle.md).
   publish-docs:
     name: Publish docs
-    needs: [verify, binaries, python-sdk, docs-main, docs-py, container]
+    needs: [verify, binaries, binary-macos, python-sdk, docs-main, docs-py, container]
     if: needs.verify.outputs.latest == 'true'
     runs-on: ubuntu-latest
     env:

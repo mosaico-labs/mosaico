@@ -212,7 +212,8 @@ A run can also be started again from the tag with `workflow_dispatch`.
 2. **Phase 1: build.** Every artifact is built in parallel, and nothing is
    public yet:
    - `binaries`: the `mosaicod` binaries for amd64 and arm64 on Linux and for
-     arm64 on macOS, as tarballs with their checksums;
+     arm64 on macOS, as tarballs with their checksums. The macOS one is built by
+     `macos-release.yml` (see [macOS runner](#macos-runner));
    - `python-sdk`: the wheels and the sdist, built once by `py-wheel.yml`.
      There is one wheel per platform (Linux x86_64 and aarch64, macOS arm64)
      and Python version (3.11 to 3.15). Every wheel runs the unit tests on its
@@ -285,3 +286,20 @@ token. It requires:
 
 The secrets and variables of the other jobs are listed at the top of
 `release.yml` and `publish.yml`.
+
+### macOS runner
+
+The macOS binary and wheels are built and tested by `macos-release.yml` on our
+own Mac, the self-hosted runner `runner-osx-27`, so that a release does not
+depend on the availability of hosted macOS runners. If the Mac is offline, these
+jobs stay in the queue until it comes back, for at most 24 hours.
+
+The Mac is not wiped between jobs, so it must never run the code of a pull
+request. Two settings ensure it:
+
+- the runner group `open-release` of the organization accepts only this
+  repository and only `macos-release.yml` from `main`. This is why the other
+  workflows call it with `@main`, also from a release tag, and why a change to
+  it takes effect only once it is merged;
+- the jobs of `macos-release.yml` run only when the workflow was started by a
+  push or by hand, which needs write access to the repository.

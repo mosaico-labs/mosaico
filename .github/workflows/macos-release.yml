@@ -1,0 +1,138 @@
+name: macOS release builds
+
+# Builds the macOS artifacts of a release on our own Mac, so that a release does not depend on the
+# availability of hosted macOS runners. Called by the Publish release and Python SDK Wheel workflows.
+#
+# The runner group `open-release` accepts only this workflow from `main`, so callers must use
+# `mosaico-labs/mosaico/.github/workflows/macos-release.yml@main`, also from a release tag. The
+# code that is built is still the commit of the caller.
+#
+# The Mac is not wiped after a job, so it must never run the code of a pull request: every job
+# runs only for events that need write access to this repository.
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        description: "What to build: `mosaicod` or `wheels`"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mosaicod:
+    name: Build mosaicod (macOS ARM64)
+    if: >-
+      inputs.artifact == 'mosaicod' && github.repository == 'mosaico-labs/mosaico' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on:
+      group: open-release
+      labels: [self-hosted, macOS, ARM64]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Build binary
+        working-directory: mosaicod
+        run: cargo build --release --bin mosaicod
+
+      - name: Package binary
+        run: |
+          tar -czvf mosaicod-macos-arm64.tar.gz -C mosaicod/target/release mosaicod
+          shasum -a 256 mosaicod-macos-arm64.tar.gz > mosaicod-macos-arm64.tar.gz.sha256
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: mosaicod-macos-arm64
+          path: |
+            mosaicod-macos-arm64.tar.gz
+            mosaicod-macos-arm64.tar.gz.sha256
+          if-no-files-found: error
+
+  wheels:
+    name: Build and test wheels (macos-arm64, Py 3.11 to 3.15)
+    if: >-
+      inputs.artifact == 'wheels' && github.repository == 'mosaico-labs/mosaico' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on:
+      group: open-release
+      labels: [self-hosted, macOS, ARM64]
+    timeout-minutes: 120
+    env:
+      PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version-file: sdk/python/pyproject.toml
+          resolution-strategy: lowest
+
+      # `actions/setup-python` needs sudo on macOS, which the runner user does not have.
+      - name: Install Python
+        run: |
+          uv python install 3.11 3.12 3.13 3.14 3.15
+          uv python dir --bin >> "$GITHUB_PATH"
+
+      # Not `PyO3/maturin-action`, which needs the full Xcode: the Mac has only its command line tools.
+      - name: Build wheels
+        working-directory: sdk/python
+        run: >-
+          uvx 'maturin>=1.9,<2' build --release --locked --out dist
+          --interpreter python3.11 python3.12 python3.13 python3.14 python3.15
+
+      # `!cancelled()` runs every version even if one fails, to show whether a failure affects one
+      # version or all of them.
+      - name: Unit tests (Py 3.11)
+        env:
+          UV_PYTHON: "3.11"
+        run: ./scripts/tests --sdk-python --wheel sdk/python/dist
+
+      - name: Unit tests (Py 3.12)
+        if: ${{ !cancelled() }}
+        env:
+          UV_PYTHON: "3.12"
+        run: ./scripts/tests --sdk-python --wheel sdk/python/dist
+
+      - name: Unit tests (Py 3.13)
+        if: ${{ !cancelled() }}
+        env:
+          UV_PYTHON: "3.13"
+        run: ./scripts/tests --sdk-python --wheel sdk/python/dist
+
+      - name: Unit tests (Py 3.14)
+        if: ${{ !cancelled() }}
+        env:
+          UV_PYTHON: "3.14"
+        run: ./scripts/tests --sdk-python --wheel sdk/python/dist
+
+      - name: Unit tests (Py 3.15)
+        if: ${{ !cancelled() }}
+        env:
+          UV_PYTHON: "3.15"
+        run: ./scripts/tests --sdk-python --wheel sdk/python/dist
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: python-sdk-wheel-macos-arm64
+          path: sdk/python/dist/*.whl
+          if-no-files-found: error
