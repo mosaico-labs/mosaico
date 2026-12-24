@@ -7,7 +7,7 @@ use tracing::{info, trace};
 
 /// Returns the keys and types of the user metadata of sequences or topics.
 ///
-/// Like `query`, it doesn't authorize the single sequences and topics.
+/// Like `query`, it doesn't check access to each sequence or topic.
 ///
 /// # Errors
 ///

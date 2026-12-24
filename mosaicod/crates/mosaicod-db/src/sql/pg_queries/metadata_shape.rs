@@ -10,15 +10,19 @@ use crate::{Error, core::AsExec};
 /// The rows whose user metadata has the same shape.
 #[derive(Debug)]
 pub struct MetadataShapeGroup {
+    /// The id of one row of the group.
     pub id: i32,
+    /// The number of rows of the group.
     pub count: u64,
     /// The user metadata of the row `id`, as JSON text.
     pub example: String,
 }
 
-/// Groups the matching sequences or topics by the shape of their user metadata, and streams the
-/// `limit` largest groups, largest first. Without filters every row matches. Rows without user
-/// metadata are left out.
+/// Groups the matching sequences or topics by the shape of their user metadata and streams the
+/// `limit` largest groups, largest first. Without filters every row matches. Rows
+/// without user metadata are left out.
+///
+/// One statement reads groups and examples, so a concurrent delete can't remove an example.
 ///
 /// # Errors
 ///

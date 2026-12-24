@@ -71,7 +71,6 @@ message Query {
   query.Filter filter = 1;
 }
 
-// Request of the `metadata_schema` action.
 message MetadataSchema {
   enum Scope {
     SCOPE_UNSPECIFIED = 0;

@@ -24,8 +24,7 @@ pub fn metadata_shape(document: &Value) -> MetadataShape {
     shape
 }
 
-/// Returns the paths and types of a metadata document given as JSON text, see
-/// [`metadata_shape`].
+/// Like [`metadata_shape`], for a document given as JSON text.
 ///
 /// # Errors
 ///

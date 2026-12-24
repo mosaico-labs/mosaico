@@ -65,8 +65,8 @@ async fn metadata_schema_describes_keys_usable_in_query(pool: sqlx::Pool<db::Dat
         .await
         .unwrap();
     let (_, session) = actions::session_create(&mut client, "seq").await.unwrap();
-    // `x` has two types because a number from 1e16 on is an integer. `20260101` looks like a
-    // date, so it is returned as `*`
+    // `x` has two types because a number from 1e16 on is an integer. `20260101` has 8 digits,
+    // so it is taken for an identifier and returned as `*`
     for (locator, metadata) in [
         (
             "seq/a",
@@ -168,10 +168,12 @@ async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db:
         }
     }
 
-    let by_alice = Some(proto_query::SequenceFilter {
-        user_metadata: filter::metadata([("driver", filter::eq("Alice"))]),
-        ..Default::default()
-    });
+    let driven_by = |driver| {
+        Some(proto_query::SequenceFilter {
+            user_metadata: filter::metadata([("driver", filter::eq(driver))]),
+            ..Default::default()
+        })
+    };
     let front = Some(proto_query::TopicFilter {
         name: Some(filter::matches("/front*")),
         ..Default::default()
@@ -190,7 +192,7 @@ async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db:
             vec![("front_1", 1), ("front_2", 1), ("front_3", 1), ("rear", 1)],
         ),
         (
-            filtering(by_alice.clone(), None),
+            filtering(driven_by("Alice"), None),
             vec![("alice", 1), ("driver", 2), ("empty", 1)],
             vec![("front_1", 1), ("front_2", 1), ("rear", 1)],
         ),
@@ -201,10 +203,11 @@ async fn metadata_schema_applies_sequence_and_topic_filters(pool: sqlx::Pool<db:
             vec![("front_1", 1), ("front_2", 1), ("front_3", 1)],
         ),
         (
-            filtering(by_alice, front),
+            filtering(driven_by("Alice"), front),
             vec![("alice", 1), ("driver", 1)],
             vec![("front_1", 1), ("front_2", 1)],
         ),
+        (filtering(driven_by("Nobody"), None), vec![], vec![]),
     ];
 
     for (filter, sequences, topics) in cases {
@@ -259,7 +262,7 @@ async fn metadata_schema_marks_incomplete_answers(pool: sqlx::Pool<db::DatabaseT
     );
     assert!(answer.incomplete);
 
-    // 10,001 keys are one over the limit. `other` sorts last, but it is the most common one
+    // 10,001 keys are one over the limit. `other` sorts last, but it is the most common and stays
     let wide: serde_json::Map<String, Value> = (0..10_000)
         .map(|i| (format!("key_{i}"), json!(1)))
         .collect();

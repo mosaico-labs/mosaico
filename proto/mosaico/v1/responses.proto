@@ -166,7 +166,7 @@ message ServerInfo {
   ServerConfig config = 3;
 }
 
-// A user metadata key with one of its types. A key with two types has two fields.
+// A key with two types has two fields.
 message MetadataField {
   enum Type {
     TYPE_UNSPECIFIED = 0;
@@ -185,7 +185,7 @@ message MetadataField {
   uint64 count = 3;
 }
 
-// `metadata_schema` response. Fields are ordered by path, then by type.
+// Fields are ordered by path, then by type.
 message MetadataSchema {
   repeated MetadataField fields = 1;
   // True when some keys may be missing and some counts may be too low.

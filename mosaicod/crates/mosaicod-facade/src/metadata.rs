@@ -10,15 +10,14 @@ use mosaicod_marshal as marshal;
 use mosaicod_query as query;
 use tracing::warn;
 
-/// Most different shapes of metadata read to answer a request.
 const MAX_SHAPES: usize = 10_000;
 const MAX_FIELDS: usize = 10_000;
 
-/// Returns the keys of the user metadata that match `filter`, with their types and counts,
-/// ordered by path and type. The ontology part of the filter is ignored.
+/// Returns the metadata keys of the sequences or topics that match `filter`, ordered by path and
+/// type. The ontology part of the filter is ignored.
 ///
-/// The answer is incomplete when some metadata can't be read or a limit is exceeded. The most
-/// common keys are kept.
+/// The answer is incomplete if some metadata can't be read or a limit is exceeded, in which case
+/// the most common shapes and keys are kept.
 ///
 /// # Errors
 ///
