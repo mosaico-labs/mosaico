@@ -113,10 +113,11 @@ impl Notification {
 /// another task or thread.
 ///
 /// Besides the errors listed by each method, a call that reaches the server can fail with
-/// [`ErrorKind::Connection`] when the connection fails, [`ErrorKind::PermissionDenied`] when the
-/// API key lacks the permission that the call needs, and [`ErrorKind::Server`] when the server
-/// fails the request. Once the client is closed, every request fails with
-/// [`ErrorKind::Closed`].
+/// [`ErrorKind::Connection`] when the connection fails, [`ErrorKind::Unauthenticated`] when the
+/// server no longer accepts the credentials, for example an API key that expired or was revoked
+/// after the client connected, [`ErrorKind::PermissionDenied`] when the API key lacks the
+/// permission that the call needs, and [`ErrorKind::Server`] when the server fails the request.
+/// Once the client is closed, every request fails with [`ErrorKind::Closed`].
 ///
 /// # Closing
 ///

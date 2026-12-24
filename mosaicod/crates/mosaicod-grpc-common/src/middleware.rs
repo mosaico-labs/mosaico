@@ -93,11 +93,11 @@ where
                     let response = inner.call(req).await?;
                     Ok(response)
                 }
-                Err(err) => {
-                    // Here we are calling .to_status() and not .log_to_status()
-                    // in order to avoid logging every unauthenticated request
+                // Refused credentials are not logged, to not flood the logs.
+                Err(err) if err.grpc_code() == tonic::Code::Unauthenticated => {
                     Ok(err.to_status().into_http())
                 }
+                Err(err) => Ok(err.log_to_status().into_http()),
             }
         })
     }

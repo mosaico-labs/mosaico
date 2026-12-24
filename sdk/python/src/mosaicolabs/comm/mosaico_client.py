@@ -299,7 +299,8 @@ class MosaicoClient:
             InvalidArgumentError: If an argument is invalid: a host that is not
                 only a host name or an IPv4 address, such as a URL, a port outside
                 1-65535, a timeout that is not positive, an unknown compression,
-                an empty `tls_cert_path`, a certificate file that cannot be read,
+                an API key with characters other than visible ASCII, an empty
+                `tls_cert_path`, a certificate file that cannot be read,
                 holds a malformed PEM block or holds no valid PEM certificate
                 (such as a DER file, or a PEM file with only a private key), or a
                 `read_window_size` or `max_streams_per_connection` out of range.
