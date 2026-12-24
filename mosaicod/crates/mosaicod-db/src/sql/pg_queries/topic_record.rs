@@ -396,9 +396,8 @@ pub async fn topic_delete_path_in_store(
     Ok(res.rows_affected() != 0)
 }
 
-/// Compiles the sequence and topic conditions into SQL clauses over the aliases
-/// `topic` (`topic_t`) and `sequence` (`sequence_t`), with their values in order.
-/// No clauses means that nothing is filtered.
+/// Compiles the sequence and topic conditions into SQL clauses, with their values in order.
+/// The statement must name the two tables `sequence` and `topic`.
 pub(super) fn compile_filters(
     sequence: Option<query::SequenceFilter>,
     topic: Option<query::TopicFilter>,
