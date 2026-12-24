@@ -9,8 +9,6 @@ use mosaicod_db as db;
 use mosaicod_store as store;
 #[cfg(feature = "usage-reporting")]
 use mosaicod_usage as usage;
-#[cfg(feature = "usage-reporting")]
-use sysinfo::System;
 
 /// Stores startup time.
 static STARTUP_TIME: OnceLock<std::time::Instant> = OnceLock::new();
@@ -122,8 +120,6 @@ pub fn init_usage_reporting(
         installation_creation_time: installation.map(db::InstallationRecord::creation_timestamp),
         instance_id: instance.instance_id,
         instance_creation_time: instance.started_datetime(),
-        os_name: System::name().ok(),
-        os_version: System::os_version().ok(),
     })
     .ok()?;
 

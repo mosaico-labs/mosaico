@@ -21,6 +21,7 @@ jiff = { workspace = true }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 opentelemetry-otlp = { workspace = true }
+sysinfo = { workspace = true, features = ["system"] }
 reqwest = { workspace = true }
 tracing = { workspace = true }
 

@@ -34,10 +34,6 @@ fn identity_reaches_the_endpoint_with_resource_attributes() {
         installation_id.to_string()
     );
     assert_eq!(resource["service.instance.id"], "7");
-    assert_eq!(resource["os.name"], common::OS_NAME);
-    assert_eq!(resource["os.version"], common::OS_VERSION);
-    assert!(resource.contains_key("os.type"));
-    assert!(resource.contains_key("host.arch"));
 
     let [scope_logs] = resource_logs.scope_logs.as_slice() else {
         panic!("expected one scope");
@@ -47,6 +43,10 @@ fn identity_reaches_the_endpoint_with_resource_attributes() {
     };
     assert_eq!(identity.event_name, "mosaicod.identity");
     assert_eq!(shutdown.event_name, "mosaicod.shutdown");
+    let identity = common::strings(&identity.attributes);
+    assert!(identity.contains_key("os.type"));
+    assert!(identity.contains_key("host.arch"));
+    assert!(shutdown.attributes.is_empty());
 }
 
 #[test]
