@@ -38,6 +38,7 @@ File Source → FileStateStore → Producer → Queue → Consumer → InjectorD
 ### The Components
 
 * **File Source** (`FileSource` protocol): lists the candidate files of a location, and gives a local path to read each of them (`get_local_path()`). Each file is described by an immutable `FileRef` (`relative_path`, `uri`, `size`, `mtime_ns`), identified by its path relative to the watched folder. `LocalFileSource` scans a local folder recursively and keeps only the files that:
+    * are not hidden, i.e. whose name does not start with `.`; a folder whose name starts with `.` is not entered, so the files it holds are never listed;
     * have a supported extension (`.mcap`, `.bag`, `.db3`);
     * match `glob_pattern`, if set;
     * were not modified in the last `min_file_age_s` seconds, if set, since they may still be written.
@@ -79,7 +80,7 @@ The Watchdog is driven by `WatchdogConfig`. Note that `mode` and `on_error` must
 | `path_to_monitor` | required | Folder to watch, subfolders included. It must exist and be writable. |
 | `mode` | `WatchdogMode.SINGLEPASS` | `SINGLEPASS` or `DAEMON`. |
 | `polling_interval_s` | `5.0` | Seconds between the start of two scans (`daemon` only). |
-| `glob_pattern` | `None` | Only files matching this pattern, at any depth (e.g. `"run_*/*.mcap"`). |
+| `glob_pattern` | `None` | Only files matching this pattern, matched against the path relative to the watched folder, where `**` matches exactly one folder (e.g. `"run_*/*.mcap"`). |
 | `min_file_age_s` | `None` | Skip the files modified less than this many seconds ago. |
 | `on_error` | `WatchdogError.QUARANTINE` | What to do when an injection fails (see below). |
 | `retry_number` | `2` | Retries before quarantining a file, with `WatchdogError.RETRY`. |
@@ -113,7 +114,7 @@ from mosaicolabs.watchdog.watchdog import (
 config = WatchdogConfig(
     path_to_monitor=Path("/data/recordings"),
     mode=WatchdogMode.DAEMON,
-    glob_pattern="*.mcap",  # Only MCAP files, at any depth
+    glob_pattern="run_*/*.mcap",  # Only the MCAP files one folder deep, inside run_*
     min_file_age_s=30.0,  # Skip the files that may still be written
     on_error=WatchdogError.RETRY,
     retry_number=2,

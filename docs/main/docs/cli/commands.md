@@ -499,7 +499,7 @@ mosaico watchdog monitor [OPTIONS] FOLDER
 | :--- | --- | :--- |
 | `--mode <MODE>` | `single-pass` | `single-pass` scans the folder once and exits, `daemon` keeps scanning it until stopped with Ctrl-C. |
 | `--polling-interval <SECONDS>` | `5.0` | Seconds between the start of two scans. Daemon mode only. |
-| `--glob-pattern <PATTERN>` | all supported files | Only inject the files matching this glob pattern, at any depth (e.g. `run_*/*.mcap`). |
+| `--glob-pattern <PATTERN>` | all supported files | Only inject the files matching this glob pattern, matched against the path relative to the folder, where `**` matches exactly one folder (e.g. `run_*/*.mcap`). |
 | `--min-file-age <SECONDS>` | `30.0` | Skip the files modified less than this many seconds ago, since they may still be written. They are picked up at a later scan. |
 | `--on-error <POLICY>` | `quarantine` | What to do when the injection of a file fails: `quarantine` skips the file, `retry` tries it again up to `--retry-number` times and then quarantines it, `raise` stops the watchdog. |
 | `--retry-number <N>` | `2` | How many times a failed file is tried again, with `--on-error retry`. |
@@ -514,7 +514,7 @@ The command exits with `0` once the pass ends, `1` on a fatal error (e.g. a stat
 
 ```bash
 mosaico watchdog monitor /data/recordings
-mosaico --profile robot watchdog monitor --mode daemon --glob-pattern "*.mcap" /robot/logs
+mosaico --profile robot watchdog monitor --mode daemon /robot/logs
 ```
 
 :::note

@@ -53,7 +53,8 @@ def monitor(
         typer.Option(
             "--glob-pattern",
             help=(
-                "Only inject the files matching this glob pattern, at any depth "
+                "Only inject the files matching this glob pattern, matched against the "
+                "path relative to the folder, where '**' matches exactly one folder "
                 "(e.g. 'run_*/*.mcap')."
             ),
         ),

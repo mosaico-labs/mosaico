@@ -75,12 +75,31 @@ class TestLocalFileSource:
         touch(tmp_path, "upper.MCAP", "lower.mcap")
         assert listed(LocalFileSource(tmp_path, EXTS)) == ["lower.mcap"]
 
+    def test_hidden_files_are_skipped(self, tmp_path):
+        touch(tmp_path, "a.mcap", ".b.mcap", "sub/.c.bag", "sub/d.mcap")
+        assert listed(LocalFileSource(tmp_path, EXTS)) == ["a.mcap", "sub/d.mcap"]
+
+    def test_hidden_folder_is_not_entered(self, tmp_path):
+        touch(tmp_path, ".lerobot_tmp/export.mcap", "run_01/drive.mcap")
+        assert listed(LocalFileSource(tmp_path, EXTS)) == ["run_01/drive.mcap"]
+
+    def test_nested_hidden_folder_is_not_entered(self, tmp_path):
+        touch(tmp_path, "sub/.hidden/x.bag", "sub/ok.bag")
+        assert listed(LocalFileSource(tmp_path, EXTS)) == ["sub/ok.bag"]
+
+    def test_files_at_the_root_of_the_folder_are_listed(self, tmp_path):
+        touch(tmp_path, "top.mcap", "sub/nested.mcap")
+        assert listed(LocalFileSource(tmp_path, EXTS)) == [
+            "sub/nested.mcap",
+            "top.mcap",
+        ]
+
     @pytest.mark.parametrize("ext", ["mcap", ".mcap", "MCAP", ".MCAP"])
     def test_accepted_extensions_are_normalized(self, tmp_path, ext):
         touch(tmp_path, "a.mcap", "b.bag")
         assert listed(LocalFileSource(tmp_path, (ext,))) == ["a.mcap"]
 
-    def test_glob_pattern_matches_at_any_depth(self, tmp_path):
+    def test_glob_pattern_matches_the_relative_path(self, tmp_path):
         touch(
             tmp_path,
             "run_01/x.mcap",
@@ -90,7 +109,22 @@ class TestLocalFileSource:
             "top.mcap",
         )
         source = LocalFileSource(tmp_path, EXTS, glob_pattern="run_*/*.mcap")
-        assert listed(source) == ["a/b/run_02/y.mcap", "run_01/x.mcap"]
+        assert listed(source) == ["run_01/x.mcap"]
+
+    def test_glob_star_stays_inside_one_folder(self, tmp_path):
+        touch(tmp_path, "top.mcap", "sub/nested.mcap")
+        source = LocalFileSource(tmp_path, EXTS, glob_pattern="*.mcap")
+        assert listed(source) == ["top.mcap"]
+
+    def test_glob_question_mark_stays_inside_one_folder(self, tmp_path):
+        touch(tmp_path, "run_1/a.mcap", "run_10/b.mcap", "run_1/sub/c.mcap")
+        source = LocalFileSource(tmp_path, EXTS, glob_pattern="run_?/*.mcap")
+        assert listed(source) == ["run_1/a.mcap"]
+
+    def test_glob_double_star_matches_exactly_one_folder(self, tmp_path):
+        touch(tmp_path, "top.mcap", "run_01/x.mcap", "a/b/y.mcap")
+        source = LocalFileSource(tmp_path, EXTS, glob_pattern="**/*.mcap")
+        assert listed(source) == ["run_01/x.mcap"]
 
     def test_min_file_age_skips_recent_files(self, tmp_path):
         touch(tmp_path, "fresh.mcap", "old.mcap")

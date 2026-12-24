@@ -10,6 +10,8 @@ when the file has to be read.
 - `ObjectStoreFileSource`: an object store (not implemented yet).
 """
 
+import os
+import re
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -80,6 +82,40 @@ class FileSource(Protocol):
         ...
 
 
+def _compile_glob_pattern(glob_pattern: str) -> re.Pattern[str]:
+    """
+    Translates a glob pattern into a regular expression matched against a whole relative
+    POSIX path (see `LocalFileSource.list_files()`).
+
+    `*` and `?` stay inside one folder, and a `**` segment matches exactly one folder, so
+    `"run_*/*.mcap"` matches `run_01/x.mcap` but not `a/b/run_01/x.mcap`, and `"**/*.mcap"`
+    does not match `top.mcap`. Every other character is taken literally: the `.` of
+    `"*.mcap"` is a dot, not "any character".
+
+    Args:
+        glob_pattern (str): The pattern, with `/` as separator (e.g. `"run_*/*.mcap"`).
+
+    Returns:
+        Pattern[str]: A pattern to match with `fullmatch()`.
+    """
+    segments = []
+
+    for segment in glob_pattern.split("/"):
+        if segment == "**":
+            # One or more characters, none of them a separator: exactly one folder
+            segments.append("[^/]+")
+            continue
+
+        segments.append(
+            "".join(
+                "[^/]*" if char == "*" else "[^/]" if char == "?" else re.escape(char)
+                for char in segment
+            )
+        )
+
+    return re.compile("/".join(segments))
+
+
 class LocalFileSource:
     """
     `FileSource` for a local folder.
@@ -87,12 +123,15 @@ class LocalFileSource:
     Lists every file in `path_to_monitor` and, recursively, its subfolders, keeping only the
     files that:
 
+    - are not hidden, i.e. whose name does not start with `.`;
     - have one of the supported extensions;
     - match `glob_pattern`, if set;
     - were last modified at least `min_file_age_s` seconds ago, if set, since a more recent
       file may still be being written.
 
-    A skipped file is not recorded anywhere, so it is evaluated again at the next scan.
+    A hidden folder is not entered, so the files it holds are never listed, whatever their
+    name and extension. A skipped file is not recorded anywhere, so it is evaluated again at
+    the next scan.
     """
 
     def __init__(
@@ -110,9 +149,13 @@ class LocalFileSource:
                 the leading dot (e.g. `InjectorDispatcher.list_supported_ext()`). They are
                 normalized to lower case with a leading dot, and file names are matched
                 case-sensitively, so `drive.MCAP` is not listed.
-            glob_pattern (Optional[str]): A glob pattern the files must also match. As with
-                `Path.rglob`, it is matched at any depth (e.g. `"run_*/*.mcap"` also matches
-                `a/b/run_01/x.mcap`). Default: None (all files).
+            glob_pattern (Optional[str]): A glob pattern the files must also match. It is
+                matched against the whole path relative to `path_to_monitor`, with `/` as
+                separator: `*` matches any number of characters inside one folder, `?` one
+                character inside one folder, and `**` exactly one folder. So
+                `"run_*/*.mcap"` matches `run_01/x.mcap` but not `a/b/run_01/x.mcap`, and
+                `"**/*.mcap"` does not match a file at the root of the folder.
+                Default: None (all files).
             min_file_age_s (Optional[float]): Minimum time, in seconds, since the last
                 modification of a file for it to be listed. `None` or `0` disables the
                 check. Default: None
@@ -142,49 +185,72 @@ class LocalFileSource:
 
         The listing is lazy: the folder is scanned while the result is iterated, and the
         result can be iterated only once, so call `list_files()` again for each scan. A file
-        deleted during the scan is skipped.
+        deleted during the scan is skipped. Hidden files are skipped and hidden folders are
+        not entered (see the class docstring).
 
         Yields:
             FileRef: One per file, with `relative_path` relative to `path_to_monitor`.
         """
 
-        all_files = self._path_to_monitor.rglob(self._glob_pattern or "*")
+        glob_regex = (
+            _compile_glob_pattern(self._glob_pattern) if self._glob_pattern else None
+        )
 
-        for file_path in all_files:
-            # Remove what is not a file or is not among the accepted extensions
-            if not file_path.is_file() or not file_path.name.endswith(
-                self._accepted_extensions
-            ):
-                continue
+        # `os.walk` gives the folders and the files of one folder at each step, and does not
+        # enter the folders removed from `folder_names`: that is how a hidden folder is
+        # skipped, with everything it holds.
+        for folder_path, folder_names, file_names in os.walk(self._path_to_monitor):
+            folder_names[:] = [
+                name for name in folder_names if not name.startswith(".")
+            ]
 
-            # The file may have been deleted after `rglob` listed it: skip it rather than
-            # aborting the whole scan.
-            try:
-                file_stat = file_path.stat()
-            except FileNotFoundError:
-                continue
+            for file_name in file_names:
+                # Skip the hidden files, and the files without an accepted extension
+                if file_name.startswith(".") or not file_name.endswith(
+                    self._accepted_extensions
+                ):
+                    continue
 
-            # Skip files modified less than `_min_file_age_s` seconds ago: they may still be
-            # being written. Set the threshold to None to disable the check.
-            if (
-                self._min_file_age_s
-                and time.time() - file_stat.st_mtime < self._min_file_age_s
-            ):
-                continue
+                file_path = Path(folder_path, file_name)
+                relative_path = file_path.relative_to(self._path_to_monitor)
 
-            relative_path = file_path.relative_to(self._path_to_monitor)
-            file_uri = file_path.as_uri()
-            file_size_bytes = file_stat.st_size
-            mtime_ns = file_stat.st_mtime_ns
+                # Match the pattern against the whole path relative to the monitored folder
+                if glob_regex is not None and not glob_regex.fullmatch(
+                    relative_path.as_posix()
+                ):
+                    continue
 
-            file_ref = FileRef(
-                relative_path.as_posix(),
-                file_uri,
-                file_size_bytes,
-                mtime_ns,
-            )
+                # Remove what is not a file, such as a symbolic link with no target
+                if not file_path.is_file():
+                    continue
 
-            yield file_ref
+                # The file may have been deleted after `os.walk` listed it: skip it rather
+                # than aborting the whole scan.
+                try:
+                    file_stat = file_path.stat()
+                except FileNotFoundError:
+                    continue
+
+                # Skip files modified less than `_min_file_age_s` seconds ago: they may
+                # still be being written. Set the threshold to None to disable the check.
+                if (
+                    self._min_file_age_s
+                    and time.time() - file_stat.st_mtime < self._min_file_age_s
+                ):
+                    continue
+
+                file_uri = file_path.as_uri()
+                file_size_bytes = file_stat.st_size
+                mtime_ns = file_stat.st_mtime_ns
+
+                file_ref = FileRef(
+                    relative_path.as_posix(),
+                    file_uri,
+                    file_size_bytes,
+                    mtime_ns,
+                )
+
+                yield file_ref
 
     def get_local_path(self, ref: FileRef) -> Path:
         """
