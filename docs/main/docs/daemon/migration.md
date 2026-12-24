@@ -187,7 +187,7 @@ Upgrade the Python SDK together with the server. Older SDK versions send an empt
 
 ### Database schema changes
 
-This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10. Before upgrading, also read [User metadata](#user-metadata).
+This release changes the database schema. The migrations are applied automatically on the first startup of `mosaicod` 0.10.
 
 ### API keys
 
