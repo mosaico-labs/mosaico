@@ -2819,6 +2819,7 @@ dependencies = [
 name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
+ "futures",
  "jiff",
  "log",
  "mosaicod-core",
