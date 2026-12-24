@@ -40,6 +40,10 @@ pub trait ConfigSource: 'static {
 
     /// Builds the configuration from the sections it declared, and from env vars read
     /// through `env`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a value is missing or not valid.
     fn build(self, sections: Self::Sections, env: &Env) -> Result<Self::Output>;
 }
 
@@ -124,6 +128,8 @@ impl ConfigBuilder {
 
     /// Checks the sources against each other and against `config.toml`, then builds them.
     /// `file` is the `config.toml` to read, if any.
+    ///
+    /// # Errors
     ///
     /// Before building anything, it fails with:
     /// - an internal error if two sources declare the same section, build the same type,
@@ -270,6 +276,10 @@ impl Config {
 pub(crate) static CONFIG: OnceLock<Config> = OnceLock::new();
 
 /// Sets the process configuration. It can be set only once, and never changes afterwards.
+///
+/// # Errors
+///
+/// Returns an internal error if the configuration is already set.
 pub fn set_config(config: Config) -> Result<()> {
     CONFIG
         .set(config)

@@ -41,6 +41,11 @@ where
     V: ParamVisibility,
 {
     /// Precedence: `<NAME>` env var, then `file_value` (config file), then `default`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a configuration error if the env var can't be parsed into `T`, the type of the
+    /// value, with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn optional(
         env_name: &str,
         env: &Env,
@@ -63,7 +68,14 @@ where
         })
     }
 
-    /// Precedence: `<NAME>` env var, then `file_value` (config file); errors if neither is set.
+    /// Precedence: `<NAME>` env var, then `file_value` (config file).
+    ///
+    /// # Errors
+    ///
+    /// Returns a configuration error if:
+    /// - neither the env var nor `file_value` is set;
+    /// - the env var can't be parsed into `T`, the type of the value, with its
+    ///   `FromStr` implementation (e.g. `abc` for a port number).
     pub fn required(
         env_name: &str,
         env: &Env,
@@ -92,6 +104,14 @@ where
     /// `file_path` (a config-file-provided path to such a file).
     /// At most one of `<NAME>` or `<NAME>_FILE` may be set; setting both is an error.
     /// Precedence: `<NAME>`/`<NAME>_FILE` env, then `file_path` (config file), then `default`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a configuration error if:
+    /// - both `<NAME>` and `<NAME>_FILE` are set;
+    /// - the file can't be read;
+    /// - the value, from the env var or the file, can't be parsed into `T`, the type of the
+    ///   value, with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn optional_or_file(
         env_name: &str,
         env: &Env,
@@ -123,8 +143,16 @@ where
     /// `<NAME>_FILE` environment variable pointing at a file containing it, or via
     /// `file_path` (a config-file-provided path to such a file).
     /// Exactly one of `<NAME>` or `<NAME>_FILE` may be set; setting both is an error.
-    /// Precedence: `<NAME>`/`<NAME>_FILE` env, then `file_path` (config file); errors if
-    /// none of these resolve to a value.
+    /// Precedence: `<NAME>`/`<NAME>_FILE` env, then `file_path` (config file).
+    ///
+    /// # Errors
+    ///
+    /// Returns a configuration error if:
+    /// - none of `<NAME>`, `<NAME>_FILE` and `file_path` is set;
+    /// - both `<NAME>` and `<NAME>_FILE` are set;
+    /// - the file can't be read;
+    /// - the value, from the env var or the file, can't be parsed into `T`, the type of the
+    ///   value, with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn required_or_file(
         env_name: &str,
         env: &Env,

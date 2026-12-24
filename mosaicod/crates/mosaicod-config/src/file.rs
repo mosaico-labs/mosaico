@@ -23,6 +23,11 @@ const CONFIG_FILE_ENV_VAR: &str = "MOSAICOD_CONFIG_FILE";
 /// silently skipped if absent — the config file is entirely optional.
 ///
 /// Note: an empty `MOSAICOD_CONFIG_FILE` is treated as unset.
+///
+/// # Errors
+///
+/// Returns a configuration error if `cli_path` or `MOSAICOD_CONFIG_FILE` names a file that
+/// doesn't exist.
 pub fn resolve_config_path(cli_path: Option<&Path>) -> Result<Option<PathBuf>> {
     if let Some(path) = cli_path {
         return require_path(path.to_path_buf(), "--config");
