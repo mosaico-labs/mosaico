@@ -34,15 +34,11 @@ pub enum ErrorKind {
     /// connection options. The server refuses invalid arguments with this kind too, and so does
     /// a read of a topic that is still being written.
     InvalidArgument,
-    /// The server refused the request because it could not authenticate it.
-    ///
-    /// A missing, unknown or expired API key gets [`Self::PermissionDenied`] instead. To detect
-    /// a refused API key, check for both kinds: the errors of
-    /// [`MosaicoClient::connect`](crate::MosaicoClient::connect) list both.
+    /// The server refused the request because it could not authenticate the client: the
+    /// credentials are missing, malformed, unknown or expired.
     Unauthenticated,
-    /// The server refused the request: the API key is missing, unknown or expired, or it lacks
-    /// the permission that the call needs. A malformed API key, such as a mistyped one, gets
-    /// [`Self::InvalidArgument`] instead.
+    /// The server authenticated the client but refused the request, because the client is not
+    /// allowed to make it.
     PermissionDenied,
     /// The server refused the call because of the state of a resource.
     ///

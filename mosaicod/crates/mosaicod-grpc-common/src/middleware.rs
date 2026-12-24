@@ -76,7 +76,7 @@ where
         let mut inner = std::mem::replace(&mut self.inner, clone);
 
         // No authorizer is injected: these methods don't need one, and any handler asking
-        // for it gets an unauthenticated error.
+        // for it gets an internal error.
         if PUBLIC_METHODS.contains(&req.uri().path()) {
             return Box::pin(inner.call(req));
         }
@@ -93,11 +93,11 @@ where
                     let response = inner.call(req).await?;
                     Ok(response)
                 }
-                Err(err) => {
-                    // Here we are calling .to_status() and not .log_to_status()
-                    // in order to avoid logging every unauthenticated request
+                // Refused credentials are not logged, to not flood the logs.
+                Err(err) if err.grpc_code() == tonic::Code::Unauthenticated => {
                     Ok(err.to_status().into_http())
                 }
+                Err(err) => Ok(err.log_to_status().into_http()),
             }
         })
     }
@@ -106,11 +106,18 @@ where
 /// Returns the authorization of `req` for a call to `endpoint`, built from the authorizer that
 /// [`AuthMiddleware`] injected in `req`.
 ///
-/// Returns an unauthenticated error if there is none, e.g. for the methods served without
-/// authentication.
+/// # Errors
+///
+/// Returns an internal error if there is none: every endpoint is served behind
+/// [`AuthMiddleware`], so it means the server is wired wrongly.
 pub fn auth_context<T>(req: &tonic::Request<T>, endpoint: Endpoint) -> Result<AuthContext> {
     req.extensions()
         .get::<Authenticated>()
         .map(|authenticated| authenticated.for_endpoint(endpoint))
-        .ok_or_else(|| core::Error::unauthenticated().into())
+        .ok_or_else(|| {
+            core::Error::internal(Some(
+                "the request reached an endpoint without being authenticated".to_owned(),
+            ))
+            .into()
+        })
 }

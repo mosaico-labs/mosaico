@@ -54,6 +54,7 @@ from .errors import (
     StreamClosedError as StreamClosedError,
     StreamError as StreamError,
     TopicNotFoundError as TopicNotFoundError,
+    UnauthenticatedError as UnauthenticatedError,
 )
 
 # --- Handlers ---
@@ -225,6 +226,7 @@ __all__ = [
     "TopicNotFoundError",
     "InvalidArgumentError",
     "AlreadyExistsError",
+    "UnauthenticatedError",
     "PermissionDeniedError",
     "OntologyMismatchError",
     "StateError",

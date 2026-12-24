@@ -11,6 +11,7 @@ description: API Reference for Errors Module
 ::: mosaicolabs.errors.InvalidArgumentError
 ::: mosaicolabs.errors.AlreadyExistsError
 ::: mosaicolabs.errors.StateError
+::: mosaicolabs.errors.UnauthenticatedError
 ::: mosaicolabs.errors.PermissionDeniedError
 ::: mosaicolabs.errors.OntologyMismatchError
 ::: mosaicolabs.errors.ServerError

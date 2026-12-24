@@ -41,7 +41,7 @@ where
             ErrorKind::BadTimestampRange(_) => Code::InvalidArgument,
             ErrorKind::BadLocator(_) => Code::InvalidArgument,
             ErrorKind::Unauthorized(_) => Code::PermissionDenied,
-            ErrorKind::Unauthenticated => Code::Unauthenticated,
+            ErrorKind::Unauthenticated(_) => Code::Unauthenticated,
             ErrorKind::MissingSchema => Code::InvalidArgument,
             ErrorKind::MissingDescriptor => Code::InvalidArgument,
             ErrorKind::StreamError(_) => Code::Cancelled,

@@ -17,6 +17,8 @@ const MOSAICO_API_KEY_TOKEN: &str = "mosaico-api-key-token";
 
 /// Authenticates the caller with the API key sent in the `mosaico-api-key-token` header.
 /// The caller is then authorized by the permissions of the key.
+///
+/// A missing, malformed, unknown or expired key is rejected with an unauthenticated error.
 pub struct ApiKeyAuthenticator {
     db: db::Database,
 }
@@ -40,16 +42,20 @@ impl Authenticator for ApiKeyAuthenticator {
                 .unwrap_or_default();
 
             if token.is_empty() {
-                Err(api_key::ApiKeyError::MissingApiKey)?
+                Err(core::Error::unauthenticated(
+                    "missing API key in request header".to_owned(),
+                ))?
             }
 
             // Rejects malformed tokens before any DB request.
-            let token: api_key::Token = token.parse()?;
+            let token: api_key::Token = token.parse().map_err(|e: api_key::ApiKeyError| {
+                core::Error::unauthenticated(format!("malformed API key: {e}"))
+            })?;
 
             // Both rejections get the same error, so a client cannot probe which
             // fingerprints are registered.
             let api_key_does_not_exist = || -> BoxPublicError {
-                core::Error::unauthorized("API key does not exist.".to_string()).into()
+                core::Error::unauthenticated("API key does not exist.".to_owned()).into()
             };
             let api_key = registry::authenticate(&self.db, &token)
                 .await
@@ -69,7 +75,9 @@ impl Authenticator for ApiKeyAuthenticator {
                 })?;
 
             if api_key.is_expired() {
-                Err(core::Error::unauthorized("API key is expired.".to_string()))?;
+                Err(core::Error::unauthenticated(
+                    "API key is expired.".to_owned(),
+                ))?;
             }
 
             Ok(Arc::new(PermissionsAuthorizer(api_key.permission)) as _)

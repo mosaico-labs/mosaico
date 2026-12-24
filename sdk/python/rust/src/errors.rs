@@ -11,6 +11,7 @@ pyo3::import_exception!(mosaicolabs.errors, SequenceNotFoundError);
 pyo3::import_exception!(mosaicolabs.errors, TopicNotFoundError);
 pyo3::import_exception!(mosaicolabs.errors, InvalidArgumentError);
 pyo3::import_exception!(mosaicolabs.errors, AlreadyExistsError);
+pyo3::import_exception!(mosaicolabs.errors, UnauthenticatedError);
 pyo3::import_exception!(mosaicolabs.errors, PermissionDeniedError);
 pyo3::import_exception!(mosaicolabs.errors, StateError);
 pyo3::import_exception!(mosaicolabs.errors, ServerError);
@@ -26,9 +27,8 @@ pub(crate) fn to_py(error: Error) -> PyErr {
         ErrorKind::NotFound => TopicNotFoundError::new_err(message),
         ErrorKind::InvalidArgument => InvalidArgumentError::new_err(message),
         ErrorKind::AlreadyExists => AlreadyExistsError::new_err(message),
-        ErrorKind::Unauthenticated | ErrorKind::PermissionDenied => {
-            PermissionDeniedError::new_err(message)
-        }
+        ErrorKind::Unauthenticated => UnauthenticatedError::new_err(message),
+        ErrorKind::PermissionDenied => PermissionDeniedError::new_err(message),
         ErrorKind::FailedPrecondition => StateError::new_err(message),
         ErrorKind::Closed => StreamClosedError::new_err(message),
         ErrorKind::Stream => StreamError::new_err(message),

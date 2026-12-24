@@ -113,10 +113,11 @@ impl Notification {
 /// another task or thread.
 ///
 /// Besides the errors listed by each method, a call that reaches the server can fail with
-/// [`ErrorKind::Connection`] when the connection fails, [`ErrorKind::PermissionDenied`] when the
-/// API key lacks the permission that the call needs, and [`ErrorKind::Server`] when the server
-/// fails the request. Once the client is closed, every request fails with
-/// [`ErrorKind::Closed`].
+/// [`ErrorKind::Connection`] when the connection fails, [`ErrorKind::Unauthenticated`] when the
+/// server no longer accepts the credentials, for example an API key that expired or was revoked
+/// after the client connected, [`ErrorKind::PermissionDenied`] when the API key lacks the
+/// permission that the call needs, and [`ErrorKind::Server`] when the server fails the request.
+/// Once the client is closed, every request fails with [`ErrorKind::Closed`].
 ///
 /// # Closing
 ///
@@ -167,14 +168,12 @@ impl MosaicoClient {
     ///   size or a stream limit out of range, a host that is not only a host name or an IPv4
     ///   address, such as a URL, a [`tls_cert`](field@ConnectOptions::tls_cert) that holds a
     ///   malformed PEM block or no valid PEM certificate (such as a certificate in DER format;
-    ///   the message says how to convert it), or other TLS settings that cannot be used. The
-    ///   server also refuses a malformed API key, such as a mistyped one, with this kind.
+    ///   the message says how to convert it), or other TLS settings that cannot be used.
     /// - [`ErrorKind::Connection`] when the server cannot be reached within the connect timeout,
     ///   or when its certificate is not trusted. The message gives the likely cause of a
     ///   certificate problem when it can tell.
-    /// - [`ErrorKind::PermissionDenied`] or [`ErrorKind::Unauthenticated`] when the server
-    ///   refuses a well-formed API key, for example an unknown or expired one, or needs a key
-    ///   and none was given.
+    /// - [`ErrorKind::Unauthenticated`] when the server cannot authenticate the client: it needs
+    ///   credentials and none were given, or the ones given are malformed, unknown or expired.
     /// - [`ErrorKind::Server`] when the server refuses the connection for another cause, for
     ///   example [`Compression::Gzip`](crate::Compression::Gzip) with a server that does not
     ///   accept it.

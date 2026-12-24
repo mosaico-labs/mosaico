@@ -89,7 +89,7 @@ async fn test_health_without_api_key(pool: sqlx::Pool<db::DatabaseType>) {
         .build()
         .await;
     let res = actions::sequence_create(&mut client, "no_api_key_seq", "").await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(res.unwrap_err().code(), tonic::Code::Unauthenticated);
 
     server.shutdown().await;
 }

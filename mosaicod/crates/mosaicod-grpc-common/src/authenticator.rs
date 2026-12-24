@@ -12,10 +12,13 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn std::future::Future<Output = T> + Send +
 
 /// Authenticates the caller of a request and builds its [`Authorizer`].
 pub trait Authenticator: Send + Sync {
-    /// Authenticates the caller from the headers of the request.
+    /// Authenticates the caller from the headers of the request, and returns its authorizer.
     ///
-    /// Returns the authorizer of the caller, or the error sent back to the caller if the
-    /// request can't be authenticated.
+    /// # Errors
+    ///
+    /// Returns the error sent back to the caller if the request can't be authenticated: an
+    /// unauthenticated error when its credentials are missing or not valid. A caller that is
+    /// authenticated but not allowed to do something is denied by its [`Authorizer`], not here.
     fn authenticate<'a>(
         &'a self,
         headers: &'a http::HeaderMap,

@@ -65,6 +65,7 @@ def test_error_hierarchy() -> None:
     assert issubclass(m.StreamClosedError, ValueError)
     assert issubclass(m.SchemaError, ValueError)
     assert issubclass(m.PermissionDeniedError, PermissionError)
+    assert not issubclass(m.UnauthenticatedError, m.PermissionDeniedError)
     assert issubclass(m.SequenceNotFoundError, m.NotFoundError)
     assert issubclass(m.TopicNotFoundError, m.NotFoundError)
     assert issubclass(m.TopicNotFoundError, ValueError)
@@ -75,6 +76,7 @@ def test_error_hierarchy() -> None:
         m.TopicNotFoundError,
         m.InvalidArgumentError,
         m.AlreadyExistsError,
+        m.UnauthenticatedError,
         m.PermissionDeniedError,
         m.OntologyMismatchError,
         m.StateError,
