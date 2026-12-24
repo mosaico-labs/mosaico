@@ -462,17 +462,15 @@ pub(super) fn compile_filters(
 
 /// Binds the values of compiled clauses to a statement, in order.
 pub(super) fn bind_filter_values<'q>(
-    statement: sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>,
+    mut statement: sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>,
     values: Vec<query::Value>,
 ) -> Result<sqlx::query::Query<'q, DatabaseType, sqlx::postgres::PgArguments>, Error> {
-    let mut r = statement;
-
     for v in values.into_iter() {
         match v {
-            query::Value::Integer(v) => r = r.bind(v),
-            query::Value::Float(v) => r = r.bind(v),
-            query::Value::Text(v) => r = r.bind(v),
-            query::Value::Boolean(v) => r = r.bind(v),
+            query::Value::Integer(v) => statement = statement.bind(v),
+            query::Value::Float(v) => statement = statement.bind(v),
+            query::Value::Text(v) => statement = statement.bind(v),
+            query::Value::Boolean(v) => statement = statement.bind(v),
             query::Value::IntegerArray(_)
             | query::Value::FloatArray(_)
             | query::Value::TextArray(_)
@@ -485,7 +483,7 @@ pub(super) fn bind_filter_values<'q>(
         }
     }
 
-    Ok(r)
+    Ok(statement)
 }
 
 pub async fn topic_from_query_filter(
