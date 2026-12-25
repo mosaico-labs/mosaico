@@ -77,7 +77,7 @@ mod tests {
 
     use super::*;
 
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
+    fn test_context(pool: db::testing::Pool) -> Context {
         let database = db::testing::Database::new(pool);
         let store = store::testing::Store::new_random_on_tmp().unwrap();
         let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
@@ -87,7 +87,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_list_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn create_list_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let first = create(&context, "http://hooks.internal:8080")
@@ -114,7 +114,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_rejects_bad_urls(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn create_rejects_bad_urls(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         for url in ["not a url", "ftp://hooks.internal/", "file:///tmp/hook"] {
@@ -132,7 +132,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_rejects_duplicates(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn create_rejects_duplicates(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         create(&context, "http://hooks.internal:80/").await.unwrap();
@@ -151,7 +151,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn delete_is_all_or_nothing(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn delete_is_all_or_nothing(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let hook = create(&context, "http://hooks.internal/").await.unwrap();

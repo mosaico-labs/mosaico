@@ -434,9 +434,7 @@ mod tests {
     /// comes.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_start_and_wait_joins_all_tasks_on_first_failure(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) {
+    async fn test_start_and_wait_joins_all_tasks_on_first_failure(pool: db::testing::Pool) {
         // "123.123.123.123" is a valid IP address, but no interface has this IP associated.
         // So `serve()` fails immediately while parsing the bind address.
         let server = spawn_server(&pool, "123.123.123.123", 0, None);
@@ -481,7 +479,7 @@ mod tests {
     /// was driving them when they were opened, and can't be safely reused from a different
     /// runtime. So the server gets a fresh pool, opened from within its own runtime.
     fn spawn_server(
-        pool: &sqlx::Pool<db::DatabaseType>,
+        pool: &db::testing::Pool,
         host: &str,
         port: u16,
         health_port: Option<u16>,
@@ -604,7 +602,7 @@ mod tests {
     /// during the delay, then stops the server.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn drain_reports_not_ready_then_stops(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn drain_reports_not_ready_then_stops(pool: db::testing::Pool) {
         use health::{LIVENESS_SERVICE, READINESS_SERVICE};
         use tonic_health::ServingStatus;
 

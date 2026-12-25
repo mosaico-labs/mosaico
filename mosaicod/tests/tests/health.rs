@@ -61,7 +61,7 @@ async fn next_status(stream: &mut Streaming<HealthCheckResponse>) -> Option<Serv
 /// Both health services answer without an API key, even when API keys are enforced, while the
 /// Flight service still requires one.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_health_without_api_key(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_health_without_api_key(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_api_key()
         .build()
@@ -97,7 +97,7 @@ async fn test_health_without_api_key(pool: sqlx::Pool<db::DatabaseType>) {
 /// Readiness turns `NOT_SERVING` when the database becomes unreachable and back to `SERVING`
 /// once it's reachable again, while liveness stays `SERVING` throughout.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_readiness_follows_database(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_readiness_follows_database(pool: db::testing::Pool) {
     let upstream = pool.connect_options();
     let proxy = TcpProxy::start((upstream.get_host().to_owned(), upstream.get_port())).await;
 
@@ -151,7 +151,7 @@ async fn test_readiness_follows_database(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// Open `Watch` streams don't hold up a graceful shutdown: they're told `NOT_SERVING`, then end.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_shutdown_ends_watch_streams(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_shutdown_ends_watch_streams(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut health = health_client(server.port()).await;
