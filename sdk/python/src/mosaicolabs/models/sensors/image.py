@@ -603,7 +603,10 @@ class Image(
 
         Args:
             pil_image (PILImage.Image): Source image.
-            target_encoding (Optional[str]): Target pixel format (e.g., "bgr8").
+            target_encoding (Optional[str]): Target pixel format (e.g., "bgr8"). If
+                None, it follows the mode of the image. An image whose mode has no
+                matching encoding (e.g., a palette or CMYK image) is converted to
+                "rgba8" if it has transparency, or to "rgb8" otherwise.
             output_format (Optional[ImageFormat]): Target container ('raw' or
                 'png'). Defaults to 'png' if None. An image that cannot be stored
                 as 'png' is stored as 'raw', as in
@@ -616,8 +619,6 @@ class Image(
             InvalidArgumentError: If `output_format` is not 'raw' or 'png'.
         """
 
-        arr = np.array(pil_image)
-
         # Default encoding inference
         if target_encoding is None:
             mode_map = {
@@ -625,9 +626,19 @@ class Image(
                 "RGB": "rgb8",
                 "RGBA": "rgba8",
                 "F": "32FC1",
+                "I": "32SC1",
                 "I;16": "mono16",
+                "I;16B": "mono16",
             }
-            target_encoding = mode_map.get(pil_image.mode, "rgb8")
+            if pil_image.mode == "1":
+                pil_image = pil_image.convert("L")
+            elif pil_image.mode not in mode_map:
+                pil_image = pil_image.convert(
+                    "RGBA" if pil_image.has_transparency_data else "RGB"
+                )
+            target_encoding = mode_map[pil_image.mode]
+
+        arr = np.array(pil_image)
 
         expected_dtype, _, _ = _IMG_ENCODING_MAP.get(
             target_encoding, (np.uint8, 1, None)
