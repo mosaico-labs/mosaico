@@ -120,7 +120,7 @@ def list_topics(
         help="Filter by user metadata KEY=VALUE. Logical AND will be applied if multiple --metadata options are provided.",
     ),
     limit: Optional[int] = typer.Option(
-        None, "--limit", help="Maximum number of topic results to return."
+        None, "--limit", min=1, help="Maximum number of topic results to return."
     ),
     long: LongOption = False,
     output: OutputOption = None,
@@ -309,11 +309,15 @@ def mcat_topic(
         ),
     ] = None,
     fromIndex: Optional[int] = typer.Option(
-        None, "--from-index", help="Starting index of messages to output (0-based)."
+        None,
+        "--from-index",
+        min=0,
+        help="Starting index of messages to output (0-based).",
     ),
     count: Optional[int] = typer.Option(
         None,
         "--count",
+        min=1,
         help="Number of messages to output. If omitted, outputs all messages from the starting index.",
     ),
 ) -> None:

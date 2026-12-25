@@ -33,7 +33,7 @@ mosaico sequence ls [OPTIONS]
 | `--created-after <TIMESTAMP>` | | Only sequences created after this epoch-nanosecond timestamp. |
 | `--created-before <TIMESTAMP>` | | Only sequences created before this epoch-nanosecond timestamp. |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
-| `--limit <N>` | | Cap the number of results returned. |
+| `--limit <N>` | | Cap the number of results returned. At least 1. |
 | `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
 | `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
 
@@ -138,7 +138,7 @@ mosaico topic ls [OPTIONS]
 | :--- | --- | :--- |
 | `--locator <PATTERN>` | `*` | Glob-style search pattern on the topic name (e.g. `/camera/front`, `/imu*`). |
 | `-m`, `--metadata <KEY=VALUE>` | | Filter by user metadata. Repeatable; repeated filters are combined with a logical AND. |
-| `--limit <N>` | | Cap the number of results returned. |
+| `--limit <N>` | | Cap the number of results returned. At least 1. |
 | `-l`, `--long` | | Print every field instead of `locator`, `timestamp_ns_min` and `timestamp_ns_max`. `csv` always has these three. |
 | `-o`, `--output <FORMAT>`, `--no-header` | | See [Output](#output). |
 
@@ -187,7 +187,7 @@ mosaico topic mcat [OPTIONS] [HANDLER...]
 | Option | Description |
 | :--- | :--- |
 | `--from-index <N>` | 0-based index of the first message to emit. |
-| `--count <N>` | Number of messages to emit. Omit to stream everything from the starting index onward. |
+| `--count <N>` | Number of messages to emit, at least 1. Omit to stream everything from the starting index onward. |
 
 Handlers are read like in [`sequence stat`](#stat): as arguments, or from stdin as `csv` lines or `tsv` with a header row. Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
 
