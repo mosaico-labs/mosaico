@@ -89,6 +89,27 @@ def _topics(client, sequence_name, *handlers):
     ]
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["sequence", "ls", "--limit", "0"],
+        ["sequence", "ls", "--limit", "-1"],
+        ["topic", "ls", "--limit", "0"],
+        ["topic", "ls", "--limit", "-1"],
+        ["topic", "mcat", "run_1/imu,,", "--count", "0"],
+        ["topic", "mcat", "run_1/imu,,", "--count", "-1"],
+        ["topic", "mcat", "run_1/imu,,", "--from-index", "-1"],
+    ],
+    ids=" ".join,
+)
+def test_out_of_range_numbers_are_usage_errors(client, args):
+    result = runner.invoke(app, args)
+
+    assert result.exit_code == 2
+    client.query.assert_not_called()
+    client.topic_handler.assert_not_called()
+
+
 class TestSequenceLs:
     def test_reads_user_metadata_only_when_shown(self, client):
         handler = _FakeHandler("run_1")
