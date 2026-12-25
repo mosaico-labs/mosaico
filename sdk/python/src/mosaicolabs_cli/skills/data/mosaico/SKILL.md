@@ -106,7 +106,7 @@ Every command has a help page, such as `mosaico topic mcat --help`.
 | `Invalid handler 'run_01/front/imu'` | Add the two commas: `"run_01/front/imu,,"`. |
 | `no topics match your search` | `topic ls --locator` matches the topic name only. Use `"/front/*"`, never `"run_01/*"`. |
 | `no sequences match your search` with `--metadata` | `--metadata` finds only text values. For numbers and booleans, read the `queries` guide. |
-| `Topic '...' not found` from `mcat` | The exit code is still 0, so check stderr. Take the locator from `mosaico topic ls`. |
+| `Topic '...' not found` from `mcat` | The other topics are still printed, and the exit code is 1. Take the locator from `mosaico topic ls`. |
 | `No handlers received` | The command before the pipe found nothing. Run it alone. |
 | `sequence '...' already exists` | Choose another `--name`. Use `--update-if-exists` only to add new topics to that sequence. |
 | `message encoding 'cdr' has no registered decoder` | The `.mcap` file is a ROS 2 bag: use `mosaico inject ros`. |

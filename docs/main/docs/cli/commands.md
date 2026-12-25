@@ -189,7 +189,7 @@ mosaico topic mcat [OPTIONS] [HANDLER...]
 | `--from-index <N>` | 0-based index of the first message to emit. |
 | `--count <N>` | Number of messages to emit. Omit to stream everything from the starting index onward. |
 
-Handlers are read like in [`sequence stat`](#stat): as arguments, or from stdin as `csv` lines or `tsv` with a header row. Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins.
+Handlers are read like in [`sequence stat`](#stat): as arguments, or from stdin as `csv` lines or `tsv` with a header row. Each emitted line carries the ontology fields plus `_timestamp` (epoch nanoseconds), `_topic`, and `_ontology`; any binary field is base64-encoded. If you pass several handlers that share the same topic locator but different time ranges, they're merged into a single stream covering the widest range (minimum start, maximum end) before reading begins. A topic that doesn't exist is reported on stderr, and the command exits with code 1 after streaming the others.
 
 #### Examples
 
