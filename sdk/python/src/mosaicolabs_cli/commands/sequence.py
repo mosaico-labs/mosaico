@@ -127,7 +127,7 @@ def list_sequences(
         help="Filter by user metadata KEY=VALUE. Can be repeated for multiple logical AND conditions.",
     ),
     limit: Optional[int] = typer.Option(
-        None, "--limit", help="Maximum number of sequence results to return."
+        None, "--limit", min=1, help="Maximum number of sequence results to return."
     ),
     long: LongOption = False,
     output: OutputOption = None,
