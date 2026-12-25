@@ -3,6 +3,7 @@ import json
 import sys
 from pathlib import Path
 from typing import (
+    Any,
     Dict,
     List,
     Optional,
@@ -45,6 +46,13 @@ def _dotted_name_to_topic_name(name: str) -> str:
     return prefix + name.replace(".", "/")
 
 
+def _json_object(data: Any, arg_name: str) -> dict:
+    if not isinstance(data, dict):
+        logger.error(f"{arg_name} must be a JSON object, not {type(data).__name__}")
+        sys.exit(1)
+    return data
+
+
 def _parse_json_arg(arg_input: Optional[str], arg_name: str = "Metadata") -> dict:
     """
     Parses a CLI argument that may be a raw JSON string or a path to a JSON file.
@@ -59,13 +67,17 @@ def _parse_json_arg(arg_input: Optional[str], arg_name: str = "Metadata") -> dic
 
     Returns:
         dict: The parsed JSON object, or empty dict if `arg_input` is falsy.
+
+    Raises:
+        SystemExit: If `arg_input` is neither valid JSON nor a readable JSON file, or if
+            the JSON is not an object.
     """
     if not arg_input:
         return {}
 
     # Attempt JSON Parse
     try:
-        data = json.loads(arg_input)
+        data = _json_object(json.loads(arg_input), arg_name)
         logger.info(f"{arg_name} parsed successfully from JSON string.")
         return data
     except json.JSONDecodeError:
@@ -73,10 +85,14 @@ def _parse_json_arg(arg_input: Optional[str], arg_name: str = "Metadata") -> dic
 
     # Attempt File Read
     file_path = Path(arg_input)
-    if file_path.is_file():
+    try:
+        is_file = file_path.is_file()
+    except OSError:  # e.g. a malformed JSON string longer than a file name can be
+        is_file = False
+    if is_file:
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+                data = _json_object(json.load(f), arg_name)
             logger.info(f"{arg_name} loaded successfully from file: '{file_path}'")
             return data
         except json.JSONDecodeError as e:
