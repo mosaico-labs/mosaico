@@ -4,6 +4,7 @@ import pandas as pd
 
 from mosaicolabs.logging_config import get_logger
 from mosaicolabs.models.sensors.image import (
+    CompressedImage,
     ImageFormat,
     StatefulDecodingSession,
     _StatelessDefaultCodec,
@@ -99,7 +100,7 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
         Stateless formats (JPEG) are routed to the stateless codec.
 
         The resulting `PIL.Image` objects are inserted into a new column named
-        `{topic}.compressed_image.decoded`, and the original raw byte/format columns are dropped
+        `{topic}.CompressedImage.decoded`, and the original raw byte/format columns are dropped
         to conserve memory.
 
         Example:
@@ -123,11 +124,11 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
 
             1. Note: the `VideoDecodingTransformer` is created outside the chunk-related `for` loop: the transformer is
                 a **stateful state-machine** designed to maintain signal continuity across different data chunks.
-            2. The decoded image is here: `decoded_df["/front_stereo_camera/left/image_compressed.compressed_image.decoded"]`
+            2. The decoded image is here: `decoded_df["/front_stereo_camera/left/image_compressed.CompressedImage.decoded"]`
 
         Args:
             X (pd.DataFrame): A chronologically ordered sparse chunk from the `DataFrameExtractor`,
-                with a new column named `{topic}.compressed_image.decoded`.
+                with a new column named `{topic}.CompressedImage.decoded`.
 
         Returns:
             pd.DataFrame: A new DataFrame containing the fully reconstructed `PIL.Image`
@@ -147,13 +148,14 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
 
         for topic in self._topics:
             # Mosaico flat column convention: {topic_name}.{ontology_tag}.{field}
-            data_col = f"{topic}.compressed_image.data"
-            fmt_col = f"{topic}.compressed_image.format"
+            prefix = f"{topic}.{CompressedImage.ontology_tag()}"
+            data_col = f"{prefix}.data"
+            fmt_col = f"{prefix}.format"
 
             if data_col not in X.columns or fmt_col not in X.columns:
                 continue
 
-            decoded_col = f"{topic}.compressed_image.decoded"
+            decoded_col = f"{prefix}.decoded"
             decoded_images = []
 
             # Iterate strictly chronologically
