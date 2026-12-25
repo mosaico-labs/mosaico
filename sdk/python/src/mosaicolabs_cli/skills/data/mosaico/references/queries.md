@@ -45,7 +45,7 @@ mosaico topic ls | grep "^run_01/"
 - The same quantity can have several types. PX4 flights keep the types of their own format: their
   accelerations are in `sensor_combined`, not in `IMU`. List the types on the server before you say that
   you searched everything: `mosaico topic ls --long -o json | jq -r '.[].ontology' | sort | uniq -c`
-- `--limit 5` stops after 5 **sequences**, not 5 topics: more than 5 lines can come out.
+- `--limit 5` stops after 5 topics, counted over all the sequences.
 
 ## Read messages
 
