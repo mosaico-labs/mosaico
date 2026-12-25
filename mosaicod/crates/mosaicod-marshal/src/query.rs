@@ -9,7 +9,18 @@ use mosaicod_query::{self as query, IsSupportedOp};
 
 fn value(value: proto_query::Value) -> Result<query::Value, query::OpError> {
     use proto_query::value::Kind;
-    Ok(match value.kind.ok_or(query::OpError::WrongType)? {
+    let kind = value.kind.ok_or(query::OpError::WrongType)?;
+
+    let has_nul = match &kind {
+        Kind::Text(v) => v.contains('\0'),
+        Kind::TextArray(a) => a.values.iter().any(|v| v.contains('\0')),
+        _ => false,
+    };
+    if has_nul {
+        return Err(query::OpError::NulCharacter);
+    }
+
+    Ok(match kind {
         Kind::Integer(v) => query::Value::Integer(v),
         Kind::Float(v) => query::Value::Float(v),
         Kind::Text(v) => query::Value::Text(v),
@@ -556,6 +567,35 @@ mod tests {
             condition_from_proto(condition(proto_query::Operator::Ex, None), Ok).unwrap(),
             query::Op::Ex
         );
+    }
+
+    #[test]
+    fn test_text_with_nul_is_rejected() {
+        let err = condition_from_proto(text_condition(proto_query::Operator::Eq, "a\0b"), Ok);
+        assert!(matches!(err, Err(query::OpError::NulCharacter)));
+
+        let texts = Some(proto_query::value::Kind::TextArray(
+            proto_query::TextArray {
+                values: vec!["a".to_owned(), "b\0".to_owned()],
+            },
+        ));
+        let err = condition_from_proto(condition(proto_query::Operator::In, texts), Ok);
+        assert!(matches!(err, Err(query::OpError::NulCharacter)));
+
+        // The error names the field.
+        let filter = proto_query::Filter {
+            topic: Some(proto_query::TopicFilter {
+                name: Some(text_condition(proto_query::Operator::Eq, "seq/t\0")),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        match query_filter_from_proto(filter) {
+            Err(crate::Error::DeserializationError(msg)) => {
+                assert!(msg.contains("`topic.name`"), "{msg}");
+            }
+            other => panic!("expected a deserialization error, got {other:?}"),
+        }
     }
 
     #[test]

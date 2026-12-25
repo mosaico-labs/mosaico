@@ -36,6 +36,32 @@ fn find_invalid_keys(v: &serde_json::Value) -> Option<&str> {
     }
 }
 
+/// Returns the first string value that contains a NUL character, which the database cannot
+/// store. Keys are not checked, since [`valid_key`] already rejects them.
+fn find_nul_value(v: &serde_json::Value) -> Option<&str> {
+    match v {
+        serde_json::Value::String(s) => s.contains('\0').then_some(s.as_str()),
+        serde_json::Value::Object(obj) => obj.values().find_map(find_nul_value),
+        serde_json::Value::Array(arr) => arr.iter().find_map(find_nul_value),
+        _ => None,
+    }
+}
+
+/// Checks the keys and the values of user-supplied JSON.
+fn validate(json: &serde_json::Value) -> Result<(), Error> {
+    if let Some(invalid_key) = find_invalid_keys(json) {
+        return Err(Error::InvalidJsonKey(invalid_key.to_owned()));
+    }
+
+    if let Some(value) = find_nul_value(json) {
+        return Err(Error::InvalidJsonValue(format!(
+            "{value:?} contains a NUL character"
+        )));
+    }
+
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct JsonMetadataBlob(serde_json::Value);
 
@@ -49,9 +75,7 @@ impl MetadataBlob for JsonMetadataBlob {
         let json =
             serde_json::from_str(v).map_err(|e| Error::DeserializationError(e.to_string()))?;
 
-        if let Some(invalid_key) = find_invalid_keys(&json) {
-            return Err(Error::InvalidJsonKey(invalid_key.to_owned()));
-        }
+        validate(&json)?;
 
         Ok(JsonMetadataBlob(json))
     }
@@ -65,9 +89,7 @@ impl MetadataBlob for JsonMetadataBlob {
         let json = serde_json::from_slice(bytes)
             .map_err(|e| Error::DeserializationError(e.to_string()))?;
 
-        if let Some(invalid_key) = find_invalid_keys(&json) {
-            return Err(Error::InvalidJsonKey(invalid_key.to_owned()));
-        }
+        validate(&json)?;
 
         Ok(JsonMetadataBlob(json))
     }
@@ -299,5 +321,37 @@ mod tests {
 
         assert!(JsonMetadataBlob::try_from_str(array_str).is_ok());
         assert!(JsonMetadataBlob::try_from_str(string_str).is_ok());
+    }
+
+    #[test]
+    fn test_json_metadata_blob_rejects_nul_in_values() {
+        // The database cannot store a NUL character, so it is rejected at any depth.
+        for input in [
+            r#"{"note": "a\u0000b"}"#,
+            r#"{"info": {"tags": ["ok", "x\u0000"]}}"#,
+            r#"["\u0000"]"#,
+        ] {
+            assert!(
+                matches!(
+                    JsonMetadataBlob::try_from_str(input),
+                    Err(Error::InvalidJsonValue(_))
+                ),
+                "{input}"
+            );
+            assert!(
+                matches!(
+                    JsonMetadataBlob::try_from_slice(input.as_bytes()),
+                    Err(Error::InvalidJsonValue(_))
+                ),
+                "{input}"
+            );
+        }
+
+        match JsonMetadataBlob::try_from_str(r#"{"note": "a\u0000b"}"#) {
+            Err(Error::InvalidJsonValue(msg)) => {
+                assert_eq!(msg, r#""a\0b" contains a NUL character"#);
+            }
+            other => panic!("expected Error::InvalidJsonValue, got {other:?}"),
+        }
     }
 }

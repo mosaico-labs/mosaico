@@ -136,6 +136,12 @@ pub async fn notify(
     ntype: types::NotificationType,
     msg: &str,
 ) -> Result<types::Notification<types::SequenceLocator>> {
+    if msg.contains('\0') {
+        Err(core::Error::bad_request(
+            "notification message cannot contain a NUL character".to_owned(),
+        ))?;
+    }
+
     // Note: no need to check the sequence existence for it is already done internally
     // by the DB constraints checks on the foreign key.
     let mut cx = context.db.connection();

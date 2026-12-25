@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Int64Array, RecordBatch};
+use arrow::array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use mosaicod_core::types::Uuid;
 use mosaicod_db as db;
@@ -299,6 +299,59 @@ async fn test_do_put_duplicate_field(pool: sqlx::Pool<db::DatabaseType>) {
     // The schema is rejected before anything is written, so the topic still accepts a valid upload.
     let batches = vec![ext::arrow::testing::dummy_batch(7, 10000, 5, 1, 1)];
     actions::do_put(&mut client, &topic_uuid, topic_name, batches, false)
+        .await
+        .unwrap();
+
+    server.shutdown().await;
+}
+
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_do_put_text_with_nul(pool: sqlx::Pool<db::DatabaseType>) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let sequence_name = "test_sequence";
+    let topic_name = &format!("{}/text_with_nul", sequence_name);
+
+    actions::sequence_create(&mut client, sequence_name, "")
+        .await
+        .unwrap();
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+    let topic_uuid = actions::topic_create(&mut client, &session_uuid, topic_name, "")
+        .await
+        .unwrap();
+
+    let batch = |labels: Vec<&str>| {
+        RecordBatch::try_from_iter([
+            (
+                "timestamp_ns",
+                Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef,
+            ),
+            ("label", Arc::new(StringArray::from(labels)) as ArrayRef),
+        ])
+        .unwrap()
+    };
+
+    // The database cannot store a NUL character in the stats of a text field.
+    let err = actions::do_put(
+        &mut client,
+        &topic_uuid,
+        topic_name,
+        vec![batch(vec!["a\0b", "c"])],
+        false,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
+    assert!(err.message().contains("`label`"), "{err:?}");
+
+    // As after any upload that fails midway, the topic stays in the uploading state, and
+    // the session can be aborted.
+    actions::session_abort_by_uuid(&mut client, &session_uuid)
         .await
         .unwrap();
 

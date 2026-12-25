@@ -53,6 +53,19 @@ async fn test_sequence_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Resul
         tonic::Code::InvalidArgument
     );
 
+    // Check a NUL character in a metadata value, which the database cannot store.
+    assert_eq!(
+        actions::sequence_create(
+            &mut client,
+            "test_malformed_sequence",
+            r#"{"note": "a\u0000b"}"#
+        )
+        .await
+        .unwrap_err()
+        .code(),
+        tonic::Code::InvalidArgument
+    );
+
     server.shutdown().await;
     Ok(())
 }
@@ -481,6 +494,17 @@ async fn test_sequence_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
     )
     .await
     .unwrap();
+
+    // A NUL character cannot be stored by the database.
+    let err = actions::sequence_notification_create(
+        &mut client,
+        sequence_name,
+        types::NotificationType::Error.to_string(),
+        "a\0b".to_string(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::InvalidArgument);
 
     server.shutdown().await;
 }
