@@ -171,7 +171,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn on_heartbeat_is_called_on_every_heartbeat(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn on_heartbeat_is_called_on_every_heartbeat(pool: db::testing::Pool) {
         let db = db::testing::Database::new(pool);
         let instance_id = register(&db).await;
 
@@ -182,9 +182,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn on_heartbeat_is_called_while_the_database_is_unreachable(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) {
+    async fn on_heartbeat_is_called_while_the_database_is_unreachable(pool: db::testing::Pool) {
         let db = db::testing::Database::new(pool.clone());
         let instance_id = register(&db).await;
         pool.close().await;

@@ -145,3 +145,162 @@ impl core::error::PublicError for Error {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{error::Error as _, io};
+
+    use mosaicod_core::{
+        ErrorKind,
+        error::{PublicError, with_sources},
+    };
+
+    use super::Error;
+
+    #[test]
+    fn row_not_found_maps_to_not_found() {
+        let error = Error::from(sqlx::Error::RowNotFound);
+
+        assert!(matches!(error, Error::NotFound));
+        assert!(matches!(error.error().kind(), ErrorKind::NotFound(_)));
+        assert!(!error.is_retryable());
+    }
+
+    #[test]
+    fn backend_error_preserves_source_and_retryability() {
+        let cases = [
+            (sqlx::Error::Io(io::Error::other("connection lost")), true),
+            (
+                sqlx::Error::Configuration(Box::new(io::Error::other("invalid configuration"))),
+                false,
+            ),
+            (
+                sqlx::Error::Tls(Box::new(io::Error::other("invalid certificate"))),
+                false,
+            ),
+        ];
+
+        for (source, retryable) in cases {
+            let details = with_sources(&source);
+            let error = Error::from(source);
+
+            assert!(matches!(error, Error::BackendError { .. }));
+            assert!(error.source().unwrap().is::<sqlx::Error>());
+            assert_eq!(error.is_retryable(), retryable);
+            assert_eq!(with_sources(&error), format!("backend error: {details}"));
+            assert!(
+                matches!(error.error().kind(), ErrorKind::Internal(message) if message == "database failure")
+            );
+        }
+    }
+
+    #[test]
+    fn migration_error_preserves_source() {
+        let source = sqlx::migrate::MigrateError::VersionMissing(42);
+        let details = source.to_string();
+        let error = Error::from(source);
+
+        assert!(matches!(error, Error::MigrationError(_)));
+        assert!(error.source().unwrap().is::<sqlx::migrate::MigrateError>());
+        assert!(!error.is_retryable());
+        assert_eq!(with_sources(&error), format!("migration error: {details}"));
+        assert!(
+            matches!(error.error().kind(), ErrorKind::Internal(message) if message == "database failure")
+        );
+    }
+
+    #[cfg(feature = "postgres")]
+    mod postgres {
+        use mosaicod_core::{ErrorKind, error::PublicError, types};
+
+        use crate::testing::{Database, Pool};
+        use crate::{
+            Error, schema::SequenceRecord, sequence_create, sequence_delete_by_id, session_create,
+        };
+
+        async fn database_with_sequence(pool: Pool) -> (Database, SequenceRecord) {
+            let database = Database::new(pool);
+            let locator = "sequence".parse::<types::SequenceLocator>().unwrap();
+            let path = "/sequence".to_owned().into();
+            let sequence = sequence_create(&mut database.connection(), &locator, &path, None)
+                .await
+                .unwrap();
+            (database, sequence)
+        }
+
+        #[sqlx::test(migrator = "crate::testing::MIGRATOR")]
+        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+        async fn unique_violation_maps_to_already_exists(pool: Pool) {
+            let (database, sequence) = database_with_sequence(pool).await;
+
+            let duplicate = sequence_create(
+                &mut database.connection(),
+                &sequence.locator(),
+                &sequence.path_in_store(),
+                None,
+            )
+            .await
+            .unwrap_err();
+
+            assert!(matches!(duplicate, Error::AlreadyExists));
+            assert!(matches!(
+                duplicate.error().kind(),
+                ErrorKind::AlreadyExists(_)
+            ));
+            assert!(!duplicate.is_retryable());
+        }
+
+        #[sqlx::test(migrator = "crate::testing::MIGRATOR")]
+        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+        async fn foreign_key_violation_maps_to_internal_error(pool: Pool) {
+            let (database, sequence) = database_with_sequence(pool).await;
+            let mut connection = database.connection();
+            let session_locator = types::SessionLocator::new(sequence.locator());
+            session_create(&mut connection, &session_locator)
+                .await
+                .unwrap();
+            let foreign_key = sequence_delete_by_id(
+                &mut connection,
+                sequence.sequence_id,
+                types::allow_data_loss(),
+            )
+            .await
+            .unwrap_err();
+
+            assert!(matches!(foreign_key, Error::ForeignKeyViolation));
+            assert!(
+                matches!(foreign_key.error().kind(), ErrorKind::Internal(message) if message == "database failure")
+            );
+            assert!(!foreign_key.is_retryable());
+        }
+
+        #[sqlx::test(migrator = "crate::testing::MIGRATOR")]
+        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+        async fn backend_retryability_depends_on_sqlstate(pool: Pool) {
+            for (code, retryable) in [
+                ("28000", false),
+                ("28P01", false),
+                ("2D000", true),
+                ("3D000", false),
+                ("3F000", true),
+                ("08006", true),
+            ] {
+                let statement = format!(
+                    "DO $$ BEGIN RAISE EXCEPTION USING ERRCODE = '{code}', MESSAGE = 'database error'; END $$"
+                );
+                let source = sqlx::query(sqlx::AssertSqlSafe(statement))
+                    .execute(&pool)
+                    .await
+                    .unwrap_err();
+                assert_eq!(
+                    source.as_database_error().unwrap().code().as_deref(),
+                    Some(code)
+                );
+                let error = Error::from(source);
+
+                assert!(matches!(error, Error::BackendError { .. }));
+                assert_eq!(error.is_retryable(), retryable, "SQLSTATE {code}");
+            }
+        }
+    }
+}

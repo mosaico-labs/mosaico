@@ -48,7 +48,7 @@ fn error_code(error: &responses::BatchItemError) -> Code {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_info(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -97,7 +97,7 @@ async fn test_sequence_info(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_info(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -148,7 +148,7 @@ async fn test_topic_info(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_user_metadata(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_user_metadata(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -193,7 +193,7 @@ async fn test_user_metadata(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_batch_limits(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_batch_limits(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

@@ -10,7 +10,7 @@ use tests::{self, actions, common};
 // ===========================================================================
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_basic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_basic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -83,7 +83,7 @@ async fn test_do_get_basic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_with_interval(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -319,7 +319,7 @@ async fn test_do_get_with_interval(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_unlocked_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_unlocked_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -354,7 +354,7 @@ async fn test_do_get_unlocked_topic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_nonexistent_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_nonexistent_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -377,7 +377,7 @@ async fn test_do_get_nonexistent_topic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_empty_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_empty_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -413,7 +413,7 @@ async fn test_do_get_empty_topic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_do_get_topic_without_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_do_get_topic_without_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
