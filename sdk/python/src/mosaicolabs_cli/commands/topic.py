@@ -332,6 +332,7 @@ def mcat_topic(
         print_message(str(e))
         raise typer.Exit(code=1)
 
+    failed = False
     with MosaicoClient.connect(
         host=profile.host,
         port=profile.port,
@@ -343,6 +344,7 @@ def mcat_topic(
             handler = _open_topic(client, name)
             if handler is None:
                 print_message(f"Topic '{name}' not found.")
+                failed = True
                 continue
             topic_name = name.split("/", 1)[1]
 
@@ -377,6 +379,9 @@ def mcat_topic(
 
                 if count is not None and emitted >= count:
                     break
+
+    if failed:
+        raise typer.Exit(code=1)
 
 
 def _parse_topic_locator(raw: str) -> Optional[Tuple[str, str]]:

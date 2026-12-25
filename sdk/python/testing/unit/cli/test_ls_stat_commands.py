@@ -230,3 +230,19 @@ class TestTopicStat:
         assert result.exit_code == 1
         assert "run_1/imu" in result.stdout
         assert "Topic 'run_1/gps' not found." in result.stderr
+
+
+class TestTopicMcat:
+    def test_missing_topic_fails_after_streaming_the_others(self, client):
+        message = MagicMock(timestamp_ns=1)
+        message.get_data.return_value.model_dump.return_value = {"value": 2}
+        message.ontology_tag.return_value = "IMU"
+        found = MagicMock()
+        found.get_data_streamer.return_value = [message]
+        client.topic_handler.side_effect = [TopicNotFoundError("gone"), found]
+
+        result = runner.invoke(app, ["topic", "mcat", "run_1/gps,,", "run_1/imu,,"])
+
+        assert result.exit_code == 1
+        assert "Topic 'run_1/gps' not found." in result.stderr
+        assert json.loads(result.stdout)["value"] == 2
