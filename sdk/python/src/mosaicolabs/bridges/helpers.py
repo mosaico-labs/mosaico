@@ -189,6 +189,9 @@ def _filter_from_list(
             Optional list of topic names or patterns to filter results.
             Only items matching any of the provided values will be returned.
 
+    Returns:
+        List[str]: The selected items, in the order of `input_list`.
+
     Examples:
         ["/gps/*", "!/gps/leica/time_reference"]
             → include all /gps/* topics except the Leica time_reference topic
@@ -238,7 +241,7 @@ def _filter_from_list(
         else:
             resolved_items |= match_set
 
-    return list(resolved_items)
+    return [item for item in input_list if item in resolved_items]
 
 
 def _max_rows_within(batch: pa.RecordBatch, max_size: int) -> int:
