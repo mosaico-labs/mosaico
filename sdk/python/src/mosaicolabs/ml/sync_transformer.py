@@ -52,25 +52,30 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             policy (SyncPolicy): A strategy implementing the `SyncPolicy` protocol.
             timestamp_column (str): The column name containing the timestamp data.
         """
-        self._period_ns: float = 1e9 / float(str(target_fps))
-        self._policy: SyncPolicy = policy
-        self._timestamp_column: str = timestamp_column
+        # scikit-learn reads the parameters from attributes with their names
+        self.target_fps = target_fps
+        self.policy = policy
+        self.timestamp_column = timestamp_column
 
         # Internal state to bridge gaps between chunks
         self._last_values: Dict[str, Tuple[int, Any]] = {}
         self._origin_ns: Optional[int] = None
         self._tick: int = 0
 
+    @property
+    def _period_ns(self) -> float:
+        return 1e9 / float(str(self.target_fps))
+
     def fit(self, X: pd.DataFrame, y=None) -> "SyncTransformer":
         """
         Initializes the grid alignment based on the first observed timestamp.
         """
         if not X.empty and self._origin_ns is None:
-            self._origin_ns = int(X[self._timestamp_column].iloc[0])
+            self._origin_ns = int(X[self.timestamp_column].iloc[0])
 
-        if self._timestamp_column not in X.columns:
+        if self.timestamp_column not in X.columns:
             raise ValueError(
-                f"Unable to find time column '{self._timestamp_column}' in dataframe."
+                f"Unable to find time column '{self.timestamp_column}' in dataframe."
             )
         return self
 
@@ -137,20 +142,20 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             1. Note: the `SyncTransformer` is created outside the chunk-related `for` loop: the transformer is
                 a **stateful state-machine** designed to maintain signal continuity across independent data chunks.
         """
-        if self._timestamp_column not in X.columns:
+        if self.timestamp_column not in X.columns:
             raise ValueError(
-                f"Unable to find time column '{self._timestamp_column}' in dataframe."
+                f"Unable to find time column '{self.timestamp_column}' in dataframe."
             )
         tstamp_grid = self._generate_grid(X=X)
         if len(tstamp_grid) == 0:
             return pd.DataFrame()
 
-        dense_df = pd.DataFrame({self._timestamp_column: tstamp_grid})
+        dense_df = pd.DataFrame({self.timestamp_column: tstamp_grid})
 
         # Process each topic column independently
-        for col in [c for c in X.columns if c != self._timestamp_column]:
+        for col in [c for c in X.columns if c != self.timestamp_column]:
             # Standard sparse extraction: drop NaNs to get real measurement events
-            samples = X[[self._timestamp_column, col]].dropna()
+            samples = X[[self.timestamp_column, col]].dropna()
 
             # Merge previous chunk's final state with current data
             s_ts, s_val = self._prepare_data(col, samples)
@@ -163,7 +168,7 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
             self._last_values[col] = (int(s_ts[-1]), s_val[-1])
 
             # Delegate the mathematical resampling to the selected policy
-            dense_df[col] = self._policy.apply(tstamp_grid, s_ts, s_val)
+            dense_df[col] = self.policy.apply(tstamp_grid, s_ts, s_val)
 
         return dense_df
 
@@ -178,7 +183,7 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
         if X.empty:
             return np.array([], dtype=np.int64)
 
-        X_tstamp = X[self._timestamp_column]
+        X_tstamp = X[self.timestamp_column]
         if self._origin_ns is None:
             self._origin_ns = int(X_tstamp.iloc[0])
 
@@ -205,7 +210,7 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
         Prepends the carried-over sample from the previous chunk to ensure continuity.
         """
 
-        current_ts = samples[self._timestamp_column].to_numpy()
+        current_ts = samples[self.timestamp_column].to_numpy()
         current_val = samples.iloc[:, 1].to_numpy()
 
         if col_name in self._last_values:
