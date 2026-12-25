@@ -533,6 +533,16 @@ class Image(
         decoded_uint8_list = self.to_linear_pixels()
         raw_bytes = bytes(decoded_uint8_list)
 
+        # Drop the padding at the end of each row. The last row may come without it
+        row_size = self.width * channels * np.dtype(dtype).itemsize
+        if (
+            self.stride > row_size
+            and len(raw_bytes) >= self.stride * (self.height - 1) + row_size
+        ):
+            size = self.stride * self.height
+            rows = np.frombuffer(raw_bytes[:size].ljust(size, b"\0"), dtype=np.uint8)
+            raw_bytes = rows.reshape(self.height, self.stride)[:, :row_size].tobytes()
+
         # Attempt to interpret raw_bytes with the given dtype. If any error
         # (like the data cannot be evenly divided into the required number of elements)
         # convert to uint8 and then interpret (view) as dtype
@@ -558,7 +568,7 @@ class Image(
         # Reshape and Validate
         expected_items = self.width * self.height * channels
         if arr.size != expected_items:
-            # Handle strided padding by truncation
+            # Ignore the bytes after the last row
             if arr.size > expected_items:
                 arr = arr[:expected_items]
             else:
