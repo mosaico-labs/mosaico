@@ -173,3 +173,46 @@ def test_transform_handles_numeric_cells_across_chunks(fps: int):
         outs.append(out)
 
     assert all(df1.equals(df2) for df1, df2 in zip(outs, outs_fit))
+
+
+def test_transform_preserves_carried_ndarray_when_next_chunk_is_all_nan():
+    """Regression test for #1506: carried array must not flatten into elements."""
+    chunk0 = pd.DataFrame(
+        {
+            "timestamp_ns": [0, 100_000_000],
+            "joints": [
+                np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]),
+                np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0]),
+            ],
+        }
+    )
+    chunk1 = pd.DataFrame(
+        {
+            "timestamp_ns": [200_000_000, 300_000_000],
+            "joints": [np.nan, np.nan],
+        }
+    )
+    chunk2 = pd.DataFrame(
+        {
+            "timestamp_ns": [400_000_000],
+            "joints": [np.array([7.0, 8.0, 9.0, 10.0, 11.0, 12.0])],
+        }
+    )
+
+    sync = SyncTransformer(target_fps=10, policy=SyncHold())
+    out0 = sync.fit(chunk0).transform(chunk0)
+    out1 = sync.transform(chunk1)
+    out2 = sync.transform(chunk2)
+
+    expected_carried = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
+    assert len(out0) == 2
+    assert len(out1) == 2
+    for val in out1["joints"]:
+        assert isinstance(val, np.ndarray)
+        np.testing.assert_array_equal(val, expected_carried)
+
+    assert len(out2) == 1
+    assert isinstance(out2["joints"].iloc[0], np.ndarray)
+    np.testing.assert_array_equal(
+        out2["joints"].iloc[0], np.array([7.0, 8.0, 9.0, 10.0, 11.0, 12.0])
+    )
