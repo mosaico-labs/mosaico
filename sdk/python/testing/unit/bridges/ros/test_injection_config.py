@@ -110,3 +110,20 @@ def test_get_topic_on_error_per_topic_dict_falls_back_to_default_for_others():
     injector = _make_injector(topics_on_error={"/imu": TopicLevelErrorPolicy.Finalize})
 
     assert injector._get_topic_on_error("/gps") == TopicLevelErrorPolicy.Raise
+
+
+@pytest.mark.parametrize("value", ["[1, 2]", "5", '"text"', "null"])
+def test_parse_json_arg_rejects_json_that_is_not_an_object(value, tmp_path):
+    json_file = tmp_path / "metadata.json"
+    json_file.write_text(value)
+
+    for arg in (value, str(json_file)):
+        with pytest.raises(SystemExit) as exc_info:
+            _parse_json_arg(arg)
+        assert exc_info.value.code == 1
+
+
+def test_parse_json_arg_long_malformed_json_exits():
+    with pytest.raises(SystemExit) as exc_info:
+        _parse_json_arg('{"notes": "' + "x" * 5_000)
+    assert exc_info.value.code == 1
