@@ -985,6 +985,20 @@ class TestBatteryStateAdapter:
         assert_battery_state(battery_state, asdict(ros_msg))
 
     @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
+    @pytest.mark.parametrize(
+        "field", ["temperature", "current", "charge", "capacity", "design_capacity"]
+    )
+    def test_to_ros_keeps_zero_and_exports_none_as_nan(
+        self, battery_state: BatteryState, field: str, typestore: Typestore
+    ):
+        setattr(battery_state, field, 0.0)
+        assert getattr(BatteryStateAdapter.to_ros(battery_state, typestore), field) == 0
+
+        setattr(battery_state, field, None)
+        ros_msg = BatteryStateAdapter.to_ros(battery_state, typestore)
+        assert math.isnan(getattr(ros_msg, field))
+
+    @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
     def test_to_ros_battery_state_w_header(
         self, battery_state_w_header: BatteryState, typestore: Typestore
     ):
