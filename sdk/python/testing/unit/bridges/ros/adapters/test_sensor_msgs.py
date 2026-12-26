@@ -1,9 +1,11 @@
 import math
+import struct
 import sys
 from dataclasses import asdict
 
 import numpy as np
 import pytest
+from PIL import Image as PILImage
 from rosbags.typesys import get_types_from_msg
 from rosbags.typesys.store import Typestore
 from rosbags.typesys.stores import Stores, get_typestore
@@ -762,6 +764,10 @@ class TestImageAdapter:
 ###############################################################################
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+DEPTH_CONFIG_HEADER = struct.pack("<iff", 0, 0.0, 0.0)
+
+
 @pytest.fixture
 def compressed_image():
     return CompressedImage(data=bytes(range(16)), format=ImageFormat.JPEG)
@@ -794,6 +800,44 @@ class TestCompressedImageAdapter:
         assert_compressed_image(
             ms_msg.get_data(CompressedImage), compressed_image_rosmsg.data_field
         )
+
+    @pytest.mark.parametrize(
+        "ros_format",
+        [
+            "16UC1; compressedDepth png",
+            "16UC1; compressedDepth",
+            "mono16; compressedDepth",
+        ],
+    )
+    def test_from_dict_compressed_depth(self, ros_format: str):
+        depth = np.arange(48, dtype=np.uint16).reshape(6, 8) * 100
+        png = CompressedImage.from_image(PILImage.fromarray(depth)).data
+
+        image = CompressedImageAdapter.from_dict(
+            {"format": ros_format, "data": DEPTH_CONFIG_HEADER + png}
+        )
+
+        assert image.format == ImageFormat.PNG
+        assert image.data == png
+        assert np.array_equal(np.array(image.to_image()), depth)
+
+    @pytest.mark.parametrize(
+        "ros_format, payload",
+        [
+            ("32FC1; compressedDepth png", DEPTH_CONFIG_HEADER + PNG_SIGNATURE),
+            ("16UC1; compressedDepth rvl", DEPTH_CONFIG_HEADER + bytes(16)),
+            ("16UC1; compressedDepth png", PNG_SIGNATURE),
+            ("16UC1; compressedDepth png", b""),
+            ("16UC1; png compressed", DEPTH_CONFIG_HEADER + PNG_SIGNATURE),
+        ],
+        ids=["float", "rvl", "no-config-header", "empty", "not-depth"],
+    )
+    def test_from_dict_keeps_payload(self, ros_format: str, payload: bytes):
+        image = CompressedImageAdapter.from_dict(
+            {"format": ros_format, "data": payload}
+        )
+
+        assert image.data == payload
 
     def test_translate_raise_missing_required_key(
         self, compressed_image_rosmsg: ROSMessage
