@@ -79,7 +79,7 @@ pub(super) mod internal {
     ) -> Result<types::TopicTimeWindowInfo> {
         let path = path_in_store.data_folder_path();
 
-        let mut query_result = ts_engine.read(&path, format, None).await?;
+        let mut query_result = ts_engine.read_folder(&path, format, None).await?;
 
         query_result = query_result.filter_by_timestamp_range(time_window)?;
 

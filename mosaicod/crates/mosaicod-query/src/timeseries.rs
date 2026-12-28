@@ -66,9 +66,9 @@ impl TimeseriesEngine {
         })
     }
 
-    /// Read time-series data from a path.
+    /// Read time-series data from a single data file.
     ///
-    /// All files in the provided path will be included in the read.
+    /// See [`TimeseriesEngine::read_folder`] to read all the files of a folder.
     ///
     /// If `batch_size` is provided, the system will use it to configure the batch size
     /// for the query engine. This allows callers to control message sizes based on
@@ -76,6 +76,29 @@ impl TimeseriesEngine {
     pub async fn read(
         &self,
         path: impl AsRef<Path>,
+        format: types::Format,
+        batch_size: Option<usize>,
+    ) -> Result<TimeseriesResult, Error> {
+        self.read_url(self.file_url(path)?, format, batch_size)
+            .await
+    }
+
+    /// Read time-series data from all the files in a folder.
+    ///
+    /// See [`TimeseriesEngine::read`] for `batch_size`.
+    pub async fn read_folder(
+        &self,
+        path: impl AsRef<Path>,
+        format: types::Format,
+        batch_size: Option<usize>,
+    ) -> Result<TimeseriesResult, Error> {
+        self.read_url(self.folder_url(path)?, format, batch_size)
+            .await
+    }
+
+    async fn read_url(
+        &self,
+        url: url::Url,
         format: types::Format,
         batch_size: Option<usize>,
     ) -> Result<TimeseriesResult, Error> {
@@ -101,14 +124,8 @@ impl TimeseriesEngine {
         let ctx = SessionContext::new_with_config_rt(conf, self.runtime.clone());
 
         // we use `data` as internal reference for this context
-        ctx.register_listing_table(
-            "data",
-            self.datafile_url(path)?,
-            listing_options,
-            None,
-            None,
-        )
-        .await?;
+        ctx.register_listing_table("data", url, listing_options, None, None)
+            .await?;
 
         let df = ctx.table("data").await?.sort(vec![
             col(constants::ARROW_SCHEMA_COLUMN_NAME_INDEX_TIMESTAMP).sort(true, false),
@@ -117,12 +134,25 @@ impl TimeseriesEngine {
         Ok(TimeseriesResult { data_frame: df })
     }
 
-    fn datafile_url(&self, path: impl AsRef<Path>) -> Result<url::Url, Error> {
+    fn file_url(&self, path: impl AsRef<Path>) -> Result<url::Url, Error> {
         Ok(self
             .store
             .as_ref()
             .url_schema
             .join(&path.as_ref().to_string_lossy())?)
+    }
+
+    /// Returns the URL of a folder, which always ends with `/`.
+    ///
+    /// DataFusion uses the final `/` to tell folders from files. If it is missing, DataFusion
+    /// assumes that the URL is a file and sends a useless request to look for it, before
+    /// listing the files in the folder.
+    fn folder_url(&self, path: impl AsRef<Path>) -> Result<url::Url, Error> {
+        Ok(self
+            .store
+            .as_ref()
+            .url_schema
+            .join(&(path.as_ref().to_string_lossy() + "/"))?)
     }
 
     pub async fn schema(
@@ -844,6 +874,7 @@ fn value_to_df_expr(v: Value) -> Expr {
 
 #[cfg(test)]
 mod tests {
+    use datafusion::datasource::listing::ListingTableUrl;
     use mosaicod_core::traits::AsyncWriteToPath;
     use mosaicod_ext::arrow;
     use mosaicod_store as store;
@@ -863,6 +894,18 @@ mod tests {
         writer.close().unwrap();
 
         store.write_to_path(file_path, buffer).await.unwrap();
+    }
+
+    #[test]
+    fn only_folders_are_listed() {
+        let store = store::testing::Store::new_random_on_tmp().unwrap();
+        let engine = TimeseriesEngine::try_new((*store).clone(), 0).unwrap();
+
+        let folder = ListingTableUrl::parse(engine.folder_url("topic/data").unwrap()).unwrap();
+        let file = ListingTableUrl::parse(engine.file_url("topic/0.parquet").unwrap()).unwrap();
+
+        assert!(folder.is_collection());
+        assert!(!file.is_collection());
     }
 
     /// Writes a local parquet file and tries to read and retrieve data in the correct timestamp
@@ -969,7 +1012,7 @@ mod tests {
             write_dummy_file(&store, &format!("data/{files}.parquet")).await;
 
             let res = ts_gw
-                .read("data", types::Format::Default, None)
+                .read_folder("data", types::Format::Default, None)
                 .await
                 .unwrap();
 

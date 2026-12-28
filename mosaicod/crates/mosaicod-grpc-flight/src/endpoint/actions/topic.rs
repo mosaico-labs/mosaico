@@ -212,7 +212,7 @@ pub async fn query_by_timestamp(
 
     let mut result = context
         .timeseries_querier
-        .read(params.data_folder_path, format, Some(optimal_batch_size))
+        .read_folder(params.data_folder_path, format, Some(optimal_batch_size))
         .await?;
 
     if let Some(ts_range) = ts {
