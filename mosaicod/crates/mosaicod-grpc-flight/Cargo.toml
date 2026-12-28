@@ -22,6 +22,7 @@ mosaicod-facade = { workspace = true }
 mosaicod-hook = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-query = { workspace = true }
+mosaicod-query-model = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = { workspace = true }
 futures = { workspace = true }

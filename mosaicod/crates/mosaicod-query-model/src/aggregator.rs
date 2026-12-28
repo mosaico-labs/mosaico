@@ -67,7 +67,7 @@ impl Aggregator {
 
     /// Returns true if the aggregator can be computed on a list field, whose stats
     /// are computed on the elements of the lists (e.g. the maximum element), while
-    /// the count and the rate are computed on the rows
+    /// the count and the rate are computed on the rows.
     pub fn supports_list_field(&self) -> bool {
         matches!(
             self,
@@ -123,14 +123,11 @@ impl Aggregator {
         }
     }
 
-    /// Returns true if the aggregator can be computed on fields holding values
-    /// of the same type of the `op` operands.
+    /// Returns true if the type of the representative operand ([`Op::operand`]) is supported
+    /// by this aggregator. Returns false if the operation has no operand.
     pub fn is_supported_value(&self, op: &Op<Value>) -> bool {
         match op.operand() {
-            // An aggregate is a single value, it can't be compared with an array.
-            // Never hit by `Between`, `Outside` and `In`: the value checked is a range bound
-            // (`Outside` and `Between`) or scalars (values of `In` are split into single scalars
-            // by `array_elements`)
+            // An aggregate produces a scalar value, so array operands are unsupported.
             Some(
                 Value::IntegerArray(_)
                 | Value::FloatArray(_)
@@ -143,12 +140,19 @@ impl Aggregator {
             }
             Some(Value::Boolean(_)) => false,
             Some(Value::Integer(_) | Value::Float(_)) => true,
-            // No operand to check the type against (`Ex`, `Nex`)
             None => false,
         }
     }
 
-    /// Checks that the aggregator can be applied to `field` with `op`.
+    /// Checks whether the field path and the operation are compatible with this aggregator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AggregatorError::UnsupportedOperation`] for an unsupported operation.
+    /// For a supported operation, returns [`AggregatorError::UnsupportedValueType`] if its
+    /// representative operand ([`Op::operand`]) is absent or has an unsupported type.
+    /// If both checks pass, returns [`AggregatorError::UnsupportedListField`] when the field
+    /// path has an index specifier.
     pub fn validate(&self, field: &OntologyField, op: &Op<Value>) -> Result<(), AggregatorError> {
         if !self.is_supported_aggregator(op) {
             return Err(AggregatorError::UnsupportedOperation);

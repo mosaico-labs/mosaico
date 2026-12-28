@@ -19,6 +19,7 @@ mosaicod-marshal = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-rw = { workspace = true }
 mosaicod-query = { workspace = true }
+mosaicod-query-model = { workspace = true }
 mosaicod-db = { workspace = true, features = ["postgres"] }
 
 arrow = { workspace = true }

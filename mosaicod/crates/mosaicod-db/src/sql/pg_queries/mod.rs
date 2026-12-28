@@ -16,6 +16,9 @@ pub use session_record::*;
 mod group;
 pub use group::*;
 
+mod clause;
+mod placeholder;
+
 mod compilers;
 use compilers::*;
 

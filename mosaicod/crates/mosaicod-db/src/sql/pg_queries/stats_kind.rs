@@ -1,4 +1,4 @@
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 
 /// Whether a field's stats are numeric or textual. Each kind has its own table, so the
 /// queries use it to know which one to read.

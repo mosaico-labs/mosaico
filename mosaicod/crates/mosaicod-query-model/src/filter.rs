@@ -6,8 +6,7 @@
 //! The filtering logic is built hierarchically using four core concepts:
 //!
 //! -   _Value_: the unit of data.
-//!     A wrapper ([`Value`]) that allows heterogeneous types (Integers, Floats, Strings, Booleans)
-//!     to be treated uniformly within dynamic containers.
+//!     A [`Value`] represents an integer, float, string, boolean, or array of one of these types.
 //!
 //! -   _Operation_ ([`Op`]): the logical predicate.
 //!     An [`Op`] defines *how* to compare data. It represents specific conditions like equality
@@ -40,7 +39,7 @@ pub type Text = String;
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpError {
-    /// Occurs when a field expects a specific type (e.g., String) but receives another (e.g., Numeric).
+    /// The operand is missing or has an invalid type or shape for the operation or field.
     #[error("wrong type")]
     WrongType,
 
@@ -48,33 +47,33 @@ pub enum OpError {
     #[error("unsupported operation")]
     UnsupportedOperation,
 
-    /// Occurs when constructing a [`Range`] where `min > max`.
+    /// The lower bound of a [`Range`] exceeds its upper bound.
     #[error("empty range")]
     EmptyRange,
 
-    /// Occurs when `Op::In` is constructed with an empty list of values.
+    /// An [`Op::In`] comparison requires at least one value.
     #[error("in operator requires at least one value")]
     EmptyIn,
 
-    /// Occurs when `Op::Match` is constructed with an empty pattern string.
+    /// An [`Op::Match`] comparison requires a nonempty pattern.
     #[error("match pattern cannot be empty")]
     EmptyPattern,
 
-    /// Occurs when a plain list `eq`/`neq` literal exceeds the maximum unrollable size.
+    /// An array equality or inequality comparison exceeds the maximum supported list length.
     #[error("list literal exceeds the maximum size of {max} for equality comparison")]
     ListTooLarge { max: usize },
 
-    /// Occurs when `Op::Match` is constructed with a pattern exceeding the maximum length.
+    /// A wildcard pattern in an [`Op::Match`] comparison or in a metadata key name exceeds
+    /// the maximum length.
     #[error("match pattern too long")]
     PatternTooLong,
 
-    /// Occurs when `Op::Match` is constructed with a malformed pattern.
+    /// The pattern in an [`Op::Match`] comparison could not be converted to a valid regex.
     #[error("match pattern conversion to POSIX regex error: {0}")]
     MalformedPattern(String),
 }
 
-/// A wrapper enum to allow heterogeneous values (Numbers and Strings)
-/// to coexist in dynamic containers like metadata.
+/// A scalar or array value used in filter operands.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub enum Value {
     Integer(Integer),
@@ -389,7 +388,6 @@ impl OntologyField {
             }
 
             if let Some(specifier) = specifier {
-                // A second specifier in the same path is not allowed.
                 if list_access.is_some() {
                     return Err(super::Error::bad_field(v));
                 }
@@ -531,12 +529,12 @@ pub struct OntologyFilter {
 }
 
 impl OntologyFilter {
-    /// Creates a new Metadata instance from a [`HashMap`].
+    /// Creates a filter containing the given ontology predicates.
     pub fn new(v: Vec<OntologyPredicate<Value>>) -> Self {
         Self { ontology: v }
     }
 
-    /// Creates an empty Metadata instance.
+    /// Creates a filter without ontology predicates.
     pub fn empty() -> Self {
         Self {
             ontology: Vec::new(),
@@ -550,7 +548,7 @@ impl OntologyFilter {
             .map(|e| e.ontology_field().ontology_tag())
     }
 
-    /// Exports filter data as a unique predicate group.
+    /// Returns the predicates as a single group.
     pub fn into_ontology_predicate_group(self) -> OntologyPredicateGroup<Value> {
         OntologyPredicateGroup::new(self.ontology)
     }
@@ -630,7 +628,6 @@ where
             Op::Nex => true,
             Op::Between(range) => range.min.support_ordering(),
             Op::Outside(range) => range.min.support_ordering(),
-            // If no elements are provided the operation is unsupported
             // (cabba) TODO: check if there is a way to access these methods
             // directly from T
             Op::In(items) => !items.is_empty() && items[0].support_in(),
@@ -655,7 +652,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Returns true if there are no filters applied.
+    /// Returns true if no domain filter is present.
     pub fn is_empty(&self) -> bool {
         self.sequence.is_none() && self.topic.is_none() && self.ontology.is_none()
     }

@@ -26,6 +26,7 @@ mosaicod-facade = { path = "crates/mosaicod-facade" }
 mosaicod-ext = { path = "crates/mosaicod-ext" }
 mosaicod-marshal = { path = "crates/mosaicod-marshal" }
 mosaicod-query = { path = "crates/mosaicod-query" }
+mosaicod-query-model = { path = "crates/mosaicod-query-model", default-features = false }
 mosaicod-rw = { path = "crates/mosaicod-rw" }
 mosaicod-grpc = { path = "crates/mosaicod-grpc" }
 mosaicod-grpc-flight = { path = "crates/mosaicod-grpc-flight" }
