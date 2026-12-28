@@ -65,3 +65,31 @@ impl std::fmt::Display for StringError {
 }
 
 impl std::error::Error for StringError {}
+
+#[cfg(test)]
+mod tests {
+    use mosaicod_db as db;
+    use mosaicod_query as query;
+    use mosaicod_query_model as query_model;
+
+    use super::Error;
+    use super::core::{self, error::PublicError};
+
+    #[test]
+    fn filter_errors_from_the_database_and_query_engine_are_bad_requests() {
+        let invalid = || query_model::Error::empty_in("topic.name".into());
+        for (source, error) in [
+            ("database", Error::from(db::Error::from(invalid()))),
+            ("query engine", Error::from(query::Error::from(invalid()))),
+        ] {
+            let public = error.error();
+            let core::ErrorKind::BadRequest(message) = public.kind() else {
+                panic!("expected a bad request from {source}, got {public:?}");
+            };
+            assert_eq!(
+                message, "topic.name : in operator requires at least one value",
+                "{source}"
+            );
+        }
+    }
+}

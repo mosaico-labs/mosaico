@@ -817,4 +817,144 @@ mod tests {
             assert!(ontology_tag == "image" || ontology_tag == "imu");
         }
     }
+
+    #[test]
+    fn list_access_preserves_the_path_and_selects_the_right_segment() {
+        let nested = "robot.arm.joints.angle";
+        for (input, plain, segment_index, specifier) in [
+            (
+                "robot.arm.joints[0].angle",
+                nested,
+                1,
+                IndexSpecifier::At(0),
+            ),
+            ("robot.arm.joints[?].angle", nested, 1, IndexSpecifier::Any),
+            ("robot.arm.joints[!].angle", nested, 1, IndexSpecifier::All),
+            ("imu.x[!]", "imu.x", 0, IndexSpecifier::All),
+            (
+                "robot.joints[42].angle",
+                "robot.joints.angle",
+                0,
+                IndexSpecifier::At(42),
+            ),
+        ] {
+            let field = OntologyField::try_new(input.into()).unwrap();
+            assert_eq!(field.to_string(), input);
+            assert_eq!(field.field_str(), plain);
+            assert_eq!(
+                field.field_path().list_access,
+                Some(ListAccess {
+                    segment_index,
+                    specifier
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_list_access_reports_the_original_field() {
+        for path in [
+            "robot.arms[?].joints[0].angle",
+            "imu.x[]",
+            "imu.x[-1]",
+            "imu.x[18446744073709551616]",
+            "imu.x[0",
+            "imu.x[0][1]",
+            "imu.x[0]y",
+            "imu.x[a]",
+        ] {
+            assert!(
+                matches!(
+                    OntologyField::try_new(path.into()),
+                    Err(crate::Error::BadField { field, .. }) if field == path
+                ),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_by_aggregator_separates_otherwise_identical_predicates() {
+        let field = OntologyField::try_new("imu.acceleration.x".into()).unwrap();
+        let ops = [Op::Gt(Value::Integer(5)), Op::Lt(Value::Integer(10))];
+        let plain = ops.clone().map(|op| (field.clone(), op, None));
+        let aggregate = ops.map(|op| (field.clone(), op, Some(Aggregator::Max)));
+        let parts = |group: OntologyPredicateGroup<Value>| {
+            group
+                .into_iter()
+                .map(OntologyPredicate::into_parts)
+                .collect::<Vec<_>>()
+        };
+        for (first, second) in [(&plain, &aggregate), (&aggregate, &plain)] {
+            let predicates = first
+                .iter()
+                .zip(second)
+                .flat_map(|(a, b)| [a.clone().into(), b.clone().into()])
+                .collect();
+            let (aggregate_group, plain_group) =
+                OntologyPredicateGroup::new(predicates).split_by_aggregator();
+            assert_eq!(parts(aggregate_group), aggregate);
+            assert_eq!(parts(plain_group), plain);
+        }
+    }
+
+    #[test]
+    fn ranges_accept_ordered_and_equal_bounds_but_reject_reversed_bounds() {
+        for (min, max) in [(1, 2), (2, 2)] {
+            assert_eq!(Range::try_new(min, max).unwrap(), Range { min, max });
+        }
+        assert!(matches!(Range::try_new(2, 1), Err(OpError::EmptyRange)));
+    }
+
+    #[test]
+    fn operand_returns_the_representative_value_when_present() {
+        let range = Range::try_new(1, 2).unwrap();
+        for (op, expected) in [
+            (Op::Between(range.clone()), Some(1)),
+            (Op::Outside(range), Some(1)),
+            (Op::In(vec![2, 3]), Some(2)),
+            (Op::In(vec![]), None),
+            (Op::Eq(4), Some(4)),
+            (Op::Ex, None),
+            (Op::Nex, None),
+        ] {
+            assert_eq!(op.operand(), expected.as_ref(), "{op:?}");
+        }
+    }
+
+    #[test]
+    fn supported_operations_depend_on_the_operand_type() {
+        let flags = Range::try_new(Value::Boolean(false), Value::Boolean(true)).unwrap();
+        for (op, supported) in [
+            (Op::Eq(Value::IntegerArray(vec![1])), true),
+            (Op::Neq(Value::Boolean(false)), true),
+            (Op::Lt(Value::Boolean(true)), false),
+            (Op::Geq(Value::FloatArray(vec![1.0])), false),
+            (Op::Gt(Value::Integer(1)), true),
+            (Op::Leq(Value::from("a")), true),
+            (Op::Match(Value::Integer(1)), false),
+            (Op::Match(Value::from("a*")), true),
+            (Op::Between(flags.clone()), false),
+            (Op::Outside(flags), false),
+            (Op::Ex, true),
+            (Op::Nex, true),
+        ] {
+            assert_eq!(op.is_supported_op(), supported, "{op:?}");
+        }
+        assert!(!Op::In(vec![Timestamp::default()]).is_supported_op());
+        assert!(!Op::Lt(Text::from("a")).is_supported_op());
+    }
+
+    #[test]
+    fn membership_supports_nonempty_scalar_lists() {
+        for (values, supported) in [
+            (vec![], false),
+            (vec![Value::Boolean(false)], true),
+            (vec![Value::Integer(1), Value::Integer(2)], true),
+            (vec![Value::IntegerArray(vec![1])], false),
+        ] {
+            let op = Op::In(values);
+            assert_eq!(op.is_supported_op(), supported, "{op:?}");
+        }
+    }
 }

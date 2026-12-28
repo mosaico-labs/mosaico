@@ -101,3 +101,72 @@ pub fn regex_to_query_error(regex_err: super::regex::Error, field: String) -> Er
         | super::regex::Error::NulCharacter) => Error::malformed_pattern(field, err.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::core::{self, error::PublicError};
+    use super::{Error, regex_to_query_error};
+    use crate::{AggregatorError, regex, wildcard_to_posix_regex};
+
+    #[test]
+    fn filter_errors_preserve_bad_request_messages() {
+        let detail = ::regex::Error::Syntax("invalid regex syntax".into());
+        let expected =
+            format!("topic.name : match pattern conversion to POSIX regex error: {detail}");
+        let malformed = regex::Error::MalformedPattern(detail);
+        let pattern_error = |error| regex_to_query_error(error, "topic.name".into());
+        for (error, message) in [
+            (
+                pattern_error(regex::Error::EmptyPattern),
+                "topic.name : match pattern cannot be empty",
+            ),
+            (
+                pattern_error(regex::Error::PatternTooLong),
+                "topic.name : match pattern too long",
+            ),
+            (pattern_error(malformed), expected.as_str()),
+            (
+                pattern_error(wildcard_to_posix_regex("[z-a]").unwrap_err()),
+                "topic.name : match pattern conversion to POSIX regex error: character class range `z-a` ends before it starts",
+            ),
+            (
+                pattern_error(wildcard_to_posix_regex("[").unwrap_err()),
+                "topic.name : match pattern conversion to POSIX regex error: character class opened with `[` is never closed with `]`",
+            ),
+            (
+                pattern_error(wildcard_to_posix_regex("\0").unwrap_err()),
+                "topic.name : match pattern conversion to POSIX regex error: pattern contains the NUL character",
+            ),
+            (Error::bad_field("imu".into()), "bad field `imu`: "),
+            (
+                Error::unsupported_op("imu.x".into()),
+                "imu.x : unsupported operation",
+            ),
+            (
+                Error::list_too_large("imu.x".into(), 8),
+                "imu.x : list literal exceeds the maximum size of 8 for equality comparison",
+            ),
+            (
+                Error::bad_field_with_message("imu.x".into(), "unknown field".into()),
+                "bad field `imu.x`: unknown field",
+            ),
+            (
+                Error::AggregatorError {
+                    field: "imu.x".into(),
+                    err: AggregatorError::MissingAggregator,
+                },
+                "imu.x : missing aggregator",
+            ),
+            (
+                Error::DeserializationError("invalid input".into()),
+                "invalid input",
+            ),
+        ] {
+            let public = error.error();
+            let core::ErrorKind::BadRequest(actual) = public.kind() else {
+                panic!("expected a bad request for {error:?}, got {public:?}");
+            };
+            assert_eq!(actual, message);
+        }
+    }
+}

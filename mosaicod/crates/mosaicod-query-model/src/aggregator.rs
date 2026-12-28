@@ -166,3 +166,127 @@ impl Aggregator {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_sample_selectors_accept_text_patterns() {
+        let field = OntologyField::try_new("image.encoding".into()).unwrap();
+        let pattern = Op::Match(Value::Text("rgb*".into()));
+        for aggregator in [
+            Aggregator::First,
+            Aggregator::Last,
+            Aggregator::Max,
+            Aggregator::Min,
+        ] {
+            aggregator
+                .validate(&field, &pattern)
+                .unwrap_or_else(|error| panic!("{aggregator:?} rejected the pattern with {error}"));
+        }
+        for aggregator in [
+            Aggregator::Mean,
+            Aggregator::Range,
+            Aggregator::Std,
+            Aggregator::Var,
+        ] {
+            assert!(
+                matches!(
+                    aggregator.validate(&field, &pattern),
+                    Err(AggregatorError::UnsupportedOperation)
+                ),
+                "{aggregator:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn existence_checks_are_unsupported_aggregate_operations() {
+        let field = OntologyField::try_new("imu.x".into()).unwrap();
+        for op in [Op::Ex, Op::Nex] {
+            assert!(
+                matches!(
+                    Aggregator::Max.validate(&field, &op),
+                    Err(AggregatorError::UnsupportedOperation)
+                ),
+                "{op:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn mean_accepts_only_numeric_operands() {
+        let field = OntologyField::try_new("imu.x".into()).unwrap();
+        Aggregator::Mean
+            .validate(&field, &Op::Gt(Value::Float(1.5)))
+            .unwrap();
+        assert!(matches!(
+            Aggregator::Mean.validate(&field, &Op::Eq(Value::Text("rgb".into()))),
+            Err(AggregatorError::UnsupportedValueType)
+        ));
+    }
+
+    #[test]
+    fn max_rejects_non_comparable_or_missing_operands() {
+        let field = OntologyField::try_new("imu.x".into()).unwrap();
+        for op in [
+            Op::Eq(Value::IntegerArray(vec![1])),
+            Op::Eq(Value::Boolean(true)),
+            Op::In(vec![]),
+        ] {
+            assert!(
+                matches!(
+                    Aggregator::Max.validate(&field, &op),
+                    Err(AggregatorError::UnsupportedValueType)
+                ),
+                "{op:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn aggregator_operand_and_list_requirements() {
+        for (aggregator, numeric, lists) in [
+            (Aggregator::Max, false, true),
+            (Aggregator::Min, false, true),
+            (Aggregator::First, false, false),
+            (Aggregator::Last, false, false),
+            (Aggregator::Count, true, true),
+            (Aggregator::Rate, true, true),
+            (Aggregator::Range, true, true),
+            (Aggregator::CountValid, true, false),
+            (Aggregator::Mean, true, false),
+            (Aggregator::Std, true, false),
+            (Aggregator::Var, true, false),
+            (Aggregator::P50, true, false),
+            (Aggregator::P90, true, false),
+            (Aggregator::P99, true, false),
+        ] {
+            assert_eq!(
+                aggregator.requires_numeric_operand(),
+                numeric,
+                "{aggregator:?}"
+            );
+            assert_eq!(aggregator.supports_list_field(), lists, "{aggregator:?}");
+        }
+    }
+
+    #[test]
+    fn aggregates_reject_list_specifiers() {
+        for path in [
+            "robot.joints[0].angle",
+            "robot.joints[?].angle",
+            "robot.joints[!].angle",
+        ] {
+            let field = OntologyField::try_new(path.into()).unwrap();
+            assert!(
+                matches!(
+                    Aggregator::Max.validate(&field, &Op::Gt(Value::Integer(5))),
+                    Err(AggregatorError::UnsupportedListField)
+                ),
+                "{path}"
+            );
+        }
+    }
+}

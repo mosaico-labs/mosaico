@@ -241,6 +241,17 @@ mod tests {
     // =========================================================================
 
     #[test]
+    fn test_pattern_byte_limit_is_inclusive() {
+        let mut pattern = "é".repeat(MAX_REGEX_PATTERN_LENGTH / 2);
+        assert_translation!(&pattern, format!("^{pattern}$"));
+        pattern.push('a');
+        assert!(matches!(
+            wildcard_to_posix_regex(&pattern),
+            Err(Error::PatternTooLong)
+        ));
+    }
+
+    #[test]
     fn test_empty_pattern_error() {
         assert!(matches!(
             wildcard_to_posix_regex(""),
