@@ -48,3 +48,6 @@ pub use installation::*;
 
 #[cfg(test)]
 mod metadata_shape_tests;
+
+#[cfg(test)]
+mod test_helpers;

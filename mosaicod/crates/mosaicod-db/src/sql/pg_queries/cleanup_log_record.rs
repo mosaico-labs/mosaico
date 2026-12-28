@@ -118,10 +118,19 @@ pub async fn cleanup_log_close(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use sqlx::Pool;
+    use tokio::time::{sleep, timeout};
 
     use super::*;
-    use crate::core::{DatabaseType, testing};
+    use crate::{
+        core::{DatabaseType, testing},
+        sql::pg_queries::test_helpers::WAIT_TIMEOUT,
+    };
+
+    const LOCK_ID: i64 = 1;
+    const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
     #[sqlx::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
@@ -269,5 +278,50 @@ mod tests {
         assert_eq!(latest_log.cleanup_id, 1);
         assert_eq!(latest_log.start_unix_tstamp_secs, start_unix_ts);
         assert_eq!(latest_log.end_unix_tstamp_secs.unwrap(), end_unix_ts);
+    }
+
+    #[sqlx::test(migrator = "testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_concurrent_cleanups_wait_for_commit(pool: testing::Pool) {
+        let db = testing::Database::new(pool);
+        let mut first = db.transaction().await.unwrap();
+        let mut second = db.transaction().await.unwrap();
+        acquire_transaction_lock(&mut first, LOCK_ID).await.unwrap();
+        let log = cleanup_log_create(&mut first, 1, None).await.unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(second.as_exec())
+            .await
+            .unwrap();
+
+        timeout(WAIT_TIMEOUT, async {
+            futures::join!(
+                async {
+                    while !is_blocking(&mut first, pid).await {
+                        sleep(POLL_INTERVAL).await;
+                    }
+                    first.commit().await.unwrap();
+                },
+                async {
+                    acquire_transaction_lock(&mut second, LOCK_ID)
+                        .await
+                        .unwrap();
+                    let latest = cleanup_log_latest(&mut second)
+                        .await
+                        .unwrap()
+                        .expect("the second cleanup ran before the first committed");
+                    assert_eq!(latest.cleanup_id, log.cleanup_id);
+                }
+            );
+        })
+        .await
+        .expect("cleanup transactions did not complete before the timeout");
+    }
+
+    async fn is_blocking(tx: &mut Tx<'_>, pid: i32) -> bool {
+        sqlx::query_scalar("SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))")
+            .bind(pid)
+            .fetch_one(tx.as_exec())
+            .await
+            .unwrap()
     }
 }
