@@ -16,6 +16,9 @@ pub enum Error {
     /// An error occurred regarding foreign Key constraints.
     ForeignKeyViolation,
 
+    /// A text value has a character the database cannot store, such as NUL in Postgres.
+    UnsupportedCharacter,
+
     /// An error occurred during database schema migration.
     MigrationError(Box<dyn std::error::Error + Send + Sync>),
 
@@ -65,6 +68,7 @@ impl std::fmt::Display for Error {
             Self::BackendError { .. } => write!(f, "backend error"),
             Self::AlreadyExists => write!(f, "already exists"),
             Self::ForeignKeyViolation => write!(f, "foreign key violation"),
+            Self::UnsupportedCharacter => write!(f, "unsupported character"),
             Self::MigrationError(_) => write!(f, "migration error"),
             Self::SerializationError(_) => write!(f, "serialization error"),
             Self::BadData(msg) => write!(f, "bad data: {0}", msg),
@@ -96,6 +100,16 @@ impl From<sqlx::Error> for Error {
             sqlx::Error::Database(err) if err.is_unique_violation() => Self::AlreadyExists,
             sqlx::Error::Database(err) if err.is_foreign_key_violation() => {
                 Self::ForeignKeyViolation
+            }
+            // Postgres cannot store a NUL character in `text` (SQLSTATE 22021) or in `jsonb`
+            // (SQLSTATE 22P05).
+            #[cfg(feature = "postgres")]
+            sqlx::Error::Database(err)
+                if err
+                    .code()
+                    .is_some_and(|code| code == "22021" || code == "22P05") =>
+            {
+                Self::UnsupportedCharacter
             }
             sqlx::Error::RowNotFound => Self::NotFound,
             _ => Self::BackendError {
@@ -140,6 +154,9 @@ impl core::error::PublicError for Error {
         match self {
             Self::NotFound => core::Error::not_found(String::new()),
             Self::AlreadyExists => core::Error::already_exists(String::new()),
+            Self::UnsupportedCharacter => core::Error::bad_request(
+                "a text value has a character the database cannot store, such as NUL".to_owned(),
+            ),
             Self::QueryError(e) => e.error(),
             _ => core::Error::internal(Some("database failure".to_owned())),
         }

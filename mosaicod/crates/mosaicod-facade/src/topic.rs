@@ -590,11 +590,11 @@ pub async fn notify(
 
     let notification_record = db::topic_notification_create(&mut cx, locator, ntype, msg)
         .await
-        .map_err(|e| match e {
+        .map_err(|e| match &e {
             db::Error::NotFound | db::Error::ForeignKeyViolation => {
                 core::Error::not_found(locator.to_string())
             }
-            _ => core::Error::internal(None),
+            _ => e.error(),
         })?;
 
     Ok(notification_record.into_notification(locator.clone()))

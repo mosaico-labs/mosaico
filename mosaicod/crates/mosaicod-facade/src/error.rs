@@ -4,6 +4,8 @@ use mosaicod_core::{self as core};
 pub enum Error {
     MissingDbData(String),
     Query(mosaicod_query::Error),
+    /// A database error that is the fault of the request, so it is shown to the client.
+    Database(mosaicod_db::Error),
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
 
@@ -12,6 +14,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::MissingDbData(msg) => write!(f, "{msg}"),
             Self::Query(e) => write!(f, "{e}"),
+            Self::Database(e) => write!(f, "{e}"),
             Self::Internal(_) => write!(f, "internal"),
         }
     }
@@ -27,6 +30,7 @@ impl From<mosaicod_db::Error> for Error {
     fn from(err: mosaicod_db::Error) -> Self {
         match err {
             mosaicod_db::Error::QueryError(e) => Self::Query(e),
+            err @ mosaicod_db::Error::UnsupportedCharacter => Self::Database(err),
             err => Self::Internal(Box::new(err)),
         }
     }
@@ -49,6 +53,7 @@ impl core::error::PublicError for Error {
         match self {
             Error::MissingDbData(msg) => core::Error::internal(Some(msg.clone())),
             Self::Query(e) => e.error(),
+            Self::Database(e) => e.error(),
             _ => core::Error::internal(None),
         }
     }

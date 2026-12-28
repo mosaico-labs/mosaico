@@ -898,3 +898,43 @@ async fn test_query_user_metadata_wildcard_key(pool: db::testing::Pool) {
 
     server.shutdown().await;
 }
+
+/// The database cannot store a NUL character, so a query with one is rejected.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_query_text_with_nul_is_rejected(pool: db::testing::Pool) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let filters = [
+        proto_query::Filter {
+            ontology: Some(filter::ontology_filter([(
+                "mock.label",
+                filter::eq("a\0b"),
+            )])),
+            ..Default::default()
+        },
+        proto_query::Filter {
+            topic: Some(proto_query::TopicFilter {
+                user_metadata: filter::metadata([("note", filter::eq("a\0b"))]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        proto_query::Filter {
+            topic: Some(proto_query::TopicFilter {
+                name: Some(filter::eq("seq/t\0")),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    ];
+
+    for f in filters {
+        let err = actions::query(&mut client, f.clone()).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument, "{f:?}");
+    }
+
+    server.shutdown().await;
+}
