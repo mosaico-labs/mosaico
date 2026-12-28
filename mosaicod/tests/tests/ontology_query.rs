@@ -363,6 +363,24 @@ fn no_value_batch(ts_start: i64, count: usize) -> RecordBatch {
     .unwrap()
 }
 
+/// Builds a [`RecordBatch`] with the nullable columns `a` and `b`, used to test predicates
+/// on different fields of the same rows.
+fn two_column_batch(ts_start: i64, a: ArrayRef, b: ArrayRef) -> RecordBatch {
+    assert_eq!(a.len(), b.len(), "a and b must have the same length");
+
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("timestamp_ns", DataType::Int64, false),
+        Field::new("a", a.data_type().clone(), true),
+        Field::new("b", b.data_type().clone(), true),
+    ]));
+    let timestamps: Vec<i64> = (0..a.len() as i64).map(|i| ts_start + i * 5).collect();
+    RecordBatch::try_new(
+        schema,
+        vec![Arc::new(Int64Array::from(timestamps)) as ArrayRef, a, b],
+    )
+    .unwrap()
+}
+
 async fn setup_topics(client: &mut common::Client, seq: &str, topics: Vec<(&str, RecordBatch)>) {
     actions::sequence_create(client, seq, "").await.unwrap();
     let (_, session_uuid) = actions::session_create(client, seq).await.unwrap();
@@ -4736,6 +4754,309 @@ async fn test_ontology_empty_topic_filter_matches_nothing(pool: db::testing::Poo
             locs.sort();
             assert_eq!(locs, expected, "{label} ({aggr:?})");
         }
+    }
+
+    server.shutdown().await;
+}
+
+/// When the chunk stats prove that a topic matches, the topic is returned without
+/// reading its data: the queries below still return it after its data files are deleted.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_ontology_proven_match_skips_scan(pool: db::testing::Pool) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let seq = "seq_proven_match";
+    setup_topics(
+        &mut client,
+        seq,
+        vec![
+            ("topic_int", int_batch(10_000, &[1, 2, 3])),
+            ("topic_text", string_batch(20_000, &["apple", "pear"])),
+            ("topic_bool", bool_batch(30_000, &[true, false])),
+        ],
+    )
+    .await;
+
+    let data_files = server.store.list("", Some("parquet")).await.unwrap();
+    assert!(!data_files.is_empty());
+    for file in data_files {
+        server.store.delete(file).await.unwrap();
+    }
+
+    // (label, filter, proven topic): the min or max of the chunk satisfies the predicate,
+    // or one predicate holds on every row and the other on the min or max
+    let cases = [
+        (
+            "eq min",
+            filter::ontology_filter([("mock.value", filter::eq(1))]),
+            "topic_int",
+        ),
+        (
+            "ne",
+            filter::ontology_filter([("mock.value", filter::ne(5))]),
+            "topic_int",
+        ),
+        (
+            "lt",
+            filter::ontology_filter([("mock.value", filter::lt(2))]),
+            "topic_int",
+        ),
+        (
+            "le",
+            filter::ontology_filter([("mock.value", filter::le(1))]),
+            "topic_int",
+        ),
+        (
+            "gt",
+            filter::ontology_filter([("mock.value", filter::gt(2))]),
+            "topic_int",
+        ),
+        (
+            "ge",
+            filter::ontology_filter([("mock.value", filter::ge(3))]),
+            "topic_int",
+        ),
+        (
+            "between",
+            filter::ontology_filter([("mock.value", filter::between([1, 2]))]),
+            "topic_int",
+        ),
+        (
+            "outside",
+            filter::ontology_filter([("mock.value", filter::outside([2, 5]))]),
+            "topic_int",
+        ),
+        (
+            "in",
+            filter::ontology_filter([("mock.value", filter::is_in([1, 7]))]),
+            "topic_int",
+        ),
+        (
+            "two predicates",
+            filter::ontology_filter([("mock.value", filter::ge(2)), ("mock.value", filter::le(3))]),
+            "topic_int",
+        ),
+        (
+            "text eq max",
+            filter::ontology_filter([("mock.name", filter::eq("pear"))]),
+            "topic_text",
+        ),
+        (
+            "bool eq",
+            filter::ontology_filter([("mock.flag", filter::eq(true))]),
+            "topic_bool",
+        ),
+    ];
+
+    for (label, ontology, expected) in cases {
+        let items = actions::query(
+            &mut client,
+            proto_query::Filter {
+                ontology: Some(ontology),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert_eq!(
+            topic_locators(&items),
+            vec![format!("{seq}/{expected}")],
+            "{label}"
+        );
+    }
+
+    // 2 is neither the min nor the max of topic_int: the topic must be read, and its data is gone
+    let res = actions::query(
+        &mut client,
+        proto_query::Filter {
+            ontology: Some(filter::ontology_filter([("mock.value", filter::eq(2))])),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(res.unwrap_err().code(), Code::Internal);
+
+    server.shutdown().await;
+}
+
+/// A topic matches several predicates only when one row satisfies all of them, even if
+/// each predicate alone is satisfied by some row of the chunk.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_ontology_predicates_match_on_the_same_row(pool: db::testing::Pool) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let ints = |values: &[i64]| Arc::new(Int64Array::from(values.to_vec())) as ArrayRef;
+
+    let seq = "seq_same_row";
+    setup_topics(
+        &mut client,
+        seq,
+        vec![
+            ("topic_gap", int_batch(10_000, &[1, 5])),
+            ("topic_mid", int_batch(20_000, &[1, 3, 5])),
+            ("topic_inner", int_batch(30_000, &[2, 3, 4])),
+            // (a, b) rows: (1, 5), (5, 1)
+            (
+                "pair_crossed",
+                two_column_batch(40_000, ints(&[1, 5]), ints(&[5, 1])),
+            ),
+            // (a, b) rows: (5, 1), (5, 5)
+            (
+                "pair_aligned",
+                two_column_batch(50_000, ints(&[5, 5]), ints(&[1, 5])),
+            ),
+        ],
+    )
+    .await;
+
+    let cases = [
+        (
+            "value in [2, 4]",
+            filter::ontology_filter([("mock.value", filter::ge(2)), ("mock.value", filter::le(4))]),
+            vec!["topic_inner", "topic_mid"],
+        ),
+        (
+            "a >= 5 and b >= 5",
+            filter::ontology_filter([("mock.a", filter::ge(5)), ("mock.b", filter::ge(5))]),
+            vec!["pair_aligned"],
+        ),
+        (
+            "a == 5 and b between [4, 6]",
+            filter::ontology_filter([
+                ("mock.a", filter::eq(5)),
+                ("mock.b", filter::between([4, 6])),
+            ]),
+            vec!["pair_aligned"],
+        ),
+        (
+            "b between [4, 6] and a == 5",
+            filter::ontology_filter([
+                ("mock.b", filter::between([4, 6])),
+                ("mock.a", filter::eq(5)),
+            ]),
+            vec!["pair_aligned"],
+        ),
+    ];
+
+    for (label, ontology, expected) in cases {
+        let items = actions::query(
+            &mut client,
+            proto_query::Filter {
+                ontology: Some(ontology),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut locators = topic_locators(&items);
+        locators.sort();
+        let expected: Vec<String> = expected.iter().map(|t| format!("{seq}/{t}")).collect();
+        assert_eq!(locators, expected, "{label}");
+    }
+
+    server.shutdown().await;
+}
+
+/// Null and NaN values never satisfy a comparison, so the chunk stats do not count them
+/// as matching rows.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_ontology_nulls_and_nan_do_not_match(pool: db::testing::Pool) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    // In every topic only the row with b = 5 satisfies b >= 3
+    let b = || Arc::new(Int64Array::from(vec![5, 1])) as ArrayRef;
+    let ints = |values: Vec<Option<i64>>| Arc::new(Int64Array::from(values)) as ArrayRef;
+    let texts = |values: Vec<Option<&str>>| Arc::new(StringArray::from(values)) as ArrayRef;
+
+    let seq = "seq_proof_nulls";
+    setup_topics(
+        &mut client,
+        seq,
+        vec![
+            (
+                "int_null",
+                two_column_batch(10_000, ints(vec![None, Some(1)]), b()),
+            ),
+            (
+                "int_valid",
+                two_column_batch(20_000, ints(vec![Some(1), Some(1)]), b()),
+            ),
+            (
+                "int_all_null",
+                two_column_batch(30_000, ints(vec![None, None]), b()),
+            ),
+            // The NaN row is the only one with b = 5
+            (
+                "float_nan",
+                two_column_batch(
+                    40_000,
+                    Arc::new(Float64Array::from(vec![1.0, f64::NAN, 2.0])),
+                    Arc::new(Int64Array::from(vec![1, 5, 1])),
+                ),
+            ),
+            (
+                "text_null",
+                two_column_batch(50_000, texts(vec![None, Some("x")]), b()),
+            ),
+            (
+                "text_valid",
+                two_column_batch(60_000, texts(vec![Some("x"), Some("x")]), b()),
+            ),
+            (
+                "text_all_null",
+                two_column_batch(70_000, texts(vec![None, None]), b()),
+            ),
+        ],
+    )
+    .await;
+
+    let cases = [
+        (
+            "a <= 2.5 and b >= 3",
+            filter::ontology_filter([("mock.a", filter::le(2.5)), ("mock.b", filter::ge(3))]),
+            vec!["int_valid"],
+        ),
+        (
+            "a == x and b >= 3",
+            filter::ontology_filter([("mock.a", filter::eq("x")), ("mock.b", filter::ge(3))]),
+            vec!["text_valid"],
+        ),
+        // NaN differs from 1, a null is neither equal nor different
+        (
+            "a != 1",
+            filter::ontology_filter([("mock.a", filter::ne(1))]),
+            vec!["float_nan"],
+        ),
+        (
+            "a != y",
+            filter::ontology_filter([("mock.a", filter::ne("y"))]),
+            vec!["text_null", "text_valid"],
+        ),
+    ];
+
+    for (label, ontology, expected) in cases {
+        let items = actions::query(
+            &mut client,
+            proto_query::Filter {
+                ontology: Some(ontology),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut locators = topic_locators(&items);
+        locators.sort();
+        let expected: Vec<String> = expected.iter().map(|t| format!("{seq}/{t}")).collect();
+        assert_eq!(locators, expected, "{label}");
     }
 
     server.shutdown().await;

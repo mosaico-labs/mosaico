@@ -195,6 +195,20 @@ impl IsSupportedOp for i64 {
     }
 }
 
+impl IsSupportedOp for i32 {
+    fn support_eq(&self) -> bool {
+        true
+    }
+
+    fn support_ordering(&self) -> bool {
+        true
+    }
+
+    fn support_in(&self) -> bool {
+        true
+    }
+}
+
 impl IsSupportedOp for types::Timestamp {
     fn support_eq(&self) -> bool {
         true

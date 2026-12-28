@@ -5,44 +5,27 @@ use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
 use crate::{
-    Error,
+    Error, TopicResult,
     core::{AsExec, DatabaseType},
     sql::schema,
 };
 
-fn cast_topic_data(row: PgRow) -> Result<schema::TopicRecord, Error> {
-    Ok(schema::TopicRecord {
-        topic_id: row.try_get("topic_id")?,
-        topic_uuid: row.try_get("topic_uuid")?,
-        locator_name: row.try_get("locator_name")?,
-        sequence_id: row.try_get("sequence_id")?,
-        session_id: row.try_get("session_id")?,
-        ontology_tag: row.try_get("ontology_tag")?,
-        serialization_format: row.try_get("serialization_format")?,
-        user_metadata: row.try_get("user_metadata")?,
-        metadata_shape: row.try_get("metadata_shape")?,
-        path_in_store: row.try_get("path_in_store")?,
-        creation_unix_tstamp: row.try_get("creation_unix_tstamp")?,
-        completion_unix_tstamp: row.try_get("completion_unix_tstamp")?,
-        start_index_timestamp: row.try_get("start_index_timestamp")?,
-        end_index_timestamp: row.try_get("end_index_timestamp")?,
-        optimization_end_unix_tstamp: row.try_get("optimization_end_unix_tstamp")?,
-    })
+fn cast_topic_id(row: PgRow) -> Result<i32, Error> {
+    Ok(row.try_get("topic_id")?)
 }
 
 /// Find a topic given its uuid.
 pub async fn topic_find_by_ids(
     exe: &mut impl AsExec,
-    ids: &[i32],
-) -> Result<Vec<schema::TopicRecord>, Error> {
+    ids: Vec<i32>,
+) -> Result<Vec<TopicResult>, Error> {
     trace!("searching topics with the following ids `{:?}`", ids);
     let res = sqlx::query_as!(
-        schema::TopicRecord,
-        "SELECT * FROM topic_t WHERE topic_id = ANY($1)",
-        ids
+        schema::TopicResult,
+        "SELECT topic_t.topic_id, topic_t.sequence_id, topic_t.locator_name, topic_t.ontology_tag FROM topic_t WHERE topic_id = ANY($1)",
+        &ids[..]
     )
-    .fetch_all(exe.as_exec())
-    .await?;
+    .fetch_all(exe.as_exec()).await?;
     Ok(res)
 }
 
@@ -470,30 +453,35 @@ pub async fn topic_from_query_filter(
     exe: &mut impl AsExec,
     filter_seq: Option<query::SequenceFilter>,
     filter_top: Option<query::TopicFilter>,
-) -> Result<Vec<schema::TopicRecord>, Error> {
-    // Return empty vector if there is nothing to filter
-    if filter_seq.is_none() && filter_top.is_none() {
-        return Ok(Vec::new());
-    }
-
+    ontology_tag: Option<&str>,
+    on_sequences: Option<&[i32]>,
+) -> Result<Vec<i32>, Error> {
     let select = r#"
-        SELECT topic.*
+        SELECT topic.topic_id
         FROM topic_t topic
         INNER JOIN sequence_t sequence
             ON topic.sequence_id = sequence.sequence_id
     "#;
 
-    let placeholder = query::Placeholder::new();
+    // The placeholder counter is shared: the clauses added below continue its numbering
+    let mut placeholder = query::Placeholder::new();
+    let qr = compile_filters(filter_seq, filter_top, placeholder.clone())?;
 
-    let qr = compile_filters(filter_seq, filter_top, placeholder)?;
-
-    // If the query has no filters skip, to avoid retuning too much elements
-    if qr.is_unfiltered() {
-        return Ok(Vec::new());
+    let mut clauses = qr.clauses;
+    if ontology_tag.is_some() {
+        let p = placeholder.consume();
+        clauses.push(format!("topic.ontology_tag = ${p}"));
+    }
+    if on_sequences.is_some() {
+        let p = placeholder.consume();
+        clauses.push(format!("topic.sequence_id = ANY(${p})"));
     }
 
-    // Since we already did an early return if the query is unfiltered, there is always a WHERE clause
-    let query = format!("{select} WHERE {}", qr.clauses.join(" AND "));
+    let query = if clauses.is_empty() {
+        select.to_owned()
+    } else {
+        format!("{select} WHERE {}", clauses.join(" AND "))
+    };
 
     trace!("query values: {:?}", qr.values);
     trace!("generated SQL query: {}", query);
@@ -506,12 +494,20 @@ pub async fn topic_from_query_filter(
     // SAFETY (SQL): the only user input in `query` is the `user_metadata` keys,
     // which `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts
     // to a safe set of characters. All values are bound as parameters.
-    let r = bind_filter_values(
+    let mut r = bind_filter_values(
         sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false),
         qr.values,
     )?;
 
-    let r = r.map(cast_topic_data).fetch_all(exe.as_exec()).await?;
+    // Bound in the same order as their placeholders were consumed
+    if let Some(tag) = ontology_tag {
+        r = r.bind(tag.to_owned());
+    }
+    if let Some(seq_ids) = on_sequences {
+        r = r.bind(seq_ids);
+    }
+
+    let r = r.map(cast_topic_id).fetch_all(exe.as_exec()).await?;
     trace!("query returned {} results", r.len());
     r.into_iter().collect()
 }
@@ -527,6 +523,22 @@ mod tests {
     use super::*;
     use crate::core::{DatabaseType, testing};
     use crate::{sequence_create, session_create};
+
+    async fn topic_record_from_query_filter(
+        cx: &mut impl AsExec,
+        filter_seq: Option<query::SequenceFilter>,
+        filter_top: Option<query::TopicFilter>,
+    ) -> Result<Vec<schema::TopicRecord>, Error> {
+        let mut ids: Vec<i32> =
+            topic_from_query_filter(cx, filter_seq, filter_top, None, None).await?;
+        ids.sort_unstable();
+
+        let mut topics = Vec::with_capacity(ids.len());
+        for id in ids {
+            topics.push(topic_find_by_id(cx, id).await?);
+        }
+        Ok(topics)
+    }
 
     async fn setup_fake_db(database: crate::Database) {
         let mut cx = database.connection();
@@ -671,7 +683,7 @@ mod tests {
             "key1",
             query::Op::Match(query::Value::Text("value2".into())),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -684,7 +696,7 @@ mod tests {
             "key1",
             query::Op::Match(query::Value::Text("value, value2".into())),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
         assert!(res.is_empty());
@@ -695,7 +707,7 @@ mod tests {
             "key4",
             query::Op::Match(query::Value::Text("*".into())),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
         assert_eq!(res.len(), 3);
@@ -719,7 +731,7 @@ mod tests {
             "*.*.key6",
             query::Op::Ex,
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -732,7 +744,7 @@ mod tests {
             "*.key5",
             query::Op::Eq(query::Value::Integer(100)),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -745,7 +757,7 @@ mod tests {
             "key1[*]",
             query::Op::Eq(query::Value::Text("value2".into())),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -759,7 +771,7 @@ mod tests {
             "*[*].key8",
             query::Op::Eq(query::Value::Boolean(true)),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -776,7 +788,7 @@ mod tests {
                 query::Value::Integer(200),
             ]),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -801,7 +813,7 @@ mod tests {
             "**.key5",
             query::Op::Eq(query::Value::Integer(100)),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -815,7 +827,7 @@ mod tests {
             "**[*].key6",
             query::Op::Ex,
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -833,7 +845,7 @@ mod tests {
                 query::Value::Boolean(true),
             ]),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -847,7 +859,7 @@ mod tests {
             "**[*]",
             query::Op::Eq(query::Value::Boolean(false)),
         );
-        let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+        let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
             .await
             .unwrap();
 
@@ -866,7 +878,7 @@ mod tests {
             topic_filter(None, "key1", query::Op::Eq(array.clone())),
             sequence_filter(None, "key1", query::Op::Neq(array)),
         ] {
-            let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic).await;
+            let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic).await;
             assert!(matches!(
                 res,
                 Err(Error::QueryError(query::Error::DeserializationError(_)))
