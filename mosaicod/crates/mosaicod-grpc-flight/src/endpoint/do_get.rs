@@ -37,7 +37,7 @@ pub async fn do_get(
 
     let mut query_result = ctx
         .timeseries_querier
-        .read(
+        .read_folder(
             &doget_params.data_folder_path,
             doget_params.properties.serialization_format,
             Some(optimal_batch_size),
