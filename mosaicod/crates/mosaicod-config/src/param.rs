@@ -44,8 +44,8 @@ where
     ///
     /// # Errors
     ///
-    /// Returns a configuration error if the env var can't be parsed into `T`, the type of the
-    /// value, with its `FromStr` implementation (e.g. `abc` for a port number).
+    /// Returns a configuration error if the value of the env var can't be parsed into the
+    /// parameter type with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn optional(
         env_name: &str,
         env: &Env,
@@ -74,7 +74,7 @@ where
     ///
     /// Returns a configuration error if:
     /// - neither the env var nor `file_value` is set;
-    /// - the env var can't be parsed into `T`, the type of the value, with its
+    /// - the value of the env var can't be parsed into the parameter type with its
     ///   `FromStr` implementation (e.g. `abc` for a port number).
     pub fn required(
         env_name: &str,
@@ -110,8 +110,8 @@ where
     /// Returns a configuration error if:
     /// - both `<NAME>` and `<NAME>_FILE` are set;
     /// - the file can't be read;
-    /// - the value, from the env var or the file, can't be parsed into `T`, the type of the
-    ///   value, with its `FromStr` implementation (e.g. `abc` for a port number).
+    /// - the value, from the env var or the file, can't be parsed into the parameter type
+    ///   with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn optional_or_file(
         env_name: &str,
         env: &Env,
@@ -151,8 +151,8 @@ where
     /// - none of `<NAME>`, `<NAME>_FILE` and `file_path` is set;
     /// - both `<NAME>` and `<NAME>_FILE` are set;
     /// - the file can't be read;
-    /// - the value, from the env var or the file, can't be parsed into `T`, the type of the
-    ///   value, with its `FromStr` implementation (e.g. `abc` for a port number).
+    /// - the value, from the env var or the file, can't be parsed into the parameter type
+    ///   with its `FromStr` implementation (e.g. `abc` for a port number).
     pub fn required_or_file(
         env_name: &str,
         env: &Env,
