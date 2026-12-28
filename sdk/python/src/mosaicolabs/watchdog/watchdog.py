@@ -4,7 +4,7 @@ Watchdog: automatic injection of the MCAP and ROS bag files found in a folder.
 The `Watchdog` scans a folder (subfolders included), skips the files it already loaded or
 quarantined, and injects the others into a Mosaico server one at a time, choosing the
 injector for each file with the `InjectorDispatcher`. What happened to each file is kept by
-the `FileStateStore` in `.already_loaded.txt` and `.quarantine_file.txt`, inside the folder.
+the `FileStateStore` in `.dataset_status.toml`, inside the folder.
 
 Two modes are available:
 
@@ -36,7 +36,7 @@ from mosaicolabs.logging_config import get_logger, setup_sdk_logging
 from ..bridges.base_injector import InjectionStatus
 from .dispatcher import InjectorDispatcher
 from .file_source import FileRef, FileSource, LocalFileSource
-from .file_state_store import FileState, FileStateStore
+from .file_state_store import FileState, FileStateStore, StatusFileError
 from .helpers import instantiate_injector, sequence_name_from_fileref
 
 # Set the hierarchical logger
@@ -74,8 +74,7 @@ class WatchdogConfig:
 
     Attributes:
         path_to_monitor (Path): The folder to watch, subfolders included. It must exist and
-            be writable: the state files (`.already_loaded.txt`, `.quarantine_file.txt`) are
-            written inside it.
+            be writable: the status file (`.dataset_status.toml`) is written inside it.
         mode (WatchdogMode): `SINGLEPASS` scans once and returns, `DAEMON` keeps scanning
             until stopped. Default: `WatchdogMode.SINGLEPASS`
         polling_interval_s (float): Seconds between the start of two scans. Daemon mode
@@ -118,8 +117,8 @@ class WatchdogConfig:
     """
 
     path_to_monitor: Path
-    """The folder to watch, subfolders included. It must exist and be writable: the state
-    files (`.already_loaded.txt`, `.quarantine_file.txt`) are written inside it."""
+    """The folder to watch, subfolders included. It must exist and be writable: the status
+    file (`.dataset_status.toml`) is written inside it."""
 
     mode: WatchdogMode = WatchdogMode.SINGLEPASS
     """`SINGLEPASS` scans once and returns, `DAEMON` keeps scanning until stopped."""
@@ -178,8 +177,7 @@ class Watchdog:
     The files are listed by a `LocalFileSource` (filtered by supported extension,
     `glob_pattern` and `min_file_age_s`), skipped if the `FileStateStore` already knows them,
     and injected one at a time with the injector chosen by the `InjectorDispatcher`. Each
-    outcome is recorded: `loaded` in `.already_loaded.txt`, `quarantined` in
-    `.quarantine_file.txt`.
+    outcome, `loaded` or `quarantined`, is recorded in `.dataset_status.toml`.
 
     - Single-pass: `run()` scans once in the calling thread, injects every new file, then
       returns.
@@ -203,7 +201,8 @@ class Watchdog:
 
         Raises:
             ValueError: If `path_to_monitor` does not exist or is not a folder.
-            RuntimeError: If a state file exists in `path_to_monitor` but cannot be read.
+            StatusFileError: If the status file exists in `path_to_monitor` but cannot be
+                read, or has an entry with an unknown state.
         """
         self._cfg: WatchdogConfig = watchdog_config
         """The configuration of the Watchdog."""
@@ -234,15 +233,21 @@ class Watchdog:
         self._producer_th: Optional[threading.Thread] = None
         """The producer thread, in daemon mode only. `None` when it is not running."""
 
+        self._producer_error: Optional[StatusFileError] = None
+        """The error that stopped the producer thread, raised again by `run()`."""
+
     def _scan_folder(self):
         """
         Adds the new files of the monitored folder to the queue.
 
-        Reads the state files again (`FileStateStore.refresh()`), then, for every listed file
+        Reads the status file again (`FileStateStore.refresh()`), then, for every listed file
         that is not loaded, quarantined or already queued, marks it `in_queue` and adds it to
         the queue. Stops early when the queue is full, so the remaining files wait for the next
-        scan, or when the stop event is set. A file whose path cannot be recorded is skipped
-        with a warning.
+        scan, or when the stop event is set.
+
+        Raises:
+            StatusFileError: If the status file cannot be read, or has an entry with an
+                unknown state.
         """
         self.file_store_state.refresh()
 
@@ -264,11 +269,7 @@ class Watchdog:
                 self._files_queue.full()
             ):  # safe: the producer is the only thread that adds
                 break  # the rest waits for the next scan
-            try:
-                self.file_store_state.mark_in_queue(f)  # mark first...
-            except RuntimeError as e:
-                logger.warning(f"Skipping '{f.relative_path}': {e}")
-                continue
+            self.file_store_state.mark_in_queue(f)  # mark first...
             self._files_queue.put_nowait(f)  # ...then add to the queue
 
     def _inject_file(self, file_ref: FileRef):
@@ -289,7 +290,9 @@ class Watchdog:
             KeyboardInterrupt: If the user interrupted the injection (Ctrl-C). The file is not
                 marked and stays `in_queue`, so the next run tries it again.
             Exception: Any injection error, when `on_error` is `RAISE`.
-            OSError: If the file was injected but `.already_loaded.txt` cannot be written.
+            StatusFileError: If the status file cannot be read, or has an entry with an
+                unknown state, when the outcome is recorded.
+            OSError: If the file was injected but `.dataset_status.toml` cannot be written.
                 It is not an injection failure, so the file is neither injected again nor
                 quarantined: it stays `in_queue`.
         """
@@ -379,7 +382,9 @@ class Watchdog:
         """
         Body of the producer thread (daemon mode): scans the folder every
         `polling_interval_s` seconds, counted from the start of each scan, until the stop
-        event is set. A failed scan is logged and does not stop the loop.
+        event is set. A failed scan is logged and does not stop the loop, except a
+        `StatusFileError`: it is kept in `_producer_error` and sets the stop event, so
+        `run()` raises it.
         """
         while not self._stop_event.is_set():
             start_time = time.monotonic()
@@ -387,6 +392,10 @@ class Watchdog:
             # Do the actual work
             try:
                 self._scan_folder()
+            except StatusFileError as e:  # every file would look new
+                self._producer_error = e
+                self._stop_event.set()
+                return
             except Exception as e:  # one bad scan must not kill the producer
                 logger.warning(f"Scan failed: {e}")
 
@@ -431,9 +440,12 @@ class Watchdog:
 
         Raises:
             KeyboardInterrupt: On Ctrl-C. The file being injected is not marked as loaded.
+            StatusFileError: If the status file cannot be read, or has an entry with an
+                unknown state.
             Exception: Any injection error, when `on_error` is `RAISE`.
         """
         self._stop_event.clear()
+        self._producer_error = None
 
         if self._cfg.mode is WatchdogMode.SINGLEPASS:
             self._scan_folder()
@@ -446,6 +458,9 @@ class Watchdog:
             finally:
                 self._stop_producer()  # sets the event and joins the producer
 
+            if self._producer_error:
+                raise self._producer_error
+
 
 # --- CLI Entry Point ---
 
@@ -457,7 +472,7 @@ def main():
     stopped (`daemon`).
 
     Exits with code 130 on Ctrl-C, and with code 1 if the Watchdog cannot start (e.g. missing
-    folder, unreadable state file) or stops on an error with `--on-error raise`.
+    folder), cannot read the status file, or stops on an error with `--on-error raise`.
     """
     parser = argparse.ArgumentParser(
         description="Watch a folder and inject its MCAP and ROS bag files into Mosaico."
@@ -566,7 +581,7 @@ def main():
     except KeyboardInterrupt:
         sys.exit(130)
     except Exception as e:
-        # e.g. missing folder, unreadable state file, or an injection error with --on-error raise
+        # e.g. missing folder, unreadable status file, or an injection error with --on-error raise
         logger.error(f"Watchdog stopped: '{e}'")
         sys.exit(1)
 

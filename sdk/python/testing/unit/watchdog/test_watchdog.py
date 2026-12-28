@@ -7,18 +7,20 @@ and modification times.
 
 import sys
 import threading
+import tomllib
 from pathlib import Path
-from typing import List
+from typing import Dict, List
 
 import pytest
+import tomli_w
 
 from mosaicolabs.bridges.base_injector import InjectionStatus
 from mosaicolabs.watchdog import watchdog as wd_mod
 from mosaicolabs.watchdog.dispatcher import InjectorDispatcher
 from mosaicolabs.watchdog.file_state_store import (
-    ALREADY_LOADED_FILE_NAME,
-    QUARANTINED_FILE_NAME,
+    STATUS_FILE_NAME,
     FileState,
+    StatusFileError,
 )
 from mosaicolabs.watchdog.watchdog import (
     Watchdog,
@@ -102,8 +104,28 @@ def state_of(wd: Watchdog, rel_path: str):
     return wd.file_store_state._file_cache.get(rel_path)
 
 
-def lines(path: Path) -> List[str]:
-    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+def entries(folder: Path, state: str) -> List[str]:
+    """The relative paths of the files in `state` in the status file of `folder`."""
+    path = folder / STATUS_FILE_NAME
+    if not path.exists():
+        return []
+    with open(path, "rb") as f:
+        tables = tomllib.load(f)
+    return sorted(
+        key if name == "." else f"{name}/{key}"
+        for name, table in tables.items()
+        for key, value in table.items()
+        if key != "status" and value == state
+    )
+
+
+def write_status(folder: Path, states: Dict[str, str]):
+    """Writes the status file of `folder`, with `states` keyed by relative path."""
+    tables: Dict[str, Dict[str, str]] = {}
+    for rel_path, state in states.items():
+        parent, _, name = rel_path.rpartition("/")
+        tables.setdefault(parent or ".", {})[name] = state
+    (folder / STATUS_FILE_NAME).write_text(tomli_w.dumps(tables), encoding="utf-8")
 
 
 def queued(wd: Watchdog) -> List[str]:
@@ -204,9 +226,9 @@ class TestConfigAndInit:
         with pytest.raises(ValueError):
             Watchdog(WatchdogConfig(path_to_monitor=tmp_path / "a.mcap"))
 
-    def test_unreadable_state_file_raises(self, tmp_path):
-        (tmp_path / ALREADY_LOADED_FILE_NAME).write_bytes(b"\xff\xfe")
-        with pytest.raises(RuntimeError):
+    def test_unreadable_status_file_raises(self, tmp_path):
+        (tmp_path / STATUS_FILE_NAME).write_bytes(b"\xff\xfe")
+        with pytest.raises(StatusFileError):
             Watchdog(WatchdogConfig(path_to_monitor=tmp_path))
 
     def test_queue_unbounded_in_single_pass(self, tmp_path):
@@ -234,24 +256,22 @@ class TestScanFolder:
         for rel in ("a.mcap", "sub/b.bag", "c.db3"):
             assert state_of(wd, rel) is FileState.IN_QUEUE
 
-    def test_state_files_are_never_queued(self, tmp_path):
+    def test_status_file_is_never_queued(self, tmp_path):
         wd = make_watchdog(tmp_path, ["a.mcap"])
-        (tmp_path / ALREADY_LOADED_FILE_NAME).write_text("", encoding="utf-8")
-        (tmp_path / QUARANTINED_FILE_NAME).write_text("", encoding="utf-8")
+        (tmp_path / STATUS_FILE_NAME).write_text("", encoding="utf-8")
         wd._scan_folder()
         assert queued(wd) == ["a.mcap"]
 
     def test_skips_loaded_and_quarantined(self, tmp_path):
-        (tmp_path / ALREADY_LOADED_FILE_NAME).write_text("a.mcap\n", encoding="utf-8")
-        (tmp_path / QUARANTINED_FILE_NAME).write_text("b.mcap\n", encoding="utf-8")
+        write_status(tmp_path, {"a.mcap": "LOADED", "b.mcap": "QUARANTINED"})
         wd = make_watchdog(tmp_path, ["a.mcap", "b.mcap", "c.mcap"])
 
         wd._scan_folder()
         assert queued(wd) == ["c.mcap"]
 
-    def test_picks_up_state_files_edited_after_start(self, tmp_path):
+    def test_picks_up_status_file_edited_after_start(self, tmp_path):
         wd = make_watchdog(tmp_path, ["a.mcap", "b.mcap"])
-        (tmp_path / ALREADY_LOADED_FILE_NAME).write_text("a.mcap\n", encoding="utf-8")
+        write_status(tmp_path, {"a.mcap": "LOADED"})
 
         wd._scan_folder()  # refresh() runs first
         assert queued(wd) == ["b.mcap"]
@@ -270,14 +290,13 @@ class TestScanFolder:
         assert queued(wd) == ["a.mcap", "b.mcap"]
 
     def test_unquarantined_file_is_queued_again(self, tmp_path):
-        quarantine = tmp_path / QUARANTINED_FILE_NAME
-        quarantine.write_text("a.mcap\n", encoding="utf-8")
+        write_status(tmp_path, {"a.mcap": "QUARANTINED"})
         wd = make_watchdog(tmp_path, ["a.mcap"])
 
         wd._scan_folder()
         assert queued(wd) == []
 
-        quarantine.write_text("", encoding="utf-8")  # the user removes the line
+        write_status(tmp_path, {})  # the user deletes the entry
         wd._scan_folder()
         assert queued(wd) == ["a.mcap"]
 
@@ -305,18 +324,13 @@ class TestScanFolder:
         wd._scan_folder()
         assert queued(wd) == []
 
-    def test_file_that_cannot_be_marked_is_skipped(self, tmp_path, monkeypatch):
-        wd = make_watchdog(tmp_path, ["a.mcap", "bad.mcap", "c.mcap"])
-        original = wd.file_store_state.mark_in_queue
+    def test_bad_status_file_raises(self, tmp_path):
+        wd = make_watchdog(tmp_path, ["a.mcap"])
+        write_status(tmp_path, {"b.mcap": "DONE"})
 
-        def mark_in_queue(ref):
-            if ref.relative_path == "bad.mcap":
-                raise RuntimeError("invalid path")
-            original(ref)
-
-        monkeypatch.setattr(wd.file_store_state, "mark_in_queue", mark_in_queue)
-        wd._scan_folder()
-        assert queued(wd) == ["a.mcap", "c.mcap"]
+        with pytest.raises(StatusFileError):
+            wd._scan_folder()
+        assert queued(wd) == []
 
     def test_glob_and_min_age_from_config(self, tmp_path):
         wd = make_watchdog(
@@ -348,8 +362,8 @@ class TestInjectFile:
 
         assert injector.call_count == 1
         assert state_of(wd, "sub/a.mcap") is FileState.LOADED
-        assert lines(tmp_path / ALREADY_LOADED_FILE_NAME) == ["sub/a.mcap"]
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == []
+        assert entries(tmp_path, "LOADED") == ["sub/a.mcap"]
+        assert entries(tmp_path, "QUARANTINED") == []
 
     def test_injector_receives_config(self, tmp_path, injector):
         wd = make_watchdog(
@@ -393,8 +407,8 @@ class TestInjectFile:
 
         assert injector.call_count == 1
         assert state_of(wd, "a.mcap") is FileState.QUARANTINED
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == ["a.mcap"]
-        assert lines(tmp_path / ALREADY_LOADED_FILE_NAME) == []
+        assert entries(tmp_path, "QUARANTINED") == ["a.mcap"]
+        assert entries(tmp_path, "LOADED") == []
 
     @pytest.mark.parametrize("retry_number", [0, 1, 3])
     def test_retry_policy_exhausted(self, tmp_path, injector, retry_number):
@@ -406,7 +420,7 @@ class TestInjectFile:
 
         assert injector.call_count == retry_number + 1
         assert state_of(wd, "a.mcap") is FileState.QUARANTINED
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == ["a.mcap"]
+        assert entries(tmp_path, "QUARANTINED") == ["a.mcap"]
 
     def test_retry_policy_recovers(self, tmp_path, injector):
         injector.outcomes = [RuntimeError("1"), RuntimeError("2")]
@@ -415,7 +429,7 @@ class TestInjectFile:
 
         assert injector.call_count == 3
         assert state_of(wd, "a.mcap") is FileState.LOADED
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == []
+        assert entries(tmp_path, "QUARANTINED") == []
 
     def test_retry_number_ignored_without_retry_policy(self, tmp_path, injector):
         injector.outcomes = [RuntimeError("boom")] * 5
@@ -433,8 +447,8 @@ class TestInjectFile:
 
         assert injector.call_count == 1
         assert state_of(wd, "a.mcap") is FileState.IN_QUEUE
-        assert lines(tmp_path / ALREADY_LOADED_FILE_NAME) == []
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == []
+        assert entries(tmp_path, "LOADED") == []
+        assert entries(tmp_path, "QUARANTINED") == []
 
     @pytest.mark.parametrize("policy", list(WatchdogError))
     def test_cancelled_raises_keyboard_interrupt(self, tmp_path, injector, policy):
@@ -447,8 +461,8 @@ class TestInjectFile:
 
         assert injector.call_count == 1  # never retried
         assert state_of(wd, "a.mcap") is FileState.IN_QUEUE
-        assert lines(tmp_path / ALREADY_LOADED_FILE_NAME) == []
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == []
+        assert entries(tmp_path, "LOADED") == []
+        assert entries(tmp_path, "QUARANTINED") == []
 
     def test_keyboard_interrupt_from_injector_is_not_retried(self, tmp_path, injector):
         injector.outcomes = [KeyboardInterrupt()]
@@ -492,7 +506,7 @@ class TestInjectFile:
 
         assert injector.call_count == 1
         assert state_of(wd, "a.mcap") is FileState.IN_QUEUE
-        assert lines(tmp_path / QUARANTINED_FILE_NAME) == []
+        assert entries(tmp_path, "QUARANTINED") == []
 
     def test_failed_mark_loaded_stops_the_run(self, tmp_path, injector, monkeypatch):
         wd = make_watchdog(tmp_path, ["a.mcap", "b.mcap"])
@@ -517,7 +531,7 @@ class TestRunSinglePass:
         assert run_in_thread(wd) is None
 
         assert sorted(injector.injected) == ["a__mcap", "c__db3", "sub-b__bag"]
-        assert sorted(lines(tmp_path / ALREADY_LOADED_FILE_NAME)) == sorted(files)
+        assert sorted(entries(tmp_path, "LOADED")) == sorted(files)
         assert wd._files_queue.empty()
         assert wd._producer_th is None
 
@@ -530,7 +544,7 @@ class TestRunSinglePass:
         make_watchdog(tmp_path, ["a.mcap", "b.mcap"]).run()
         assert injector.call_count == 2
 
-        # A new Watchdog (i.e. a restart) reads the state files
+        # A new Watchdog (i.e. a restart) reads the status file
         wd = make_watchdog(tmp_path, ["c.mcap"])
         wd.run()
         assert injector.injected[2:] == ["c__mcap"]
@@ -547,8 +561,8 @@ class TestRunSinglePass:
         wd.run()
 
         assert injector.call_count == 3
-        assert len(lines(tmp_path / QUARANTINED_FILE_NAME)) == 1
-        assert len(lines(tmp_path / ALREADY_LOADED_FILE_NAME)) == 2
+        assert len(entries(tmp_path, "QUARANTINED")) == 1
+        assert len(entries(tmp_path, "LOADED")) == 2
 
     def test_raise_policy_stops_the_run(self, tmp_path, injector):
         injector.outcomes = [ValueError("boom")]
@@ -559,7 +573,7 @@ class TestRunSinglePass:
 
         assert isinstance(exc, ValueError)
         assert injector.call_count == 1
-        assert lines(tmp_path / ALREADY_LOADED_FILE_NAME) == []
+        assert entries(tmp_path, "LOADED") == []
 
     def test_cancel_stops_the_run(self, tmp_path, injector):
         injector.outcomes = [InjectionStatus.CANCELLED]
@@ -682,6 +696,25 @@ class TestRunDaemon:
         wd._producer_loop()  # does not raise
 
         assert stop.waits == [10.0, 10.0, 10.0]
+
+    def test_producer_loop_stops_on_a_bad_status_file(self, tmp_path, monkeypatch):
+        wd = self.daemon(tmp_path, [], polling_interval_s=10.0)
+
+        def scan():
+            raise StatusFileError("unknown state")
+
+        monkeypatch.setattr(wd, "_scan_folder", scan)
+
+        wd._producer_loop()  # returns at the first scan
+        assert wd._stop_event.is_set()
+        assert isinstance(wd._producer_error, StatusFileError)
+
+    def test_run_raises_a_bad_status_file(self, tmp_path):
+        wd = self.daemon(tmp_path, ["a.mcap"], polling_interval_s=0.05)
+        write_status(tmp_path, {"b.mcap": "DONE"})
+
+        exc = run_in_thread(wd)
+        assert isinstance(exc, StatusFileError)
 
     def test_producer_loop_does_not_scan_once_stopped(self, tmp_path, monkeypatch):
         wd = self.daemon(tmp_path, [])

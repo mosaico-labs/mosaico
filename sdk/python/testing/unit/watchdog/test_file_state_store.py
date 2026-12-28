@@ -1,13 +1,14 @@
 import threading
+import tomllib
 
 import pytest
 
 from mosaicolabs.watchdog.file_source import FileRef
 from mosaicolabs.watchdog.file_state_store import (
-    ALREADY_LOADED_FILE_NAME,
-    QUARANTINED_FILE_NAME,
+    STATUS_FILE_NAME,
     FileState,
     FileStateStore,
+    StatusFileError,
 )
 
 
@@ -16,13 +17,13 @@ def ref(rel_path: str) -> FileRef:
 
 
 @pytest.fixture
-def loaded_file(tmp_path):
-    return tmp_path / ALREADY_LOADED_FILE_NAME
+def status_file(tmp_path):
+    return tmp_path / STATUS_FILE_NAME
 
 
-@pytest.fixture
-def quarantine_file(tmp_path):
-    return tmp_path / QUARANTINED_FILE_NAME
+def read(path):
+    with open(path, "rb") as f:
+        return tomllib.load(f)
 
 
 class TestInit:
@@ -35,113 +36,145 @@ class TestInit:
         with pytest.raises(ValueError):
             FileStateStore(tmp_path / "f")
 
-    def test_empty_folder(self, tmp_path, loaded_file, quarantine_file):
+    def test_empty_folder(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         assert store.get_state(ref("a.mcap")) is None
         # Nothing is written until a file is marked
-        assert not loaded_file.exists()
-        assert not quarantine_file.exists()
+        assert not status_file.exists()
 
-    def test_reads_existing_state_files(self, tmp_path, loaded_file, quarantine_file):
-        loaded_file.write_text("a.mcap\nsub/b.bag\n", encoding="utf-8")
-        quarantine_file.write_text("c.db3\n", encoding="utf-8")
+    def test_reads_existing_status_file(self, tmp_path, status_file):
+        status_file.write_text(
+            '["."]\nstatus = "PARTIAL"\n"a.mcap" = "LOADED"\n"c.db3" = "QUARANTINED"\n'
+            '["sub/run 1"]\n"b.bag" = "LOADED"\n"élan.mcap" = "LOADED"\n',
+            encoding="utf-8",
+        )
 
         store = FileStateStore(tmp_path)
         assert store.get_state(ref("a.mcap")) is FileState.LOADED
-        assert store.get_state(ref("sub/b.bag")) is FileState.LOADED
         assert store.get_state(ref("c.db3")) is FileState.QUARANTINED
+        assert store.get_state(ref("sub/run 1/b.bag")) is FileState.LOADED
+        assert store.get_state(ref("sub/run 1/élan.mcap")) is FileState.LOADED
         assert store.get_state(ref("d.mcap")) is None
 
-    def test_line_parsing(self, tmp_path, loaded_file):
-        # CRLF endings, blank lines, missing final newline, spaces kept, unicode
-        loaded_file.write_bytes(
-            "a.mcap\r\n\n   \nmy file .mcap\nélan.bag".encode("utf-8")
-        )
+    def test_in_queue_of_a_previous_run_is_new(self, tmp_path, status_file):
+        status_file.write_text('["."]\n"a.mcap" = "IN_QUEUE"\n', encoding="utf-8")
+        assert FileStateStore(tmp_path).get_state(ref("a.mcap")) is None
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '["."]\n"a.mcap" = "DONE"\n',
+            '["."]\n"a.mcap" = "loaded"\n',
+            '["."]\n"a.mcap" = 1\n',
+            '"a.mcap" = "LOADED"\n',
+            '["."\n',
+        ],
+        ids=["unknown", "lowercase", "not-a-string", "not-a-table", "bad-toml"],
+    )
+    def test_bad_status_file_raises(self, tmp_path, status_file, content):
+        status_file.write_text(content, encoding="utf-8")
+        with pytest.raises(StatusFileError):
+            FileStateStore(tmp_path)
+
+    def test_invalid_utf8_raises(self, tmp_path, status_file):
+        status_file.write_bytes(b"\xff\xfe\xfa")
+        with pytest.raises(StatusFileError):
+            FileStateStore(tmp_path)
+
+    def test_unreadable_status_file_raises(self, tmp_path, status_file):
+        status_file.mkdir()  # exists but cannot be opened as a file
+        with pytest.raises(StatusFileError):
+            FileStateStore(tmp_path)
+
+    def test_old_state_files_are_not_read(self, tmp_path):
+        (tmp_path / ".already_loaded.txt").write_text("a.mcap\n", encoding="utf-8")
+        (tmp_path / ".quarantine_file.txt").write_text("b.mcap\n", encoding="utf-8")
+
         store = FileStateStore(tmp_path)
-        assert store.get_state(ref("a.mcap")) is FileState.LOADED
-        assert store.get_state(ref("my file .mcap")) is FileState.LOADED
-        assert store.get_state(ref("élan.bag")) is FileState.LOADED
-        assert store.get_state(ref("   ")) is None
-        assert store.get_state(ref("")) is None
-
-    def test_quarantined_wins_over_loaded(self, tmp_path, loaded_file, quarantine_file):
-        loaded_file.write_text("a.mcap\n", encoding="utf-8")
-        quarantine_file.write_text("a.mcap\n", encoding="utf-8")
-        assert (
-            FileStateStore(tmp_path).get_state(ref("a.mcap")) is FileState.QUARANTINED
-        )
-
-    def test_invalid_utf8_raises(self, tmp_path, loaded_file):
-        loaded_file.write_bytes(b"\xff\xfe\xfa")
-        with pytest.raises(RuntimeError):
-            FileStateStore(tmp_path)
-
-    def test_unreadable_state_file_raises(self, tmp_path, quarantine_file):
-        quarantine_file.mkdir()  # exists but cannot be opened as a file
-        with pytest.raises(RuntimeError):
-            FileStateStore(tmp_path)
+        assert store.get_state(ref("a.mcap")) is None
+        assert store.get_state(ref("b.mcap")) is None
 
 
 class TestMark:
-    def test_mark_loaded(self, tmp_path, loaded_file):
+    def test_mark_loaded(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         store.mark_loaded(ref("a.mcap"))
         store.mark_loaded(ref("sub/b.bag"))
 
         assert store.get_state(ref("a.mcap")) is FileState.LOADED
-        assert loaded_file.read_text(encoding="utf-8") == "a.mcap\nsub/b.bag\n"
+        assert read(status_file) == {
+            ".": {"status": "COMPLETED", "a.mcap": "LOADED"},
+            "sub": {"status": "COMPLETED", "b.bag": "LOADED"},
+        }
 
-    def test_mark_quarantined(self, tmp_path, quarantine_file):
+    def test_mark_quarantined(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
-        store.mark_quarantined(ref("a.mcap"))
+        store.mark_loaded(ref("a.mcap"))
+        store.mark_quarantined(ref("b.mcap"))
 
-        assert store.get_state(ref("a.mcap")) is FileState.QUARANTINED
-        assert quarantine_file.read_text(encoding="utf-8") == "a.mcap\n"
+        assert store.get_state(ref("b.mcap")) is FileState.QUARANTINED
+        assert read(status_file) == {
+            ".": {"status": "PARTIAL", "a.mcap": "LOADED", "b.mcap": "QUARANTINED"}
+        }
 
-    def test_mark_appends_to_existing_file(self, tmp_path, loaded_file):
-        loaded_file.write_text("old.mcap\n", encoding="utf-8")
-        FileStateStore(tmp_path).mark_loaded(ref("new.mcap"))
-        assert loaded_file.read_text(encoding="utf-8") == "old.mcap\nnew.mcap\n"
-
-    def test_mark_in_queue_is_memory_only(self, tmp_path, loaded_file, quarantine_file):
+    def test_mark_in_queue_is_written(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
-        store.mark_in_queue(ref("a.mcap"))
+        store.mark_loaded(ref("a.mcap"))
+        store.mark_in_queue(ref("b.mcap"))
 
-        assert store.get_state(ref("a.mcap")) is FileState.IN_QUEUE
-        assert not loaded_file.exists()
-        assert not quarantine_file.exists()
-        # A new store (i.e. a Watchdog restart) forgets it
-        assert FileStateStore(tmp_path).get_state(ref("a.mcap")) is None
+        assert store.get_state(ref("b.mcap")) is FileState.IN_QUEUE
+        assert read(status_file) == {
+            ".": {"status": "WAITING", "a.mcap": "LOADED", "b.mcap": "IN_QUEUE"}
+        }
+        # A new store (i.e. a Watchdog restart) treats it as new
+        assert FileStateStore(tmp_path).get_state(ref("b.mcap")) is None
 
     @pytest.mark.parametrize(
         "mark", ["mark_loaded", "mark_quarantined"], ids=["loaded", "quarantined"]
     )
-    def test_mark_replaces_in_queue(self, tmp_path, mark):
+    def test_mark_replaces_in_queue(self, tmp_path, status_file, mark):
         store = FileStateStore(tmp_path)
         store.mark_in_queue(ref("a.mcap"))
         getattr(store, mark)(ref("a.mcap"))
-        assert store.get_state(ref("a.mcap")) in (
-            FileState.LOADED,
-            FileState.QUARANTINED,
-        )
 
-    @pytest.mark.parametrize("bad", ["", "   ", "a\nb.mcap", "a.mcap\n", "a\r.mcap"])
-    @pytest.mark.parametrize(
-        "mark", ["mark_loaded", "mark_quarantined", "mark_in_queue"]
-    )
-    def test_invalid_path_rejected(self, tmp_path, bad, mark):
+        state = store.get_state(ref("a.mcap"))
+        assert state in (FileState.LOADED, FileState.QUARANTINED)
+        assert read(status_file)["."]["a.mcap"] == state.name
+
+    def test_mark_keeps_manual_edits(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
-        with pytest.raises(RuntimeError):
-            getattr(store, mark)(ref(bad))
+        store.mark_quarantined(ref("a.mcap"))
 
-        assert store.get_state(ref(bad)) is None
-        for name in (ALREADY_LOADED_FILE_NAME, QUARANTINED_FILE_NAME):
-            p = tmp_path / name
-            assert not p.exists() or p.read_text(encoding="utf-8") == ""
+        # The entry is deleted by hand between two scans: the next mark keeps the edit
+        status_file.write_text('["."]\n', encoding="utf-8")
+        store.mark_loaded(ref("b.mcap"))
 
-    def test_concurrent_marks(self, tmp_path, loaded_file):
+        assert read(status_file) == {".": {"status": "COMPLETED", "b.mcap": "LOADED"}}
+        assert store.get_state(ref("a.mcap")) is None
+
+    def test_mark_with_a_bad_status_file_raises_and_writes_nothing(
+        self, tmp_path, status_file
+    ):
         store = FileStateStore(tmp_path)
-        n_threads, per_thread = 8, 50
+        status_file.write_text('["."]\n"a.mcap" = "DONE"\n', encoding="utf-8")
+
+        with pytest.raises(StatusFileError):
+            store.mark_loaded(ref("b.mcap"))
+        assert status_file.read_text(encoding="utf-8") == '["."]\n"a.mcap" = "DONE"\n'
+
+    def test_special_characters_in_paths(self, tmp_path, status_file):
+        store = FileStateStore(tmp_path)
+        paths = ['a "b".mcap', "line\nbreak.mcap", "dir.with.dots/c.mcap", "x/y/z.db3"]
+        for p in paths:
+            store.mark_loaded(ref(p))
+
+        restarted = FileStateStore(tmp_path)
+        for p in paths:
+            assert restarted.get_state(ref(p)) is FileState.LOADED
+
+    def test_concurrent_marks(self, tmp_path, status_file):
+        store = FileStateStore(tmp_path)
+        n_threads, per_thread = 8, 20
 
         def worker(t):
             for i in range(per_thread):
@@ -155,68 +188,108 @@ class TestMark:
         for th in threads:
             th.join()
 
-        lines = loaded_file.read_text(encoding="utf-8").splitlines()
-        assert len(lines) == n_threads * per_thread
-        assert len(set(lines)) == n_threads * per_thread
+        tables = read(status_file)
+        assert len(tables) == n_threads
+        for t in range(n_threads):
+            table = tables[f"t{t}"]
+            assert table.pop("status") == "COMPLETED"
+            assert table == {f"f{i}.mcap": "LOADED" for i in range(per_thread)}
 
 
 class TestRefresh:
-    def test_picks_up_manual_edits(self, tmp_path, loaded_file, quarantine_file):
+    def test_picks_up_manual_edits(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
-        loaded_file.write_text("a.mcap\n", encoding="utf-8")
-        quarantine_file.write_text("b.mcap\n", encoding="utf-8")
+        status_file.write_text(
+            '["."]\n"a.mcap" = "LOADED"\n"b.mcap" = "QUARANTINED"\n', encoding="utf-8"
+        )
 
         store.refresh()
         assert store.get_state(ref("a.mcap")) is FileState.LOADED
         assert store.get_state(ref("b.mcap")) is FileState.QUARANTINED
 
-    def test_removed_quarantine_line_makes_file_new(self, tmp_path, quarantine_file):
+    def test_deleted_entry_makes_file_new(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         store.mark_quarantined(ref("a.mcap"))
 
-        quarantine_file.write_text("", encoding="utf-8")
+        status_file.write_text('["."]\n', encoding="utf-8")
         store.refresh()
         assert store.get_state(ref("a.mcap")) is None
 
-    def test_deleted_state_file_counts_as_empty(self, tmp_path, loaded_file):
+    def test_deleted_status_file_counts_as_empty(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         store.mark_loaded(ref("a.mcap"))
 
-        loaded_file.unlink()
+        status_file.unlink()
         store.refresh()
         assert store.get_state(ref("a.mcap")) is None
 
-    def test_keeps_in_queue(self, tmp_path):
+    def test_keeps_in_queue(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         store.mark_in_queue(ref("a.mcap"))
+
+        # Even if its entry is deleted by hand, so the file is not queued twice
+        status_file.write_text("", encoding="utf-8")
         store.refresh()
         assert store.get_state(ref("a.mcap")) is FileState.IN_QUEUE
+        assert read(status_file)["."]["a.mcap"] == "IN_QUEUE"
 
-    def test_state_files_win_over_in_queue(
-        self, tmp_path, loaded_file, quarantine_file
-    ):
+    def test_status_file_wins_over_in_queue(self, tmp_path, status_file):
         store = FileStateStore(tmp_path)
         store.mark_in_queue(ref("a.mcap"))
         store.mark_in_queue(ref("b.mcap"))
-        loaded_file.write_text("a.mcap\n", encoding="utf-8")
-        quarantine_file.write_text("b.mcap\n", encoding="utf-8")
+        status_file.write_text(
+            '["."]\n"a.mcap" = "LOADED"\n"b.mcap" = "QUARANTINED"\n', encoding="utf-8"
+        )
 
         store.refresh()
         assert store.get_state(ref("a.mcap")) is FileState.LOADED
         assert store.get_state(ref("b.mcap")) is FileState.QUARANTINED
 
-    def test_unreadable_file_keeps_previous_state(
-        self, tmp_path, loaded_file, quarantine_file
+    def test_overwrites_a_manual_status(self, tmp_path, status_file):
+        status_file.write_text(
+            '["."]\nstatus = "WAITING"\n"a.mcap" = "LOADED"\n', encoding="utf-8"
+        )
+        FileStateStore(tmp_path).refresh()
+        assert read(status_file) == {".": {"status": "COMPLETED", "a.mcap": "LOADED"}}
+
+    def test_keeps_an_invalid_status(self, tmp_path, status_file):
+        status_file.write_text(
+            '["."]\nstatus = "INVALID"\n"a.mcap" = "LOADED"\n'
+            '["empty"]\nstatus = "INVALID"\n',
+            encoding="utf-8",
+        )
+        FileStateStore(tmp_path).refresh()
+        assert read(status_file) == {
+            ".": {"status": "INVALID", "a.mcap": "LOADED"},
+            "empty": {"status": "INVALID"},
+        }
+
+    def test_removes_the_in_queue_entries_of_a_previous_run(
+        self, tmp_path, status_file
+    ):
+        status_file.write_text(
+            '["."]\n"a.mcap" = "IN_QUEUE"\n"b.mcap" = "LOADED"\n', encoding="utf-8"
+        )
+        FileStateStore(tmp_path).refresh()
+        assert read(status_file) == {".": {"status": "COMPLETED", "b.mcap": "LOADED"}}
+
+    def test_does_not_rewrite_an_unchanged_file(self, tmp_path, status_file):
+        store = FileStateStore(tmp_path)
+        store.mark_loaded(ref("a.mcap"))
+        mtime = status_file.stat().st_mtime_ns
+
+        store.refresh()
+        assert status_file.stat().st_mtime_ns == mtime
+
+    def test_bad_status_file_raises_and_keeps_previous_state(
+        self, tmp_path, status_file
     ):
         store = FileStateStore(tmp_path)
         store.mark_loaded(ref("a.mcap"))
         store.mark_in_queue(ref("q.mcap"))
 
-        # loaded is readable and changed, quarantine is broken: nothing is applied
-        loaded_file.write_text("a.mcap\nb.mcap\n", encoding="utf-8")
-        quarantine_file.write_bytes(b"\xff\xfe")
-
-        store.refresh()  # does not raise
+        status_file.write_text('["."]\n"a.mcap" = "LODED"\n', encoding="utf-8")
+        with pytest.raises(StatusFileError):
+            store.refresh()
         assert store.get_state(ref("a.mcap")) is FileState.LOADED
-        assert store.get_state(ref("b.mcap")) is None
         assert store.get_state(ref("q.mcap")) is FileState.IN_QUEUE

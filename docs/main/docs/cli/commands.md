@@ -507,9 +507,9 @@ mosaico watchdog monitor [OPTIONS] FOLDER
 | `--max-queue-size <N>` | `100` | Maximum number of files waiting to be injected. Daemon mode only. |
 | `-l`, `--log <LEVEL>` | `INFO` | Logging verbosity. |
 
-Each sequence is named after the path of its file inside the folder, e.g. `run_01/drive.mcap` becomes `run_01-drive__mcap`. The files injected are listed in `.already_loaded.txt` and the quarantined ones in `.quarantine_file.txt`, both inside the folder, so the folder must be writable. A file listed in either is never injected again: remove its line from `.quarantine_file.txt` to try it again.
+Each sequence is named after the path of its file inside the folder, e.g. `run_01/drive.mcap` becomes `run_01-drive__mcap`. What happened to each file is recorded in `.dataset_status.toml` inside the folder, so the folder must be writable: one table per folder, and one entry per file, `LOADED` or `QUARANTINED`. A file recorded there is never injected again: delete its entry to try it again.
 
-The command exits with `0` once the pass ends, `1` on a fatal error (e.g. a state file cannot be read, or an injection fails with `--on-error raise`), and `130` when interrupted. A quarantined file does not change the exit code.
+The command exits with `0` once the pass ends, `1` on a fatal error (e.g. the status file cannot be read or has an unknown state, or an injection fails with `--on-error raise`), and `130` when interrupted. A quarantined file does not change the exit code.
 
 #### Examples
 

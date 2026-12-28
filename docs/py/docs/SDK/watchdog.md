@@ -32,7 +32,7 @@ File Source → FileStateStore → Producer → Queue → Consumer → InjectorD
 
 * **One injection at a time**: there is exactly one Consumer.
 * **Bounded queue**: in `daemon` mode the queue holds at most `max_queue_size` files, and the remaining new files wait for the next scan. In `single-pass` mode the queue is unbounded.
-* **Shared state**: the FileStateStore is used by both threads and protected by a lock. A failed scan is logged and does not stop the Producer.
+* **Shared state**: the FileStateStore is used by both threads and protected by a lock. A failed scan is logged and does not stop the Producer, unless the status file cannot be read.
 * **Ctrl-C**: in both modes, the injector cancels the file being loaded (its partial sequence is removed), the file is not marked as loaded, and `run()` raises `KeyboardInterrupt` once the Producer thread is joined.
 
 ### The Components
@@ -41,21 +41,36 @@ File Source → FileStateStore → Producer → Queue → Consumer → InjectorD
     * have a supported extension (`.mcap`, `.bag`, `.db3`);
     * match `glob_pattern`, if set;
     * were not modified in the last `min_file_age_s` seconds, if set, since they may still be written.
-* **FileStateStore**: remembers what happened to each file (see [State Files](#state-files)).
+* **FileStateStore**: remembers what happened to each file (see [Status File](#status-file)).
 * **InjectorDispatcher**: chooses the injector of each file (see [Injector Selection](#injector-selection)).
 * **Watchdog**: the orchestrator. It runs the Producer and the Consumer, builds the configuration of each injector, and applies the `on_error` policy.
 
-### State Files
+### Status File
 
-The FileStateStore keeps two plain text files inside the watched folder, with one path per line, relative to the folder (e.g. `run_01/drive.mcap`):
+The FileStateStore records what happened to each file in `.dataset_status.toml`, inside the watched folder. It has one table per folder holding files, named after its path relative to the watched folder, with `"."` for the watched folder itself, and one entry per file:
 
-* `.already_loaded.txt`: the files loaded successfully. A line is appended right after each successful injection, so a crash loses at most one file.
-* `.quarantine_file.txt`: the files whose injection failed. Removing a line makes the Watchdog try that file again.
+```toml
+["."]
+status = "COMPLETED"
+"drive.mcap" = "LOADED"
 
-Both files are read again at every scan, so manual edits take effect while a daemon is running. The `in_queue` state (files queued or being loaded) lives in memory only. Since the Watchdog writes these files, the watched folder must be writable, and an unreadable state file makes the Watchdog refuse to start rather than reload every file.
+[run_01]
+status = "PARTIAL"
+"a.mcap" = "LOADED"
+"b.db3" = "QUARANTINED"
+```
+
+* An entry is `IN_QUEUE` (queued or being loaded), `LOADED` or `QUARANTINED`. A file without an entry is new. A file left `IN_QUEUE` by a Watchdog that did not stop cleanly is new too, so it is tried again at the next start.
+* Deleting an entry makes the Watchdog try that file again.
+* `status` is for people to read: `PARTIAL` if a file of the folder is quarantined, `WAITING` if a file is still in the queue, `COMPLETED` otherwise. The Watchdog computes it again at every scan and overwrites a manual edit, except `INVALID`.
+* The file is read again at every scan and before every change, so manual edits take effect while a daemon is running. Each change rewrites the whole file, atomically.
+* An entry with an unknown state, or a file that is not valid TOML, stops the Watchdog: without the status file every file would look new. Since the Watchdog writes this file, the watched folder must be writable.
 
 !!! warning "One folder, one server"
-    The state files do not record the server address: a folder is tracked for one Mosaico server only, and loading it into another server would skip the files already listed.
+    The status file does not record the server address: a folder is tracked for one Mosaico server only, and loading it into another server would skip the files already recorded.
+
+!!! note "Upgrading from `.already_loaded.txt` and `.quarantine_file.txt`"
+    The old state files are no longer read, and the Watchdog logs a warning when it finds them. The files they listed have no entry, so they are tried again: those already on the server fail with `already exists` and are quarantined. Once the Watchdog has run, delete the two old files.
 
 ### Injector Selection
 
@@ -155,4 +170,4 @@ The Watchdog is also installed with the SDK as the `mosaicolabs.watchdog` comman
 * **SIGTERM**: unlike Ctrl-C, SIGTERM (e.g. `docker stop`) terminates the process at once, possibly in the middle of an upload.
 * **ROS 1 MCAP files**: not supported, since `MCAPInjector` cannot decode their channels.
 * **File age heuristic**: a copy preserving the original modification time (`cp -p`, `rsync -t`) looks old, and a writer pausing for longer than `min_file_age_s` can be read half written.
-* **No run report**: `run()` returns nothing; the outcome of each file is in the state files and in the logs.
+* **No run report**: `run()` returns nothing; the outcome of each file is in the status file and in the logs.

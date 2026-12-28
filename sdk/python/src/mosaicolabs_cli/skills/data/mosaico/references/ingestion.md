@@ -97,8 +97,8 @@ mosaico watchdog monitor ./recordings
 - A sequence is named after the path of its file: `day_1/drive.mcap` becomes `day_1-drive__mcap`.
 - **Files changed less than 30 seconds ago are skipped, without a message**, because they may still be
   growing. If they are complete, add `--min-file-age 0`.
-- **The exit code is 0 even if some files failed.** They are listed in `.quarantine_file.txt` in the
-  folder. Remove a line to try that file again. The uploaded files are in `.already_loaded.txt`.
+- **The exit code is 0 even if some files failed.** They are `QUARANTINED` in `.dataset_status.toml`
+  in the folder. Delete an entry to try that file again. The uploaded files are `LOADED` there.
 - With `--mode daemon` it keeps running until it is stopped: start it in the background.
 
 ## Export sequences
