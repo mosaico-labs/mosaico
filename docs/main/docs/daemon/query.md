@@ -201,8 +201,12 @@ The query engine supports a rich set of comparison operators, defined by the `Op
 The pattern syntax allowed by the `OPERATOR_MATCH` operator accepts the following wildcards:
 *  `*` matches a multiple (zero or more) characters, including space.
 *  `?` matches a single (exactly one) characters, including space.
-*  `[]` matches a character set. Examples: [aeiou] to match any vocals, or [a-z] to match a range
+*  `[]` matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range, or `[^0-9]` to match any character but a digit
 *  `#` matches any single digit (0 — 9). Shortcut for [0-9]
+
+Inside `[]`, a leading `^` negates the set, a `-` between two characters makes a range, and every other character is literal, wildcards included: `[?]`, `[#]` and `[*]` match those characters. To include `]`, put it first (`[]a]`); to include `-`, put it first or last (`[a-]`).
+
+Patterns are not regular expressions, and the backslash is an ordinary character: `\d` matches a backslash followed by `d`, so use `#` or `[0-9]` for a digit, and `\*` doesn't escape the `*`, so use `[*]` for a literal `*`. To negate a set use `^`, not `!`: `[!a]` matches `!` or `a`.
 :::
 
 ## Syntax

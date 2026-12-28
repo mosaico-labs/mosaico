@@ -406,7 +406,8 @@ class QueryTopic:
 
         * `*`: matches a multiple (zero or more) characters, including space.
         * `?`: matches a single (exactly one) characters, including space.
-        * `[]`: matches a character set. Examples: `[aeiou]` to match any vocals, or `[a-z]` to match a range
+        * `[]`: matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range,
+          `[^0-9]` to match any character but a digit, or `[?]` to match a literal `?`
         * `#`: matches any single digit (0 — 9). Shortcut for `[0-9]`
 
         Supposing the server contains a topic with name `car1/imu/front` we can get it using:
@@ -736,7 +737,8 @@ class QuerySequence:
 
         * `*`: matches a multiple (zero or more) characters, including space.
         * `?`: matches a single (exactly one) characters, including space.
-        * `[]`: matches a character set. Examples: `[aeiou]` to match any vocals, or `[a-z]` to match a range
+        * `[]`: matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range,
+          `[^0-9]` to match any character but a digit, or `[?]` to match a literal `?`
         * `#`: matches any single digit (0 — 9). Shortcut for `[0-9]`
 
         Supposing the server contains a sequence with name `experiment1-car` we can get it using:
