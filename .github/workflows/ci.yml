@@ -1,5 +1,10 @@
 name: Full Stack
 
+# Tests the Python SDK and the SDK Core (Rust) against a real `mosaicod`.
+#
+# The Python SDK tests are slow, so PRs and pushes to `main` run them only on the oldest Python
+# version that the SDK supports. Every supported version is tested each night, before a release
+# (release.yml) and in manual runs, to find the bugs that affect only some versions.
 on:
   push:
     branches: ["main"]
@@ -27,34 +32,33 @@ on:
       - "**/uv.lock"
       - "proto/**"
       - "scripts/tests"
+  schedule:
+    # Every day at 03:00 UTC
+    - cron: "0 3 * * *"
   workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
 
+# When a PR gets new commits, cancel its runs on the old ones to free their runners. Runs outside
+# PRs, such as those on `main`, never cancel each other: the run ID makes each group unique.
+concurrency:
+  group: full-stack-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   full-stack-tests:
-    name: "Tests on (Py ${{ matrix.python.label }}, ${{ matrix.variant }})"
+    name: "Tests on (Py ${{ matrix.python-version }})"
     strategy:
       fail-fast: false
       matrix:
-        # Each entry runs `first`, then `second` (when set) sequentially on the same runner
-        # so both versions reuse the Rust target directory and built `mosaicod` binary.
-        python:
-          - { label: "3.11 + 3.12", first: "3.11", second: "3.12" }
-          - { label: "3.13 + 3.14", first: "3.13", second: "3.14" }
-          - { label: "3.15", first: "3.15" }
-        variant: [full-stack, full-stack-tls, full-stack-api-key]
-        include:
-          - { variant: full-stack-gzip, python: { label: "3.11", first: "3.11" } }
-          - { variant: full-stack-gzip, python: { label: "3.12", first: "3.12" } }
-          - { variant: full-stack-gzip, python: { label: "3.13", first: "3.13" } }
-          - { variant: full-stack-gzip, python: { label: "3.14", first: "3.14" } }
-          - { variant: full-stack-gzip, python: { label: "3.15", first: "3.15" } }
+        # Only PRs and pushes test just the oldest version.
+        python-version: ${{ fromJSON(contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["3.11"]' || '["3.11", "3.12", "3.13", "3.14", "3.15"]') }}
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
+      UV_PYTHON: ${{ matrix.python-version }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@v1
@@ -72,24 +76,26 @@ jobs:
         with:
           version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
-          # `setup-uv` includes `python-version` (`first`) in the cache key. Adding `second`
-          # as a suffix gives paired jobs their own cache entry for both Python versions
-          # instead of colliding with single-version jobs that share `first`.
-          python-version: ${{ matrix.python.first }}
+          python-version: ${{ matrix.python-version }}
           enable-cache: true
           cache-dependency-glob: sdk/python/uv.lock
-          cache-suffix: ${{ matrix.python.second }}
 
-      - name: Integration Tests (Py ${{ matrix.python.first }})
-        env:
-          UV_PYTHON: ${{ matrix.python.first }}
-        run: ./scripts/tests --${{ matrix.variant }}
+      # The variants run on the same runner to build `mosaicod` only once. Each one runs even if
+      # an earlier one fails.
+      - name: Integration Tests
+        run: ./scripts/tests --full-stack
 
-      - name: Integration Tests (Py ${{ matrix.python.second }})
-        if: ${{ !cancelled() && matrix.python.second }}
-        env:
-          UV_PYTHON: ${{ matrix.python.second }}
-        run: ./scripts/tests --${{ matrix.variant }}
+      - name: Integration Tests (TLS)
+        if: ${{ !cancelled() }}
+        run: ./scripts/tests --full-stack-tls
+
+      - name: Integration Tests (API key)
+        if: ${{ !cancelled() }}
+        run: ./scripts/tests --full-stack-api-key
+
+      - name: Integration Tests (gzip)
+        if: ${{ !cancelled() }}
+        run: ./scripts/tests --full-stack-gzip
 
   rust-e2e-tests:
     name: "Tests on SDK Core (Rust)"
