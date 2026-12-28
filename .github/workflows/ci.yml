@@ -39,6 +39,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Each entry runs `first`, then `second` (when set) sequentially on the same runner
+        # so both versions reuse the Rust target directory and built `mosaicod` binary.
         python:
           - { label: "3.11 + 3.12", first: "3.11", second: "3.12" }
           - { label: "3.13 + 3.14", first: "3.13", second: "3.14" }
@@ -70,6 +72,9 @@ jobs:
         with:
           version-file: sdk/python/pyproject.toml
           resolution-strategy: lowest
+          # `setup-uv` includes `python-version` (`first`) in the cache key. Adding `second`
+          # as a suffix gives paired jobs their own cache entry for both Python versions
+          # instead of colliding with single-version jobs that share `first`.
           python-version: ${{ matrix.python.first }}
           enable-cache: true
           cache-dependency-glob: sdk/python/uv.lock
