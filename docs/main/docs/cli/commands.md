@@ -308,6 +308,7 @@ mosaico inject lerobot [OPTIONS] DATASET_PATH
 | :--- | --- | :--- |
 | `-n`, `--name <NAME>` | dataset folder name | Prefix of the sequence names. |
 | `-c`, `--column-names <PATTERN>` | all columns | Filter on the image, video and timeseries features of `meta/info.json`, glob-style. Prefix with `!` to exclude. Repeatable; patterns are evaluated in order. |
+| `--episodes <INDEX>` | all episodes | Index of an episode to ingest. Repeatable. The other episodes are not checked or ingested. An index that is not in the dataset stops the command before any upload. |
 | `--metadata <JSON\|FILE>` | | Metadata attached to every sequence, as a JSON object or the path to a JSON file. |
 | `--topic-metadata <JSON\|FILE>` | | Mapping of exact topic name (e.g. `/timeseries`, `/observation/images/front`) to metadata, as a JSON object or the path to a JSON file. |
 | `--dry-run` | | Print which columns, topics and sequences would be ingested, the quality flags and which episodes would be skipped, without connecting to the server. |

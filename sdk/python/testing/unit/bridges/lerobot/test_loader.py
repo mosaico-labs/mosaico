@@ -220,6 +220,26 @@ def test_loader_yields_the_episodes_in_order(loader):
     assert [e.n_rows for e in episode_loaders] == EPISODE_LENGTHS
 
 
+def test_loader_yields_the_selected_episodes_only(lerobot_dataset):
+    loader = LeRobotLoader(lerobot_dataset, MAX_BATCH_SIZE_BYTES, episodes=[2, 0, 2])
+
+    assert loader.episode_indexes == [0, 2]
+    assert [e.episode_index for e in loader] == [0, 2]
+    n_rows = EPISODE_LENGTHS[0] + EPISODE_LENGTHS[2]
+    assert loader.msg_count(ACTION_COLUMN_NAME) == n_rows
+
+
+@pytest.mark.parametrize(
+    ("episodes", "match"),
+    [([], "No episode selected"), ([1, 7, 9], r"not found in the dataset: \[7, 9\]")],
+)
+def test_loader_rejects_a_wrong_episode_selection(lerobot_dataset, episodes, match):
+    loader = LeRobotLoader(lerobot_dataset, MAX_BATCH_SIZE_BYTES, episodes=episodes)
+
+    with pytest.raises(ValueError, match=match):
+        list(loader)
+
+
 @pytest.mark.parametrize(
     ("columns", "topic"),
     [

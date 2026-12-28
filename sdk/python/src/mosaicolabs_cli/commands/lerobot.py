@@ -46,6 +46,13 @@ def inject(
             ),
         ),
     ] = None,
+    episodes: Annotated[
+        Optional[List[int]],
+        typer.Option(
+            "--episodes",
+            help="Index of an episode to ingest. Repeatable. Defaults to every episode.",
+        ),
+    ] = None,
     metadata: MetadataOpt = None,
     topic_metadata: TopicMetadataOpt = None,
     dry_run: DryRunOpt = False,
@@ -137,6 +144,7 @@ def inject(
         file_path=dataset_path,
         sequence_name=sequence_name,
         column_names=column_names or None,
+        episodes=episodes or None,
         metadata=user_metadata,
         topic_metadata=user_topic_metadata or None,
         quality_thresholds=quality_thresholds,
