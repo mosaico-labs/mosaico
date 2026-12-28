@@ -12,7 +12,7 @@ use tracing::debug;
 use url::Url;
 
 use super::Error;
-use crate::trace::TracedExecutor;
+use crate::trace::{self, TracedExecutor};
 
 /// The concrete database type used throughout this module.
 pub(crate) type DatabaseType = sqlx::Postgres;
@@ -56,14 +56,16 @@ pub struct Tx<'a> {
 }
 
 impl<'a> Tx<'a> {
-    pub async fn commit(self) -> Result<(), Error> {
-        self.inner.commit().await?;
-        Ok(())
+    #[track_caller]
+    pub fn commit(self) -> impl Future<Output = Result<(), Error>> {
+        let span = trace::span!("commit");
+        async { Ok(trace::run(span, self.inner.commit()).await?) }
     }
 
-    pub async fn rollback(self) -> Result<(), Error> {
-        self.inner.rollback().await?;
-        Ok(())
+    #[track_caller]
+    pub fn rollback(self) -> impl Future<Output = Result<(), Error>> {
+        let span = trace::span!("rollback");
+        async { Ok(trace::run(span, self.inner.rollback()).await?) }
     }
 }
 
@@ -150,10 +152,14 @@ impl Database {
     ///
     /// This call should be used when performing **write** operations on the
     /// database.
-    pub async fn transaction(&self) -> Result<Tx<'_>, Error> {
-        Ok(Tx {
-            inner: self.pool.begin().await?,
-        })
+    #[track_caller]
+    pub fn transaction(&self) -> impl Future<Output = Result<Tx<'_>, Error>> {
+        let span = trace::span!("begin");
+        async {
+            Ok(Tx {
+                inner: trace::run(span, self.pool.begin()).await?,
+            })
+        }
     }
 
     /// Returns a connection to perform operations on the database.
