@@ -32,5 +32,7 @@ pub use query::*;
 
 pub mod hook;
 
+pub mod metadata;
+
 mod context;
 pub use context::Context;

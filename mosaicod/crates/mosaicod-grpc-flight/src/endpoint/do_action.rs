@@ -8,7 +8,7 @@ use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_hook as hook;
 use mosaicod_marshal::{ActionRequest, requests};
 
-use super::actions::{misc, query as query_action, sequence, session, topic};
+use super::actions::{metadata, misc, query as query_action, sequence, session, topic};
 use crate::flight::{DoActionStream, IntoStream};
 
 pub struct DoActionContext {
@@ -128,6 +128,9 @@ pub async fn do_action(
         ActionRequest::Query(data) => query_action::execute(ctx, requests::query_filter(*data))
             .await?
             .into_stream(),
+
+        // Metadata
+        ActionRequest::MetadataSchema(data) => metadata::schema(ctx, *data).await?.into_stream(),
 
         // Misc
         ActionRequest::Info(_) => misc::info()?.into_stream(),

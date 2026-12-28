@@ -210,6 +210,42 @@ pub fn query_response(value: types::SequenceTopicGroupSet) -> Query {
     }
 }
 
+// ########
+// Metadata
+// ########
+pub use mosaicod_proto::v1::responses::MetadataSchema;
+
+/// Converts the keys of the user metadata into their response message.
+pub fn metadata_schema(value: types::MetadataSchema) -> MetadataSchema {
+    use mosaicod_proto::v1::responses::{MetadataField, metadata_field::Type};
+
+    let fields = value
+        .fields
+        .into_iter()
+        .map(|field| {
+            let kind = match field.kind {
+                types::MetadataType::Null => Type::Null,
+                types::MetadataType::Boolean => Type::Boolean,
+                types::MetadataType::Integer => Type::Integer,
+                types::MetadataType::Float => Type::Float,
+                types::MetadataType::String => Type::String,
+                types::MetadataType::Object => Type::Object,
+                types::MetadataType::Array => Type::Array,
+            };
+            MetadataField {
+                path: field.path,
+                r#type: kind.into(),
+                count: field.count,
+            }
+        })
+        .collect();
+
+    MetadataSchema {
+        fields,
+        incomplete: value.incomplete,
+    }
+}
+
 // ####
 // Clustering
 // ####

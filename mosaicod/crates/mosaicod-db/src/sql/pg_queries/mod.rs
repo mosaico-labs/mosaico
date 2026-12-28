@@ -4,6 +4,9 @@ pub use sequence_record::*;
 mod topic_record;
 pub use topic_record::*;
 
+mod metadata_shape;
+pub use metadata_shape::*;
+
 mod notifications;
 pub use notifications::*;
 

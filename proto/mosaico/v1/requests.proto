@@ -70,3 +70,16 @@ message TopicFilterIntersect {
 message Query {
   query.Filter filter = 1;
 }
+
+message MetadataSchema {
+  enum Scope {
+    SCOPE_UNSPECIFIED = 0;
+    SCOPE_SEQUENCE = 1;
+    SCOPE_TOPIC = 2;
+  }
+  // Required.
+  Scope scope = 1;
+  // An absent or empty filter matches everything.
+  query.SequenceFilter sequence = 2;
+  query.TopicFilter topic = 3;
+}

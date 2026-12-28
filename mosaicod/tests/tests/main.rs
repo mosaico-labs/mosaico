@@ -15,6 +15,7 @@ mod health;
 mod hook;
 mod info;
 mod list_flights;
+mod metadata_schema;
 mod ontology_query;
 mod query;
 mod resources;

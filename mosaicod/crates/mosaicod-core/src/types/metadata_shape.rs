@@ -72,3 +72,27 @@ impl IntoIterator for MetadataShape {
         self.0.into_iter()
     }
 }
+
+/// The kind of resource whose user metadata is described.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataScope {
+    Sequence,
+    Topic,
+}
+
+/// A key of the user metadata, with its type and the number of resources that have it.
+#[derive(Debug, PartialEq)]
+pub struct MetadataField {
+    /// The path of the key, as written in a query filter.
+    pub path: String,
+    pub kind: MetadataType,
+    pub count: u64,
+}
+
+/// The keys of the user metadata of a set of resources.
+#[derive(Debug, PartialEq)]
+pub struct MetadataSchema {
+    pub fields: Vec<MetadataField>,
+    /// True when some keys may be missing from `fields` and some counts may be too low.
+    pub incomplete: bool,
+}

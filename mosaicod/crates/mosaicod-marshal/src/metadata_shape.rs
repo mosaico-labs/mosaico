@@ -1,6 +1,8 @@
 use mosaicod_core::types::{MetadataShape, MetadataType, Uuid};
 use serde_json::Value;
 
+use crate::Error;
+
 /// Numbers from this absolute value on are integers, however they are written. The database
 /// stores them without digits after the point, so they are read back as integers.
 const FLOAT_LIMIT: f64 = 1e16;
@@ -20,6 +22,17 @@ pub fn metadata_shape(document: &Value) -> MetadataShape {
     let mut shape = MetadataShape::default();
     visit(&mut shape, None, document);
     shape
+}
+
+/// Like [`metadata_shape`], for a document given as JSON text.
+///
+/// # Errors
+///
+/// Returns `Error::DeserializationError` if the text is not valid JSON.
+pub fn metadata_shape_from_text(document: &str) -> Result<MetadataShape, Error> {
+    let value: Value =
+        serde_json::from_str(document).map_err(|e| Error::DeserializationError(e.to_string()))?;
+    Ok(metadata_shape(&value))
 }
 
 /// Adds `value` and everything inside it to the shape, unless its path is too long. The root

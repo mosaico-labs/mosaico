@@ -236,6 +236,8 @@ This query searches for:
 
 ### User metadata keys
 
+The [`metadata_schema`](actions.md#metadata) action lists the keys that your sequences and topics have.
+
 To prevent users from inserting weird user metadata keys, only the following symbols and chars are accepted at creation:
 *  `0-9, a-z, A-Z` _alphanumeric_
 * `-` _minus. No repetitions allowed (e.g. `robot--status`)_

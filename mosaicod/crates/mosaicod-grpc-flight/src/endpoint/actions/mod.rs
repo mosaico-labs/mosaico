@@ -1,4 +1,5 @@
 mod batch;
+pub mod metadata;
 pub mod misc;
 pub mod query;
 pub mod sequence;
