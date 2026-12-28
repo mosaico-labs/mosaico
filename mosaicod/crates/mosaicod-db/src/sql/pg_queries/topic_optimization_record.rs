@@ -144,3 +144,44 @@ pub async fn topic_optimization_find_path_in_store(
 
     Ok(found)
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::time::timeout;
+
+    use super::*;
+    use crate::{
+        sql::pg_queries::test_helpers::{WAIT_TIMEOUT, create_topics},
+        testing, topic_update_completion_tstamp,
+    };
+
+    #[sqlx::test(migrator = "testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn concurrent_workers_claim_different_topics(pool: testing::Pool) {
+        let db = testing::Database::new(pool);
+        let mut setup = db.transaction().await.unwrap();
+        let ids = create_topics(&mut setup, ["a", "b"]).await;
+        for id in ids {
+            topic_update_completion_tstamp(&mut setup, id, 1)
+                .await
+                .unwrap();
+        }
+        topic_update_optimization_list(&mut setup).await.unwrap();
+        setup.commit().await.unwrap();
+
+        let mut first = db.transaction().await.unwrap();
+        let mut second = db.transaction().await.unwrap();
+        let job = topic_next_to_be_optimized(&mut first)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(job.topic_id, ids[0]);
+
+        let next = timeout(WAIT_TIMEOUT, topic_next_to_be_optimized(&mut second))
+            .await
+            .expect("the second worker did not claim a topic before the timeout")
+            .unwrap()
+            .expect("the second worker found no remaining topic");
+        assert_eq!(next.topic_id, ids[1]);
+    }
+}
