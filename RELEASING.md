@@ -115,10 +115,14 @@ only from `main`, so a run started from another branch skips every job.
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
    of the Python SDK (`py-ci.yml`) and of the SDK Core (`sdk-rs-ci.yml`), the
    full-stack tests of the Python SDK and of the SDK Core (`ci.yml`) and the
-   dependency checks of `mosaicod` (`cargo-deny.yml`). Unlike on pull requests,
-   the dependency checks also look up the security advisories, so they fail
-   on any crate with a known vulnerability.
-   If any of them fails, nothing is tagged.
+   dependency checks of `mosaicod` (`cargo-deny.yml`). Two of these checks are
+   stricter than on pull requests:
+   - The full-stack tests of the Python SDK run on every supported Python
+     version, while pull requests test only the oldest one
+   - The dependency checks also look up the security advisories, and fail if
+     any crate has a known vulnerability
+
+   If any check fails, nothing is tagged.
 3. **tag-and-bump** signs the tag `v0.N.0` on the tested commit and checks the
    signature against the public release key. Then it bumps the version to
    `0.(N+1).0` in the manifests and in the lock files, with a signed commit on

@@ -61,7 +61,7 @@ jobs:
 
   # The sdist is the same file for every Python version, so one version is enough to check that
   # it holds everything a build needs. Each Python version is tested by `test-wheel` and, on
-  # every PR, by `py-ci.yml` and `ci.yml`. 3.11 is the oldest version the SDK supports.
+  # every PR, by `py-ci.yml`. 3.11 is the oldest version the SDK supports.
   sdist:
     name: "Build and test sdist (Py 3.11)"
     runs-on: ubuntu-latest

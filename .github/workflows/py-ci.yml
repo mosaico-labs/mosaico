@@ -38,6 +38,12 @@ on:
 permissions:
   contents: read
 
+# When a PR gets new commits, cancel its runs on the old ones to free their runners. Runs outside
+# PRs, such as those on `main`, never cancel each other: the run ID makes each group unique.
+concurrency:
+  group: python-sdk-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   static-analysis:
     name: "Static analysis"
@@ -94,8 +100,7 @@ jobs:
   # The sdist and a wheel built from it, as pip builds one on a platform with no wheel, so a change
   # that breaks the packaging fails here and not at release. The sdist is the same file for every
   # Python version, so one version is enough to check that it holds everything a build needs.
-  # Each Python version is tested by `unit-tests` and by `ci.yml`. 3.11 is the oldest version the
-  # SDK supports.
+  # Each Python version is tested by `unit-tests`. 3.11 is the oldest version the SDK supports.
   sdist:
     name: "Build and test sdist (Py 3.11)"
     needs: [static-analysis]

@@ -21,6 +21,12 @@ on:
 permissions:
   contents: read
 
+# When a PR gets new commits, cancel its runs on the old ones to free their runners. Runs outside
+# PRs, such as those on `main`, never cancel each other: the run ID makes each group unique.
+concurrency:
+  group: mosaicod-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   static-analysis:
     name: "Static analysis"
