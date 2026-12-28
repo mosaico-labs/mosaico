@@ -658,11 +658,9 @@ mod tests {
             ..Default::default()
         };
 
-        let p = build_params(&Env::ignored(), &config_file, false, "test");
+        let p = build_params(&Env::ignored(), &config_file, false, "test").unwrap();
 
-        let _ = std::fs::remove_file(&password_path);
-
-        let p = p.unwrap();
+        std::fs::remove_file(&password_path).unwrap();
 
         assert_eq!(p.db_url.value, "postgresql://host:5432/db");
         assert_eq!(p.db_user.value, "dbuser");
@@ -687,11 +685,9 @@ mod tests {
             ..Default::default()
         };
 
-        let p = build_params(&Env::ignored(), &config_file, true, "test");
+        let p = build_params(&Env::ignored(), &config_file, true, "test").unwrap();
 
-        let _ = std::fs::remove_file(&secret_key_path);
-
-        let p = p.unwrap();
+        std::fs::remove_file(&secret_key_path).unwrap();
 
         assert_eq!(p.store_endpoint.value, "https://store.example");
         assert_eq!(p.store_bucket.value, "bucket-name");
