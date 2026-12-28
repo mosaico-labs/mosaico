@@ -21,7 +21,11 @@ use object_store::{
 use tracing::field::{Empty, display};
 use tracing::{Instrument, Span, debug, debug_span};
 
-const TARGET: &str = "mosaicod_store::request";
+/// Target of the spans of the requests to the object store.
+///
+/// It is public so that other crates can select these spans in a `tracing` filter without copying
+/// the name, which would stop matching without any error if the target were renamed.
+pub const SPAN_TARGET: &str = "mosaicod_store::request";
 
 /// An object store that runs each request inside a span.
 ///
@@ -37,7 +41,7 @@ impl<T> TracedStore<T> {
 
     fn request_span(operation: &str, path: Option<&Path>) -> Span {
         debug_span!(
-            target: TARGET,
+            target: SPAN_TARGET,
             "request",
             operation,
             path = path.map(Path::as_ref),
@@ -68,7 +72,7 @@ impl<T> TracedStore<T> {
 
     fn record_failure(span: &Span, error: &Error) {
         span.record("error", display(error));
-        span.in_scope(|| debug!(target: TARGET, "request failed"));
+        span.in_scope(|| debug!(target: SPAN_TARGET, "request failed"));
     }
 }
 

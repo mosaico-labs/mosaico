@@ -5,3 +5,4 @@ mod store;
 mod trace;
 
 pub use store::*;
+pub use trace::SPAN_TARGET;
