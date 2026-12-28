@@ -54,7 +54,7 @@ pub struct ServerBuilder {
 }
 
 impl ServerBuilder {
-    pub fn new(host: IpAddr, pool: sqlx::Pool<db::DatabaseType>) -> Self {
+    pub fn new(host: IpAddr, pool: db::testing::Pool) -> Self {
         let db = db::testing::Database::new(pool.clone());
 
         Self {
@@ -215,7 +215,7 @@ impl ServerBuilder {
 /// use tests::common;
 /// use mosaicod_db as db;
 ///
-/// async fn test(pool: sqlx::Pool<db::DatabaseType>) {
+/// async fn test(pool: db::testing::Pool) {
 ///     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 ///     // ... run tests ...
 ///     server.shutdown().await;

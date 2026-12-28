@@ -11,7 +11,7 @@ pub struct Builder {
 }
 
 impl Builder {
-    pub fn new(pool: sqlx::Pool<db::DatabaseType>) -> Self {
+    pub fn new(pool: db::testing::Pool) -> Self {
         let db = db::testing::Database::new(pool.clone());
 
         Self {

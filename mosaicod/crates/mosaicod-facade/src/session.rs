@@ -205,7 +205,7 @@ mod tests {
     use super::*;
     use crate::sequence;
 
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
+    fn test_context(pool: db::testing::Pool) -> Context {
         let database = db::testing::Database::new(pool);
         let store = store::testing::Store::new_random_on_tmp().unwrap();
         let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
@@ -215,7 +215,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_create_and_abort(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn test_session_create_and_abort(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -263,7 +263,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_abort_finalized(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn test_session_abort_finalized(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -319,7 +319,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_abort_not_found(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+    async fn test_session_abort_not_found(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -354,7 +354,7 @@ mod tests {
     /// Finalizing a session with no topics deletes it instead.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_finalize_empty_discards(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn test_session_finalize_empty_discards(pool: db::testing::Pool) {
         let context = test_context(pool);
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
         sequence::try_create(&context, &seq_locator, None)

@@ -31,7 +31,7 @@ fn record_batches_equal(b1: &RecordBatch, b2: &RecordBatch) -> bool {
 /// Tests the optimization in a scenario with 1 sequence, 1 topic and one small record batch.
 /// The optimization should produce a single output file. After, cleanup should remove old data.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_1(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
         .await;
@@ -216,7 +216,7 @@ async fn test_store_optimization_1(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the optimization in a scenario with 1 sequence, 1 topic and many record batches.
 /// The optimization should produce a single output file.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_2(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_2(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
         .await;
@@ -353,7 +353,7 @@ async fn test_store_optimization_2(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the optimization in a scenario with 1 sequence, 1 topic and many record batches with many rows.
 /// The optimization should produce 2 output files due to 3MB file limit.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_3(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_3(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
         .await;
@@ -524,7 +524,7 @@ async fn test_store_optimization_3(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the optimization in a scenario with 1 sequence, 2 topics and many record batches filled with random byte arrays.
 /// The optimization should produce 2 output files per topic.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_4(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_4(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
         .await;
@@ -750,7 +750,7 @@ async fn test_store_optimization_4(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the optimization in a scenario with 1 sequence, 1 topic and many record batches.
 /// The optimization max file size is set to a value smaller than the minimum parquet file size (headers, row groups, etc...)
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_5(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_5(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool.clone())
         .build()
         .await;
@@ -894,7 +894,7 @@ async fn test_store_optimization_5(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the optimization in a scenario with 1 sequence, 3 topics and many record batches filled with random byte arrays.
 /// The optimization should produce 2 output files per topic.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_store_optimization_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_store_optimization_multi_1(pool: db::testing::Pool) {
     let optimization_time_interval = Duration::from_secs(10);
     let max_file_size = 50_000_000; // 50 MB
 

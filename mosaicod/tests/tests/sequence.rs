@@ -10,7 +10,7 @@ use tests::{self, actions, common};
 // Sequence tests
 // ===========================================================================
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+async fn test_sequence_create(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -61,7 +61,7 @@ async fn test_sequence_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Resul
 /// as not sending `user_metadata` at all: reading the sequence's metadata back must show no
 /// `user_metadata`.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_create_empty_user_metadata(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_create_empty_user_metadata(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -86,7 +86,7 @@ async fn test_sequence_create_empty_user_metadata(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_flight_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -241,7 +241,7 @@ async fn test_sequence_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 /// statistics to the given window, while the topic's whole-topic `data_info`, read with
 /// `topic_info`, stays unaffected.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_flight_info_time_window(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -307,7 +307,7 @@ async fn test_sequence_flight_info_time_window(pool: sqlx::Pool<db::DatabaseType
 /// that data. A topic with no data in the window still has an endpoint, with no rows. The
 /// sequence itself carries no app metadata.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_flight_info_endpoint_per_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_flight_info_endpoint_per_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -391,7 +391,7 @@ async fn test_sequence_flight_info_endpoint_per_topic(pool: sqlx::Pool<db::Datab
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_delete(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_delete(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -461,7 +461,7 @@ async fn test_sequence_delete(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_create(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -486,7 +486,7 @@ async fn test_sequence_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_list(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_list(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -523,7 +523,7 @@ async fn test_sequence_notification_list(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_purge(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -558,7 +558,7 @@ async fn test_sequence_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_delete_with_active_session(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_delete_with_active_session(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -592,7 +592,7 @@ async fn test_sequence_delete_with_active_session(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_delete_keeps_finalized_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_delete_keeps_finalized_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -637,7 +637,7 @@ async fn test_sequence_delete_keeps_finalized_data(pool: sqlx::Pool<db::Database
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_create_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_create_nonexistent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -656,7 +656,7 @@ async fn test_sequence_notification_create_nonexistent(pool: sqlx::Pool<db::Data
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_list_empty(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_list_empty(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -678,7 +678,7 @@ async fn test_sequence_notification_list_empty(pool: sqlx::Pool<db::DatabaseType
 
 /// Listing or purging the notifications of a missing sequence fails with not found.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_list_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_list_nonexistent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -698,7 +698,7 @@ async fn test_sequence_notification_list_nonexistent(pool: sqlx::Pool<db::Databa
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_invalid_type(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_invalid_type(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -722,7 +722,7 @@ async fn test_sequence_notification_invalid_type(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_notification_purge_empty(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_notification_purge_empty(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -741,7 +741,7 @@ async fn test_sequence_notification_purge_empty(pool: sqlx::Pool<db::DatabaseTyp
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_create_empty_name(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_create_empty_name(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -754,7 +754,7 @@ async fn test_sequence_create_empty_name(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_create_invalid_chars(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_create_invalid_chars(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -793,7 +793,7 @@ async fn test_sequence_create_invalid_chars(pool: sqlx::Pool<db::DatabaseType>) 
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_sequence_create_very_long_name(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_sequence_create_very_long_name(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

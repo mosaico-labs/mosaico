@@ -15,7 +15,7 @@ use tests::{self, actions, common};
 /// platform/ontology metadata, and field-level metadata was silently dropped by
 /// DataFusion's schema inference.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_schema_metadata_round_trip(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_schema_metadata_round_trip(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -101,7 +101,7 @@ async fn test_schema_metadata_round_trip(pool: sqlx::Pool<db::DatabaseType>) {
 /// on the way: arrow-flight's encoder sends a `LargeList` as a `List`, and DataFusion reads
 /// top-level strings and binaries back as views.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_schema_hash_round_trip(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_schema_hash_round_trip(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -194,7 +194,7 @@ async fn test_schema_hash_round_trip(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// `get_schema` only supports Topic locators; a Sequence locator must be rejected.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_get_schema_wrong_locator_kind(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_get_schema_wrong_locator_kind(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -211,7 +211,7 @@ async fn test_get_schema_wrong_locator_kind(pool: sqlx::Pool<db::DatabaseType>) 
 
 /// `get_schema` on a nonexistent topic must return NotFound.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_get_schema_nonexistent_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_get_schema_nonexistent_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -224,7 +224,7 @@ async fn test_get_schema_nonexistent_topic(pool: sqlx::Pool<db::DatabaseType>) {
 /// `get_schema` on a topic which exists but has no data uploaded yet must succeed
 /// and return an empty schema, instead of failing.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_get_schema_empty_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_get_schema_empty_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

@@ -11,7 +11,7 @@ use tests::{self, actions, cleanup, common};
 
 /// Tests the cleanup in a scenario with 1 sequence. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_1(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_1(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -56,7 +56,7 @@ async fn test_cleanup_1(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// Tests the cleanup in a scenario with 1 sequence and 1 topic. Only the topic is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_2(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_2(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -119,7 +119,7 @@ async fn test_cleanup_2(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// Tests the cleanup in a scenario with 1 sequence and 1 topic. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_3(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -187,7 +187,7 @@ async fn test_cleanup_3(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests the cleanup in a scenario with 2 sequences and 2 topics, one for each sequence.
 /// One sequence and one topic are deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_4(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -281,7 +281,7 @@ async fn test_cleanup_4(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// Tests the cleanup in a scenario with 1 sequence and retention duration = 0. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_5(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_5(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(2);
     let cleanup_retention_duration = Duration::ZERO;
 
@@ -326,7 +326,7 @@ async fn test_cleanup_5(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests that re-creating a sequence with the same name as a deleted one works correctly:
 /// the old folder must be cleaned up while the new one stays intact.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_6(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -388,7 +388,7 @@ async fn test_cleanup_6(pool: sqlx::Pool<db::DatabaseType>) {
 /// Tests that a TO_DELETE marker created during a previous server lifecycle is honored
 /// after a restart: the new server must complete the deletion once retention has elapsed.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_7(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 
@@ -449,7 +449,7 @@ async fn test_cleanup_7(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// Tests the cleanup in a scenario with 2 active servers and 1 sequence. The sequence is deleted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_cleanup_multi_1(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_cleanup_multi_1(pool: db::testing::Pool) {
     let cleanup_time_interval = Duration::from_secs(1);
     let cleanup_retention_duration = Duration::from_secs(3);
 

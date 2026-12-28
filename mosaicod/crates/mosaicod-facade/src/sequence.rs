@@ -337,7 +337,7 @@ mod tests {
 
     use super::*;
 
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
+    fn test_context(pool: db::testing::Pool) -> Context {
         let database = db::testing::Database::new(pool);
         let store = store::testing::Store::new_random_on_tmp().unwrap();
         let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
@@ -347,9 +347,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_sequence_create_and_delete(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) -> sqlx::Result<()> {
+    async fn test_sequence_create_and_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
         let context = test_context(pool);
 
         let mdata = r#"{
@@ -415,7 +413,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_notify_and_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_notify_and_notification_purge(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -489,7 +487,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_delete_not_found(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_delete_not_found(pool: db::testing::Pool) {
         let context = test_context(pool);
         let seq_locator = "ghost_sequence".parse().unwrap();
 
@@ -504,7 +502,7 @@ mod tests {
     /// remove an upload in progress.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_delete_fails_with_open_session(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_delete_fails_with_open_session(pool: db::testing::Pool) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
         try_create(&context, &seq_locator, None).await.unwrap();
@@ -534,7 +532,7 @@ mod tests {
     /// A finalized session blocks the delete until its topics are deleted, which removes it too.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_delete_fails_with_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_delete_fails_with_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
         try_create(&context, &seq_locator, None).await.unwrap();
@@ -581,7 +579,7 @@ mod tests {
     /// The notifications of a sequence do not block its delete and are removed with it.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_delete_removes_notifications(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_delete_removes_notifications(pool: db::testing::Pool) {
         let context = test_context(pool.clone());
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
         try_create(&context, &seq_locator, None).await.unwrap();
@@ -604,7 +602,7 @@ mod tests {
     /// sequence is gone: the delete never succeeds while leaving a session behind.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_delete_concurrent_session_create(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_delete_concurrent_session_create(pool: db::testing::Pool) {
         let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
         try_create(&context, &seq_locator, None).await.unwrap();

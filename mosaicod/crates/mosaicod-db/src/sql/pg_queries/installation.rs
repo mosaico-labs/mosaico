@@ -40,7 +40,7 @@ mod tests {
 
     #[sqlx::test(migrator = "testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn later_calls_return_the_first_id(pool: sqlx::Pool<crate::DatabaseType>) {
+    async fn later_calls_return_the_first_id(pool: testing::Pool) {
         let db = testing::Database::new(pool);
 
         let first = installation_get_or_create(&mut db.connection())

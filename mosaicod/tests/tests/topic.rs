@@ -11,7 +11,7 @@ use tests::{self, actions, common, filter};
 // ===========================================================================
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+async fn test_topic_create(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -133,7 +133,7 @@ async fn test_topic_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_create_invalid_format(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_create_invalid_format(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -175,7 +175,7 @@ async fn test_topic_create_invalid_format(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+async fn test_topic_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -220,7 +220,7 @@ async fn test_topic_delete(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -366,7 +366,7 @@ async fn test_topic_flight_info(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// `i64::MIN` and `i64::MAX` are valid timestamps and are returned as the topic bounds.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_extreme_timestamps(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_extreme_timestamps(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -418,7 +418,7 @@ async fn test_topic_flight_info_extreme_timestamps(pool: sqlx::Pool<db::Database
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_before_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_before_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -503,7 +503,7 @@ async fn test_topic_flight_info_before_data(pool: sqlx::Pool<db::DatabaseType>) 
 /// not fail, and the resulting `time_window_info` must reflect an empty window (zero rows, no
 /// interval) rather than being omitted.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_time_window_no_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_time_window_no_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -565,7 +565,7 @@ async fn test_topic_flight_info_time_window_no_data(pool: sqlx::Pool<db::Databas
 /// This test uploads two batches with disjoint timestamp ranges and requests a time window that
 /// falls entirely inside the *last* chunk, to make sure `time_window_info` accounts for data outside of chunk 0.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_time_window_last_chunk(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_time_window_last_chunk(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -632,9 +632,7 @@ async fn test_topic_flight_info_time_window_last_chunk(pool: sqlx::Pool<db::Data
 /// This test uploads two batches with disjoint timestamp ranges and requests a time window that
 /// partially overlaps both chunks (without covering either one entirely).
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_time_window_overlaps_two_chunks(
-    pool: sqlx::Pool<db::DatabaseType>,
-) {
+async fn test_topic_flight_info_time_window_overlaps_two_chunks(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -698,7 +696,7 @@ async fn test_topic_flight_info_time_window_overlaps_two_chunks(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_flight_info_with_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_flight_info_with_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -819,7 +817,7 @@ async fn test_topic_flight_info_with_data(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notification_create(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -862,7 +860,7 @@ async fn test_topic_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notification_list(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notification_list(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -900,7 +898,7 @@ async fn test_topic_notification_list(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notification_purge(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -941,7 +939,7 @@ async fn test_topic_notification_purge(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notification_create_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notification_create_nonexistent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -965,7 +963,7 @@ async fn test_topic_notification_create_nonexistent(pool: sqlx::Pool<db::Databas
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notification_list_empty(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notification_list_empty(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1001,7 +999,7 @@ async fn test_topic_notification_list_empty(pool: sqlx::Pool<db::DatabaseType>) 
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_delete_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_delete_nonexistent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1029,7 +1027,7 @@ async fn test_topic_delete_nonexistent(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_delete_unlocked(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_delete_unlocked(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1135,7 +1133,7 @@ fn clustering_test_batch_xy(ts: &[i64], xs: &[i64], ys: &[i64]) -> arrow::array:
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_three_clusters(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_three_clusters(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1171,7 +1169,7 @@ async fn test_topic_filter_clusterize_three_clusters(pool: sqlx::Pool<db::Databa
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_single_cluster_via_gap(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_single_cluster_via_gap(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1204,9 +1202,7 @@ async fn test_topic_filter_clusterize_single_cluster_via_gap(pool: sqlx::Pool<db
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_dt_zero_returns_full_range(
-    pool: sqlx::Pool<db::DatabaseType>,
-) {
+async fn test_topic_filter_clusterize_dt_zero_returns_full_range(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1234,9 +1230,7 @@ async fn test_topic_filter_clusterize_dt_zero_returns_full_range(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_ontology_actually_filters(
-    pool: sqlx::Pool<db::DatabaseType>,
-) {
+async fn test_topic_filter_clusterize_ontology_actually_filters(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1266,7 +1260,7 @@ async fn test_topic_filter_clusterize_ontology_actually_filters(
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_empty_result(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_empty_result(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1295,7 +1289,7 @@ async fn test_topic_filter_clusterize_empty_result(pool: sqlx::Pool<db::Database
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_topic_without_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_topic_without_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1322,7 +1316,7 @@ async fn test_topic_filter_clusterize_topic_without_data(pool: sqlx::Pool<db::Da
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_with_time_range(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_with_time_range(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1360,7 +1354,7 @@ async fn test_topic_filter_clusterize_with_time_range(pool: sqlx::Pool<db::Datab
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_single_row(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_single_row(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1388,7 +1382,7 @@ async fn test_topic_filter_clusterize_single_row(pool: sqlx::Pool<db::DatabaseTy
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_across_batches(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_across_batches(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1418,7 +1412,7 @@ async fn test_topic_filter_clusterize_across_batches(pool: sqlx::Pool<db::Databa
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_gap_equals_dt(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_gap_equals_dt(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1444,7 +1438,7 @@ async fn test_topic_filter_clusterize_gap_equals_dt(pool: sqlx::Pool<db::Databas
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_empty_timestamp_range(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_empty_timestamp_range(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1493,7 +1487,7 @@ async fn test_topic_filter_clusterize_empty_timestamp_range(pool: sqlx::Pool<db:
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_more_ontology(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_more_ontology(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1532,7 +1526,7 @@ async fn test_topic_filter_clusterize_more_ontology(pool: sqlx::Pool<db::Databas
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_wrong_ontology_tag(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_wrong_ontology_tag(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1558,7 +1552,7 @@ async fn test_topic_filter_clusterize_wrong_ontology_tag(pool: sqlx::Pool<db::Da
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_clusterize_multiple_ontology_tags(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_clusterize_multiple_ontology_tags(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1587,7 +1581,7 @@ async fn test_topic_filter_clusterize_multiple_ontology_tags(pool: sqlx::Pool<db
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_no_intersection(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_no_intersection(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1640,7 +1634,7 @@ async fn test_topic_filter_intersect_no_intersection(pool: sqlx::Pool<db::Databa
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_topic_without_matches(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_topic_without_matches(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1688,7 +1682,7 @@ async fn test_topic_filter_intersect_topic_without_matches(pool: sqlx::Pool<db::
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_multiple(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_multiple(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1747,7 +1741,7 @@ async fn test_topic_filter_intersect_multiple(pool: sqlx::Pool<db::DatabaseType>
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_multiple_ontology_fields(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_multiple_ontology_fields(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1816,7 +1810,7 @@ async fn test_topic_filter_intersect_multiple_ontology_fields(pool: sqlx::Pool<d
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_multiple_ontology_tags(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_multiple_ontology_tags(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1872,7 +1866,7 @@ async fn test_topic_filter_intersect_multiple_ontology_tags(pool: sqlx::Pool<db:
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_three_topics(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_three_topics(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -1943,7 +1937,7 @@ async fn test_topic_filter_intersect_three_topics(pool: sqlx::Pool<db::DatabaseT
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_within_tolerance(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_within_tolerance(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -2000,7 +1994,7 @@ async fn test_topic_filter_intersect_within_tolerance(pool: sqlx::Pool<db::Datab
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_filter_intersect_different_sequences(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_filter_intersect_different_sequences(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -2050,7 +2044,7 @@ async fn test_topic_filter_intersect_different_sequences(pool: sqlx::Pool<db::Da
 /// Listing or purging the notifications of a missing topic fails with not found, whether its
 /// sequence exists or not.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_notifications_of_missing_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_topic_notifications_of_missing_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

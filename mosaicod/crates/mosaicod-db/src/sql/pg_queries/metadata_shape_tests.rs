@@ -5,9 +5,8 @@
 use mosaicod_core::types;
 use mosaicod_marshal as marshal;
 use serde_json::{Value, json};
-use sqlx::Pool;
 
-use crate::{DatabaseType, core::testing, sequence_create, session_create, topic_create};
+use crate::{core::testing, sequence_create, session_create, topic_create};
 
 /// Documents on which the SQL and the Rust code could disagree.
 fn documents() -> Vec<Option<Value>> {
@@ -45,7 +44,7 @@ fn documents() -> Vec<Option<Value>> {
 
 /// Inserts a sequence, its session and a topic, all called `name`, with the same metadata.
 /// It uses plain SQL because the functions of this crate need the column that the migration adds.
-async fn insert_before_migration(pool: &Pool<DatabaseType>, name: &str, metadata: &Option<Value>) {
+async fn insert_before_migration(pool: &testing::Pool, name: &str, metadata: &Option<Value>) {
     sqlx::query(
         "WITH sequence AS (
             INSERT INTO sequence_t
@@ -72,7 +71,7 @@ async fn insert_before_migration(pool: &Pool<DatabaseType>, name: &str, metadata
 
 #[sqlx::test(migrations = false)]
 #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-async fn migration_and_rust_compute_the_same_hash(pool: Pool<DatabaseType>) {
+async fn migration_and_rust_compute_the_same_hash(pool: testing::Pool) {
     // Bring the database to the version just before the migration under test
     let before = testing::MIGRATOR
         .iter()

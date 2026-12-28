@@ -831,7 +831,7 @@ mod tests {
     use super::*;
     use crate::{sequence, session};
 
-    fn test_context(pool: sqlx::Pool<db::DatabaseType>) -> Context {
+    fn test_context(pool: db::testing::Pool) -> Context {
         let database = db::testing::Database::new(pool);
         let store = store::testing::Store::new_random_on_tmp().unwrap();
         let ts_gw = Arc::new(query::TimeseriesEngine::try_new((*store).clone(), 0).unwrap());
@@ -841,7 +841,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_create_and_delete(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -906,7 +906,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_notify_for_non_existent_topic(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_notify_for_non_existent_topic(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let topic_locator = "test_sequence/ghost_topic"
@@ -928,7 +928,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_notify_and_notify_purge(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_notify_and_notify_purge(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -1042,7 +1042,7 @@ mod tests {
     /// empty time window instead of failing, both for topic and sequence ranged info requests.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_info_ranged_without_chunks(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_info_ranged_without_chunks(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -1097,9 +1097,7 @@ mod tests {
 
     /// Like [`test_context`], but also returns the temporary store, which must be kept alive
     /// by the test, so the test can manipulate the data files on disk.
-    fn test_context_with_store(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) -> (Context, store::testing::Store) {
+    fn test_context_with_store(pool: db::testing::Pool) -> (Context, store::testing::Store) {
         // Chunk encoding reads the daemon parameters.
         mosaicod_config::testing::load();
 
@@ -1196,7 +1194,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_finalize_stores_range_of_written_data(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_finalize_stores_range_of_written_data(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, mut writer) = create_topic_writer(&context).await;
         // Samples are not sorted within a chunk: the range is min..max, not first..last row.
@@ -1212,7 +1210,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_finalize_without_chunks_stores_no_range(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_finalize_without_chunks_stores_no_range(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, writer) = create_topic_writer(&context).await;
 
@@ -1225,9 +1223,7 @@ mod tests {
     /// range computed from the store covered only the older chunks.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_finalize_range_covers_chunk_missing_in_store(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) {
+    async fn topic_finalize_range_covers_chunk_missing_in_store(pool: db::testing::Pool) {
         let (context, store) = test_context_with_store(pool);
         let (locator, mut writer) = create_topic_writer(&context).await;
         write_chunk(&mut writer, &[10, 20, 30]).await;
@@ -1247,7 +1243,7 @@ mod tests {
     /// fails when it finalizes.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_finalize_fails_after_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_finalize_fails_after_session_abort(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
         let (locator, mut writer) = create_topic_writer(&context).await;
         write_chunk(&mut writer, &[10, 20, 30]).await;
@@ -1287,7 +1283,7 @@ mod tests {
     /// finalized with the range of its recorded chunks, not with an unbounded range.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_finalize_does_not_read_store(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_finalize_does_not_read_store(pool: db::testing::Pool) {
         let (context, store) = test_context_with_store(pool);
         let (locator, mut writer) = create_topic_writer(&context).await;
         let missing = write_chunk(&mut writer, &[10, 20, 30]).await;
@@ -1367,7 +1363,7 @@ mod tests {
     /// Deleting the last topic of a finalized session removes the session too.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_delete_last_topic_removes_finalized_session(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_delete_last_topic_removes_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
         let (session_id, topics) = create_session_with_topics(&context, &["a", "b"], true).await;
 
@@ -1385,7 +1381,7 @@ mod tests {
     /// Deleting the last topic of an open session keeps the session: topics can still be added.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_delete_last_topic_keeps_open_session(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn topic_delete_last_topic_keeps_open_session(pool: db::testing::Pool) {
         let context = test_context(pool);
         let (session_id, topics) = create_session_with_topics(&context, &["a"], false).await;
 
@@ -1398,9 +1394,7 @@ mod tests {
     /// Two concurrent deletes of the last two topics of a finalized session leave no session.
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn topic_delete_concurrent_last_topics_remove_finalized_session(
-        pool: sqlx::Pool<db::DatabaseType>,
-    ) {
+    async fn topic_delete_concurrent_last_topics_remove_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
         let (session_id, topics) = create_session_with_topics(&context, &["a", "b"], true).await;
 
@@ -1416,7 +1410,7 @@ mod tests {
 
     #[sqlx::test(migrator = "db::testing::MIGRATOR")]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn sequence_read_info_matches_topic_read_info(pool: sqlx::Pool<db::DatabaseType>) {
+    async fn sequence_read_info_matches_topic_read_info(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
         let (_, topics) =
             create_session_with_topics(&context, &["finalized", "no_chunks", "hidden"], false)

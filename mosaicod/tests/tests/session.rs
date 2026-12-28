@@ -8,7 +8,7 @@ use tests::{self, actions, common};
 // ===========================================================================
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result<()> {
+async fn test_session_create(pool: db::testing::Pool) -> sqlx::Result<()> {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -30,7 +30,7 @@ async fn test_session_create(pool: sqlx::Pool<db::DatabaseType>) -> sqlx::Result
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_finalize(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -107,7 +107,7 @@ async fn test_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -174,7 +174,7 @@ async fn test_session_abort(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_by_locator(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_by_locator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -237,7 +237,7 @@ async fn test_session_abort_by_locator(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_idempotent(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_idempotent(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -264,7 +264,7 @@ async fn test_session_abort_idempotent(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_unlocked_with_data(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_unlocked_with_data(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -300,7 +300,7 @@ async fn test_session_abort_unlocked_with_data(pool: sqlx::Pool<db::DatabaseType
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_cascades_to_topics(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_cascades_to_topics(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -351,7 +351,7 @@ async fn test_session_abort_cascades_to_topics(pool: sqlx::Pool<db::DatabaseType
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_abort_preserves_sequence(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_session_abort_preserves_sequence(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()

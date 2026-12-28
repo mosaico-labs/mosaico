@@ -8,7 +8,7 @@ use tests::{self, actions, common};
 // ===========================================================================
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_sequence_create(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_sequence_create(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
     let sequence_name = "concurrent_seq";
@@ -48,7 +48,7 @@ async fn test_concurrent_sequence_create(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_session_finalize(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
     let mut client = common::ClientBuilder::new(common::HOST, port).build().await;
@@ -98,7 +98,7 @@ async fn test_concurrent_session_finalize(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_do_put_same_topic(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_do_put_same_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
     let mut client = common::ClientBuilder::new(common::HOST, port).build().await;
@@ -167,7 +167,7 @@ async fn test_concurrent_do_put_same_topic(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_topic_create_during_finalize(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_topic_create_during_finalize(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
     let mut client = common::ClientBuilder::new(common::HOST, port).build().await;
@@ -229,7 +229,7 @@ async fn test_concurrent_topic_create_during_finalize(pool: sqlx::Pool<db::Datab
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_read_during_write(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_read_during_write(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
     let mut client = common::ClientBuilder::new(common::HOST, port).build().await;
@@ -285,7 +285,7 @@ async fn test_concurrent_read_during_write(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_notification_create(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_notification_create(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
 
@@ -331,7 +331,7 @@ async fn test_concurrent_notification_create(pool: sqlx::Pool<db::DatabaseType>)
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_concurrent_sequence_create_and_delete(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_concurrent_sequence_create_and_delete(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let port = server.port();
 
@@ -364,7 +364,7 @@ async fn test_concurrent_sequence_create_and_delete(pool: sqlx::Pool<db::Databas
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_stress_many_sequences_in_parallel(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_stress_many_sequences_in_parallel(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 
     let n_sequences = 50;

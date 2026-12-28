@@ -23,7 +23,7 @@ async fn try_read(client: &mut common::Client) -> Option<tonic::Code> {
 
 /// A read-only key can read but neither write nor delete.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_read_only(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_read_only(pool: db::testing::Pool) {
     let mut server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -58,7 +58,7 @@ async fn test_api_key_read_only(pool: sqlx::Pool<db::DatabaseType>) {
 /// A write-only key can write but neither read nor delete
 /// (no implicit read is inherited any more).
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_write_only(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_write_only(pool: db::testing::Pool) {
     let mut server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -93,7 +93,7 @@ async fn test_api_key_write_only(pool: sqlx::Pool<db::DatabaseType>) {
 /// A delete-only key can delete but neither read nor write
 /// (a delete key can no longer create data).
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_delete_only(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_delete_only(pool: db::testing::Pool) {
     let mut server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -137,7 +137,7 @@ async fn test_api_key_delete_only(pool: sqlx::Pool<db::DatabaseType>) {
 /// Permissions can be combined explicitly. A `write|delete` key can create and
 /// delete, and a `read|write|delete` key can do everything.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_combined_permissions(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_combined_permissions(pool: db::testing::Pool) {
     let mut server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -192,7 +192,7 @@ async fn test_api_key_combined_permissions(pool: sqlx::Pool<db::DatabaseType>) {
 
 /// A malformed, empty or unknown key is refused as unauthenticated.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_invalid_token(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_invalid_token(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -267,7 +267,7 @@ async fn test_api_key_invalid_token(pool: sqlx::Pool<db::DatabaseType>) {
 /// The fingerprint identifies a key and the payload authenticates it. A token whose
 /// fingerprint matches a stored key but whose payload differs must be rejected.
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_payload_mismatch(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
@@ -326,7 +326,7 @@ async fn test_api_key_payload_mismatch(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_expiration(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_expiration(pool: db::testing::Pool) {
     const TTL: std::time::Duration = std::time::Duration::from_secs(1);
 
     let mut server = common::ServerBuilder::new(common::HOST, pool)
@@ -365,7 +365,7 @@ async fn test_api_key_expiration(pool: sqlx::Pool<db::DatabaseType>) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_api_key_concurrent_same_sequence(pool: sqlx::Pool<db::DatabaseType>) {
+async fn test_api_key_concurrent_same_sequence(pool: db::testing::Pool) {
     let mut server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .enable_api_key()
