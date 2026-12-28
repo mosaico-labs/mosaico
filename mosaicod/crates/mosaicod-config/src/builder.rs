@@ -40,6 +40,10 @@ pub trait ConfigSource: 'static {
 
     /// Builds the configuration from the sections it declared, and from env vars read
     /// through `env`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a value is missing or not valid.
     fn build(self, sections: Self::Sections, env: &Env) -> Result<Self::Output>;
 }
 
@@ -56,12 +60,14 @@ pub struct Env {
 impl Env {
     /// Reads the process environment.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn process() -> Self {
         Self::new(false)
     }
 
     /// Behaves as if no variable were set, e.g. for deterministic tests.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn ignored() -> Self {
         Self::new(true)
     }
@@ -105,18 +111,21 @@ pub struct ConfigBuilder {
 }
 
 impl ConfigBuilder {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Skips the environment tier for every source, as if no variable were set.
     #[cfg(any(test, feature = "testing"))]
+    #[must_use]
     pub fn ignore_env(mut self, ignore_env: bool) -> Self {
         self.ignore_env = ignore_env;
         self
     }
 
     /// Adds a source. Sources are built in the order they are added.
+    #[must_use]
     pub fn add_conf<S: ConfigSource>(mut self, source: S) -> Self {
         self.sources.push(Box::new(source));
         self
@@ -124,6 +133,8 @@ impl ConfigBuilder {
 
     /// Checks the sources against each other and against `config.toml`, then builds them.
     /// `file` is the `config.toml` to read, if any.
+    ///
+    /// # Errors
     ///
     /// Before building anything, it fails with:
     /// - an internal error if two sources declare the same section, build the same type,
@@ -212,6 +223,7 @@ impl ConfigBuilder {
 }
 
 /// What a key read by a source is, named in the error message of a clash.
+#[derive(Clone, Copy)]
 enum KeyKind {
     /// A top level section of `config.toml`.
     Section,
@@ -262,6 +274,7 @@ pub struct Config {
 
 impl Config {
     /// The value built by the source whose output is `T`, if any.
+    #[must_use]
     pub fn get<T: 'static>(&self) -> Option<&T> {
         self.values.get(&TypeId::of::<T>())?.downcast_ref()
     }
@@ -270,6 +283,10 @@ impl Config {
 pub(crate) static CONFIG: OnceLock<Config> = OnceLock::new();
 
 /// Sets the process configuration. It can be set only once, and never changes afterwards.
+///
+/// # Errors
+///
+/// Returns an internal error if the configuration is already set.
 pub fn set_config(config: Config) -> Result<()> {
     CONFIG
         .set(config)
@@ -530,7 +547,7 @@ mod tests {
             ]
         );
         assert_eq!(serde_introspect::<Renamed>(), ["iam", "other"]);
-        assert!(serde_introspect::<FlattenedFile>().is_empty());
+        assert_eq!(serde_introspect::<FlattenedFile>(), [] as [&str; 0]);
     }
 
     #[test]
