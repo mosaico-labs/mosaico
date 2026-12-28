@@ -6,13 +6,19 @@ use crate::{
     sql::schema,
 };
 
-/// Acquires a transaction-level advisory lock to prevent race conditions. The caller must run
-/// this on a connection held open for the duration of a single transaction: if run through a
-/// bare pooled connection, each statement below is auto-committed separately, and the lock is
-/// useless.
-pub async fn acquire_transaction_lock(exe: &mut Tx<'_>, lock_id: i64) -> Result<(), Error> {
-    sqlx::query!(r#"SELECT pg_advisory_xact_lock($1)"#, lock_id)
-        .execute(exe.as_exec())
+// Keep this ID stable so old and new daemons share the cleanup lock during rolling upgrades.
+const CLEANUP_LOCK_ID: i64 = 777_777;
+
+/// Waits for exclusive access to start a cleanup and holds it until commit or rollback.
+///
+/// Check the latest cleanup and record the new run in the same transaction.
+///
+/// # Errors
+///
+/// Returns an error if the database cannot grant exclusive access.
+pub async fn cleanup_exclusive(tx: &mut Tx<'_>) -> Result<(), Error> {
+    sqlx::query!(r#"SELECT pg_advisory_xact_lock($1)"#, CLEANUP_LOCK_ID)
+        .execute(tx.as_exec())
         .await?;
 
     Ok(())
@@ -129,7 +135,6 @@ mod tests {
         sql::pg_queries::test_helpers::WAIT_TIMEOUT,
     };
 
-    const LOCK_ID: i64 = 1;
     const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
     #[sqlx::test]
@@ -286,7 +291,7 @@ mod tests {
         let db = testing::Database::new(pool);
         let mut first = db.transaction().await.unwrap();
         let mut second = db.transaction().await.unwrap();
-        acquire_transaction_lock(&mut first, LOCK_ID).await.unwrap();
+        cleanup_exclusive(&mut first).await.unwrap();
         let log = cleanup_log_create(&mut first, 1, None).await.unwrap();
         let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(second.as_exec())
@@ -302,9 +307,7 @@ mod tests {
                     first.commit().await.unwrap();
                 },
                 async {
-                    acquire_transaction_lock(&mut second, LOCK_ID)
-                        .await
-                        .unwrap();
+                    cleanup_exclusive(&mut second).await.unwrap();
                     let latest = cleanup_log_latest(&mut second)
                         .await
                         .unwrap()
