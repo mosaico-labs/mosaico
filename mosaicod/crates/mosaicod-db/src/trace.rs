@@ -1,20 +1,22 @@
-//! Tracing of the database queries.
+//! Tracing of the database queries and transactions.
 //!
 //! Each query runs inside a `DEBUG` span named `query`, so that its logs show which query they
-//! belong to. The span has these fields:
+//! belong to. The start and the end of a transaction have a span too, named `begin`, `commit` or
+//! `rollback`. The spans have these fields:
 //!
-//! - `code.file.path` and `code.line.number`: the place in the code that runs the query
-//! - `error`: the error of the query, only when it fails
+//! - `code.file.path` and `code.line.number`: the place in the code that runs the operation
+//! - `error`: the error of the operation, only when it fails
 //!
-//! A failed query also logs a `DEBUG` event inside its span.
+//! A failed operation also logs a `DEBUG` event inside its span.
+//!
+//! A transaction that is dropped before calling `commit` or `rollback` is rolled back
+//! automatically. This automatic rollback has no span.
 
-use std::panic::Location;
-
-use futures::future::{BoxFuture, FutureExt, TryFutureExt};
+use futures::future::{BoxFuture, FutureExt};
 use futures::stream::{self, BoxStream, StreamExt, TryStreamExt};
 use sqlx::{Database, Describe, Either, Error, Execute, Executor, SqlStr};
-use tracing::field::{Empty, display};
-use tracing::{Instrument, Span, debug, debug_span};
+use tracing::field::display;
+use tracing::{Instrument, Span, debug};
 
 use crate::core::DatabaseType;
 
@@ -22,6 +24,42 @@ type QueryResult = <DatabaseType as Database>::QueryResult;
 type Row = <DatabaseType as Database>::Row;
 type Statement = <DatabaseType as Database>::Statement;
 type TypeInfo = <DatabaseType as Database>::TypeInfo;
+
+/// Opens the span of a database operation. This is a macro because `tracing` needs the name of a
+/// span at compile time. The function that uses it needs `#[track_caller]`, because the span
+/// records the caller as the place of the operation.
+macro_rules! span {
+    ($name:literal) => {{
+        let caller = std::panic::Location::caller();
+        tracing::debug_span!(
+            target: "mosaicod_db::trace",
+            $name,
+            code.file.path = caller.file(),
+            code.line.number = caller.line(),
+            error = tracing::field::Empty,
+        )
+    }};
+}
+pub(crate) use span;
+
+/// Runs `operation` inside `span` and returns its result. If it fails, `span` records the error.
+pub(crate) async fn run<T>(
+    span: Span,
+    operation: impl Future<Output = Result<T, Error>>,
+) -> Result<T, Error> {
+    operation
+        .instrument(span.clone())
+        .await
+        .inspect_err(|e| record_failure(&span, e))
+}
+
+/// Records `error` on `span`, the span of the failed operation, and logs there that it failed.
+fn record_failure(span: &Span, error: &Error) {
+    span.record("error", display(error));
+    if let Some(metadata) = span.metadata() {
+        span.in_scope(|| debug!("{} failed", metadata.name()));
+    }
+}
 
 /// An executor that runs its query inside a span.
 ///
@@ -36,21 +74,10 @@ impl<E> TracedExecutor<E> {
     /// Wraps `inner` and opens the span, which records the caller as the place of the query.
     #[track_caller]
     pub(crate) fn new(inner: E) -> Self {
-        let caller = Location::caller();
-        let span = debug_span!(
-            "query",
-            code.file.path = caller.file(),
-            code.line.number = caller.line(),
-            error = Empty,
-        );
-        Self { inner, span }
-    }
-
-    /// Saves `error` in the `error` field of `span`, the span of the query, and logs that the
-    /// query failed.
-    fn record_failure(span: &Span, error: &Error) {
-        span.record("error", display(error));
-        span.in_scope(|| debug!("query failed"));
+        Self {
+            inner,
+            span: span!("query"),
+        }
     }
 }
 
@@ -72,7 +99,7 @@ where
         let failed = span.clone();
         let mut results = inner
             .fetch_many(query)
-            .inspect_err(move |e| Self::record_failure(&failed, e));
+            .inspect_err(move |e| record_failure(&failed, e));
 
         stream::poll_fn(move |cx| span.in_scope(|| results.poll_next_unpin(cx))).boxed()
     }
@@ -83,11 +110,7 @@ where
         Q: 'q + Execute<'q, DatabaseType>,
     {
         let Self { inner, span } = self;
-        inner
-            .fetch_optional(query)
-            .instrument(span.clone())
-            .inspect_err(move |e| Self::record_failure(&span, e))
-            .boxed()
+        run(span, inner.fetch_optional(query)).boxed()
     }
 
     fn prepare_with<'e>(
@@ -195,6 +218,49 @@ mod tests {
                 "{span}"
             );
         }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn transactions_have_spans(pool: PgPool) {
+        let db = Database::new(pool);
+        let (logs, _guards) = capture(Level::DEBUG);
+
+        let (begin_line, begun) = (line!(), db.transaction().await);
+        let (commit_line, committed) = (line!(), begun.unwrap().commit().await);
+        committed.unwrap();
+        let tx = db.transaction().await.unwrap();
+        let (rollback_line, rolled_back) = (line!(), tx.rollback().await);
+        rolled_back.unwrap();
+
+        for (name, line) in [
+            ("begin", begin_line),
+            ("commit", commit_line),
+            ("rollback", rollback_line),
+        ] {
+            let spans = logs.lines_with(&format!("{name}{{"));
+            let place = format!("{:?} code.line.number={line}}}", file!());
+            assert!(
+                spans
+                    .iter()
+                    .any(|span| span.contains(&place) && span.ends_with("new")),
+                "{name}: {spans:?}"
+            );
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn failed_transactions_are_recorded(pool: PgPool) {
+        let db = Database::new(pool);
+        let (logs, _guards) = capture(Level::DEBUG);
+
+        db.pool().close().await;
+        assert!(db.transaction().await.is_err());
+
+        let failures = logs.lines_with("begin failed");
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].contains("error="), "{failures:?}");
     }
 
     #[sqlx::test]
