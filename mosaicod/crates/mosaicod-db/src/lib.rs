@@ -8,4 +8,6 @@ mod sql;
 #[cfg(any(test, feature = "testing"))]
 pub use core::testing;
 
+mod trace;
+
 pub use sql::*;
