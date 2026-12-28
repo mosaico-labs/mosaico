@@ -1,6 +1,13 @@
 
 name: Python SDK
 
+# Runs the static analysis, the unit tests and the packaging test of the Python SDK.
+#
+# To keep runners free, PRs and pushes to `main` run the unit tests only on two Python versions:
+# - The oldest that the SDK supports, which fails on features added to Python later
+# - The newest that the SDK supports, which fails on features since removed from Python
+#
+# Every supported version is tested each night, before a release (release.yml) and in manual runs.
 on:
   push:
     branches: ["main"]
@@ -32,6 +39,9 @@ on:
       - "sdk/Cargo.lock"
       - "mosaicod/crates/mosaicod-proto/**"
       - "proto/**"
+  schedule:
+    # Every day at 02:00 UTC
+    - cron: "0 2 * * *"
   workflow_dispatch:
   workflow_call:
 
@@ -73,7 +83,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Only PRs and pushes test just the oldest and the newest versions.
+        python-version: ${{ fromJSON(contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["3.11", "3.15"]' || '["3.11", "3.12", "3.13", "3.14", "3.15"]') }}
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
@@ -100,7 +111,7 @@ jobs:
   # The sdist and a wheel built from it, as pip builds one on a platform with no wheel, so a change
   # that breaks the packaging fails here and not at release. The sdist is the same file for every
   # Python version, so one version is enough to check that it holds everything a build needs.
-  # Each Python version is tested by `unit-tests`. 3.11 is the oldest version the SDK supports.
+  # 3.11 is the oldest version the SDK supports.
   sdist:
     name: "Build and test sdist (Py 3.11)"
     needs: [static-analysis]

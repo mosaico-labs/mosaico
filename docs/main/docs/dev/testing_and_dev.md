@@ -228,7 +228,16 @@ With a folder, the script tests its wheel for the Python version that uv runs th
 
 A wheel is built for one Python version, so the tests must run on the same version as the build: set `UV_PYTHON` (for example `UV_PYTHON=3.12`) for both commands to pick it. The release workflow builds one wheel per platform and Python version (3.11 to 3.15). It runs the unit tests this way on every wheel, on its platform and Python version, and the full-stack tests on the Linux x86_64 wheels. For the full-stack tests it builds `mosaicod` once and passes it with `--mosaicod-bin`, which runs the tests with a `mosaicod` that is already built instead of building one. The unit tests include `testing/unit/test_package.py`, which checks that the installed console scripts are the ones in `pyproject.toml` and starts each of them with `--help`, so a new console script needs no test of its own. Before the release is published, the workflow also checks that it holds exactly one wheel per platform and Python version and the sdist, all with the version of the release, and that their metadata is valid for PyPI.
 
-The sdist is tested by building a wheel from it on Python 3.11, the oldest version the SDK supports, and running the unit tests on that wheel: on every PR, and in the release workflow on the sdist that it publishes. To run the same check locally, build with `uv build sdk/python`, which builds the sdist and then a wheel from it as pip does on a platform with no wheel, instead of `uv build --wheel sdk/python` in the commands above. One version is enough: the sdist is the same file for every Python version, and the test checks that it holds everything a build needs. Each Python version is tested by the release wheels above and, on every PR, by the unit tests on Python 3.11 to 3.15. The full-stack tests run on Python 3.11 only on every PR, and on Python 3.11 to 3.15 every night on `main` and before a release.
+The sdist is tested by building a wheel from it on Python 3.11, the oldest version the SDK supports, and running the unit tests on that wheel. This happens on every PR, and in the release workflow on the sdist that it publishes. One Python version is enough, because the sdist is the same file for all of them and the test only checks that it holds everything a build needs.
+
+To run the same check locally, use the commands above with `uv build sdk/python` instead of `uv build --wheel sdk/python`. It builds the sdist and then a wheel from it, as pip does on a platform with no wheel.
+
+CI runs the tests of the Python SDK on these Python versions:
+
+| Tests | On every PR | Every night on `main` and before a release |
+|---|---|---|
+| Unit tests | 3.11 and 3.15, the oldest and the newest supported versions | 3.11 to 3.15 |
+| Full-stack tests | 3.11 | 3.11 to 3.15 |
 
 ## Development Environment
 

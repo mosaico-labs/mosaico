@@ -33,8 +33,8 @@ on:
       - "proto/**"
       - "scripts/tests"
   schedule:
-    # Every day at 02:00 UTC
-    - cron: "0 2 * * *"
+    # Every day at 03:00 UTC
+    - cron: "0 3 * * *"
   workflow_dispatch:
   workflow_call:
 

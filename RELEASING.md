@@ -115,10 +115,11 @@ only from `main`, so a run started from another branch skips every job.
    release: static analysis and unit tests of `mosaicod` (`mosaicod-ci.yml`),
    of the Python SDK (`py-ci.yml`) and of the SDK Core (`sdk-rs-ci.yml`), the
    full-stack tests of the Python SDK and of the SDK Core (`ci.yml`) and the
-   dependency checks of `mosaicod` (`cargo-deny.yml`). Two of these checks are
-   stricter than on pull requests:
-   - The full-stack tests of the Python SDK run on every supported Python
-     version, while pull requests test only the oldest one
+   dependency checks of `mosaicod` (`cargo-deny.yml`). Some of these checks
+   are stricter than on pull requests:
+   - The unit and full-stack tests of the Python SDK run on every supported
+     Python version, while pull requests run the unit tests only on the oldest
+     and the newest ones, and the full-stack tests only on the oldest
    - The dependency checks also look up the security advisories, and fail if
      any crate has a known vulnerability
 
