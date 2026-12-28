@@ -258,7 +258,8 @@ async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> 
         .unwrap();
 
     let shutdown = CancellationToken::new();
-    let dispatcher = hook::Dispatcher::spawn((*database).clone(), shutdown.clone()).unwrap();
+    let (dispatcher, _worker) =
+        hook::Dispatcher::spawn((*database).clone(), shutdown.clone()).unwrap();
 
     // Registered after the worker started: hooks are read on every event.
     db::hook_create(&mut database.connection(), &second.base_url(), 0)

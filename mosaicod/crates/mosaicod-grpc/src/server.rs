@@ -197,7 +197,8 @@ impl Server {
         let res: Result<()> = rt.block_on(async {
             let server_store = self.store.clone();
             let server_db = self.db.clone();
-            let hooks = hook::Dispatcher::spawn(server_db.clone(), shutdown.token())?;
+            let (hooks, handle_hooks) =
+                hook::Dispatcher::spawn(server_db.clone(), shutdown.token())?;
 
             let heartbeat = InstanceHeartbeat::new(server_db.clone(), instance_id);
             #[cfg(feature = "usage-reporting")]
@@ -232,9 +233,9 @@ impl Server {
 
             on_start();
 
-            // Both tasks run until shutdown. If one panics, stop waiting for the other and end the
+            // All tasks run until shutdown. If one panics, stop waiting for the others and end the
             // process with the same panic, so that it can be restarted.
-            if let Err(e) = tokio::try_join!(handle_flight, handle_heartbeat) {
+            if let Err(e) = tokio::try_join!(handle_flight, handle_heartbeat, handle_hooks) {
                 resume_unwind(e.into_panic());
             }
 

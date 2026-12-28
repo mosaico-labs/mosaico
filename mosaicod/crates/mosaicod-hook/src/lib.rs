@@ -14,6 +14,7 @@ use mosaicod_db as db;
 use mosaicod_marshal as marshal;
 use reqwest::StatusCode;
 use tokio::sync::{Semaphore, mpsc};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -43,7 +44,10 @@ pub struct Dispatcher {
 }
 
 impl Dispatcher {
-    /// Spawns the worker on the current Tokio runtime and returns a dispatcher that feeds it.
+    /// Spawns the worker on the current Tokio runtime.
+    ///
+    /// Returns the dispatcher that sends events to the worker, and the [`JoinHandle`] of the
+    /// worker's task. Awaiting the handle returns an error if the worker panicked.
     ///
     /// The worker stops when `shutdown` is cancelled or every dispatcher has been dropped,
     /// dropping the events still queued or being delivered.
@@ -51,12 +55,15 @@ impl Dispatcher {
     /// # Panics
     ///
     /// Outside a Tokio runtime.
-    pub fn spawn(db: db::Database, shutdown: CancellationToken) -> Result<Self, Error> {
+    pub fn spawn(
+        db: db::Database,
+        shutdown: CancellationToken,
+    ) -> Result<(Self, JoinHandle<()>), Error> {
         let policy = Policy::default();
         let client = build_client()?;
         let (tx, rx) = mpsc::channel(policy.queue_capacity);
-        tokio::spawn(run_worker(rx, db, client, Arc::new(policy), shutdown));
-        Ok(Self { tx })
+        let worker = tokio::spawn(run_worker(rx, db, client, Arc::new(policy), shutdown));
+        Ok((Self { tx }, worker))
     }
 
     /// Queues `event` for delivery to every hook.
