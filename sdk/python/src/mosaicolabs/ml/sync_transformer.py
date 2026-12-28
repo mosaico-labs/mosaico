@@ -76,7 +76,7 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         """
-        Syncronizes a sparse DataFrame chunk into a dense, uniform DataFrame.
+        Synchronizes a sparse DataFrame chunk into a dense, uniform DataFrame.
 
         Example: **Example with generic dataframe**
             ```python
