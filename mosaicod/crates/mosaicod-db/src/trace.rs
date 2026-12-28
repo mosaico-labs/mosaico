@@ -25,6 +25,12 @@ type Row = <DatabaseType as Database>::Row;
 type Statement = <DatabaseType as Database>::Statement;
 type TypeInfo = <DatabaseType as Database>::TypeInfo;
 
+/// Target of the spans of the database queries and transactions.
+///
+/// It is public so that other crates can select these spans in a `tracing` filter without copying
+/// the name, which would stop matching without any error if the target were renamed.
+pub const SPAN_TARGET: &str = "mosaicod_db::trace";
+
 /// Opens the span of a database operation. This is a macro because `tracing` needs the name of a
 /// span at compile time. The function that uses it needs `#[track_caller]`, because the span
 /// records the caller as the place of the operation.
@@ -32,7 +38,7 @@ macro_rules! span {
     ($name:literal) => {{
         let caller = std::panic::Location::caller();
         tracing::debug_span!(
-            target: "mosaicod_db::trace",
+            target: $crate::trace::SPAN_TARGET,
             $name,
             code.file.path = caller.file(),
             code.line.number = caller.line(),

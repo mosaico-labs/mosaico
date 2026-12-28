@@ -11,3 +11,4 @@ pub use core::testing;
 mod trace;
 
 pub use sql::*;
+pub use trace::SPAN_TARGET;
