@@ -23,7 +23,7 @@ const MAX_CONCURRENT_DELIVERIES: usize = 16;
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
-/// The worker couldn't be started.
+/// The worker couldn't be created.
 #[derive(Debug, thiserror::Error)]
 #[error("cannot build the hook HTTP client: {0}")]
 pub struct Error(#[from] reqwest::Error);
@@ -130,87 +130,72 @@ impl Worker {
     /// Delivers events until the shutdown token is cancelled or every dispatcher has been dropped.
     ///
     /// The events still queued or being delivered on shutdown are dropped.
-    pub async fn run(self) {
-        run_worker(self.rx, self.db, self.client, self.policy, self.shutdown).await
+    pub async fn run(mut self) {
+        let shutdown = self.shutdown.clone();
+        shutdown.run_until_cancelled(self.deliver_events()).await;
+        debug!("hook worker stopped");
     }
-}
 
-async fn run_worker(
-    mut rx: mpsc::Receiver<types::HookEvent>,
-    db: db::Database,
-    client: reqwest::Client,
-    policy: Arc<Policy>,
-    shutdown: CancellationToken,
-) {
-    let permits = Arc::new(Semaphore::new(policy.max_concurrent_deliveries));
+    async fn deliver_events(&mut self) {
+        let permits = Arc::new(Semaphore::new(self.policy.max_concurrent_deliveries));
 
-    loop {
-        let event = tokio::select! {
-            _ = shutdown.cancelled() => break,
-            event = rx.recv() => match event {
-                Some(event) => event,
-                None => break,
-            },
-        };
+        while let Some(event) = self.rx.recv().await {
+            let name = event.name();
 
-        let name = event.name();
-
-        let hooks = match db::hook_find_all(&mut db.connection()).await {
-            Ok(hooks) => hooks,
-            Err(e) => {
-                warn!("cannot load the hooks, dropping a `{name}` event: {e}");
-                continue;
-            }
-        };
-
-        if hooks.is_empty() {
-            continue;
-        }
-
-        let event_id = types::Uuid::new();
-
-        let body = match marshal::JsonHookEvent::new(&event_id, event).to_bytes() {
-            Ok(body) => Bytes::from(body),
-            Err(e) => {
-                warn!("cannot serialize a `{name}` event, dropping it: {e}");
-                continue;
-            }
-        };
-
-        for hook in hooks {
-            // Limit the deliveries running at once. Meanwhile, new events wait in the queue.
-            let permit = tokio::select! {
-                _ = shutdown.cancelled() => return,
-                permit = permits.clone().acquire_owned() => {
-                    permit.expect("the semaphore is never closed")
+            let hooks = match db::hook_find_all(&mut self.db.connection()).await {
+                Ok(hooks) => hooks,
+                Err(e) => {
+                    warn!("cannot load the hooks, dropping a `{name}` event: {e}");
+                    continue;
                 }
             };
 
-            let client = client.clone();
-            let policy = policy.clone();
-            let shutdown = shutdown.clone();
-            let event_id = event_id.clone();
-            let body = body.clone();
+            if hooks.is_empty() {
+                continue;
+            }
 
-            tokio::spawn(async move {
-                let _permit = permit;
+            let event_id = types::Uuid::new();
 
-                tokio::select! {
-                    _ = shutdown.cancelled() => (),
-                    res = deliver(&client, hook.hook_id, &hook.url, body, &policy) => {
-                        if let Err(e) = res {
-                            warn!(
-                                "delivery of `{name}` event {event_id} to hook {} failed: {e}",
-                                hook.hook_id,
-                            );
+            let body = match marshal::JsonHookEvent::new(&event_id, event).to_bytes() {
+                Ok(body) => Bytes::from(body),
+                Err(e) => {
+                    warn!("cannot serialize a `{name}` event, dropping it: {e}");
+                    continue;
+                }
+            };
+
+            for hook in hooks {
+                // Limit the deliveries running at once. Meanwhile, new events wait in the queue.
+                let permit = permits
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .expect("the semaphore is never closed");
+
+                let client = self.client.clone();
+                let policy = self.policy.clone();
+                let shutdown = self.shutdown.clone();
+                let event_id = event_id.clone();
+                let body = body.clone();
+
+                tokio::spawn(async move {
+                    let _permit = permit;
+
+                    tokio::select! {
+                        _ = shutdown.cancelled() => (),
+                        res = deliver(&client, hook.hook_id, &hook.url, body, &policy) => {
+                            if let Err(e) = res {
+                                warn!(
+                                    "delivery of `{name}` event {event_id} to hook {} failed: {e}",
+                                    hook.hook_id,
+                                );
+                            }
                         }
                     }
-                }
-            });
+                });
+            }
         }
     }
-
-    debug!("hook worker stopped");
 }
 
 /// Why the last attempt of a delivery failed.
