@@ -147,8 +147,10 @@ mod tests {
     use tracing::field::Empty;
     use tracing::subscriber::{DefaultGuard, NoSubscriber};
     use tracing::{Dispatch, Instrument, Level, info, info_span};
+    use tracing_subscriber::EnvFilter;
     use tracing_subscriber::fmt::format::FmtSpan;
 
+    use super::SPAN_TARGET;
     use crate::core::Sealed;
     use crate::testing::Database;
 
@@ -176,7 +178,8 @@ mod tests {
         }
     }
 
-    /// Captures what a test logs up to `level`, so that it can check the spans of its queries.
+    /// Captures logs up to `level`, optionally restricted to `target`, so that a test can check
+    /// the spans of its queries.
     ///
     /// Tests run in parallel, each on its own thread, and only some of them capture logs. The two
     /// returned guards keep them from affecting each other, so hold both until the test ends:
@@ -186,13 +189,17 @@ mod tests {
     ///   runs, `tracing` decides whether its span is needed, and applies the answer to all threads.
     ///   If this `Dispatch` didn't exist, a test that captures nothing could run a query first, and
     ///   `tracing` would then create no spans for this test either
-    fn capture(level: Level) -> (Logs, (Dispatch, DefaultGuard)) {
+    fn capture(level: Level, target: Option<&str>) -> (Logs, (Dispatch, DefaultGuard)) {
+        let filter = match target {
+            Some(target) => format!("{target}={level}"),
+            None => level.to_string(),
+        };
         let logs = Logs::default();
         let writer = logs.clone();
         let dispatch_guard = Dispatch::new(NoSubscriber::new());
         let capture_guard = tracing::subscriber::set_default(
             tracing_subscriber::fmt()
-                .with_max_level(level)
+                .with_env_filter(EnvFilter::try_new(filter).unwrap())
                 .with_span_events(FmtSpan::NEW)
                 .with_writer(move || writer.clone())
                 .with_ansi(false)
@@ -207,7 +214,7 @@ mod tests {
         let db = Database::new(pool);
         let mut cx = db.connection();
         let mut tx = db.transaction().await.unwrap();
-        let (logs, _guards) = capture(Level::DEBUG);
+        let (logs, _guards) = capture(Level::DEBUG, None);
 
         let (pool_line, executor) = (line!(), cx.as_exec());
         sqlx::query("SELECT 1").fetch_one(executor).await.unwrap();
@@ -230,7 +237,7 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn transactions_have_spans(pool: PgPool) {
         let db = Database::new(pool);
-        let (logs, _guards) = capture(Level::DEBUG);
+        let (logs, _guards) = capture(Level::DEBUG, None);
 
         let (begin_line, begun) = (line!(), db.transaction().await);
         let (commit_line, committed) = (line!(), begun.unwrap().commit().await);
@@ -259,7 +266,7 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn failed_transactions_are_recorded(pool: PgPool) {
         let db = Database::new(pool);
-        let (logs, _guards) = capture(Level::DEBUG);
+        let (logs, _guards) = capture(Level::DEBUG, None);
 
         db.pool().close().await;
         assert!(db.transaction().await.is_err());
@@ -273,7 +280,7 @@ mod tests {
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn failures_are_recorded(pool: PgPool) {
         let db = Database::new(pool);
-        let (logs, _guards) = capture(Level::DEBUG);
+        let (logs, _guards) = capture(Level::DEBUG, None);
 
         let fetched = sqlx::query("SELECT * FROM missing_t")
             .fetch_optional(db.connection().as_exec())
@@ -294,11 +301,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn span_target_filter_includes_failure_events() {
+        let (logs, _guards) = capture(Level::DEBUG, Some(SPAN_TARGET));
+        let span = super::span!("query");
+        assert_eq!(span.metadata().unwrap().target(), SPAN_TARGET);
+        let error = sqlx::Error::RowNotFound;
+        super::record_failure(&span, &error);
+
+        let spans = logs.lines_with("query{");
+        assert!(spans.iter().any(|line| line.ends_with("new")), "{spans:?}");
+        let failures = logs.lines_with("query failed");
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(
+            failures[0].contains(&format!(" {SPAN_TARGET}: query failed")),
+            "{failures:?}"
+        );
+        assert!(failures[0].contains(&error.to_string()), "{failures:?}");
+    }
+
     #[sqlx::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn failures_do_not_change_the_span_of_the_caller(pool: PgPool) {
         let db = Database::new(pool);
-        let (logs, _guards) = capture(Level::INFO);
+        let (logs, _guards) = capture(Level::INFO, None);
 
         async {
             let mut cx = db.connection();

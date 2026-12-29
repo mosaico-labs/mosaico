@@ -175,3 +175,38 @@ pub struct TopicResult {
     pub locator_name: String,
     pub ontology_tag: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn new_column_preserves_metadata() {
+        let column = ColumnRecord::new("example".to_owned(), "value".to_owned());
+        assert_eq!(column.column_id, -1);
+        assert_eq!(column.ontology_tag, "example");
+        assert_eq!(column.column_name, "value");
+    }
+
+    #[test]
+    fn new_chunk_preserves_metadata() {
+        let chunk = ChunkRecord::new(27, "data/chunk.parquet", 1024, 4096, 12, 100, 200);
+        assert_eq!(chunk.chunk_id, -1);
+        assert_eq!(chunk.topic_id, 27);
+        assert_eq!(chunk.data_file(), Path::new("data/chunk.parquet"));
+        assert_eq!(chunk.size_bytes, 1024);
+        assert_eq!(chunk.arrow_size_bytes, Some(4096));
+        assert_eq!(chunk.row_count, 12);
+        assert_eq!(chunk.first_sample_timestamp_ns, 100);
+        assert_eq!(chunk.last_sample_timestamp_ns, 200);
+    }
+
+    #[test]
+    fn new_chunks_have_distinct_uuids() {
+        let first = ChunkRecord::new(27, "data/chunk.parquet", 1024, 4096, 12, 100, 200);
+        let second = ChunkRecord::new(27, "data/chunk.parquet", 1024, 4096, 12, 100, 200);
+        assert_ne!(first.chunk_uuid, second.chunk_uuid);
+    }
+}
