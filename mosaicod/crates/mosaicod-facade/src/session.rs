@@ -355,6 +355,14 @@ mod tests {
         let res = db::session_find_by_locator(&mut context.db.connection(), &session_locator).await;
         assert!(matches!(res, Err(db::Error::NotFound)));
 
+        let Err(err) = finalize(&context, &session_uuid).await else {
+            panic!("finalizing a discarded session succeeded");
+        };
+        let expected = format!("session with UUID {session_uuid}");
+        assert!(
+            matches!(err.error().kind(), core::ErrorKind::NotFound(resource) if resource == &expected)
+        );
+
         // The sequence has no sessions left, so it can be deleted.
         sequence::delete(&context, &seq_locator, types::allow_data_loss())
             .await

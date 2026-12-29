@@ -807,8 +807,7 @@ mod tests {
         };
 
         let splits = grp.split_by_ontology_tag();
-
-        dbg!(&splits);
+        assert_eq!(splits.len(), 2);
 
         for split in splits {
             assert_eq!(split.group.len(), 2);
@@ -955,6 +954,153 @@ mod tests {
         ] {
             let op = Op::In(values);
             assert_eq!(op.is_supported_op(), supported, "{op:?}");
+        }
+    }
+
+    #[test]
+    fn scalar_types_support_their_defined_operations() {
+        struct Unsupported;
+        impl IsSupportedOp for Unsupported {}
+
+        fn capabilities(value: impl IsSupportedOp) -> [bool; 4] {
+            [
+                value.support_eq(),
+                value.support_ordering(),
+                value.support_in(),
+                value.support_match(),
+            ]
+        }
+
+        for (name, actual, expected) in [
+            ("default", capabilities(Unsupported), [false; 4]),
+            ("bool", capabilities(false), [true, false, true, false]),
+            ("integer", capabilities(1_i64), [true, true, true, false]),
+            (
+                "timestamp",
+                capabilities(Timestamp::default()),
+                [true, true, false, false],
+            ),
+            (
+                "text",
+                capabilities(Text::from("a")),
+                [true, false, true, true],
+            ),
+        ] {
+            assert_eq!(actual, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn ontology_filter_length_matches_its_predicates() {
+        let empty = OntologyFilter::empty();
+        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
+
+        let predicates = [
+            (
+                OntologyField::try_new("imu.x".into()).unwrap(),
+                Op::Eq(Value::Integer(1)),
+                None,
+            )
+                .into(),
+            (
+                OntologyField::try_new("imu.y".into()).unwrap(),
+                Op::Eq(Value::Integer(2)),
+                None,
+            )
+                .into(),
+        ];
+        for count in 0..=predicates.len() {
+            let filter = OntologyFilter::new(predicates[..count].to_vec());
+            assert_eq!(filter.len(), count);
+            assert_eq!(filter.is_empty(), count == 0);
+        }
+    }
+
+    #[test]
+    fn filter_is_empty_only_when_all_domains_are_absent() {
+        assert!(Filter::default().is_empty());
+
+        let sequence = SequenceFilter {
+            name: None,
+            created_at: None,
+            user_metadata: HashMap::new(),
+        };
+        let topic = TopicFilter::default();
+        let ontology = OntologyFilter::empty();
+
+        for filter in [
+            Filter {
+                sequence: Some(sequence),
+                ..Filter::default()
+            },
+            Filter {
+                topic: Some(topic),
+                ..Filter::default()
+            },
+            Filter {
+                ontology: Some(ontology),
+                ..Filter::default()
+            },
+        ] {
+            assert!(!filter.is_empty(), "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn sequence_filter_is_empty_only_without_conditions() {
+        let empty = SequenceFilter {
+            name: None,
+            created_at: None,
+            user_metadata: HashMap::new(),
+        };
+        assert!(empty.is_empty());
+
+        for filter in [
+            SequenceFilter {
+                name: Some(Op::Eq("sequence".into())),
+                ..empty.clone()
+            },
+            SequenceFilter {
+                created_at: Some(Op::Eq(Timestamp::default())),
+                ..empty.clone()
+            },
+            SequenceFilter {
+                user_metadata: HashMap::from([("key".into(), Op::Eq(Value::Integer(1)))]),
+                ..empty
+            },
+        ] {
+            assert!(!filter.is_empty(), "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn topic_filter_is_empty_only_without_conditions() {
+        assert!(TopicFilter::default().is_empty());
+
+        for filter in [
+            TopicFilter {
+                name: Some(Op::Eq("topic".into())),
+                ..TopicFilter::default()
+            },
+            TopicFilter {
+                created_at: Some(Op::Eq(Timestamp::default())),
+                ..TopicFilter::default()
+            },
+            TopicFilter {
+                ontology_tag: Some(Op::Eq("imu".into())),
+                ..TopicFilter::default()
+            },
+            TopicFilter {
+                serialization_format: Some(Op::Eq("default".into())),
+                ..TopicFilter::default()
+            },
+            TopicFilter {
+                user_metadata: HashMap::from([("key".into(), Op::Eq(Value::Integer(1)))]),
+                ..TopicFilter::default()
+            },
+        ] {
+            assert!(!filter.is_empty(), "{filter:?}");
         }
     }
 }

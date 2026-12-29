@@ -2103,11 +2103,13 @@ async fn test_topic_notifications_of_missing_topic(pool: db::testing::Pool) {
             .await
             .unwrap_err();
         assert_eq!(err.code(), tonic::Code::NotFound, "list {topic}");
+        assert!(err.message().contains(topic), "list {topic}: {err}");
 
         let err = actions::topic_notification_purge(&mut client, topic)
             .await
             .unwrap_err();
         assert_eq!(err.code(), tonic::Code::NotFound, "purge {topic}");
+        assert!(err.message().contains(topic), "purge {topic}: {err}");
     }
 
     server.shutdown().await;

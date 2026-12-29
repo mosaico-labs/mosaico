@@ -1180,6 +1180,43 @@ mod tests {
             }
         }
 
+        #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+        async fn topic_delete_reports_session_removed_while_waiting(pool: db::testing::Pool) {
+            let context = test_context(pool);
+            let (session_id, locators) =
+                create_session_with_topics(&context, &["topic"], true).await;
+            let locator = &locators[0];
+
+            tokio::time::timeout(RACE_TIMEOUT, async {
+                let mut gate = context.db.transaction().await.unwrap();
+                let pid = db::testing::postgres::backend_pid(&mut gate).await.unwrap();
+                db::session_lock_for_topic_delete(&mut gate, session_id)
+                    .await
+                    .unwrap();
+
+                let mut deletion = Box::pin(delete(&context, locator, types::allow_data_loss()));
+                tokio::select! {
+                    result = &mut deletion => panic!("deletion did not wait for the session: {result:?}"),
+                    _ = wait_for_waiter(&mut gate, pid) => (),
+                }
+
+                db::topic_delete(&mut gate, locator, types::allow_data_loss())
+                    .await
+                    .unwrap();
+                assert!(db::session_delete_if_finalized_and_empty(&mut gate, session_id)
+                    .await
+                    .unwrap());
+                gate.commit().await.unwrap();
+
+                let err = deletion.await.unwrap_err().error();
+                let expected = format!("session with id {session_id}");
+                assert!(matches!(err.kind(), core::ErrorKind::NotFound(resource) if resource == &expected));
+            })
+            .await
+            .expect("concurrent topic deletion did not finish");
+        }
+
         /// Pauses the first operation until PostgreSQL confirms that the second is waiting for it.
         /// Both operations access the topic table after locking the session.
         async fn race_on_session<A, B>(

@@ -179,7 +179,9 @@ pub mod testing {
     /// PostgreSQL-specific helpers for testing lock contention.
     #[cfg(feature = "postgres")]
     pub mod postgres {
-        pub use crate::sql::pg_queries::lock_testing::{lock_topic_table, waiting_pid};
+        pub use crate::sql::pg_queries::lock_testing::{
+            backend_pid, lock_topic_table, waiting_pid,
+        };
     }
 
     /// A wrapper around the [`Database`] struct for testing purposes.
