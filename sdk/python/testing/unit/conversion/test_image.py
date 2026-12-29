@@ -414,3 +414,55 @@ def test_from_pillow_default_format():
     assert img.to_pillow().getpixel((1, 1)) == 7
     with pytest.raises(InvalidArgumentError, match="Invalid image format"):
         Image.from_pillow(src, output_format=ImageFormat.JPEG)
+
+
+@pytest.mark.parametrize(
+    "mode, encoding, restored_mode",
+    [
+        ("1", "mono8", "L"),
+        ("P", "rgb8", "RGB"),
+        ("CMYK", "rgb8", "RGB"),
+        ("YCbCr", "rgb8", "RGB"),
+        ("HSV", "rgb8", "RGB"),
+        ("LA", "rgba8", "RGBA"),
+        ("PA", "rgba8", "RGBA"),
+    ],
+)
+def test_from_pillow_converts_modes_without_an_encoding(mode, encoding, restored_mode):
+    from PIL import Image as PILImage
+
+    gradient = PILImage.linear_gradient("L").resize((4, 3))
+    src = gradient.convert("LA").convert(mode) if mode == "PA" else gradient
+    src = src if src.mode == mode else src.convert("RGB").convert(mode)
+
+    img = Image.from_pillow(src)
+
+    assert img.encoding == encoding
+    restored = img.to_pillow()
+    assert restored.mode == restored_mode
+    np.testing.assert_array_equal(
+        np.array(restored), np.array(src.convert(restored_mode))
+    )
+
+
+def test_from_pillow_keeps_palette_transparency():
+    from PIL import Image as PILImage
+
+    src = PILImage.new("P", (1, 1), 0)
+    src.putpalette([10, 20, 30])
+    src.info["transparency"] = 0
+
+    assert Image.from_pillow(src).to_pillow().getpixel((0, 0)) == (10, 20, 30, 0)
+
+
+@pytest.mark.parametrize(
+    "mode, encoding, value",
+    [("I", "32SC1", -70_000), ("I;16", "mono16", 513), ("I;16B", "mono16", 513)],
+)
+def test_from_pillow_keeps_integer_values(mode, encoding, value):
+    from PIL import Image as PILImage
+
+    img = Image.from_pillow(PILImage.new(mode, (2, 2), value))
+
+    assert img.encoding == encoding
+    assert img.to_pillow().getpixel((1, 1)) == value
