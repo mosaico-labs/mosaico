@@ -11,13 +11,15 @@ conversion logic shared by `Time` and `Duration`.
 
 import math
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Type
 
 from pydantic import field_validator
 from typing_extensions import Self
 
 from ..core import BaseModel, MosaicoField, MosaicoType, Serializable
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 class _TemporalBase(BaseModel):
@@ -192,14 +194,16 @@ class Time(_TemporalBase, Serializable):
         Factory method to create a Time object from a Python `datetime` instance.
 
         Args:
-            dt (datetime): A standard Python `datetime` object.
+            dt (datetime): A standard Python `datetime` object. Without a time zone,
+                it is read as local time.
 
         Returns:
             Time: A `Time` instance reflecting the datetime's timestamp.
         """
-        # Note: dt.timestamp() handles timezone conversion if aware
-        timestamp = dt.timestamp()
-        return cls.from_float(timestamp)
+        microseconds = (dt.astimezone(timezone.utc) - _EPOCH) // timedelta(
+            microseconds=1
+        )
+        return cls.from_nanoseconds(microseconds * 1_000)
 
     @classmethod
     def now(cls: Type[Self]) -> "Time":
@@ -209,7 +213,7 @@ class Time(_TemporalBase, Serializable):
         Returns:
             Time: A `Time` instance representing the current UTC time.
         """
-        return cls.from_float(time.time())
+        return cls.from_nanoseconds(time.time_ns())
 
     def to_datetime(self) -> datetime:
         """
@@ -222,7 +226,9 @@ class Time(_TemporalBase, Serializable):
         Returns:
             datetime: A UTC `datetime` object representing the time.
         """
-        return datetime.fromtimestamp(self.to_float(), tz=timezone.utc)
+        return _EPOCH + timedelta(
+            seconds=self.seconds, microseconds=self.nanoseconds // 1_000
+        )
 
 
 class Duration(_TemporalBase, Serializable):

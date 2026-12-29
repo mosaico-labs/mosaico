@@ -1,5 +1,5 @@
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -83,12 +83,11 @@ def test_time_from_datetime():
 
 def test_time_now():
     """Smoke test for .now() factory."""
-    before = time.time()
+    before = time.time_ns()
     t = Time.now()
-    after = time.time()
+    after = time.time_ns()
 
-    t_float = t.to_float()
-    assert before <= t_float <= after
+    assert before <= t.to_nanoseconds() <= after
 
 
 # -----------------------------------------------------------------------------
@@ -145,3 +144,30 @@ def test_validation_nanosec_bounds():
     # Invalid: Negative
     with pytest.raises(ValueError, match="Nanoseconds must be in"):
         Time(seconds=0, nanoseconds=-1)
+
+
+@pytest.mark.parametrize(
+    "dt",
+    [
+        datetime(2026, 1, 1, 0, 0, 0, 123_457, tzinfo=timezone.utc),
+        datetime(2026, 1, 1, 0, 0, 0, 999_999, tzinfo=timezone(timedelta(hours=5))),
+        datetime(1969, 12, 31, 23, 59, 59, 1, tzinfo=timezone.utc),
+    ],
+)
+def test_datetime_round_trip_is_exact(dt):
+    t = Time.from_datetime(dt)
+
+    assert t.nanoseconds == dt.microsecond * 1_000
+    assert t.to_datetime() == dt
+
+
+def test_from_naive_datetime_is_local_time():
+    dt = datetime(2026, 1, 1, 12, 0, 0, 123_457)
+
+    assert Time.from_datetime(dt).to_datetime() == dt.astimezone(timezone.utc)
+
+
+def test_to_datetime_truncates_nanoseconds():
+    t = Time(seconds=1, nanoseconds=999_999_999)
+
+    assert t.to_datetime() == datetime(1970, 1, 1, 0, 0, 1, 999_999, timezone.utc)
