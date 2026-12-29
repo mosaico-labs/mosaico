@@ -14,7 +14,6 @@ use mosaicod_db as db;
 use mosaicod_marshal as marshal;
 use reqwest::StatusCode;
 use tokio::sync::{Semaphore, mpsc};
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -44,25 +43,24 @@ pub struct Dispatcher {
 }
 
 impl Dispatcher {
-    /// Spawns the worker on the current Tokio runtime.
+    /// Creates a dispatcher and the [`Worker`] that delivers its events.
     ///
-    /// Returns the dispatcher that sends events to the worker, and the [`JoinHandle`] of the
-    /// worker's task. Awaiting the handle returns an error if the worker panicked.
+    /// Events are only delivered while [`Worker::run`] is running. Cancelling `shutdown` stops it.
     ///
-    /// The worker stops when `shutdown` is cancelled or every dispatcher has been dropped,
-    /// dropping the events still queued or being delivered.
+    /// # Errors
     ///
-    /// # Panics
-    ///
-    /// Outside a Tokio runtime.
-    pub fn spawn(
-        db: db::Database,
-        shutdown: CancellationToken,
-    ) -> Result<(Self, JoinHandle<()>), Error> {
+    /// When the HTTP client of the worker cannot be built.
+    pub fn new(db: db::Database, shutdown: CancellationToken) -> Result<(Self, Worker), Error> {
         let policy = Policy::default();
         let client = build_client()?;
         let (tx, rx) = mpsc::channel(policy.queue_capacity);
-        let worker = tokio::spawn(run_worker(rx, db, client, Arc::new(policy), shutdown));
+        let worker = Worker {
+            rx,
+            db,
+            client,
+            policy: Arc::new(policy),
+            shutdown,
+        };
         Ok((Self { tx }, worker))
     }
 
@@ -119,6 +117,24 @@ impl Default for Policy {
     }
 }
 
+/// Delivers the events queued by every clone of its [`Dispatcher`].
+pub struct Worker {
+    rx: mpsc::Receiver<types::HookEvent>,
+    db: db::Database,
+    client: reqwest::Client,
+    policy: Arc<Policy>,
+    shutdown: CancellationToken,
+}
+
+impl Worker {
+    /// Delivers events until the shutdown token is cancelled or every dispatcher has been dropped.
+    ///
+    /// The events still queued or being delivered on shutdown are dropped.
+    pub async fn run(self) {
+        run_worker(self.rx, self.db, self.client, self.policy, self.shutdown).await
+    }
+}
+
 async fn run_worker(
     mut rx: mpsc::Receiver<types::HookEvent>,
     db: db::Database,
@@ -162,8 +178,7 @@ async fn run_worker(
         };
 
         for hook in hooks {
-            // Waiting here stops the worker from reading the queue, so a slow hook fills it
-            // up instead of piling up deliveries.
+            // Limit the deliveries running at once. Meanwhile, new events wait in the queue.
             let permit = tokio::select! {
                 _ = shutdown.cancelled() => return,
                 permit = permits.clone().acquire_owned() => {
