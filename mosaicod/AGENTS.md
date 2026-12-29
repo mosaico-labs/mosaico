@@ -43,7 +43,7 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
 - Never modify a released migration, not even a comment: sqlx checksums make the daemon refuse to start.
 - Schema, config and store layout changes are breaking changes (see "Breaking changes" in the "Use conventional PR titles" section of `CONTRIBUTING.md`): document the upgrade steps in `docs/main/docs/daemon/migration.md`.
-- DB functions are free async functions named `<entity>_<verb>` (`api_key_create`, `session_find_by_id`) that take `exe: &mut impl AsExec`. Use `Database::transaction()` for writes and `connection()` for reads.
+- DB functions are free async functions named `<entity>_<verb>` (`api_key_create`, `session_find_by_id`) that usually take `exe: &mut impl AsExec`. New operations that must hold locks across statements take `tx: &mut Tx<'_>` so the locks last until commit or rollback. Use `Database::transaction()` for writes and `connection()` for reads.
 
 ## Conventions
 

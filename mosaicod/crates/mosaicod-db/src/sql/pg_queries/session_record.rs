@@ -3,21 +3,9 @@ use tracing::{trace, warn};
 
 use crate::{
     Error,
-    core::{AsExec, RowLocking},
+    core::{AsExec, Sealed, Tx},
     sql::schema,
 };
-
-/// Appends the row locking clause to `$sql`, which must be a string literal,
-/// so the query is still a `&'static str`.
-macro_rules! with_row_locking {
-    ($rl:expr, $sql:literal) => {
-        match $rl {
-            RowLocking::None => $sql,
-            RowLocking::Shared => concat!($sql, " FOR SHARE"),
-            RowLocking::Exclusive => concat!($sql, " FOR UPDATE"),
-        }
-    };
-}
 
 pub async fn session_create(
     exe: &mut impl AsExec,
@@ -45,41 +33,180 @@ pub async fn session_create(
     Ok(res)
 }
 
-/// Find a sequence given its id.
+/// Finds a session by its numeric ID.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if no session has this ID or [`Error::BackendError`]
+/// if the query fails.
 pub async fn session_find_by_id(
     exe: &mut impl AsExec,
     id: i32,
-    row_locking: RowLocking,
 ) -> Result<schema::SessionRecord, Error> {
     trace!("searching session by id `{}`", id);
-
-    let query = with_row_locking!(row_locking, "SELECT * FROM session_t WHERE session_id = $1");
-    let res = sqlx::query_as::<_, schema::SessionRecord>(query)
-        .bind(id)
-        .fetch_one(exe.as_exec())
-        .await?;
-
-    Ok(res)
+    Ok(sqlx::query_as!(
+        schema::SessionRecord,
+        "SELECT * FROM session_t WHERE session_id = $1",
+        id
+    )
+    .fetch_one(exe.as_exec())
+    .await?)
 }
 
-/// Find a sequence given its uuid.
+/// Finds a session by its UUID.
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if no session has this UUID or [`Error::BackendError`]
+/// if the query fails.
 pub async fn session_find_by_uuid(
     exe: &mut impl AsExec,
     uuid: &types::Uuid,
-    row_locking: RowLocking,
 ) -> Result<schema::SessionRecord, Error> {
     trace!("searching session by uuid `{}`", uuid);
+    Ok(sqlx::query_as!(
+        schema::SessionRecord,
+        "SELECT * FROM session_t WHERE session_uuid = $1",
+        uuid.as_ref()
+    )
+    .fetch_one(exe.as_exec())
+    .await?)
+}
 
-    let query = with_row_locking!(
-        row_locking,
-        "SELECT * FROM session_t WHERE session_uuid = $1"
-    );
-    let res = sqlx::query_as::<_, schema::SessionRecord>(query)
-        .bind(uuid.as_ref())
-        .fetch_one(exe.as_exec())
-        .await?;
+/// Locks and returns the session with this UUID for topic creation.
+///
+/// Other topic creations may acquire the same lock concurrently. Finalizing or
+/// aborting the session and deleting topics must wait until `tx` commits or rolls
+/// back. The caller must check whether the session was already finalized.
+///
+/// # Examples
+///
+/// ```
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
+/// let mut tx = database.transaction().await?;
+/// let session = db::session_lock_for_topic_create(&mut tx, uuid).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A plain connection would release the lock as soon as the query finishes.
+///
+/// ```compile_fail,E0308
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
+/// let mut cx = database.connection();
+/// let session = db::session_lock_for_topic_create(&mut cx, uuid).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if the session is missing or [`Error::BackendError`]
+/// if the query fails.
+pub async fn session_lock_for_topic_create(
+    tx: &mut Tx<'_>,
+    uuid: &types::Uuid,
+) -> Result<schema::SessionRecord, Error> {
+    trace!("locking session `{uuid}` for topic creation");
+    Ok(sqlx::query_as!(
+        schema::SessionRecord,
+        "SELECT * FROM session_t WHERE session_uuid = $1 FOR SHARE",
+        uuid.as_ref()
+    )
+    .fetch_one(tx.as_exec())
+    .await?)
+}
 
-    Ok(res)
+/// Locks and returns the session with this UUID for finalization.
+///
+/// Waits for pending topic creations and deletions to finish. No topics can
+/// be added or removed until `tx` commits or rolls back.
+///
+/// # Examples
+///
+/// ```
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
+/// let mut tx = database.transaction().await?;
+/// let session = db::session_lock_for_finalize(&mut tx, uuid).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A plain connection would release the lock as soon as the query finishes.
+///
+/// ```compile_fail,E0308
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
+/// let mut cx = database.connection();
+/// let session = db::session_lock_for_finalize(&mut cx, uuid).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if the session is missing or [`Error::BackendError`]
+/// if the query fails.
+pub async fn session_lock_for_finalize(
+    tx: &mut Tx<'_>,
+    uuid: &types::Uuid,
+) -> Result<schema::SessionRecord, Error> {
+    trace!("locking session `{uuid}` for finalization");
+    Ok(sqlx::query_as!(
+        schema::SessionRecord,
+        "SELECT * FROM session_t WHERE session_uuid = $1 FOR UPDATE",
+        uuid.as_ref()
+    )
+    .fetch_one(tx.as_exec())
+    .await?)
+}
+
+/// Locks and returns the session with this numeric ID for topic deletion.
+///
+/// Finalization, topic creation and other deletions wait until `tx` commits or
+/// rolls back, so the last deletion can remove an empty finalized session.
+///
+/// # Examples
+///
+/// ```
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, id: i32) -> Result<(), db::Error> {
+/// let mut tx = database.transaction().await?;
+/// let session = db::session_lock_for_topic_delete(&mut tx, id).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// A plain connection would release the lock as soon as the query finishes.
+///
+/// ```compile_fail,E0308
+/// # use mosaicod_db as db;
+/// # async fn example(database: &db::Database, id: i32) -> Result<(), db::Error> {
+/// let mut cx = database.connection();
+/// let session = db::session_lock_for_topic_delete(&mut cx, id).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Errors
+///
+/// Returns [`Error::NotFound`] if the session is missing or [`Error::BackendError`]
+/// if the query fails.
+pub async fn session_lock_for_topic_delete(
+    tx: &mut Tx<'_>,
+    id: i32,
+) -> Result<schema::SessionRecord, Error> {
+    trace!("locking session with id `{id}` for topic deletion");
+    Ok(sqlx::query_as!(
+        schema::SessionRecord,
+        "SELECT * FROM session_t WHERE session_id = $1 FOR UPDATE",
+        id
+    )
+    .fetch_one(tx.as_exec())
+    .await?)
 }
 
 /// Find a sequence given its locator.
@@ -174,8 +301,8 @@ pub async fn session_abort_by_locator(
 /// Returns `true` if the session was deleted, `false` if it is still open, still has topics or
 /// does not exist.
 ///
-/// Lock the session row before calling this function, otherwise a concurrent `topic_delete` on
-/// the same session may see the session's last topics still in place and leave it behind.
+/// Call [`session_lock_for_topic_delete`] in the same transaction before deleting the topic.
+/// Otherwise, concurrent deletions may each see the other topic and leave an empty session behind.
 pub async fn session_delete_if_finalized_and_empty(
     exe: &mut impl AsExec,
     session_id: i32,
@@ -337,11 +464,54 @@ mod tests {
     }
 
     async fn session_exists(exe: &mut impl AsExec, session_id: i32) -> bool {
-        match session_find_by_id(exe, session_id, RowLocking::None).await {
+        match session_find_by_id(exe, session_id).await {
             Ok(_) => true,
             Err(Error::NotFound) => false,
             Err(e) => panic!("unexpected error: {e:?}"),
         }
+    }
+
+    #[sqlx::test(migrator = "testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_session_lock_for_topic_delete_holds_until_commit(pool: testing::Pool) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+        let sequence = create_sequence(&mut cx).await;
+        let session = create_session(&mut cx, &sequence, &[], false).await;
+        let mut tx = database.transaction().await.unwrap();
+
+        let locked = session_lock_for_topic_delete(&mut tx, session.session_id)
+            .await
+            .unwrap();
+        assert_eq!(locked.session_id, session.session_id);
+
+        let available = || {
+            sqlx::query_scalar::<_, i32>(
+                "SELECT session_id FROM session_t WHERE session_id = $1 FOR KEY SHARE SKIP LOCKED",
+            )
+            .bind(session.session_id)
+        };
+        let unlocked = available().fetch_optional(cx.as_exec()).await.unwrap();
+        assert_eq!(unlocked, None);
+
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            let by_id = session_find_by_id(&mut cx, session.session_id)
+                .await
+                .unwrap();
+            assert_eq!(by_id, session);
+            let by_uuid = session_find_by_uuid(&mut cx, &session.uuid())
+                .await
+                .unwrap();
+            assert_eq!(by_uuid, session);
+        })
+        .await
+        .expect("ordinary session reads should not wait for the deletion lock");
+
+        tx.commit().await.unwrap();
+        assert_eq!(
+            available().fetch_one(cx.as_exec()).await.unwrap(),
+            session.session_id
+        );
     }
 
     #[sqlx::test]

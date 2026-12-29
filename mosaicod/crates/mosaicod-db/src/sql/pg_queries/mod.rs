@@ -51,3 +51,6 @@ mod metadata_shape_tests;
 
 #[cfg(test)]
 mod test_helpers;
+
+#[cfg(any(test, feature = "testing"))]
+pub(crate) mod lock_testing;

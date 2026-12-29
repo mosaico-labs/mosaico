@@ -186,43 +186,24 @@ async fn test_concurrent_topic_create_during_finalize(pool: db::testing::Pool) {
     let topic_uuid = actions::topic_create(&mut client, &session_uuid, existing_topic, "")
         .await
         .unwrap();
+
     let batches = vec![ext::arrow::testing::dummy_batch(7, 10000, 5, 1, 1)];
     actions::do_put(&mut client, &topic_uuid, existing_topic, batches, false)
         .await
         .unwrap();
 
-    let mut c1 = common::ClientBuilder::new(common::HOST, port).build().await;
-    let mut c2 = common::ClientBuilder::new(common::HOST, port).build().await;
-    let s1 = session_uuid.clone();
-    let s2 = session_uuid.clone();
-    let new_topic_owned = new_topic.clone();
+    let mut other = common::ClientBuilder::new(common::HOST, port).build().await;
+    let (finalized, created) = tokio::join!(
+        actions::session_finalize(&mut client, &session_uuid),
+        actions::topic_create(&mut other, &session_uuid, new_topic, ""),
+    );
 
-    let h_finalize = tokio::spawn(async move { actions::session_finalize(&mut c1, &s1).await });
-    let h_create =
-        tokio::spawn(
-            async move { actions::topic_create(&mut c2, &s2, &new_topic_owned, "").await },
-        );
-
-    let r_fin = h_finalize.await.unwrap();
-    let r_create = h_create.await.unwrap();
-
-    // Expected: one of two coherent outcomes
-    //  A) finalize wins -> create gets FailedPrecondition
-    //  B) create wins -> finalize succeeds afterwards
-    match (r_fin.is_ok(), r_create.is_ok()) {
-        (true, false) => {
-            assert_eq!(
-                r_create.unwrap_err().code(),
-                tonic::Code::FailedPrecondition
-            );
+    // A newly created topic still needs an upload, so only one operation can succeed.
+    match (finalized, created) {
+        (Ok(false), Err(error)) | (Err(error), Ok(_)) => {
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
         }
-        (true, true) => {}
-        (false, true) => {
-            assert_eq!(r_fin.unwrap_err().code(), tonic::Code::FailedPrecondition);
-        }
-        (false, false) => {
-            panic!("not possible");
-        }
+        outcomes => panic!("unexpected finalize and create results: {outcomes:?}"),
     }
 
     server.shutdown().await;
