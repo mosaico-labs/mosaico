@@ -30,8 +30,8 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
     Attributes:
         topics (List[str]): A list of Mosaico topic names (e.g., "/front/camera/image")
             that contain the compressed image data to be decoded.
-        _stateless_codec: The codec used for stateless formats like JPEG or PNG.
-        _stateful_decoding_session_type: The class/factory used to instantiate the
+        stateless_codec: The codec used for stateless formats like JPEG or PNG.
+        stateful_decoding_session_type: The class/factory used to instantiate the
             stateful session for formats like H.264 or HEVC.
         _session: The active decoding session instance.
     """
@@ -52,10 +52,11 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
             stateful_decoding_session_type (StatefulDecodingSession): The class to instantiate for
                 state-dependent video decoding. Defaults to StatefulDecodingSession.
         """
-        self._topics = topics
-        self._stateful_decoding_session_type = stateful_decoding_session_type
+        # scikit-learn reads the parameters from attributes with their names
+        self.topics = topics
+        self.stateless_codec = stateless_codec
+        self.stateful_decoding_session_type = stateful_decoding_session_type
         self._session = None
-        self._stateless_codec = stateless_codec
 
     def fit(self, X: pd.DataFrame, y=None) -> "VideoDecodingTransformer":
         """
@@ -86,7 +87,7 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
         """
         # Initialize the persistent decoding session on the first chunk
         if self._session is None:
-            self._session = self._stateful_decoding_session_type()
+            self._session = self.stateful_decoding_session_type()
         return self
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
@@ -145,7 +146,7 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
 
         X_out = X.copy()
 
-        for topic in self._topics:
+        for topic in self.topics:
             # Mosaico flat column convention: {topic_name}.{ontology_tag}.{field}
             data_col = f"{topic}.compressed_image.data"
             fmt_col = f"{topic}.compressed_image.format"
@@ -178,7 +179,7 @@ class VideoDecodingTransformer(BaseEstimator, TransformerMixin):
                     )
                 # Stateless fallback for JPEGs/PNGs
                 else:
-                    pil_img = self._stateless_codec.decode(
+                    pil_img = self.stateless_codec.decode(
                         img_bytes=img_bytes, format=img_format
                     )
 

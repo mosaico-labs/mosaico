@@ -142,9 +142,9 @@ X = pipe.fit_transform(df)   # df: the concatenated frame of section 2
 - Without the `features` step, `StandardScaler` also scales `timestamp_ns` (the guide's example does).
 - `fit_transform` on every chunk refits the scaler on that chunk alone. For statistics over the whole
   sequence, concatenate first or fit on a first pass.
-- `SyncTransformer` keeps its parameters in private attributes, so `get_params()`, `clone()`, `repr()`
-  of the pipeline, `GridSearchCV` and `cross_val_score` raise `AttributeError`. Use it in a plain
-  `Pipeline` and do not display the pipeline object in a notebook.
+- Up to version 0.10.0, `SyncTransformer` keeps its parameters in private attributes, so `get_params()`,
+  `clone()`, `repr()` of the pipeline, `GridSearchCV` and `cross_val_score` raise `AttributeError`. With
+  those versions, use it in a plain `Pipeline` and do not display the pipeline object in a notebook.
 - Leading `None` ticks become NaN; drop or impute them before a model that rejects NaN.
 
 ## 5. Memory
