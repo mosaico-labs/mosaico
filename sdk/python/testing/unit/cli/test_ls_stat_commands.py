@@ -233,16 +233,13 @@ class TestTopicStat:
 
 
 class TestTopicMcat:
-    def test_missing_topic_fails_after_streaming_the_others(self, client):
-        message = MagicMock(timestamp_ns=1)
-        message.get_data.return_value.model_dump.return_value = {"value": 2}
-        message.ontology_tag.return_value = "IMU"
+    def test_missing_topic_fails_before_streaming_the_others(self, client):
         found = MagicMock()
-        found.get_data_streamer.return_value = [message]
-        client.topic_handler.side_effect = [TopicNotFoundError("gone"), found]
+        client.topic_handler.side_effect = [found, TopicNotFoundError("gone")]
 
-        result = runner.invoke(app, ["topic", "mcat", "run_1/gps,,", "run_1/imu,,"])
+        result = runner.invoke(app, ["topic", "mcat", "run_1/imu,,", "run_1/gps,,"])
 
         assert result.exit_code == 1
         assert "Topic 'run_1/gps' not found." in result.stderr
-        assert json.loads(result.stdout)["value"] == 2
+        assert result.stdout == ""
+        found.get_data_streamer.assert_not_called()

@@ -332,7 +332,6 @@ def mcat_topic(
         print_message(str(e))
         raise typer.Exit(code=1)
 
-    failed = False
     with MosaicoClient.connect(
         host=profile.host,
         port=profile.port,
@@ -340,12 +339,19 @@ def mcat_topic(
         tls_cert_path=profile.tls_cert_path,
         enable_tls=profile.enable_tls,
     ) as client:
-        for name, (ts_min, ts_max) in merged.items():
+        # Open every topic first, so that a missing one doesn't leave a partial output
+        opened: Dict[str, TopicHandler] = {}
+        for name in merged:
             handler = _open_topic(client, name)
             if handler is None:
                 print_message(f"Topic '{name}' not found.")
-                failed = True
-                continue
+            else:
+                opened[name] = handler
+        if len(opened) < len(merged):
+            raise typer.Exit(code=1)
+
+        for name, handler in opened.items():
+            ts_min, ts_max = merged[name]
             topic_name = name.split("/", 1)[1]
 
             # Handler triplets are closed [min, max] (first and last sample),
@@ -379,9 +385,6 @@ def mcat_topic(
 
                 if count is not None and emitted >= count:
                     break
-
-    if failed:
-        raise typer.Exit(code=1)
 
 
 def _parse_topic_locator(raw: str) -> Optional[Tuple[str, str]]:
