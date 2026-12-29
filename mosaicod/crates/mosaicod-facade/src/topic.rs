@@ -1161,11 +1161,70 @@ mod tests {
     }
 
     mod postgres {
-        //! Tests that use PostgreSQL lock contention to control the order of operations.
+        //! Tests that depend on PostgreSQL-specific constraints or lock contention.
 
         use super::*;
 
         const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+        #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+        async fn record_chunk_rolls_back_when_column_stats_are_rejected(pool: db::testing::Pool) {
+            let (context, _store) = test_context_with_store(pool);
+            let (locator, mut writer) = create_topic_writer(&context).await;
+            let valid_path = write_chunk(&mut writer, &[10, 20]).await;
+
+            let mut cx = context.db.connection();
+            let topic = db::topic_find_by_locator(&mut cx, &locator).await.unwrap();
+            let before = db::topic_get_stats(&mut cx, topic.topic_id).await.unwrap();
+            assert_eq!(before.chunks_count, 1);
+            assert_eq!(before.total_row_count, 2);
+
+            let mut chunk = writer.write(test_batch(&[30, 40, 50])).await.unwrap();
+            assert!(matches!(
+                chunk.ontology_stats.cols.get("value"),
+                Some(types::Stats::Numeric(_))
+            ));
+            chunk.ontology_stats.cols.insert(
+                "invalid_text".into(),
+                types::Stats::Textual(types::TextualStats {
+                    null_count: -1,
+                    ..types::TextualStats::default()
+                }),
+            );
+
+            let err = writer.record_chunk(chunk).await.unwrap_err();
+            assert!(matches!(err.error().kind(), core::ErrorKind::Internal(_)));
+            assert!(
+                format!("{err:?}").contains("column_chunk_textual_null_count_non_negative"),
+                "{err:?}"
+            );
+
+            let after = db::topic_get_stats(&mut cx, topic.topic_id).await.unwrap();
+            assert_eq!(after.chunks_count, before.chunks_count);
+            assert_eq!(after.total_row_count, before.total_row_count);
+            assert_eq!(after.total_size_bytes, before.total_size_bytes);
+            assert_eq!(after.avg_bytes_per_row, before.avg_bytes_per_row);
+
+            let filter = query::OntologyPredicateGroup::new(vec![
+                (
+                    query::OntologyField::try_new("dummy.value".into()).unwrap(),
+                    query::Op::Geq(query::Value::Float(0.0)),
+                    None,
+                )
+                    .into(),
+            ]);
+            let chunks = db::chunks_from_filters(&mut cx, filter, None)
+                .await
+                .unwrap();
+            assert_eq!(chunks.len(), 1);
+            assert_eq!(chunks[0].data_file(), valid_path.as_path());
+
+            write_chunk(&mut writer, &[60, 70]).await;
+            let stats = db::topic_get_stats(&mut cx, topic.topic_id).await.unwrap();
+            assert_eq!(stats.chunks_count, 2);
+            assert_eq!(stats.total_row_count, 4);
+        }
 
         /// The caller must bound the wait because a missing lock leaves no waiter to observe.
         async fn wait_for_waiter(tx: &mut db::Tx<'_>, blocker: i32) -> i32 {
