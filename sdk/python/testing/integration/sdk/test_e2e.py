@@ -59,6 +59,7 @@ from .conftest import Connect, Proxy
 N = 2500
 
 
+@pytest.mark.connection
 def test_roundtrip(client: m.MosaicoClient, name: str) -> None:
     with client.sequence_create(name, {"driver": "a", "n": 1}) as seq:
         topic = seq.topic_create("imu", {"rate": 1000}, IMU)
@@ -1333,6 +1334,7 @@ def interrupt_when_stalled(
         proxy.release_replies()
 
 
+@pytest.mark.connection
 @pytest.mark.parametrize("codec", ["lz4", "zstd", "gzip"])
 def test_ctrl_c_in_compressed_upload(
     client: m.MosaicoClient,
@@ -1757,6 +1759,7 @@ def test_close_during_finish(
     assert handler.topic_handler("/imu", ontology_type=IMU).to_arrow().num_rows == 10
 
 
+@pytest.mark.connection
 def test_cut_during_finish(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -1938,6 +1941,7 @@ def write_blobs(
                 )
 
 
+@pytest.mark.connection
 def test_read_connection_lost(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -1979,6 +1983,7 @@ def test_copy_connection_lost(
             pass
 
 
+@pytest.mark.connection
 def test_ctrl_c_in_read(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -2003,6 +2008,7 @@ def test_ctrl_c_in_read(
     assert rows == BLOB_ROWS
 
 
+@pytest.mark.connection
 def test_gzip_read_interrupted(
     client: m.MosaicoClient,
     name: str,
@@ -2591,6 +2597,7 @@ def test_push_timestamp_out_of_range(client: m.MosaicoClient, name: str) -> None
                 assert topic.status is TopicWriterStatus.Active
 
 
+@pytest.mark.connection
 def test_gzip_roundtrip(connect: Connect, name: str, with_gzip: bool) -> None:
     if not with_gzip:
         pytest.skip("needs --gzip and a daemon with gzip enabled")
@@ -2640,6 +2647,7 @@ def test_png_roundtrip(client: m.MosaicoClient, name: str) -> None:
             assert bytes(image.to_linear_pixels()) == frame.tobytes()
 
 
+@pytest.mark.connection
 def test_notifications(client: m.MosaicoClient, name: str) -> None:
     assert not client.sequence_exists(name)
     with pytest.raises(m.SequenceNotFoundError):
@@ -2946,6 +2954,7 @@ def test_merge_fixed_window(
     assert single == [msg.data for msg in messages["imu"]]
 
 
+@pytest.mark.connection
 def test_merge_many_lanes(client: m.MosaicoClient, name: str, connect: Connect) -> None:
     keys = [f"imu{i}" for i in range(10)]
     with connect(max_streams_per_connection=3) as small:

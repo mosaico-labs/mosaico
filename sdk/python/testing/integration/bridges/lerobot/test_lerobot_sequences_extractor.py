@@ -275,6 +275,7 @@ def failing_stats(monkeypatch) -> List[Path]:
     return written
 
 
+@pytest.mark.connection
 def test_extraction_recreates_the_dataset(extractor_config, lerobot_dataset):
     """Tests that exporting all the sequences recreates the ingested dataset: its metadata,
     and its rows in a single data file"""

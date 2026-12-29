@@ -73,6 +73,9 @@ cache-keys = [
 # `benchmarks/` runs only when named: it writes to the daemon on the SDK default port,
 # and its conftest.py also defines --host and --port.
 testpaths = ["testing"]
+markers = [
+    "connection: also run by the full-stack tests with TLS, an API key and gzip",
+]
 
 [tool.maturin]
 manifest-path = "rust/Cargo.toml"

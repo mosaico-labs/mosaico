@@ -4,15 +4,19 @@ from mosaicolabs.comm import MosaicoClient
 
 from .config import UPLOADED_SEQUENCE_NAME
 
+pytestmark = pytest.mark.connection
 
-def test_tls_connection_from_path(host, port, tls_cert_path, with_tls):
+
+def test_tls_connection_from_path(
+    host, port, tls_cert_path, with_tls, inject_synthetic_sequence
+):
     if not with_tls:
         pytest.skip("Tests run without '--tls'")
     with MosaicoClient.connect(host, port, tls_cert_path=tls_cert_path) as client:
         assert client.sequence_handler(UPLOADED_SEQUENCE_NAME) is not None
 
 
-def test_tls_connection_from_env(host, port, with_tls):
+def test_tls_connection_from_env(host, port, with_tls, inject_synthetic_sequence):
     if not with_tls:
         pytest.skip("Tests run without '--tls'")
     with MosaicoClient.from_env(host, port) as client:

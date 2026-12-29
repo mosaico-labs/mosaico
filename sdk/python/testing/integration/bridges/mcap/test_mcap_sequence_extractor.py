@@ -30,6 +30,7 @@ def get_mcap_path(configs: MCAPExtractorConfig) -> Path:
     return mcap_folder_path / file_name
 
 
+@pytest.mark.connection
 def test_run_mcap_protobuf_existance(
     inject_mockup_sequence_mcap_protobuf,  # required to inject mcap sequence,
     default_mcap_extractor_config,

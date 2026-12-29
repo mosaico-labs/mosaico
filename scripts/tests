@@ -129,13 +129,14 @@ Options:
     --sdk-python                Run Python SDK unit tests (no Docker required)
     --sdk-core                  Run SDK Core (Rust) unit tests (no Docker required)
     --full-stack                Run full-stack tests (requires Docker + mosaicod build)
-    --full-stack-tls            Run full-stack tests with TLS, including the database connection (requires Docker + mosaicod build)
-    --full-stack-api-key        Run full-stack tests on API KEY (requires Docker + mosaicod build)
-    --full-stack-gzip           Run full-stack tests with gzip compression enabled (requires Docker + mosaicod build)
+    --full-stack-tls            Run the connection full-stack tests with TLS, including the database connection (requires Docker + mosaicod build)
+    --full-stack-api-key        Run the connection full-stack tests with API keys (requires Docker + mosaicod build)
+    --full-stack-gzip           Run the connection full-stack tests with gzip compression enabled (requires Docker + mosaicod build)
     --full-stack-python         Run all full-stack tests of the Python SDK (requires Docker + mosaicod build)
     --full-stack-sdk-core       Run the SDK Core (Rust) end-to-end tests (requires Docker + mosaicod build)
     --full-stack-all            Run all full-stack tests of the Python SDK and the SDK Core (requires Docker + mosaicod build)
-    --all                       Run all tests (default)
+    --all                       Run all tests, with --all-connections (default)
+    --all-connections           With TLS, API keys and gzip, run all the full-stack tests of the Python SDK, not only the connection ones
     --wheel <path>              Run the Python SDK tests against this wheel instead of the sources. With a folder,
                                 against its wheel for the Python version that uv runs the tests with
     --mosaicod-bin <path>       Run the full-stack tests with this mosaicod binary instead of building it
@@ -291,7 +292,7 @@ run_full_stack_tests() {
         case "$1" in
             --tls)
                 PYTEST_OPTS_K="integration"
-                PYTEST_OPTS="--tls"
+                PYTEST_OPTS="${CONNECTION_OPTS} --tls"
 
                 export MOSAICOD_TLS_ENABLED=true
                 export MOSAICOD_TLS_CERT_FILE="${MOSAICOD_PATH}/tests/data/cert.pem"
@@ -305,7 +306,7 @@ run_full_stack_tests() {
                 ;;
             --gzip)
                 PYTEST_OPTS_K="integration"
-                PYTEST_OPTS="--gzip"
+                PYTEST_OPTS="${CONNECTION_OPTS} --gzip"
 
                 export MOSAICOD_GZIP_ENABLED=true
 
@@ -342,7 +343,7 @@ run_full_stack_tests() {
         MOSAICO_API_KEY_WRITE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p write)
         MOSAICO_API_KEY_DELETE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p delete)
         MOSAICO_API_KEY_MANAGE=$(RUST_LOG="" "${MOSAICOD_BIN}" api-key create -p "read|write|delete")
-        PYTEST_OPTS="--api-key-read ${MOSAICO_API_KEY_READ} --api-key-write ${MOSAICO_API_KEY_WRITE} --api-key-delete ${MOSAICO_API_KEY_DELETE} --api-key-manage ${MOSAICO_API_KEY_MANAGE}"
+        PYTEST_OPTS="${CONNECTION_OPTS} --api-key-read ${MOSAICO_API_KEY_READ} --api-key-write ${MOSAICO_API_KEY_WRITE} --api-key-delete ${MOSAICO_API_KEY_DELETE} --api-key-manage ${MOSAICO_API_KEY_MANAGE}"
     fi
 
     # Start mosaicod
@@ -380,6 +381,7 @@ run_full_stack_sdk_core_tests() {
 VERBOSE=false
 WHEEL=""  # Path of the wheel to test (--wheel), empty to test the sources
 MOSAICOD_BIN="${MOSAICOD_PATH}/target/debug/mosaicod"  # mosaicod of the full-stack tests
+CONNECTION_OPTS="-m connection"  # Tests of the TLS, API key and gzip runs, empty with --all-connections or --all
 BUILD_MOSAICOD=true  # false when --mosaicod-bin gives a mosaicod that is already built
 REDIRECT_TO_NULL="2>/dev/null"
 
@@ -467,6 +469,10 @@ main() {
                 run_selected=true
                 shift
                 ;;
+            --all-connections)
+                CONNECTION_OPTS=""
+                shift
+                ;;
             --wheel)
                 if [ ! -f "${2:-}" ] && [ ! -d "${2:-}" ]; then
                     echo "${RED}--wheel needs the path of an existing wheel or folder${RESET}"
@@ -523,6 +529,7 @@ main() {
 
     # Run selected tests
     if [ "$run_all" = true ]; then
+        CONNECTION_OPTS=""
         run_mosaicod_tests
         run_sdk_python_tests
         run_sdk_core_tests

@@ -189,6 +189,7 @@ def test_catalog_queries(client: m.MosaicoClient, data: Dict[str, Any]) -> None:
     )
 
 
+@pytest.mark.connection
 def test_data_queries(client: m.MosaicoClient, data: Dict[str, Any]) -> None:
     a, b, prefix = data["a"], data["b"], data["prefix"]
 
