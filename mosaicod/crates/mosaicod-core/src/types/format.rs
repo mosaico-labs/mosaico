@@ -7,6 +7,7 @@ pub enum FormatError {
 }
 
 impl FormatError {
+    #[must_use]
     pub fn unknown_format(format_name: &str) -> Self {
         Self::UnknownFormat(format_name.to_owned())
     }
@@ -32,7 +33,7 @@ pub enum Format {
 
 impl Format {
     /// Returns the format name.
-    fn name(&self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Format::Default => "default",
             Format::Ragged => "ragged",

@@ -23,6 +23,7 @@ pub struct DataLossToken {
 ///
 /// dangerous_function(allow_data_loss());
 /// ```
+#[must_use]
 pub fn allow_data_loss() -> DataLossToken {
     DataLossToken { _private: () }
 }

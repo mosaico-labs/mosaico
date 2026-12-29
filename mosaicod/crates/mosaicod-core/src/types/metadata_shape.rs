@@ -42,6 +42,7 @@ impl MetadataShape {
     ///
     /// The database migration computed the same hash for the rows that already existed, so
     /// this algorithm must not change unless the stored hashes are computed again.
+    #[must_use]
     pub fn hash(&self) -> i64 {
         let mut lines: Vec<(&str, &str)> = self
             .0
