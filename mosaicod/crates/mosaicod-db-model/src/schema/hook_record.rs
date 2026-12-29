@@ -5,7 +5,8 @@ use mosaicod_core::types;
 pub struct HookRecord {
     pub hook_id: i32,
     pub url: String,
-    pub(crate) creation_unix_tstamp: i64,
+    /// Time the hook was created, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
 }
 
 impl From<HookRecord> for types::Hook {

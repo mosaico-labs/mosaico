@@ -8,14 +8,13 @@ use crate as db;
 pub struct SequenceNotificationRecord {
     pub sequence_notification_id: i32,
     pub sequence_id: i32,
-    pub(crate) sequence_notification_uuid: uuid::Uuid,
-    /// Field containing the string representation of
-    /// the underlying [`NotificationType`](types::NotificationType), this field is stored as a raw String
-    /// since the sqlx driver cannot interact directly with enums.
-    pub(crate) notification_type: String,
+    /// Unique identifier of the sequence notification.
+    pub sequence_notification_uuid: uuid::Uuid,
+    /// Stored string representation of the [`NotificationType`](types::NotificationType).
+    pub notification_type: String,
     pub msg: Option<String>,
-    /// UNIX timestamp in milliseconds from the creation.
-    pub(crate) creation_unix_tstamp: i64,
+    /// Creation time, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
 }
 
 impl SequenceNotificationRecord {
@@ -62,14 +61,13 @@ impl SequenceNotificationRecord {
 pub struct TopicNotificationRecord {
     pub topic_notification_id: i32,
     pub topic_id: i32,
-    pub(crate) topic_notification_uuid: uuid::Uuid,
-    /// Field containing the string representation of
-    /// the underlying [`NotificationType`](types::NotificationType), this field is stored as a raw String
-    /// since the sqlx driver cannot interact directly with enums.
-    pub(crate) notification_type: String,
+    /// Unique identifier of the topic notification.
+    pub topic_notification_uuid: uuid::Uuid,
+    /// Stored string representation of the [`NotificationType`](types::NotificationType).
+    pub notification_type: String,
     pub msg: Option<String>,
-    /// UNIX timestamp in milliseconds from the creation.
-    pub(crate) creation_unix_tstamp: i64,
+    /// Creation time, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
 }
 
 impl TopicNotificationRecord {

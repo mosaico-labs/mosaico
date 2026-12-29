@@ -2820,10 +2820,30 @@ dependencies = [
 name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
+ "mosaicod-db-postgres",
+]
+
+[[package]]
+name = "mosaicod-db-model"
+version = "0.10.0"
+dependencies = [
+ "jiff",
+ "mosaicod-core",
+ "mosaicod-marshal",
+ "serde_json",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mosaicod-db-postgres"
+version = "0.10.0"
+dependencies = [
  "futures",
  "jiff",
  "log",
  "mosaicod-core",
+ "mosaicod-db-model",
  "mosaicod-marshal",
  "mosaicod-query-model",
  "serde_json",

@@ -63,7 +63,7 @@ pub(crate) async fn run<T>(
 fn record_failure(span: &Span, error: &Error) {
     span.record("error", display(error));
     if let Some(metadata) = span.metadata() {
-        span.in_scope(|| debug!("{} failed", metadata.name()));
+        span.in_scope(|| debug!(target: SPAN_TARGET, "{} failed", metadata.name()));
     }
 }
 

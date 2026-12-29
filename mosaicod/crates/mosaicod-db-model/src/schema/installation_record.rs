@@ -3,8 +3,10 @@ use mosaicod_core::types;
 /// The installation that every mosaicod process connected to the database belongs to.
 #[derive(Debug, PartialEq)]
 pub struct InstallationRecord {
-    pub(crate) installation_uuid: uuid::Uuid,
-    pub(crate) creation_unix_tstamp: i64,
+    /// Unique identifier of the installation.
+    pub installation_uuid: uuid::Uuid,
+    /// Time the installation was recorded, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
 }
 
 impl InstallationRecord {

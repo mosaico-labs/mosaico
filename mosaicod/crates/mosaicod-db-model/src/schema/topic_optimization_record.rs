@@ -5,10 +5,10 @@ pub struct TopicOptimizationRecord {
     pub topic_id: i32,
 
     /// Path inside Object store where to find optimized data and files.
-    pub(crate) opt_path_in_store: Option<String>,
+    pub opt_path_in_store: Option<String>,
 
-    /// UNIX timestamp in milliseconds indicating when the optimization started.
-    pub(crate) start_unix_tstamp: Option<i64>,
+    /// Optimization start time, in nanoseconds since the Unix epoch, if optimization has started.
+    pub start_unix_tstamp: Option<i64>,
 }
 
 impl TopicOptimizationRecord {

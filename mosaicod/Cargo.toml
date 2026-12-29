@@ -22,6 +22,8 @@ mosaicod-commands = { path = "crates/mosaicod-commands" }
 mosaicod-config = { path = "crates/mosaicod-config" }
 mosaicod-core = { path = "crates/mosaicod-core" }
 mosaicod-db = { path = "crates/mosaicod-db" }
+mosaicod-db-model = { path = "crates/mosaicod-db-model", default-features = false }
+mosaicod-db-postgres = { path = "crates/mosaicod-db-postgres", default-features = false }
 mosaicod-facade = { path = "crates/mosaicod-facade" }
 mosaicod-ext = { path = "crates/mosaicod-ext" }
 mosaicod-marshal = { path = "crates/mosaicod-marshal" }

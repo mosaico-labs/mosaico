@@ -17,9 +17,6 @@ use crate::trace::{self, TracedExecutor};
 /// The concrete database type used throughout this module.
 pub(crate) type DatabaseType = sqlx::Postgres;
 
-/// If the record has this id is not registered in the database.
-pub const UNREGISTERED: i32 = -1;
-
 pub(crate) trait Sealed {
     #[cfg_attr(
         not(any(test, feature = "postgres")),
@@ -67,7 +64,7 @@ impl Sealed for Tx<'_> {
     }
 }
 
-/// The **Connection** truct, designed to hold a reference to a core resource pool.
+/// The **Connection** struct, designed to hold a reference to a core resource pool.
 pub struct Cx<'a> {
     inner: &'a Pool<DatabaseType>,
 }
@@ -91,7 +88,7 @@ pub struct Config {
     /// Database password.
     pub password: String,
 
-    /// Maximum number of connections established with the DMBS.
+    /// Maximum number of connections established with the DBMS.
     pub max_connections: u32,
 }
 

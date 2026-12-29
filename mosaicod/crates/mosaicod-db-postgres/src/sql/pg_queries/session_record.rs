@@ -82,7 +82,7 @@ pub async fn session_find_by_uuid(
 /// # Examples
 ///
 /// ```
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
 /// let mut tx = database.transaction().await?;
 /// let session = db::session_lock_for_topic_create(&mut tx, uuid).await?;
@@ -93,7 +93,7 @@ pub async fn session_find_by_uuid(
 /// A plain connection would release the lock as soon as the query finishes.
 ///
 /// ```compile_fail,E0308
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
 /// let mut cx = database.connection();
 /// let session = db::session_lock_for_topic_create(&mut cx, uuid).await?;
@@ -127,7 +127,7 @@ pub async fn session_lock_for_topic_create(
 /// # Examples
 ///
 /// ```
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
 /// let mut tx = database.transaction().await?;
 /// let session = db::session_lock_for_finalize(&mut tx, uuid).await?;
@@ -138,7 +138,7 @@ pub async fn session_lock_for_topic_create(
 /// A plain connection would release the lock as soon as the query finishes.
 ///
 /// ```compile_fail,E0308
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, uuid: &mosaicod_core::types::Uuid) -> Result<(), db::Error> {
 /// let mut cx = database.connection();
 /// let session = db::session_lock_for_finalize(&mut cx, uuid).await?;
@@ -172,7 +172,7 @@ pub async fn session_lock_for_finalize(
 /// # Examples
 ///
 /// ```
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, id: i32) -> Result<(), db::Error> {
 /// let mut tx = database.transaction().await?;
 /// let session = db::session_lock_for_topic_delete(&mut tx, id).await?;
@@ -183,7 +183,7 @@ pub async fn session_lock_for_finalize(
 /// A plain connection would release the lock as soon as the query finishes.
 ///
 /// ```compile_fail,E0308
-/// # use mosaicod_db as db;
+/// # use mosaicod_db_postgres as db;
 /// # async fn example(database: &db::Database, id: i32) -> Result<(), db::Error> {
 /// let mut cx = database.connection();
 /// let session = db::session_lock_for_topic_delete(&mut cx, id).await?;

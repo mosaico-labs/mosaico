@@ -5,32 +5,38 @@ use tracing::error;
 #[derive(Debug, Clone)]
 pub struct TopicRecord {
     pub topic_id: i32,
-    pub(crate) topic_uuid: uuid::Uuid,
-    pub(crate) locator_name: String,
+    /// Unique identifier of the topic.
+    pub topic_uuid: uuid::Uuid,
+    /// Stored resource locator for this topic.
+    pub locator_name: String,
     pub sequence_id: i32,
     pub session_id: i32,
     pub ontology_tag: String,
 
-    pub(crate) serialization_format: String,
+    /// Stored name of the serialization format.
+    pub serialization_format: String,
 
-    // Do not expose directly this field
-    pub(crate) user_metadata: Option<serde_json::Value>,
+    /// Stored JSON metadata. Use [`Self::user_metadata`] to obtain the metadata blob.
+    pub user_metadata: Option<serde_json::Value>,
 
     /// Hash of the paths and types of `user_metadata`, `None` when there is no metadata.
-    pub(crate) metadata_shape: Option<i64>,
+    pub metadata_shape: Option<i64>,
 
     /// Path inside Object store where to find data and backup files.
-    pub(crate) path_in_store: Option<String>,
+    pub path_in_store: Option<String>,
 
-    /// UNIX timestamp in milliseconds from the creation.
-    pub(crate) creation_unix_tstamp: i64,
-    pub(crate) completion_unix_tstamp: Option<i64>,
+    /// Creation time, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
+    /// Completion time, in nanoseconds since the Unix epoch, if finalized.
+    pub completion_unix_tstamp: Option<i64>,
 
-    /// First and last timestamps stored inside topic's data.
-    pub(crate) start_index_timestamp: Option<i64>,
-    pub(crate) end_index_timestamp: Option<i64>,
+    /// First timestamp stored in the topic data.
+    pub start_index_timestamp: Option<i64>,
+    /// Last timestamp stored in the topic data.
+    pub end_index_timestamp: Option<i64>,
 
-    pub(crate) optimization_end_unix_tstamp: Option<i64>,
+    /// Optimization completion time, in nanoseconds since the Unix epoch, if optimized.
+    pub optimization_end_unix_tstamp: Option<i64>,
 }
 
 impl TopicRecord {
@@ -40,9 +46,9 @@ impl TopicRecord {
 
     /// Returns the resource locator for this topic.
     ///
-    /// Because the locator stored in the database always comes from a valid [`types::TopicLocator`],
-    /// we can assume the locator value inside the DB is always valid. It should panic only if somebody
-    /// changed it manually directly inside the database.
+    /// # Panics
+    ///
+    /// Panics if the stored locator is invalid.
     pub fn locator(&self) -> types::TopicLocator {
         self.locator_name
             .parse()

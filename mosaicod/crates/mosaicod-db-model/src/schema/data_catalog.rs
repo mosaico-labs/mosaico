@@ -29,7 +29,8 @@ pub struct ChunkRecord {
     pub chunk_id: i32,
     pub chunk_uuid: uuid::Uuid,
     pub topic_id: i32,
-    pub(crate) data_file: String,
+    /// Stored path to the data file.
+    pub data_file: String,
     pub size_bytes: i64,
     /// Uncompressed in-memory Arrow footprint of the chunk, as opposed to
     /// [`Self::size_bytes`], which is the size of the compressed Parquet buffer.
@@ -74,9 +75,9 @@ pub struct ColumnChunkTextualRecord {
     pub column_id: i32,
     pub chunk_id: i32,
 
-    /// Min value (in lexycographic sense) in the chunk.
+    /// Min value (in lexicographic sense) in the chunk.
     pub min_value: String,
-    /// Max value (in lexycographic sense) in the chunk.
+    /// Max value (in lexicographic sense) in the chunk.
     pub max_value: String,
 
     pub null_count: i64,
@@ -103,15 +104,15 @@ impl ColumnChunkTextualRecord {
     }
 }
 
-/// Chunk of textual data associated with a column.
+/// Chunk of numeric data associated with a column.
 #[derive(Debug)]
 pub struct ColumnChunkNumericRecord {
     pub column_id: i32,
     pub chunk_id: i32,
 
-    /// Min value (in lexycographic sense) in the chunk.
+    /// Minimum numeric value in the chunk.
     pub min_value: f64,
-    /// Max value (in lexycographic sense) in the chunk.
+    /// Maximum numeric value in the chunk.
     pub max_value: f64,
 
     pub nan_count: i64,
@@ -149,8 +150,8 @@ impl ColumnChunkNumericRecord {
 #[derive(Debug)]
 pub struct ChunkToScan {
     pub topic_id: i32,
-    pub(crate) data_file: String,
-    pub(crate) serialization_format: String,
+    pub data_file: String,
+    pub serialization_format: String,
     pub surely_matches: bool,
 }
 
@@ -171,6 +172,6 @@ impl ChunkToScan {
 pub struct TopicResult {
     pub topic_id: i32,
     pub sequence_id: i32,
-    pub(crate) locator_name: String,
-    pub(crate) ontology_tag: String,
+    pub locator_name: String,
+    pub ontology_tag: String,
 }

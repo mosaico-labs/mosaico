@@ -1,4 +1,4 @@
-pub mod schema;
+pub use mosaicod_db_model::schema;
 pub use schema::*;
 
 #[cfg(feature = "postgres")]

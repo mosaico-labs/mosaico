@@ -1,34 +1,34 @@
-//! This module provides the data access and business logic for managing sessions
-//! within the application database.
+//! Records of sessions and their completion state.
 
 use mosaicod_core::types;
 
 /// Represents a session record in the database.
-#[derive(Debug, Eq, PartialEq, Hash, sqlx::FromRow)]
+#[derive(Debug, Eq, PartialEq, Hash)]
 pub struct SessionRecord {
     /// The unique identifier for the session.
     pub session_id: i32,
     /// The ID of the sequence this session belongs to.
     pub sequence_id: i32,
 
-    pub(crate) locator_name: String,
+    /// Stored resource locator for this session.
+    pub locator_name: String,
 
     /// The unique UUID for the session.
-    pub(crate) session_uuid: uuid::Uuid,
+    pub session_uuid: uuid::Uuid,
 
-    /// UNIX timestamp in milliseconds since the creation.
-    pub(crate) creation_unix_tstamp: i64,
+    /// Creation time, in nanoseconds since the Unix epoch.
+    pub creation_unix_tstamp: i64,
 
-    /// UNIX timestamp in milliseconds since the completion.
-    pub(crate) completion_unix_tstamp: Option<i64>,
+    /// Completion time, in nanoseconds since the Unix epoch, if completed.
+    pub completion_unix_tstamp: Option<i64>,
 }
 
 impl SessionRecord {
     /// Returns the resource locator for this session.
     ///
-    /// Because the locator stored in the database always comes from a valid [`types::SessionLocator`],
-    /// we can assume the locator value inside the DB is always valid. It should panic only if somebody
-    /// changed it manually directly inside the database.
+    /// # Panics
+    ///
+    /// Panics if the stored locator is invalid.
     pub fn locator(&self) -> types::SessionLocator {
         self.locator_name
             .parse()

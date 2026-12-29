@@ -5,23 +5,23 @@ pub struct ApiKeyRecord {
     /// Unique identifier of the authorization policy used as primary key.
     ///
     /// This identifier is the fingerprint part of the API key.
-    pub(crate) fingerprint: Vec<u8>,
+    pub fingerprint: Vec<u8>,
 
     /// SHA-256 hash of the payload part of the API key.
-    pub(crate) payload_hash: Vec<u8>,
+    pub payload_hash: Vec<u8>,
 
     /// Permissions are stored as 2 bytes (for future usages, and since some modern database
     /// system have no support for 1 byte words).
-    pub(crate) permissions: i16,
+    pub permissions: i16,
 
     /// Authorization policy description.
     pub description: String,
 
-    /// UNIX timestamp in milliseconds since the creation.
-    pub(crate) creation_unix_timestamp: i64,
+    /// Creation time, in nanoseconds since the Unix epoch.
+    pub creation_unix_timestamp: i64,
 
-    /// UNIX timestamp in milliseconds of the expiration date.
-    pub(crate) expiration_unix_timestamp: Option<i64>,
+    /// Expiration time, in nanoseconds since the Unix epoch, if the key expires.
+    pub expiration_unix_timestamp: Option<i64>,
 }
 
 impl ApiKeyRecord {

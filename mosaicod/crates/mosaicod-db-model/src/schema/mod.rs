@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 mod data_catalog;
 pub use data_catalog::*;
 

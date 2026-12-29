@@ -20,7 +20,9 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 | `mosaicod-api-key` | API keys: tokens, permissions, their storage, the `ApiKeyAuthenticator` of the server and the `PermissionsAuthorizer` that applies them. |
 | `mosaicod-proto` | Prost types generated from `../proto`. No logic. |
 | `mosaicod-marshal` | Conversions between proto/JSON and domain types. Serialization dependencies go here. |
-| `mosaicod-db` | Postgres via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |
+| `mosaicod-db` | Re-exports the database adapter and shared records. |
+| `mosaicod-db-model` | Database records and their conversions to domain types. |
+| `mosaicod-db-postgres` | PostgreSQL via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |
 | `mosaicod-store`, `mosaicod-rw` | Object store wrapper, Parquet chunk read/write. |
 | `mosaicod-query-model` | Filter predicates, operators and validation shared by the protocol converters and query backends. |
 | `mosaicod-query` | Executes time series queries with DataFusion. |
@@ -36,12 +38,12 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - After adding or changing a `query!` / `query_as!` / `query_scalar!` macro, regenerate the offline cache and commit it. Builds use `SQLX_OFFLINE=true`, so a stale cache breaks CI and the Docker build:
 
   ```bash
-  cd crates/mosaicod-db
+  cd crates/mosaicod-db-postgres
   cargo sqlx migrate run
   cargo sqlx prepare -- --features postgres
   ```
 
-- Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
+- Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db-postgres`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
 - Never modify a released migration, not even a comment: sqlx checksums make the daemon refuse to start.
 - Schema, config and store layout changes are breaking changes (see "Breaking changes" in the "Use conventional PR titles" section of `CONTRIBUTING.md`): document the upgrade steps in `docs/main/docs/daemon/migration.md`.
 - DB functions are free async functions named `<entity>_<verb>` (`api_key_create`, `session_find_by_id`) that usually take `exe: &mut impl AsExec`. New operations that must hold locks across statements take `tx: &mut Tx<'_>` so the locks last until commit or rollback. Use `Database::transaction()` for writes and `connection()` for reads.

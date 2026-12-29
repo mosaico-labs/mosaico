@@ -19,11 +19,14 @@ const INSTANCE_DEAD_THRESHOLD_SECS: u64 = 10 * types::INSTANCE_HEARTBEAT_INTERVA
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstanceRegistryRecord {
     pub instance_id: i32,
-    pub(crate) kind: String,
+    /// Stored name of the instance kind.
+    pub kind: String,
     pub hostname: String,
     pub pid: i32,
-    pub(crate) started_unix_tstamp_secs: i64,
-    pub(crate) last_heartbeat_unix_tstamp_secs: i64,
+    /// Start time in UNIX seconds.
+    pub started_unix_tstamp_secs: i64,
+    /// Last heartbeat time in UNIX seconds.
+    pub last_heartbeat_unix_tstamp_secs: i64,
     /// True for a routine that performs a single run and exits, rather than looping until shut
     /// down (e.g. `mosaicod cleanup` with the default `--time-interval 0`). Always `false` for
     /// `server`, which has no such concept.
