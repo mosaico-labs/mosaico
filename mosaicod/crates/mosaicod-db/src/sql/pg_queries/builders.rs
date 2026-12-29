@@ -11,10 +11,16 @@ pub struct ChunkQueryBuilder {
     proof_allowed: std::vec::IntoIter<bool>,
 
     joins: Vec<String>,
-    /// [`MatchConditions::some`] of each predicate
-    some: Vec<String>,
-    /// [`MatchConditions::all`] of each predicate
-    all: Vec<String>,
+    /// The [`Proof`] of each predicate, in order
+    proofs: Vec<Proof>,
+}
+
+/// Whether the stats can prove that a chunk matches a predicate.
+enum Proof {
+    /// The stats can never prove the match
+    Unprovable,
+    /// The match is proven when these conditions hold
+    Conditions(MatchConditions),
 }
 
 /// Conditions proving that a chunk matches a predicate.
@@ -23,6 +29,31 @@ struct MatchConditions {
     some: String,
     /// Every row of the chunk satisfies the predicate
     all: String,
+}
+
+/// `surely_matches` is true when the stats prove that one row satisfies all the predicates: each
+/// predicate holds on some row, and at most one (`not_all`) does not hold on every row.
+fn surely_matches(proofs: &[Proof]) -> String {
+    if proofs.is_empty() {
+        "chunk.row_count > 0".to_owned()
+    } else {
+        let mut not_all = Vec::with_capacity(proofs.len());
+        let mut all_or_some = Vec::with_capacity(proofs.len());
+
+        for proof in proofs {
+            let Proof::Conditions(MatchConditions { some, all }) = proof else {
+                return "FALSE".to_owned();
+            };
+            not_all.push(format!("(NOT ({all}))::int"));
+            all_or_some.push(format!("(({all}) OR ({some}))"));
+        }
+
+        format!(
+            "chunk.row_count > 0 AND ({} <= 1) AND {}",
+            not_all.join(" + "),
+            all_or_some.join(" AND ")
+        )
+    }
 }
 
 impl ChunkQueryBuilder {
@@ -40,7 +71,7 @@ impl ChunkQueryBuilder {
     ) -> Result<(String, Vec<query::Value>), query::Error> {
         // The list specifiers (`[?]`, `[!]`, `[N]`) change how DataFusion evaluates a predicate,
         // but are not part of the field passed to `compile_clause`: their match is never proven.
-        let proves_allowed = filter
+        let proof_allowed = filter
             .group
             .iter()
             .map(|p| p.ontology_field().field_path().specifier().is_none())
@@ -49,11 +80,10 @@ impl ChunkQueryBuilder {
         let mut qb_chunk = Self {
             placeholder_counter: 1,
             predicate_counter: 0,
-            proof_allowed: proves_allowed.into_iter(),
+            proof_allowed: proof_allowed.into_iter(),
 
             joins: Vec::new(),
-            some: Vec::new(),
-            all: Vec::new(),
+            proofs: Vec::new(),
         };
 
         let mut values = Vec::new();
@@ -83,39 +113,13 @@ impl ChunkQueryBuilder {
             candidates.join("\n AND ")
         };
 
-        let not_all_clauses = qb_chunk
-            .all
-            .iter()
-            .map(|p_all| format!("(NOT ({p_all}))::int"))
-            .collect::<Vec<_>>()
-            .join(" + ");
-
-        let all_or_some_clauses = qb_chunk
-            .all
-            .iter()
-            .zip(qb_chunk.some)
-            .map(|(p_all, p_some)| format!("(({p_all}) OR ({p_some}))"))
-            .collect::<Vec<_>>()
-            .join("\n AND ");
-
         let query = build_query(
-            not_all_clauses,
-            all_or_some_clauses,
+            surely_matches(&qb_chunk.proofs),
             join_clauses,
             candidate_clauses,
         );
 
         Ok((query, values))
-    }
-
-    /// Adds the conditions of a predicate. With `None` its match is never proven.
-    fn push_match_conditions(&mut self, clause: Option<MatchConditions>) {
-        let cover_predicate = clause.unwrap_or_else(|| MatchConditions {
-            some: "FALSE".to_owned(),
-            all: "FALSE".to_owned(),
-        });
-        self.some.push(cover_predicate.some);
-        self.all.push(cover_predicate.all);
     }
 
     fn consume_placeholder(&mut self) -> String {
@@ -126,21 +130,10 @@ impl ChunkQueryBuilder {
 }
 
 /// Assembles the query of [`ChunkQueryBuilder`].
-///
-/// `surely_matches` is true when the stats prove that one row satisfies all the predicates: each
-/// predicate holds on some row, and at most one (`not_all`) does not hold on every row. With two
-/// such predicates, the matching rows could be different.
-pub fn build_query(
-    not_all: String,
-    all_or_some: String,
-    joins: String,
-    candidates: String,
-) -> String {
+pub fn build_query(surely_matches: String, joins: String, candidates: String) -> String {
     format!(
         "SELECT chunk.topic_id, chunk.data_file, topic.serialization_format,
-         (chunk.row_count > 0
-            AND ({not_all} <= 1)
-            AND {all_or_some}) as surely_matches
+         ({surely_matches}) as surely_matches
          FROM chunk_t chunk
          JOIN topic_t topic ON topic.topic_id = chunk.topic_id
          {joins}
@@ -227,18 +220,18 @@ fn same_operand(v: &query::Value, cmp: Comparison) -> bool {
     }
 }
 
-/// Builds the [`MatchConditions`] of a predicate with operand `v`, `None` if the stats cannot
+/// Builds the [`Proof`] of a predicate with operand `v`, [`Proof::Unprovable`] if the stats cannot
 /// prove its match.
-fn match_conditions(
+fn make_proof(
     proof_allowed: bool,
     stat_alias: &str,
     v: &query::Value,
     op: Comparison,
     some: impl FnOnce(&str, &str) -> String,
     all: impl FnOnce(&str, &str) -> String,
-) -> Option<MatchConditions> {
+) -> Proof {
     if !proof_allowed || !same_operand(v, op) {
-        return None;
+        return Proof::Unprovable;
     }
 
     let (min, max, some_guard, all_guard) = match StatsKind::from_value(v) {
@@ -261,7 +254,7 @@ fn match_conditions(
         ),
     };
 
-    Some(MatchConditions {
+    Proof::Conditions(MatchConditions {
         some: format!("{some_guard} AND ({})", some(&min, &max)),
         all: format!("{all_guard} AND ({})", all(&min, &max)),
     })
@@ -288,7 +281,7 @@ impl query::CompileClause for ChunkQueryBuilder {
         self.joins.push(col_join);
 
         let mut join_clause = None;
-        let (candidate, cover, values) = match op {
+        let (candidate, proof, values) = match op {
             query::Op::Eq(v) => {
                 let v = v.into();
                 join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
@@ -298,13 +291,15 @@ impl query::CompileClause for ChunkQueryBuilder {
                     query::Value::IntegerArray(_)
                     | query::Value::FloatArray(_)
                     | query::Value::TextArray(_)
-                    | query::Value::BooleanArray(_) => ("TRUE".to_owned(), None, vec![]),
+                    | query::Value::BooleanArray(_) => {
+                        ("TRUE".to_owned(), Proof::Unprovable, vec![])
+                    }
                     _ => {
                         let p = self.consume_placeholder();
                         let candidate_clause =
                             format!("{0}.min_value <= {p} AND {0}.max_value >= {p}", stat_alias);
 
-                        let condition_clause = match_conditions(
+                        let proof = make_proof(
                             proof_allowed,
                             &stat_alias,
                             &v,
@@ -313,7 +308,7 @@ impl query::CompileClause for ChunkQueryBuilder {
                             |min, max| format!("{min} = {p} AND {max} = {p}"),
                         );
 
-                        (candidate_clause, condition_clause, vec![v])
+                        (candidate_clause, proof, vec![v])
                     }
                 }
             }
@@ -324,7 +319,9 @@ impl query::CompileClause for ChunkQueryBuilder {
                     query::Value::IntegerArray(_)
                     | query::Value::FloatArray(_)
                     | query::Value::TextArray(_)
-                    | query::Value::BooleanArray(_) => ("TRUE".to_owned(), None, vec![]),
+                    | query::Value::BooleanArray(_) => {
+                        ("TRUE".to_owned(), Proof::Unprovable, vec![])
+                    }
                     _ => {
                         // Skip the chunk only when all its values equal `v`. The form
                         // `min < v OR max > v` would also skip the numeric chunks with only
@@ -334,7 +331,7 @@ impl query::CompileClause for ChunkQueryBuilder {
                             "NOT ({0}.min_value = {p} AND {0}.max_value = {p})",
                             stat_alias
                         );
-                        let condition_clause = match_conditions(
+                        let proof = make_proof(
                             proof_allowed,
                             &stat_alias,
                             &v,
@@ -343,7 +340,7 @@ impl query::CompileClause for ChunkQueryBuilder {
                             |min, max| format!("{max} < {p} OR {min} > {p}"),
                         );
 
-                        (candidate_clause, condition_clause, vec![v])
+                        (candidate_clause, proof, vec![v])
                     }
                 }
             }
@@ -351,7 +348,7 @@ impl query::CompileClause for ChunkQueryBuilder {
                 let v = v.into();
                 join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
-                let match_conditions = match_conditions(
+                let proof = make_proof(
                     proof_allowed,
                     &stat_alias,
                     &v,
@@ -360,14 +357,14 @@ impl query::CompileClause for ChunkQueryBuilder {
                     |_, max| format!("{max} <= {p}"),
                 );
                 let candidate_clause = format!("{stat_alias}.min_value <= {p}");
-                (candidate_clause, match_conditions, vec![v])
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Geq(v) => {
                 let v = v.into();
                 join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
                 let candidate_clause = format!("{stat_alias}.max_value >= {p}");
-                let condition_clause = match_conditions(
+                let proof = make_proof(
                     proof_allowed,
                     &stat_alias,
                     &v,
@@ -375,14 +372,14 @@ impl query::CompileClause for ChunkQueryBuilder {
                     |_, max| format!("{max} >= {p}"),
                     |min, _| format!("{min} >= {p}"),
                 );
-                (candidate_clause, condition_clause, vec![v])
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Lt(v) => {
                 let v = v.into();
                 join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
                 let candidate_clause = format!("{stat_alias}.min_value < {p}");
-                let condition_clause = match_conditions(
+                let proof = make_proof(
                     proof_allowed,
                     &stat_alias,
                     &v,
@@ -390,14 +387,14 @@ impl query::CompileClause for ChunkQueryBuilder {
                     |min, _| format!("{min} < {p}"),
                     |_, max| format!("{max} < {p}"),
                 );
-                (candidate_clause, condition_clause, vec![v])
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Gt(v) => {
                 let v = v.into();
                 join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
                 let candidate_clause = format!("{stat_alias}.max_value > {p}");
-                let condition_clause = match_conditions(
+                let proof = make_proof(
                     proof_allowed,
                     &stat_alias,
                     &v,
@@ -405,16 +402,16 @@ impl query::CompileClause for ChunkQueryBuilder {
                     |_, max| format!("{max} > {p}"),
                     |min, _| format!("{min} > {p}"),
                 );
-                (candidate_clause, condition_clause, vec![v])
+                (candidate_clause, proof, vec![v])
             }
 
             query::Op::Ex => {
                 let candidate_clause = stats_exist(&col_alias, "");
-                (candidate_clause, None, vec![])
+                (candidate_clause, Proof::Unprovable, vec![])
             }
             query::Op::Nex => {
                 let candidate_clause = stats_exist(&col_alias, "AND __stats__.null_count > 0");
-                (candidate_clause, None, vec![])
+                (candidate_clause, Proof::Unprovable, vec![])
             }
 
             query::Op::Between(range) => {
@@ -427,8 +424,8 @@ impl query::CompileClause for ChunkQueryBuilder {
                     "{0}.min_value <= {pmax} AND {0}.max_value >= {pmin}",
                     stat_alias
                 );
-                let condition_clause = if same_operand(&vmax, Comparison::NonStrict) {
-                    match_conditions(
+                let proof = if same_operand(&vmax, Comparison::NonStrict) {
+                    make_proof(
                         proof_allowed,
                         &stat_alias,
                         &vmin,
@@ -441,9 +438,9 @@ impl query::CompileClause for ChunkQueryBuilder {
                         |min, max| format!("{min} >= {pmin} AND {max} <= {pmax}"),
                     )
                 } else {
-                    None
+                    Proof::Unprovable
                 };
-                (candidate_clause, condition_clause, vec![vmin, vmax])
+                (candidate_clause, proof, vec![vmin, vmax])
             }
 
             query::Op::Outside(range) => {
@@ -457,8 +454,8 @@ impl query::CompileClause for ChunkQueryBuilder {
                     stat_alias
                 );
 
-                let condition_clause = if same_operand(&vmax, Comparison::Strict) {
-                    match_conditions(
+                let proof = if same_operand(&vmax, Comparison::Strict) {
+                    make_proof(
                         proof_allowed,
                         &stat_alias,
                         &vmin,
@@ -467,10 +464,10 @@ impl query::CompileClause for ChunkQueryBuilder {
                         |min, max| format!("{max} < {pmin} OR {min} > {pmax}"),
                     )
                 } else {
-                    None
+                    Proof::Unprovable
                 };
 
-                (candidate_clause, condition_clause, vec![vmin, vmax])
+                (candidate_clause, proof, vec![vmin, vmax])
             }
 
             query::Op::In(items) => {
@@ -551,8 +548,8 @@ impl query::CompileClause for ChunkQueryBuilder {
                 let allowed = values
                     .iter()
                     .all(|v| same_operand(v, Comparison::NonStrict));
-                let condition_clause = if allowed {
-                    match_conditions(
+                let proof = if allowed {
+                    make_proof(
                         proof_allowed,
                         &stat_alias,
                         &values[0],
@@ -563,10 +560,10 @@ impl query::CompileClause for ChunkQueryBuilder {
                         |min, max| format!("{min} = {max} AND {min} = ANY({p}::{cast}[])"),
                     )
                 } else {
-                    None
+                    Proof::Unprovable
                 };
 
-                (candidate_clause, condition_clause, vec![array_value])
+                (candidate_clause, proof, vec![array_value])
             }
             query::Op::Match(v) => {
                 let v = v.into();
@@ -583,7 +580,7 @@ impl query::CompileClause for ChunkQueryBuilder {
                 // value (e.g. range ["apple", "zebra"] tells us nothing about whether "truck.*"
                 // matches any row). All chunks that have the column are kept; DataFusion filters
                 // row-by-row at query execution time.
-                ("TRUE".to_owned(), None, vec![])
+                ("TRUE".to_owned(), Proof::Unprovable, vec![])
             }
         };
 
@@ -591,7 +588,7 @@ impl query::CompileClause for ChunkQueryBuilder {
             self.joins.push(jc);
         }
 
-        self.push_match_conditions(cover);
+        self.proofs.push(proof);
 
         // The column placeholders are consumed first, so their values come first
         Ok(query::CompiledClause::new(
