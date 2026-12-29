@@ -52,13 +52,18 @@ jobs:
     name: "Tests on (Py ${{ matrix.python-version }})"
     strategy:
       fail-fast: false
-      matrix:
-        # Only PRs and pushes test just the oldest version.
-        python-version: ${{ fromJSON(contains(fromJSON('["pull_request", "push"]'), github.event_name) && '["3.11"]' || '["3.11", "3.12", "3.13", "3.14", "3.15"]') }}
+      # PRs and pushes test only the oldest Python version, and their TLS, API key and gzip steps run
+      # only the tests marked with `@pytest.mark.connection`. Nightly, release and manual runs test
+      # every version, and add `--all-connections` to run all the tests in those steps too.
+      matrix: >-
+        ${{ fromJSON(contains(fromJSON('["pull_request", "push"]'), github.event_name)
+        && '{"python-version": ["3.11"], "all-connections": [""]}'
+        || '{"python-version": ["3.11", "3.12", "3.13", "3.14", "3.15"], "all-connections": ["--all-connections"]}') }}
     runs-on: ubuntu-latest
     env:
       PYTHON_KEYRING_BACKEND: keyring.backends.null.Keyring
       UV_PYTHON: ${{ matrix.python-version }}
+      ALL_CONNECTIONS: ${{ matrix.all-connections }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@v1
@@ -87,15 +92,15 @@ jobs:
 
       - name: Integration Tests (TLS)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-tls
+        run: ./scripts/tests --full-stack-tls ${ALL_CONNECTIONS}
 
       - name: Integration Tests (API key)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-api-key
+        run: ./scripts/tests --full-stack-api-key ${ALL_CONNECTIONS}
 
       - name: Integration Tests (gzip)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-gzip
+        run: ./scripts/tests --full-stack-gzip ${ALL_CONNECTIONS}
 
   rust-e2e-tests:
     name: "Tests on SDK Core (Rust)"

@@ -217,6 +217,25 @@ The test suite can be executed with:
 
 Use `--help` to see available options.
 
+The full-stack tests of the Python SDK run against a real `mosaicod`, with four different connections:
+
+| Option | Connection | Tests that run |
+|---|---|---|
+| `--full-stack` | Plain | All |
+| `--full-stack-tls` | TLS | Only the `connection` tests |
+| `--full-stack-api-key` | API keys | Only the `connection` tests |
+| `--full-stack-gzip` | gzip compression | Only the `connection` tests |
+
+The `connection` tests are the ones marked with `@pytest.mark.connection`. They check what can change with the connection, such as logging in with an API key, or uploading and reading data. The other tests should give the same result on every connection, so by default they run only on the plain one.
+
+When you write a test, add the marker if its result can depend on the connection. For example, a new CLI command that connects to `mosaicod` needs at least one marked test, which checks that the command also works with TLS and API keys.
+
+To run all the tests on every connection, add `--all-connections`. The `--all` option, which is the default, already includes it:
+
+```bash
+./scripts/tests --full-stack-python --all-connections
+```
+
 By default, the Python SDK tests run against the sources. To test a built wheel instead, pass `--wheel` with the wheel or the folder that holds it, so the tests import the SDK as users install it:
 
 ```bash
@@ -238,6 +257,15 @@ CI runs the tests of the Python SDK on these Python versions:
 |---|---|---|
 | Unit tests | 3.11 and 3.15, the oldest and the newest supported versions | 3.11 to 3.15 |
 | Full-stack tests | 3.11 | 3.11 to 3.15 |
+
+CI also chooses which full-stack tests to run on each connection:
+
+| Connection | On every PR and push to `main` | Every night on `main` and before a release |
+|---|---|---|
+| Plain | All the tests | All the tests |
+| TLS, API keys and gzip compression | Only the `connection` tests | All the tests |
+
+This keeps PRs fast. If a test without the marker fails only on one of these connections, the nightly run finds it.
 
 ## Development Environment
 

@@ -8,8 +8,9 @@ Run from `sdk/python/` and always keep `--locked`. The setup, with the required 
 
 The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. To run only the unit tests, which need no daemon, use `uv run --locked pytest testing -k unit`.
 
-- Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. `testing/` uses no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
+- Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. No pytest marker separates the two suites, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
 - Integration tests need a running daemon. `scripts/tests` starts one on port **6276**. The SDK and CLI default port is **6726**, so don't confuse the two.
+- The TLS, API key and gzip full-stack runs execute only the tests marked `@pytest.mark.connection`, or all of them with `--all-connections` (implied by `--all`), as CI does every night and before a release. Mark a test when its result can depend on how the client connects, such as one for a new `MosaicoClient.connect` call in the CLI or in a bridge.
 - There is no type checker in CI. The typing style below is enforced in review.
 - The benchmarks run only by hand, never in CI or in `scripts/tests`: `testpaths` keeps a bare `pytest` on `testing/`, and `pytest .` fails because `testing/` and `benchmarks/` both define `--host` and `--port`. They need a release build of the daemon with normal logging, not `scripts/dev_env`. Usage is in `benchmarks/conftest.py`.
 - Add dependencies with `uv add` (or `uv add --dev`). Leave a comment next to any unusual pin to explain it.
