@@ -10,6 +10,7 @@ pub struct OntologyModelStats {
 }
 
 impl OntologyModelStats {
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             cols: BTreeMap::new(),
@@ -27,10 +28,12 @@ pub enum Stats {
 }
 
 impl Stats {
+    #[must_use]
     pub fn is_unsupported(&self) -> bool {
         matches!(self, Stats::Unsupported)
     }
 
+    #[must_use]
     pub fn is_list(&self) -> bool {
         matches!(self, Stats::ListNumeric(_) | Stats::ListTextual(_))
     }
@@ -60,6 +63,7 @@ impl Default for NumericStats {
 }
 
 impl NumericStats {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             min: NUMERIC_MIN_PLACEHOLDER,
@@ -98,6 +102,10 @@ impl NumericStats {
     /// into these stats, using Chan's parallel algorithm.
     ///
     /// `m2` is the sum of squared deviations from the mean, `sum((x - mean)^2)`.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "sample counts up to 2^53 are exactly representable as f64"
+    )]
     pub fn merge_moments(&mut self, count: i64, mean: f64, m2: f64) {
         if count == 0 {
             return;
@@ -148,6 +156,7 @@ impl Default for TextualStats {
 }
 
 impl TextualStats {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             min: None,
@@ -161,10 +170,9 @@ impl TextualStats {
     }
 
     /// Evaluates a new text value and updates the column statistics.
-    /// If the provided value is [`None`], it is condered a null value.
-    pub fn eval(&mut self, val: &Option<&str>) {
+    /// If the provided value is [`None`], it is considered a null value.
+    pub fn eval(&mut self, val: Option<&str>) {
         if let Some(val) = val {
-            let val = *val;
             match &self.min {
                 Some(current_min) if current_min.as_str() <= val => {}
                 _ => self.min = Some(val.to_owned()),
@@ -205,9 +213,9 @@ mod tests {
     #[test]
     fn text_stats_empty_string_is_valid_min() {
         let mut stats = TextualStats::new();
-        stats.eval(&Some(""));
-        stats.eval(&Some("a"));
-        stats.eval(&Some("b"));
+        stats.eval(Some(""));
+        stats.eval(Some("a"));
+        stats.eval(Some("b"));
 
         assert_eq!(stats.min.as_deref(), Some(""));
         assert_eq!(stats.max.as_deref(), Some("b"));
@@ -217,9 +225,9 @@ mod tests {
     #[test]
     fn text_stats_normal_values() {
         let mut stats = TextualStats::new();
-        stats.eval(&Some("b"));
-        stats.eval(&Some("a"));
-        stats.eval(&Some("c"));
+        stats.eval(Some("b"));
+        stats.eval(Some("a"));
+        stats.eval(Some("c"));
 
         assert_eq!(stats.min.as_deref(), Some("a"));
         assert_eq!(stats.max.as_deref(), Some("c"));
@@ -228,8 +236,8 @@ mod tests {
     #[test]
     fn text_stats_only_nulls() {
         let mut stats = TextualStats::new();
-        stats.eval(&None);
-        stats.eval(&None);
+        stats.eval(None);
+        stats.eval(None);
 
         assert_eq!(stats.min, None);
         assert_eq!(stats.max, None);
