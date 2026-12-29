@@ -595,8 +595,8 @@ class _QueryableString:
 
         | Wildcard | Description                                        | Example                    | Matches                                |
         | -------- | --------------------------------------------------- | --------------------------- | --------------------------------------- |
-        | `*`      | Zero or more characters, including spaces            | `*imu`                      | `front_imu`, `camera_imu`               |
-        | `?`      | Exactly one character, including spaces              | `?.2.0`                     | `1.2.0`, `3.2.0` (not `10.2.0`)          |
+        | `*`      | Zero or more characters, including spaces and newlines | `*imu`                      | `front_imu`, `camera_imu`               |
+        | `?`      | Exactly one character, including spaces and newlines | `?.2.0`                     | `1.2.0`, `3.2.0` (not `10.2.0`)          |
         | `[]`     | One character of a set or range; `[^…]` negates it   | `[gs]*` / `[a-z]*`          | `gyrolytics`, `satnavics`               |
         | `#`      | Any single digit (`0`-`9`); shorthand for `[0-9]`    | `test-query-sequence-#`     | `test-query-sequence-1`                 |
 
@@ -925,8 +925,8 @@ class _QueryableDynamicValue:
 
         | Wildcard | Description                                        | Example                    | Matches                                |
         | -------- | --------------------------------------------------- | --------------------------- | --------------------------------------- |
-        | `*`      | Zero or more characters, including spaces            | `*imu`                      | `front_imu`, `camera_imu`               |
-        | `?`      | Exactly one character, including spaces              | `?.2.0`                     | `1.2.0`, `3.2.0` (not `10.2.0`)          |
+        | `*`      | Zero or more characters, including spaces and newlines | `*imu`                      | `front_imu`, `camera_imu`               |
+        | `?`      | Exactly one character, including spaces and newlines | `?.2.0`                     | `1.2.0`, `3.2.0` (not `10.2.0`)          |
         | `[]`     | One character of a set or range; `[^…]` negates it   | `[gs]*` / `[a-z]*`          | `gyrolytics`, `satnavics`               |
         | `#`      | Any single digit (`0`-`9`); shorthand for `[0-9]`    | `test-query-sequence-#`     | `test-query-sequence-1`                 |
 

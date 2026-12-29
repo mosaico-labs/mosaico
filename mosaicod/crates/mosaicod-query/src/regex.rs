@@ -19,6 +19,8 @@ pub enum Error {
     UnclosedClass,
     #[error("character class range `{0}-{1}` ends before it starts")]
     InvalidRange(char, char),
+    #[error("pattern contains the NUL character")]
+    NulCharacter,
 }
 
 /// Converts a wildcard/glob pattern into an anchored [`Regex`].
@@ -31,7 +33,8 @@ pub enum Error {
 ///
 /// All regex meta-characters (`.`, `+`, `^`, `$`, etc.) are escaped so they
 /// match literally. The resulting regex is anchored at both ends (`^…$`), so
-/// the pattern must match the entire input string.
+/// the pattern must match the entire input string. It starts with the `(?s)` flag, so `*`,
+/// `?` and a negated class match a newline too, the same way on every engine that runs it.
 ///
 /// A class lists characters (`[abc]`) and ranges (`[a-z0-9]`), and a leading `^` negates it
 /// (`[^0-9]`, any character but a digit). Any other character in a class is literal, wildcards
@@ -44,7 +47,8 @@ pub enum Error {
 /// Returns [`Error::EmptyPattern`] for an empty input, [`Error::PatternTooLong`] when the
 /// pattern exceeds `MAX_REGEX_PATTERN_LENGTH`, [`Error::UnclosedClass`] for a `[` without its
 /// `]`, [`Error::InvalidRange`] for a range whose end comes before its start, such as `z-a`,
-/// and [`Error::MalformedPattern`] if the resulting regex can't be compiled.
+/// [`Error::NulCharacter`] for a pattern holding the NUL character (`\0`), which some engines
+/// can't handle, and [`Error::MalformedPattern`] if the resulting regex can't be compiled.
 pub fn wildcard_to_posix_regex(pattern: &str) -> Result<Regex, Error> {
     if pattern.is_empty() {
         return Err(Error::EmptyPattern);
@@ -54,10 +58,14 @@ pub fn wildcard_to_posix_regex(pattern: &str) -> Result<Regex, Error> {
         return Err(Error::PatternTooLong);
     }
 
+    if pattern.contains('\0') {
+        return Err(Error::NulCharacter);
+    }
+
     let mut regex = String::with_capacity(pattern.len() * 2);
 
-    // Anchor the match to the start of the string
-    regex.push('^');
+    // Let `.` match a newline, then anchor the match to the start of the string
+    regex.push_str("(?s)^");
 
     let mut chars = pattern.chars().peekable();
 
@@ -157,7 +165,7 @@ mod tests {
         ($pattern:expr, $expected:expr) => {
             assert_eq!(
                 wildcard_to_posix_regex($pattern).unwrap().to_string(),
-                $expected
+                format!("(?s){}", $expected)
             );
         };
     }
@@ -238,6 +246,16 @@ mod tests {
             wildcard_to_posix_regex(""),
             Err(Error::EmptyPattern)
         ));
+    }
+
+    #[test]
+    fn test_nul_character_is_rejected() {
+        for pattern in ["a\0", "\0", "[\0]", "a*\0*"] {
+            assert!(
+                matches!(wildcard_to_posix_regex(pattern), Err(Error::NulCharacter)),
+                "pattern {pattern:?}"
+            );
+        }
     }
 
     #[test]
@@ -328,6 +346,22 @@ mod tests {
                 .unwrap()
                 .is_match("a]")
         );
+    }
+
+    #[test]
+    fn test_wildcards_match_a_newline() {
+        for (pattern, text) in [
+            ("a*b", "a\nb"),
+            ("a?b", "a\nb"),
+            ("a[^x]b", "a\nb"),
+            ("a\nb", "a\nb"),
+        ] {
+            assert!(
+                wildcard_to_posix_regex(pattern).unwrap().is_match(text),
+                "{pattern:?} should match {text:?}"
+            );
+        }
+        assert!(!wildcard_to_posix_regex("a#b").unwrap().is_match("a\nb"));
     }
 
     #[test]

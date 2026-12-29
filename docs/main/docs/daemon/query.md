@@ -199,8 +199,8 @@ The query engine supports a rich set of comparison operators, defined by the `Op
 
 :::note
 The pattern syntax allowed by the `OPERATOR_MATCH` operator accepts the following wildcards:
-*  `*` matches a multiple (zero or more) characters, including space.
-*  `?` matches a single (exactly one) characters, including space.
+*  `*` matches a multiple (zero or more) characters, including spaces and newlines.
+*  `?` matches a single (exactly one) characters, including spaces and newlines.
 *  `[]` matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range, or `[^0-9]` to match any character but a digit
 *  `#` matches any single digit (0 — 9). Shortcut for [0-9]
 

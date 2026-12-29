@@ -404,8 +404,8 @@ class QueryTopic:
         """
         Adds a RegEx-like filter for the topic 'name' field. Supported operators are:
 
-        * `*`: matches a multiple (zero or more) characters, including space.
-        * `?`: matches a single (exactly one) characters, including space.
+        * `*`: matches a multiple (zero or more) characters, including spaces and newlines.
+        * `?`: matches a single (exactly one) characters, including spaces and newlines.
         * `[]`: matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range,
           `[^0-9]` to match any character but a digit, or `[?]` to match a literal `?`
         * `#`: matches any single digit (0 — 9). Shortcut for `[0-9]`
@@ -735,8 +735,8 @@ class QuerySequence:
         """
         Adds a RegEx filter for the sequence 'name' field. Supported RegEx operations are:
 
-        * `*`: matches a multiple (zero or more) characters, including space.
-        * `?`: matches a single (exactly one) characters, including space.
+        * `*`: matches a multiple (zero or more) characters, including spaces and newlines.
+        * `?`: matches a single (exactly one) characters, including spaces and newlines.
         * `[]`: matches one character of a set. Examples: `[aeiou]` to match any vowel, `[a-z]` to match a range,
           `[^0-9]` to match any character but a digit, or `[?]` to match a literal `?`
         * `#`: matches any single digit (0 — 9). Shortcut for `[0-9]`
