@@ -30,11 +30,12 @@ use tonic::{Request, Status, Streaming};
 
 use super::action::ActionKind;
 use super::proto;
+use super::resend::{Upload, resend};
+use super::socket::CONNECT_RETRY;
 use crate::comm::budget::WriteBudget;
 use crate::error::{Error, ErrorKind, Result};
 use crate::scope::Scope;
 
-const CONNECT_RETRY: Duration = Duration::from_millis(25);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 const KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -726,42 +727,29 @@ impl Connection {
     }
 
     pub(crate) async fn get_flight_info(&self, descriptor: FlightDescriptor) -> Result<FlightInfo> {
-        self.call(async {
-            let response = self
-                .client
+        self.call(resend(|| async {
+            self.client
                 .clone()
-                .get_flight_info(descriptor)
+                .get_flight_info(descriptor.clone())
                 .await
-                .map_err(Error::from_status)?;
-            Ok(response.into_inner())
-        })
+        }))
         .await
     }
 
     pub(crate) async fn get_schema(&self, descriptor: FlightDescriptor) -> Result<Schema> {
-        let response = self
-            .call(async {
-                self.client
-                    .clone()
-                    .get_schema(descriptor)
-                    .await
-                    .map_err(Error::from_status)
-            })
+        let schema = self
+            .call(resend(|| async {
+                self.client.clone().get_schema(descriptor.clone()).await
+            }))
             .await?;
-        Schema::try_from(&response.into_inner())
+        Schema::try_from(&schema)
             .map_err(|e| Error::new(ErrorKind::Protocol, "invalid schema response").with_source(e))
     }
 
     pub(crate) async fn do_get(&self, ticket: Ticket) -> Result<Streaming<FlightData>> {
-        self.call(async {
-            let response = self
-                .client
-                .clone()
-                .do_get(ticket)
-                .await
-                .map_err(Error::from_status)?;
-            Ok(response.into_inner())
-        })
+        self.call(resend(|| async {
+            self.client.clone().do_get(ticket.clone()).await
+        }))
         .await
     }
 
@@ -769,27 +757,21 @@ impl Connection {
         &self,
         data: impl Stream<Item = FlightData> + Send + 'static,
     ) -> Result<Streaming<PutResult>> {
-        self.call(async {
-            let response = self
-                .client
-                .clone()
-                .do_put(data)
-                .await
-                .map_err(Error::from_status)?;
-            Ok(response.into_inner())
-        })
+        let upload = Upload::new(data);
+        self.call(resend(|| async {
+            let body = upload.body().ok_or_else(|| {
+                Status::unavailable("the connection was closed while data was being sent")
+            })?;
+            self.client.clone().do_put(body).await
+        }))
         .await
     }
 
     pub(crate) async fn list_flights(&self, criteria: Criteria) -> Result<Vec<FlightInfo>> {
         self.call(async {
-            let response = self
-                .client
-                .clone()
-                .list_flights(criteria)
-                .await
-                .map_err(Error::from_status)?;
-            let mut stream = response.into_inner();
+            let mut stream =
+                resend(|| async { self.client.clone().list_flights(criteria.clone()).await })
+                    .await?;
             let mut infos = Vec::new();
             while let Some(info) = stream.message().await.map_err(Error::from_status)? {
                 infos.push(info);
@@ -1047,24 +1029,14 @@ fn decode_reply<R: Message + Default>(action: ActionKind, body: Bytes) -> Result
     })
 }
 
-fn never_sent(status: &Status) -> bool {
-    std::iter::successors(StdError::source(status), |&error| error.source())
-        .filter_map(|error| error.downcast_ref::<hyper::Error>())
-        .any(hyper::Error::is_canceled)
-}
-
 async fn each_body<T>(
-    mut client: Client,
+    client: Client,
     action: ActionKind,
     body: Vec<u8>,
     mut each: impl FnMut(Bytes) -> Result<T>,
 ) -> Result<Vec<T>> {
     let action = Action::new(action.as_str(), body);
-    let mut response = client.do_action(action.clone()).await;
-    if response.as_ref().is_err_and(never_sent) {
-        response = client.do_action(action).await;
-    }
-    let mut results = response.map_err(Error::from_status)?.into_inner();
+    let mut results = resend(|| async { client.clone().do_action(action.clone()).await }).await?;
     let mut items = Vec::new();
     while let Some(result) = results.message().await.map_err(Error::from_status)? {
         items.push(each(result.body)?);
@@ -1346,6 +1318,7 @@ mod tests {
     use tokio::net::{TcpListener, TcpStream};
 
     use super::*;
+    use crate::mock::{Reply, frame, read_frame, spawn_mock};
 
     fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
         let vars: Vec<(String, OsString)> = vars
@@ -1760,32 +1733,76 @@ mod tests {
 
     #[tokio::test]
     async fn sent_action_not_retried() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let connection = Connection::offline_at(1 << 20, port);
-        let server = async {
-            let (socket, _) = listener.accept().await.unwrap();
-            let mut conn = h2::server::handshake(socket).await.unwrap();
-            conn.accept().await.unwrap().unwrap();
-        };
-        let call = connection.do_action(ActionKind::Info, Vec::new());
-        let both = async { tokio::join!(server, call) };
-        let ((), reply) = tokio::time::timeout(Duration::from_secs(5), both)
-            .await
-            .expect("the action was sent again");
-        let error = reply.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Connection, "{error}");
+        for goaway in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let connection = Connection::offline_at(1 << 20, port);
+            let server = async {
+                let mut socket = accept_h2(&listener).await;
+                let stream = loop {
+                    let (kind, _, stream, _) = read_frame(&mut socket).await.unwrap();
+                    if kind == 1 {
+                        break stream;
+                    }
+                };
+                if goaway {
+                    let last = [stream.to_be_bytes(), [0; 4]].concat();
+                    socket.write_all(&frame(7, 0, 0, &last)).await.unwrap();
+                }
+            };
+            let call = connection.do_action(ActionKind::Info, Vec::new());
+            let both = async { tokio::join!(server, call) };
+            let ((), reply) = tokio::time::timeout(Duration::from_secs(5), both)
+                .await
+                .expect("the action was sent again");
+            let error = reply.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Connection, "{error}");
+        }
     }
 
-    fn frame(kind: u8, flags: u8, stream: u32, body: &[u8]) -> Vec<u8> {
-        let len = u32::try_from(body.len()).unwrap().to_be_bytes();
-        let mut out = vec![len[1], len[2], len[3], kind, flags];
-        out.extend_from_slice(&stream.to_be_bytes());
-        out.extend_from_slice(body);
-        out
+    async fn call(name: &str, connection: &Connection) -> Result<()> {
+        let descriptor = FlightDescriptor::new_cmd(Vec::new());
+        let data = futures::stream::iter([FlightData::default()]);
+        match name {
+            "get_flight_info" => connection.get_flight_info(descriptor).await.map(drop),
+            "get_schema" => connection.get_schema(descriptor).await.map(drop),
+            "do_get" => connection.do_get(Ticket::new("t")).await.map(drop),
+            "do_put" => connection.do_put(data).await.map(drop),
+            "list_flights" => connection.list_flights(Criteria::default()).await.map(drop),
+            _ => connection
+                .do_action(ActionKind::Info, Vec::new())
+                .await
+                .map(drop),
+        }
     }
 
-    async fn accept_h2(listener: TcpListener) -> TcpStream {
+    #[tokio::test]
+    async fn refused_calls_resent() {
+        let (port, mock) = spawn_mock(|_, _| Reply::Bodies(Vec::new())).await;
+        let calls = [
+            "get_flight_info",
+            "get_schema",
+            "do_get",
+            "do_put",
+            "list_flights",
+            "do_action",
+        ];
+        for name in calls {
+            for (refusals, answered) in [(3, true), (4, false)] {
+                mock.refuse(refusals, 0);
+                let connection = Connection::offline_at(1 << 20, port);
+                let reply = tokio::time::timeout(Duration::from_secs(5), call(name, &connection))
+                    .await
+                    .expect("a call hung");
+                let lost = reply
+                    .as_ref()
+                    .is_err_and(|error| error.kind() == ErrorKind::Connection);
+                assert_eq!(lost, !answered, "{name}, {refusals} refusals: {reply:?}");
+            }
+        }
+    }
+
+    async fn accept_h2(listener: &TcpListener) -> TcpStream {
         let (mut socket, _) = listener.accept().await.unwrap();
         let mut preface = [0u8; 24];
         socket.read_exact(&mut preface).await.unwrap();
@@ -1793,29 +1810,47 @@ mod tests {
         socket
     }
 
-    async fn read_frame(socket: &mut TcpStream) -> std::io::Result<(u8, u8, u32, Vec<u8>)> {
-        let mut head = [0u8; 9];
-        socket.read_exact(&mut head).await?;
-        let len = usize::from(head[0]) << 16 | usize::from(head[1]) << 8 | usize::from(head[2]);
-        let mut body = vec![0; len];
-        socket.read_exact(&mut body).await?;
-        let stream = u32::from_be_bytes([head[5], head[6], head[7], head[8]]) & 0x7fff_ffff;
-        Ok((head[3], head[4], stream, body))
-    }
-
     fn configured_client(port: u16, keepalive: Duration) -> Client {
         let endpoint = Endpoint::from_shared(format!("http://127.0.0.1:{port}")).unwrap();
-        let endpoint = configure(endpoint, Duration::from_secs(1), keepalive);
+        client_at(&configure(endpoint, Duration::from_secs(1), keepalive))
+    }
+
+    fn client_at(endpoint: &Endpoint) -> Client {
         flight_client(
-            open_channel(&endpoint),
+            open_channel(endpoint),
             &ApiKey(None),
             &ServerInfo::with_limit(1 << 20),
             Compression::None,
         )
     }
 
+    #[tokio::test]
+    async fn silent_server_fails_calls() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let timeout = Duration::from_millis(300);
+        for scheme in ["http", "https"] {
+            let endpoint = Endpoint::from_shared(format!("{scheme}://127.0.0.1:{port}"))
+                .unwrap()
+                .tls_config(ClientTlsConfig::new())
+                .unwrap();
+            let client = client_at(&configure(endpoint, timeout, KEEPALIVE_INTERVAL));
+            let calls = futures::future::join_all((0..8).map(|_| {
+                let mut client = client.clone();
+                async move { client.do_action(Action::new("info", "")).await }
+            }));
+            let replies = tokio::time::timeout(5 * timeout, calls)
+                .await
+                .unwrap_or_else(|_| panic!("the {scheme} calls did not fail together"));
+            for reply in replies {
+                let error = Error::from_status(reply.unwrap_err());
+                assert_eq!(error.kind(), ErrorKind::Connection, "{scheme}: {error}");
+            }
+        }
+    }
+
     async fn count_idle_pings(listener: TcpListener, want: usize) -> usize {
-        let mut socket = accept_h2(listener).await;
+        let mut socket = accept_h2(&listener).await;
         let mut open = 0usize;
         let mut pings = 0;
         while pings < want {
@@ -1860,7 +1895,7 @@ mod tests {
     }
 
     async fn late_data_server(listener: TcpListener) {
-        let mut socket = accept_h2(listener).await;
+        let mut socket = accept_h2(&listener).await;
         while let Ok((kind, flags, stream, body)) = read_frame(&mut socket).await {
             let message = frame(0, 0, stream, &[0; 5]);
             let reply = match (kind, flags & 1) {

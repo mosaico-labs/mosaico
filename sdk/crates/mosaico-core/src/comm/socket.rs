@@ -1,31 +1,101 @@
-//! The TCP sockets of the connections, which collect small writes and send them together.
+//! The TCP sockets of the connections, which collect small writes and send them together. If the
+//! server does not answer an attempt to connect in time, the calls that wait for it fail together.
 
 use std::io::{self, IoSlice};
 use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
+use http::Uri;
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::connect::dns::GaiResolver;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
-use tower::util::MapResponse;
+use tokio::time::{Instant, Sleep};
+use tower::{BoxError, Service};
 
 const FLUSH_AT: usize = 256 << 10;
+/// How long after an attempt to connect has run out of time the next one can start.
+pub(crate) const CONNECT_RETRY: Duration = Duration::from_millis(25);
 
-pub(crate) type Io = TokioIo<BufferedWrites<TcpStream>>;
-pub(crate) type Connector<R = GaiResolver> =
-    MapResponse<HttpConnector<R>, fn(TokioIo<TcpStream>) -> Io>;
+type LastTimeout = Arc<Mutex<Option<Instant>>>;
+
+#[derive(Clone)]
+pub(crate) struct Connector<R> {
+    http: HttpConnector<R>,
+    timeout: Option<Duration>,
+    last_timeout: LastTimeout,
+}
 
 pub(crate) fn connector<R>(resolver: R, timeout: Option<Duration>) -> Connector<R> {
     let mut http = HttpConnector::new_with_resolver(resolver);
     http.enforce_http(false);
     http.set_nodelay(true);
     http.set_connect_timeout(timeout);
-    MapResponse::new(http, |io| {
-        TokioIo::new(BufferedWrites::new(io.into_inner()))
-    })
+    Connector {
+        http,
+        timeout,
+        last_timeout: LastTimeout::default(),
+    }
+}
+
+fn no_answer() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "the server did not answer")
+}
+
+impl<R> Service<Uri> for Connector<R>
+where
+    HttpConnector<R>:
+        Service<Uri, Response = TokioIo<TcpStream>, Error: Into<BoxError>, Future: Send + 'static>,
+{
+    type Response = TokioIo<BufferedWrites<TcpStream>>;
+    type Error = BoxError;
+    type Future = BoxFuture<'static, Result<Self::Response, BoxError>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
+        self.http.poll_ready(cx).map_err(Into::into)
+    }
+
+    fn call(&mut self, uri: Uri) -> Self::Future {
+        let last_timeout = *self
+            .last_timeout
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if last_timeout.is_some_and(|at| at.elapsed() < CONNECT_RETRY) {
+            return futures::future::ready(Err(no_answer().into())).boxed();
+        }
+        let attempt = self.timeout.map(|timeout| Attempt {
+            timeout: Box::pin(tokio::time::sleep(timeout)),
+            last_timeout: self.last_timeout.clone(),
+        });
+        let connecting = self.http.call(uri);
+        async move {
+            let io = connecting.await.map_err(Into::into)?.into_inner();
+            Ok(TokioIo::new(BufferedWrites {
+                attempt,
+                ..BufferedWrites::new(io)
+            }))
+        }
+        .boxed()
+    }
+}
+
+struct Attempt {
+    timeout: Pin<Box<Sleep>>,
+    last_timeout: LastTimeout,
+}
+
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        let deadline = self.timeout.deadline();
+        if deadline <= Instant::now() {
+            let last_timeout = self.last_timeout.lock();
+            *last_timeout.unwrap_or_else(PoisonError::into_inner) = Some(deadline);
+        }
+    }
 }
 
 pub(crate) struct BufferedWrites<T> {
@@ -33,6 +103,7 @@ pub(crate) struct BufferedWrites<T> {
     buf: Vec<u8>,
     written: usize,
     deferred: bool,
+    attempt: Option<Attempt>,
 }
 
 impl<T> BufferedWrites<T> {
@@ -42,6 +113,7 @@ impl<T> BufferedWrites<T> {
             buf: Vec::with_capacity(2 * FLUSH_AT),
             written: 0,
             deferred: false,
+            attempt: None,
         }
     }
 }
@@ -73,7 +145,17 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for BufferedWrites<T> {
         {
             return Poll::Ready(Err(error));
         }
-        Pin::new(&mut this.inner).poll_read(cx, buf)
+        let mut read = Pin::new(&mut this.inner).poll_read(cx, buf);
+        if read.is_pending()
+            && let Some(attempt) = &mut this.attempt
+        {
+            ready!(attempt.timeout.as_mut().poll(cx));
+            read = Poll::Ready(Err(no_answer()));
+        }
+        if read.is_ready() {
+            this.attempt = None;
+        }
+        read
     }
 }
 
@@ -131,12 +213,10 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for BufferedWrites<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use http::Uri;
-    use hyper_util::client::legacy::connect::dns::Name;
-    use tokio::io::AsyncWriteExt;
+    use hyper_util::client::legacy::connect::dns::{GaiResolver, Name};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tower::ServiceExt;
 
     use super::*;
@@ -242,6 +322,63 @@ mod tests {
         let connecting = connector(resolver, Some(Duration::from_millis(400))).oneshot(uri);
         let connected = tokio::time::timeout(Duration::from_secs(1), connecting).await;
         assert!(matches!(connected, Ok(Ok(_))));
+    }
+
+    #[tokio::test]
+    async fn first_answer_ends_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let uri: Uri = format!("http://{}", listener.local_addr().unwrap())
+            .parse()
+            .unwrap();
+        let timeout = Duration::from_millis(250);
+        for answers in [false, true] {
+            let connector = connector(GaiResolver::new(), Some(timeout));
+            let mut client = connector.oneshot(uri.clone()).await.unwrap().into_inner();
+            let (mut server, _) = listener.accept().await.unwrap();
+            if answers {
+                server.write_all(b"a").await.unwrap();
+                client.read_u8().await.unwrap();
+            }
+            let read = tokio::time::timeout(3 * timeout, client.read_u8()).await;
+            let failed = matches!(read, Ok(Err(error)) if error.kind() == io::ErrorKind::TimedOut);
+            assert_eq!(failed, !answers);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn timeout_shared_briefly() {
+        let resolver = tower::service_fn(|_: Name| {
+            std::future::pending::<io::Result<std::vec::IntoIter<std::net::SocketAddr>>>()
+        });
+        let timeout = Duration::from_secs(5);
+        let connector = connector(resolver, Some(timeout));
+        let connect = |timeout| {
+            let connecting = connector
+                .clone()
+                .oneshot(Uri::from_static("http://mosaicod.test:1"));
+            tokio::time::timeout(timeout, connecting)
+        };
+        assert!(connect(timeout).await.is_err());
+        let error = connect(timeout).await.unwrap().err().unwrap();
+        assert_eq!(error.to_string(), "the server did not answer");
+        tokio::time::sleep(CONNECT_RETRY).await;
+        assert!(
+            connect(2 * timeout).await.is_err(),
+            "no new attempt was made"
+        );
+        assert!(connect(timeout).await.is_err(), "an old timeout was shared");
+    }
+
+    #[tokio::test]
+    async fn refusal_not_shared() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let uri: Uri = format!("http://{addr}").parse().unwrap();
+        let connector = connector(GaiResolver::new(), Some(Duration::from_secs(5)));
+        assert!(connector.clone().oneshot(uri.clone()).await.is_err());
+        let _listener = tokio::net::TcpListener::bind(addr).await.unwrap();
+        assert!(connector.oneshot(uri).await.is_ok());
     }
 
     #[tokio::test]
