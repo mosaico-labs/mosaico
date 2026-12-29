@@ -204,6 +204,27 @@ class TestTopicLs:
         assert records[0]["user_metadata"] is None
         assert f"Cannot read the user metadata: {error}" in result.stderr
 
+    @pytest.mark.parametrize("limit, expected", [(1, 1), (3, 3), (9, 4)])
+    def test_limit_counts_topics(self, client, limit, expected):
+        client.query.return_value = [
+            SimpleNamespace(
+                sequence=SimpleNamespace(name=sequence),
+                topics=[SimpleNamespace(name="/imu"), SimpleNamespace(name="/gps")],
+            )
+            for sequence in ("run_1", "run_2")
+        ]
+        client.topic_handler.side_effect = lambda sequence, topic: _FakeHandler(topic)
+
+        result = runner.invoke(
+            app, ["topic", "ls", "--limit", str(limit), "-o", "json"]
+        )
+
+        assert result.exit_code == 0, result.output
+        locators = [r["locator"] for r in json.loads(result.stdout)]
+        every_topic = ["run_1/imu", "run_1/gps", "run_2/imu", "run_2/gps"]
+        assert locators == every_topic[:expected]
+        assert client.topic_handler.call_count == expected
+
 
 class TestTopicStat:
     def test_csv_does_not_read_user_metadata(self, client):

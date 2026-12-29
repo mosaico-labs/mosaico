@@ -157,8 +157,10 @@ def list_topics(
                     query = query.with_user_metadata(key, eq=value)
 
             results = client.query(query) or []
-            for item in results[:limit] if limit else results:
+            for item in results:
                 for topic in item.topics:
+                    if limit is not None and len(records) >= limit:
+                        break
                     try:
                         handler = client.topic_handler(item.sequence.name, topic.name)
                         record = _topic_record(
