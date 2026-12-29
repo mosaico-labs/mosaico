@@ -3,9 +3,6 @@ from typing import ClassVar, Tuple, Type
 
 import pyarrow as pa
 from google.protobuf.descriptor import Descriptor, FieldDescriptor
-from google.protobuf.descriptor_pb2 import (
-    FileDescriptorSet,
-)
 from google.protobuf.descriptor_pool import DescriptorPool
 from google.protobuf.message import Message as ProtobufMsg
 from google.protobuf.message_factory import GetMessageClass
@@ -13,6 +10,7 @@ from google.protobuf.message_factory import GetMessageClass
 from mcap.records import Schema
 
 from ..base_converter import McapSchemaConverter
+from ..helpers import _add_file_descriptor_set
 from ..registry import McapSchemaRegistry
 
 
@@ -141,8 +139,7 @@ class ProtobufSchemaConverter(McapSchemaConverter[ProtobufMsg]):
         """
 
         pool = DescriptorPool()
-        for file_proto in FileDescriptorSet.FromString(fds_bytes).file:
-            pool.Add(file_proto)
+        _add_file_descriptor_set(pool, fds_bytes)
 
         return cls._message_to_struct(pool.FindMessageTypeByName(msgtype))
 
@@ -152,8 +149,7 @@ class ProtobufSchemaConverter(McapSchemaConverter[ProtobufMsg]):
         the message class of `schema_name`, generated from the `FileDescriptorSet` serialized
         in `schema_def`."""
         pool = DescriptorPool()
-        for file_proto in FileDescriptorSet.FromString(schema_def).file:
-            pool.Add(file_proto)
+        _add_file_descriptor_set(pool, schema_def)
 
         descr = pool.FindMessageTypeByName(schema_name)
 

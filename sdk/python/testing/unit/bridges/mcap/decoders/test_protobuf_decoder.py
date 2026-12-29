@@ -1,4 +1,5 @@
 import math
+from typing import Optional
 
 import pyarrow as pa
 import pytest
@@ -39,6 +40,7 @@ from ...config import (
     VARIANT_PROTOBUF_CLS,
     VARIANT_PROTOBUF_MSGTYPE,
     make_imu_mcap,
+    make_root_first_schema_def,
     make_variant_mcap,
 )
 from ...utils.generated.duration_pb2 import Entity, Scene
@@ -58,14 +60,15 @@ from ...utils.generated.well_known_types_pb2 import (
 )
 
 
-def _decode(msg, msgtype: str) -> dict:
+def _decode(msg, msgtype: str, schema_def: Optional[bytes] = None) -> dict:
     """Runs `msg` through `MCAPProtobufMsgDecoder` exactly as `MCAPLoader.__iter__()` does:
-    `register_schema()` once, then `decode()` per message."""
+    `register_schema()` once, then `decode()` per message. The schema is built from the
+    class of `msg` unless `schema_def` is given."""
     schema = Schema(
         id=1,
         name=msgtype,
         encoding="protobuf",
-        data=build_file_descriptor_set(type(msg)).SerializeToString(),
+        data=schema_def or build_file_descriptor_set(type(msg)).SerializeToString(),
     )
     channel = Channel(
         id=1, topic="t", message_encoding="protobuf", metadata={}, schema_id=1
@@ -451,6 +454,15 @@ def test_custom_timestamp_kept():
     result = _decode(STAMPED_CLS(stamp=stamp), STAMPED_MSGTYPE)
 
     assert result["stamp"] == stamp
+
+
+def test_root_first_schema():
+    """A schema that lists a file before the ones it imports decodes like any other."""
+    msg = STAMPED_CLS(time={"seconds": 1, "nanos": 2})
+
+    result = _decode(msg, STAMPED_MSGTYPE, make_root_first_schema_def(STAMPED_CLS))
+
+    assert result == _decode(msg, STAMPED_MSGTYPE)
 
 
 def test_timestamps_build_arrow_array():

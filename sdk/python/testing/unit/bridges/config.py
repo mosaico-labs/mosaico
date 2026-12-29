@@ -1,10 +1,12 @@
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, Union
+from typing import Any, Dict, Type, Union
 
 from google.protobuf import any_pb2
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
 from google.protobuf.message import Message
+from mcap_protobuf.schema import build_file_descriptor_set
 
 from mosaicolabs import Time
 
@@ -73,6 +75,14 @@ ALL_PROTOBUF_MSGTYPES = [
     MAGN_PROTOBUF_MSGTYPE,
     VARIANT_PROTOBUF_MSGTYPE,
 ]
+
+
+def make_root_first_schema_def(message_class: Type[Message]) -> bytes:
+    """Serializes the `FileDescriptorSet` of `message_class` with every file listed before
+    the ones it imports."""
+    files = build_file_descriptor_set(message_class).file
+    return FileDescriptorSet(file=files[::-1]).SerializeToString()
+
 
 IMU_PROTOBUF_CLS = _Imu
 GPS_PROTOBUF_CLS = _Gps
