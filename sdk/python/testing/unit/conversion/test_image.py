@@ -330,6 +330,42 @@ def test_to_pillow_preserves_alpha(encoding):
     assert pil_img.getchannel("B").getpixel((0, 0)) == 5
 
 
+@pytest.mark.parametrize("format", [ImageFormat.PNG, ImageFormat.RAW])
+@pytest.mark.parametrize("encoding", ["mono8", "bgr8", "rgba8", "mono16", "32FC1"])
+@pytest.mark.parametrize("padding", [1, 8])
+def test_to_pillow_drops_row_padding(format, encoding, padding):
+    width, height = 5, 3
+    data, stride, _ = generate_test_data(width, height, encoding)
+    rows = np.array(data, np.uint8).reshape(height, stride)
+    padded = np.pad(rows, ((0, 0), (0, padding)), constant_values=255)
+
+    def to_array(pixels: np.ndarray) -> np.ndarray:
+        img = Image.from_linear_pixels(
+            data=pixels.tobytes(),
+            stride=pixels.shape[1],
+            height=height,
+            width=width,
+            encoding=encoding,
+            format=format,
+        )
+        return np.array(img.to_pillow())
+
+    np.testing.assert_array_equal(to_array(padded), to_array(rows))
+
+
+def test_to_pillow_accepts_a_last_row_without_padding():
+    img = Image.from_linear_pixels(
+        data=bytes([1, 2, 99, 3, 4]),
+        stride=3,
+        height=2,
+        width=2,
+        encoding="mono8",
+        format=ImageFormat.RAW,
+    )
+
+    assert np.array(img.to_pillow()).tolist() == [[1, 2], [3, 4]]
+
+
 @pytest.mark.parametrize("encoding", ["bgr8", "bgra8"])
 def test_from_pillow_channel_order(encoding):
     """
