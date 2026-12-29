@@ -147,10 +147,23 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
 
         dense_df = pd.DataFrame({self._timestamp_column: tstamp_grid})
 
-        # Process each topic column independently
-        for col in [c for c in X.columns if c != self._timestamp_column]:
-            # Standard sparse extraction: drop NaNs to get real measurement events
-            samples = X[[self._timestamp_column, col]].dropna()
+        # Process columns in the current chunk plus cached columns absent from it
+        topic_cols = [c for c in X.columns if c != self._timestamp_column]
+        missing_cached_cols = [c for c in self._last_values if c not in X.columns]
+
+        for col in topic_cols + missing_cached_cols:
+            if col in X.columns:
+                # Standard sparse extraction: drop NaNs to get real measurement events
+                samples = X[[self._timestamp_column, col]].dropna()
+            else:
+                samples = pd.DataFrame(
+                    {
+                        self._timestamp_column: pd.Series(
+                            dtype=X[self._timestamp_column].dtype
+                        ),
+                        col: pd.Series(dtype=object),
+                    }
+                )
 
             # Merge previous chunk's final state with current data
             s_ts, s_val = self._prepare_data(col, samples)
@@ -213,9 +226,12 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
 
             s_ts = np.concatenate((np.atleast_1d(last_ts), current_ts))
 
-            # Prevent numpy from flattening the last_val if it's an array itself
-            # (which happens when the dataframe column dtype is 'object')
-            if current_val.dtype == object:
+            # Prevent numpy from flattening the carried value if it's an array/sequence
+            # (e.g. when the next chunk's column is all-NaN float and not object dtype)
+            if (
+                isinstance(last_val, (np.ndarray, list, tuple))
+                or current_val.dtype == object
+            ):
                 last_val_arr = np.empty(1, dtype=object)
                 last_val_arr[0] = last_val
                 s_val = np.concatenate((last_val_arr, current_val))
