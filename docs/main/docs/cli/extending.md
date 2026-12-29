@@ -28,7 +28,7 @@ The connection profile resolved by the core CLI (from `--profile`, `MOSAICO_PROF
 
 ## Writing your own extension
 
-1. Name the executable `mosaico-<name>` (any language works; it just needs to be executable and on `$PATH`).
+1. Name the executable `mosaico-<name>` (any language works; it just needs to be executable and on `$PATH`). On Windows, give it a suffix listed in `PATHEXT`, such as `.exe` or `.cmd`: `mosaico-topino.exe` is the extension `topino`.
 2. Read connection details from the `MOSAICO_*` environment variables listed above, rather than defining your own connection flags or config file.
 3. Install it anywhere on `$PATH`, e.g. `~/.local/bin/mosaico-topino`.
 
