@@ -166,7 +166,9 @@ fn server(
         &mut db.connection(),
         types::InstanceKind::Server,
         &local_hostname(),
-        std::process::id() as i32,
+        i32::try_from(std::process::id()).map_err(|e| {
+            core::Error::internal(Some(format!("unable to convert the process ID: {e}")))
+        })?,
         jiff::Timestamp::now().as_second(),
         // The server has no one-shot mode: it always runs until shut down.
         false,
