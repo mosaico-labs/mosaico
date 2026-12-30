@@ -106,9 +106,9 @@ pub fn check_store_connectivity(
     rt: &tokio::runtime::Runtime,
     store: &store::StoreRef,
 ) -> Result<()> {
-    let timeout = std::time::Duration::from_secs(
-        default::params().store_connection_timeout.value.get() as u64,
-    );
+    let timeout = std::time::Duration::from_secs(u64::from(
+        default::params().store_connection_timeout.value.get(),
+    ));
     rt.block_on(store.check_connectivity(timeout))?;
     Ok(())
 }
