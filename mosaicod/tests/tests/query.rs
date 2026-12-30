@@ -483,21 +483,24 @@ async fn test_query_match_with_dict_body_is_rejected(pool: db::testing::Pool) {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_query_match_invalid_regex_errors_at_runtime(pool: db::testing::Pool) {
+async fn test_query_match_parentheses_are_literal(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
         .await;
 
-    let seq = "seq_match_bad_regex";
+    let seq = "seq_match_parentheses";
     setup_topics_with_metadata(
         &mut client,
         seq,
-        &[("topic_a", json!({"vehicle": "truck_scania"}))],
+        &[
+            ("topic_a", json!({"vehicle": "((unclosed"})),
+            ("topic_b", json!({"vehicle": "unclosed"})),
+        ],
     )
     .await;
 
-    let result = actions::query(
+    let items = actions::query(
         &mut client,
         proto_query::Filter {
             topic: Some(proto_query::TopicFilter {
@@ -507,11 +510,13 @@ async fn test_query_match_invalid_regex_errors_at_runtime(pool: db::testing::Poo
             ..Default::default()
         },
     )
-    .await;
+    .await
+    .unwrap();
 
-    assert!(
-        result.is_err(),
-        "invalid regex must produce a runtime error"
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        topic_locator_and_ontology(&items)[0].0,
+        "seq_match_parentheses/topic_a"
     );
 
     server.shutdown().await;

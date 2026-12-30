@@ -217,7 +217,8 @@ mod internal {
                             .map_err(|e| query::regex_to_query_error(e, subfield.to_owned()))?;
                         write!(
                             path,
-                            r#" ? (@.type() == "object").keyvalue() ? (@.key like_regex "{regex}").value"#
+                            r#" ? (@.type() == "object").keyvalue() ? (@.key like_regex {}).value"#,
+                            jsonpath_string(regex.as_str())
                         )
                     }
                     // A regular key. The quotes let it contain characters such as `-`
@@ -231,6 +232,24 @@ mod internal {
             }
             Ok(path)
         }
+    }
+
+    /// Returns `value` as a JSONPath string literal, quotes included.
+    ///
+    /// A JSONPath string reads `\` as the start of an escape sequence and `"` as its end, so
+    /// both are escaped: a regular expression such as `^v1\.0$` then reaches the regex engine
+    /// unchanged, instead of losing its backslash and matching `v1x0`.
+    fn jsonpath_string(value: &str) -> String {
+        let mut literal = String::with_capacity(value.len() + 2);
+        literal.push('"');
+        for c in value.chars() {
+            if matches!(c, '"' | '\\') {
+                literal.push('\\');
+            }
+            literal.push(c);
+        }
+        literal.push('"');
+        literal
     }
 
     impl query::CompileClause for JsonQueryCompiler {
@@ -403,7 +422,11 @@ mod internal {
                         // We construct the entire JSONPath string here and pass it through a parameter
                         // to avoid possible SQL injections that could occur if we passed the user-provided
                         // regex_pattern directly in the clause.
-                        let value = format!("{} ? (@ like_regex \"{}\")", field, regex_pattern);
+                        let value = format!(
+                            "{} ? (@ like_regex {})",
+                            field,
+                            jsonpath_string(&regex_pattern)
+                        );
 
                         query::CompiledClause::new(clause, vec![query::Value::Text(value)])
                     } else {
@@ -582,6 +605,29 @@ mod tests {
         assert_eq!(
             qr.values[0],
             query::Value::Text("$.\"vehicle\".\"name\" ? (@ like_regex \"^truck$\")".to_owned())
+        );
+    }
+
+    #[test]
+    fn user_metadata_match_escapes_the_regex_in_the_jsonpath() {
+        let placeholder = query::Placeholder::new();
+        let mut jqc = JsonQueryCompiler::new(placeholder);
+        let fmt = jqc.with_field("topic.user_metadata".to_owned());
+
+        let qr = ClausesCompiler::new()
+            .expr(
+                "vehicle.name",
+                query::Op::Match(query::Value::Text(r#"say "v1.0""#.to_owned())),
+                fmt,
+            )
+            .compile()
+            .expect("problem building query");
+
+        assert_eq!(
+            qr.values[0],
+            query::Value::Text(
+                r#"$."vehicle"."name" ? (@ like_regex "^say \"v1\\.0\"$")"#.to_owned()
+            )
         );
     }
 

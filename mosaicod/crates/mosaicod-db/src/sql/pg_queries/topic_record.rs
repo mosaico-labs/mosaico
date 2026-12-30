@@ -718,6 +718,71 @@ mod tests {
 
     #[sqlx::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_match_regex_special_characters(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+
+        let sequence = sequence_create(
+            &mut cx,
+            &"special".parse().unwrap(),
+            &types::SequencePathInStore::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        let session = session_create(&mut cx, &types::SessionLocator::new(sequence.locator()))
+            .await
+            .unwrap();
+
+        // Each topic stores one value under `name`.
+        let values = [
+            ("dot", r#""v1.0""#),
+            ("any", r#""v1x0""#),
+            ("plus", r#""a+""#),
+            ("double", r#""aa""#),
+            ("backslash", r#""a\\b""#),
+            ("quote", r#""say \"hi\"""#),
+        ];
+        for (topic, value) in values {
+            let metadata =
+                marshal::JsonMetadataBlob::try_from_str(&format!(r#"{{"name": {value}}}"#))
+                    .unwrap();
+            topic_create(
+                &mut cx,
+                &format!("special/{topic}").parse().unwrap(),
+                session.uuid(),
+                "",
+                "",
+                Some(types::TopicPathInStore::new()),
+                Some(metadata.into()),
+            )
+            .await
+            .unwrap();
+        }
+
+        // The characters a regular expression or a JSONPath string treats specially match
+        // themselves only.
+        for (pattern, expected) in [
+            ("v1.0", "special/dot"),
+            ("a+", "special/plus"),
+            (r"a\b", "special/backslash"),
+            (r#"say "hi""#, "special/quote"),
+        ] {
+            let filter = topic_filter(
+                None,
+                "name",
+                query::Op::Match(query::Value::Text(pattern.into())),
+            );
+            let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+                .await
+                .unwrap();
+            let found: Vec<_> = res.iter().map(|r| r.locator_name.as_str()).collect();
+            assert_eq!(found, [expected], "pattern {pattern}");
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_topic_from_query_filter_with_glob_pattern(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
