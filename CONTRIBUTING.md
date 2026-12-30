@@ -206,6 +206,10 @@ If you'd like to contribute but don't know where to start, look for Issues label
 - Short PRs get reviewed faster and more carefully
 - Split the work into multiple, meaningful commits to guide reviewers through the change
 
+#### Windows is not supported
+
+Mosaico supports only Linux and macOS. However, we accept Pull Requests that fix a problem on Windows, as long as the change is platform-agnostic: the same code must work on every platform, without parts written only for Windows, and the behaviour on Linux and macOS must stay the same.
+
 #### Tests are part of the change
 
 Every PR comes with tests. They check that:
