@@ -221,8 +221,12 @@ In all of these cases, the pattern is a lightweight glob syntax rather than full
 | --- | --- | --- | --- |
 | `*` | Zero or more characters, including spaces | `*imu` | `front_imu`, `camera_imu` |
 | `?` | Exactly one character, including spaces | `?.2.0` | `1.2.0`, `3.2.0` (not `10.2.0`) |
-| `[]` | A character set or range | `[gs]*` / `[a-z]*` | `gyrolytics`, `satnavics` |
+| `[]` | One character of a set or range; `[^…]` negates it | `[gs]*` / `[a-z]*` | `gyrolytics`, `satnavics` |
 | `#` | Any single digit (`0`-`9`); shorthand for `[0-9]` | `test-query-sequence-#` | `test-query-sequence-1` |
+
+Inside `[]`, a leading `^` negates the set, a `-` between two characters makes a range, and every other character is literal, wildcards included: `[?]`, `[#]` and `[*]` match those characters. To include `]`, put it first (`[]a]`); to include `-`, put it first or last (`[a-]`).
+
+Patterns are not regular expressions, and the backslash is an ordinary character: `\d` matches a backslash followed by `d`, so use `#` or `[0-9]` for a digit, and `\*` doesn't escape the `*`, so use `[*]` for a literal `*`. To negate a set use `^`, not `!`: `[!a]` matches `!` or `a`.
 
 ```python
 from mosaicolabs import MosaicoClient, QueryOntologyCatalog, QuerySequence, QueryTopic, String

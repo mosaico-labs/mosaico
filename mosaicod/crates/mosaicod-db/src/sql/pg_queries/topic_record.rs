@@ -773,11 +773,77 @@ mod tests {
                 "name",
                 query::Op::Match(query::Value::Text(pattern.into())),
             );
-            let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+            let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
                 .await
                 .unwrap();
             let found: Vec<_> = res.iter().map(|r| r.locator_name.as_str()).collect();
             assert_eq!(found, [expected], "pattern {pattern}");
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_match_character_class(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+
+        let sequence = sequence_create(
+            &mut cx,
+            &"classes".parse().unwrap(),
+            &types::SequencePathInStore::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        let session = session_create(&mut cx, &types::SessionLocator::new(sequence.locator()))
+            .await
+            .unwrap();
+
+        // Each topic also stores its name under `name`, to match it as a metadata value too.
+        for name in ["a[b", "a]b", "a~b", r"a\b", "a-b", "a^b", "axb", "a5b"] {
+            let metadata = marshal::JsonMetadataBlob::try_from_str(
+                &serde_json::json!({ "name": name }).to_string(),
+            )
+            .unwrap();
+            topic_create(
+                &mut cx,
+                &format!("classes/{name}").parse().unwrap(),
+                session.uuid(),
+                "",
+                "",
+                Some(types::TopicPathInStore::new()),
+                Some(metadata.into()),
+            )
+            .await
+            .unwrap();
+        }
+
+        // The characters the regex engines treat specially inside a class are literal, and
+        // a leading `^` negates the class.
+        for (class, expected) in [
+            (r"[][~\-]", ["a-b", "a[b", r"a\b", "a]b", "a~b"]),
+            ("[^]^0-9]", ["a-b", "a[b", r"a\b", "a~b", "axb"]),
+        ] {
+            let by_name = query::TopicFilter {
+                name: Some(query::Op::Match(format!("/a{class}b"))),
+                ..Default::default()
+            };
+            let by_metadata = topic_filter(
+                None,
+                "name",
+                query::Op::Match(query::Value::Text(format!("a{class}b"))),
+            )
+            .topic;
+            for filter in [by_name, by_metadata.unwrap()] {
+                let res = topic_record_from_query_filter(&mut cx, None, Some(filter))
+                    .await
+                    .unwrap();
+                let mut found: Vec<_> = res.iter().map(|r| r.locator_name.as_str()).collect();
+                found.sort_unstable();
+                let mut expected = expected.map(|name| format!("classes/{name}"));
+                expected.sort_unstable();
+                assert_eq!(found, expected, "class {class}");
+            }
         }
     }
 

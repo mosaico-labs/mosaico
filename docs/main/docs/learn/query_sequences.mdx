@@ -49,8 +49,10 @@ Both `with_name_match()` and the `match=` keyword of `with_user_metadata()` acce
 | --- | --- | --- | --- |
 | `*` | Zero or more characters, including spaces | `test_drive*` | `test_drive_01`, `test_drive_winter` |
 | `?` | Exactly one character, including spaces | `?ublic` | `public` (not `private`) |
-| `[]` | A character set or range | `[rl]*` | `raw`, `labeled` |
+| `[]` | One character of a set or range; `[^…]` negates it, and other characters inside are literal | `[rl]*` | `raw`, `labeled` |
 | `#` | Any single digit (`0`-`9`); shorthand for `[0-9]` | `test-sequence-#` | `test-sequence-1` |
+
+Patterns are not regular expressions, and the backslash is an ordinary character: `\d` matches a backslash followed by `d`, so use `#` or `[0-9]` for a digit, and `\*` doesn't escape the `*`, so use `[*]` for a literal `*`. To negate a set use `^`, not `!`: `[!a]` matches `!` or `a`.
 
 These wildcards apply to **values** you are matching against like the Sequence `name`, or the value passed to `with_user_metadata(key, match=...)`. Glob patterns apply to metadata **keys only**: `*` matches exactly one key segment, and `**` matches one or more segments at any depth. For example, `"*.name"` matches `project.name` or `campaign.name`, while `"**.name"` also matches `mission.crew.name`.
 
