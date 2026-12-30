@@ -143,7 +143,8 @@ impl ServerBuilder {
 
         let shutdown = grpc_common::ShutdownNotifier::default();
         let db = self.db;
-        let hooks = hook::Dispatcher::spawn(db.clone(), shutdown.token()).unwrap();
+        let (hooks, hook_worker) = hook::Dispatcher::new(db.clone(), shutdown.token()).unwrap();
+        tokio::spawn(hook_worker.run());
 
         let db_reachable = match self.heartbeat_interval {
             Some(interval) => {

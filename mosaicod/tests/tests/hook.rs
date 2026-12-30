@@ -258,7 +258,9 @@ async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> 
         .unwrap();
 
     let shutdown = CancellationToken::new();
-    let dispatcher = hook::Dispatcher::spawn((*database).clone(), shutdown.clone()).unwrap();
+    let (dispatcher, worker) =
+        hook::Dispatcher::new((*database).clone(), shutdown.clone()).unwrap();
+    tokio::spawn(worker.run());
 
     // Registered after the worker started: hooks are read on every event.
     db::hook_create(&mut database.connection(), &second.base_url(), 0)
@@ -284,4 +286,40 @@ async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> 
     shutdown.cancel();
 
     Ok(())
+}
+
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_worker_stops_while_waiting_for_the_database(
+    pool: db::testing::Pool,
+) -> sqlx::Result<()> {
+    let database = db::testing::Database::new(pool.clone());
+
+    // The worker cannot read the hooks until this transaction ends.
+    let mut lock = pool.begin().await?;
+    sqlx::query("LOCK TABLE hook_t").execute(&mut *lock).await?;
+
+    let shutdown = CancellationToken::new();
+    let (dispatcher, worker) =
+        hook::Dispatcher::new((*database).clone(), shutdown.clone()).unwrap();
+    let worker = tokio::spawn(worker.run());
+    dispatcher.emit(session_uploaded());
+
+    let deadline = Instant::now() + WAIT;
+    while !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'hook_t'::regclass AND NOT granted)",
+    )
+    .fetch_one(&pool)
+    .await?
+    {
+        assert!(Instant::now() < deadline, "the worker never read the hooks");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    shutdown.cancel();
+    tokio::time::timeout(WAIT, worker)
+        .await
+        .expect("the worker did not stop")
+        .unwrap();
+
+    lock.rollback().await
 }
