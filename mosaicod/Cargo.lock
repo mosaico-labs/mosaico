@@ -3142,6 +3142,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaicod-test-support"
+version = "0.10.0"
+dependencies = [
+ "arrow-flight",
+ "jiff",
+ "mosaicod-api-key",
+ "mosaicod-config",
+ "mosaicod-core",
+ "mosaicod-db",
+ "mosaicod-facade",
+ "mosaicod-grpc",
+ "mosaicod-grpc-common",
+ "mosaicod-hook",
+ "mosaicod-instance-registry",
+ "mosaicod-query",
+ "mosaicod-store",
+ "tokio",
+ "tonic",
+ "tonic-health",
+ "url",
+]
+
+[[package]]
 name = "mosaicod-usage"
 version = "0.10.0"
 dependencies = [
@@ -4655,7 +4678,6 @@ dependencies = [
  "arrow-flight",
  "futures",
  "httpmock",
- "jiff",
  "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
@@ -4665,23 +4687,39 @@ dependencies = [
  "mosaicod-grpc",
  "mosaicod-grpc-common",
  "mosaicod-hook",
- "mosaicod-instance-registry",
  "mosaicod-marshal",
  "mosaicod-proto",
- "mosaicod-query",
  "mosaicod-rw",
  "mosaicod-store",
  "mosaicod-task",
+ "mosaicod-test-support",
  "prost",
  "rand 0.10.5",
  "serde_json",
- "sqlx",
  "tokio",
  "tokio-util",
  "tonic",
  "tonic-health",
  "ulid",
  "url",
+]
+
+[[package]]
+name = "tests-postgres"
+version = "0.10.0"
+dependencies = [
+ "futures",
+ "mosaicod-config",
+ "mosaicod-core",
+ "mosaicod-db",
+ "mosaicod-ext",
+ "mosaicod-facade",
+ "mosaicod-grpc",
+ "mosaicod-query",
+ "mosaicod-store",
+ "mosaicod-test-support",
+ "tokio",
+ "tonic-health",
 ]
 
 [[package]]

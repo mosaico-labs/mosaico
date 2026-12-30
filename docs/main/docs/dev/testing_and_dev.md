@@ -45,7 +45,7 @@ Run the following command to update the cache:
 
 ```bash
 cd mosaicod/crates/mosaicod-db-postgres
-cargo sqlx prepare -- --features postgres
+cargo sqlx prepare
 ```
 
 ### Apply Migrations
@@ -87,6 +87,8 @@ The daemon tests need a PostgreSQL database. The following command starts a Post
 ```bash
 ./scripts/tests --mosaicod
 ```
+
+The contract suite tests behavior shared by all database backends, and each backend suite tests behavior specific to that backend. See the [integration tests guide](https://github.com/mosaico-labs/mosaico/tree/main/mosaicod/tests) for package selection and shared fixtures.
 
 ### Linting
 
@@ -166,7 +168,7 @@ To run the same check locally:
 ```bash
 rustup +nightly component add miri rust-src
 cd mosaicod
-MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --no-fail-fast
+MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --exclude tests-postgres --no-fail-fast
 ```
 
 ## Developing the Python SDK

@@ -1,0 +1,31 @@
+[package]
+name = "tests-postgres"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+autotests = false
+
+[[test]]
+name = "postgres_integration"
+path = "tests/main.rs"
+
+[dev-dependencies]
+mosaicod-config = { workspace = true, features = ["testing"] }
+mosaicod-core = { workspace = true }
+mosaicod-db = { workspace = true, features = ["testing"] }
+mosaicod-ext = { workspace = true, features = ["testing"] }
+mosaicod-facade = { workspace = true }
+mosaicod-grpc = { workspace = true }
+mosaicod-query = { workspace = true }
+mosaicod-store = { workspace = true, features = ["testing"] }
+mosaicod-test-support = { workspace = true, features = ["testing"] }
+futures = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
+tonic-health = { workspace = true }
+
+[lints]
+workspace = true

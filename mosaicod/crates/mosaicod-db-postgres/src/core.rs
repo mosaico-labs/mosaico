@@ -18,10 +18,6 @@ use crate::trace::{self, TracedExecutor};
 pub(crate) type DatabaseType = sqlx::Postgres;
 
 pub(crate) trait Sealed {
-    #[cfg_attr(
-        not(any(test, feature = "postgres")),
-        expect(dead_code, reason = "Only PostgreSQL queries use the executor")
-    )]
     #[track_caller]
     fn as_exec(&mut self) -> impl sqlx::Executor<'_, Database = DatabaseType>;
 }
@@ -166,7 +162,7 @@ fn connect_options(config: &Config) -> Result<PgConnectOptions, Error> {
 /// Testing utilities for the database module.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
-    pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+    pub(crate) static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
     use std::ops::Deref;
 
@@ -174,7 +170,6 @@ pub mod testing {
     use sqlx::testing::{TestArgs, TestFn};
 
     use super::Error;
-    #[cfg(feature = "postgres")]
     pub use crate::sql::pg_queries::notification_testing::sequence_notification_count;
 
     /// Connection pool for database tests.
@@ -210,7 +205,6 @@ pub mod testing {
     }
 
     /// PostgreSQL-specific test helpers.
-    #[cfg(feature = "postgres")]
     pub mod postgres {
         use std::net::IpAddr;
         use std::sync::Arc;

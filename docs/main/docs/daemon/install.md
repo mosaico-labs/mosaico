@@ -186,10 +186,10 @@ cargo build --release --bin mosaicod
 
 ### Build Without Usage Reporting
 
-Usage reporting is compiled in by default and can be turned off at runtime with [`MOSAICOD_USAGE_REPORTING_ENABLED`](env.md#mosaicod-usage-reporting-enabled). To leave it out of the binary entirely, which also makes the binary smaller, build without the default features:
+Usage reporting is compiled in by default and can be turned off at runtime with [`MOSAICOD_USAGE_REPORTING_ENABLED`](env.md#mosaicod-usage-reporting-enabled). To leave it out of the binary entirely, which also makes the binary smaller, disable the default features and select PostgreSQL explicitly:
 
 ```bash
-SQLX_OFFLINE=true cargo build --release -p mosaicod --no-default-features
+SQLX_OFFLINE=true cargo build --release -p mosaicod --no-default-features --features postgres
 ```
 
 ## Configuration

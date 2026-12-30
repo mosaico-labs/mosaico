@@ -1,0 +1,56 @@
+[package]
+name = "mosaicod-test-support"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[features]
+testing = [
+    "dep:mosaicod-api-key",
+    "dep:mosaicod-config",
+    "dep:mosaicod-core",
+    "dep:mosaicod-db",
+    "dep:mosaicod-facade",
+    "dep:mosaicod-grpc",
+    "dep:mosaicod-grpc-common",
+    "dep:mosaicod-hook",
+    "dep:mosaicod-instance-registry",
+    "dep:mosaicod-query",
+    "dep:mosaicod-store",
+    "dep:arrow-flight",
+    "dep:jiff",
+    "dep:tokio",
+    "dep:tonic",
+    "dep:tonic-health",
+    "dep:url",
+]
+
+[dependencies]
+mosaicod-api-key = { workspace = true, optional = true }
+mosaicod-config = { workspace = true, optional = true, features = ["testing"] }
+mosaicod-core = { workspace = true, optional = true }
+mosaicod-db = { workspace = true, optional = true, features = ["testing"] }
+mosaicod-facade = { workspace = true, optional = true }
+mosaicod-grpc = { workspace = true, optional = true }
+mosaicod-grpc-common = { workspace = true, optional = true }
+mosaicod-hook = { workspace = true, optional = true }
+mosaicod-instance-registry = { workspace = true, optional = true, features = ["testing"] }
+mosaicod-query = { workspace = true, optional = true }
+mosaicod-store = { workspace = true, optional = true, features = ["testing"] }
+arrow-flight = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["sync", "time"] }
+tonic = { workspace = true, optional = true }
+tonic-health = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+
+[lints]
+workspace = true

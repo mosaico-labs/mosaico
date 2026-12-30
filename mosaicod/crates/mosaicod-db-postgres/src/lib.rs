@@ -4,7 +4,6 @@
 //!
 //! | name | description | default |
 //! |------|-------------|---------|
-//! | `postgres` | Enable PostgreSQL query operations. | |
 //! | `testing` | Enable database test utilities. | |
 
 mod core;

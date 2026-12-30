@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "bin/*", "tests/"]
+members = ["crates/*", "bin/*", "tests/contract", "tests/postgres", "tests/support"]
 resolver = "3"
 
 [workspace.package]
@@ -21,7 +21,7 @@ mosaicod-build = { path = "crates/mosaicod-build" }
 mosaicod-commands = { path = "crates/mosaicod-commands" }
 mosaicod-config = { path = "crates/mosaicod-config" }
 mosaicod-core = { path = "crates/mosaicod-core" }
-mosaicod-db = { path = "crates/mosaicod-db" }
+mosaicod-db = { path = "crates/mosaicod-db", default-features = false }
 mosaicod-db-model = { path = "crates/mosaicod-db-model", default-features = false }
 mosaicod-db-postgres = { path = "crates/mosaicod-db-postgres", default-features = false }
 mosaicod-db-test-macros = { path = "crates/mosaicod-db-test-macros", default-features = false }
@@ -42,6 +42,7 @@ mosaicod-otlp = { path = "crates/mosaicod-otlp" }
 mosaicod-proto = { path = "crates/mosaicod-proto" }
 mosaicod-store = { path = "crates/mosaicod-store" }
 mosaicod-task = { path = "crates/mosaicod-task" }
+mosaicod-test-support = { path = "tests/support", default-features = false }
 mosaicod-usage = { path = "crates/mosaicod-usage" }
 
 # Arrow stack dependencies

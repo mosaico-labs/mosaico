@@ -1,40 +1,33 @@
 # Integration Tests
 
-This folder contains the project's integration tests. These tests exercise multiple components together and validate the system-level behavior of the project.
+The contract suite exercises the daemon's components together with any selected database backend. Each backend has its own integration suite for backend-specific behavior.
 
 ## Layout
 
-```
+```text
 tests/
-├── Cargo.toml        # test crate metadata
-├── src/              # test helper modules and library code
-└── tests/            # integration test files
-    └── main.rs       # single entry point, declares every test file as a module
+├── data/       # TLS certificates shared with the SDK and development scripts
+├── contract/   # Contract suite (Cargo package tests)
+├── postgres/   # PostgreSQL-specific suite (Cargo package tests-postgres)
+└── support/    # Shared fixtures (Cargo package mosaicod-test-support)
 ```
 
-All the test files are compiled into a single binary named `integration`, so the
-tests are linked only once. A new test file must be declared as a module in
-`tests/main.rs`, otherwise it is not compiled.
+Each suite links its tests into a single binary. Declare every new test file as a module in the suite's `tests/main.rs` so that Cargo compiles it. Keep backend-specific tests in their backend's package.
 
-## Test helpers in `src/`
-
-The modules inside `src/` are designed to make writing integration tests simple and consistent.
-
-- The module `common` contains `Server` and `Client` structs. Theese are designed to be lightweight helpers that expose a simple API for starting a test server and interacting with it from tests.
-- The `actions` module contains basic action helpers, such as `sequence_create` and `topic_create`, which perform common setup operations used across tests.
-
+The `support` crate contains the helpers shared by the suites, including the Flight server, client, and health service fixtures. Enable its `testing` feature only through a test suite's dev-dependencies. The contract-specific helpers are in `contract/tests/helpers/`.
 
 ## Running the tests
 
-From the repository root you can run the integration test crate with:
+From `mosaicod/`, run the contract and PostgreSQL-specific integration suites together:
 
 ```bash
-cargo test -p tests
+cargo test -p tests -p tests-postgres --features mosaicod-db/postgres
 ```
 
-To run only the tests of one file, filter by its **module name**, which is the
-file name without `.rs`. For example, for the tests in `tests/tests/auth.rs`:
+To run only one contract module, filter by its name:
 
 ```bash
-cargo test -p tests auth::
+cargo test -p tests --features mosaicod-db/postgres auth::
 ```
+
+Select the same backend for both packages. The `mosaicod` binary enables PostgreSQL by default, and `./scripts/tests --mosaicod` from the repository root runs the unit and integration suites.

@@ -16,14 +16,14 @@ testing = []
 
 [dependencies]
 mosaicod-core = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-db = { workspace = true }
 jiff = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
+mosaicod-db = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

@@ -9,11 +9,11 @@ repository.workspace = true
 license.workspace = true
 
 [features]
-postgres = ["mosaicod-db-postgres/postgres"]
-testing = ["dep:mosaicod-db-test-macros", "mosaicod-db-postgres/testing"]
+postgres = ["dep:mosaicod-db-postgres"]
+testing = ["dep:mosaicod-db-test-macros", "mosaicod-db-postgres?/testing"]
 
 [dependencies]
-mosaicod-db-postgres = { workspace = true }
+mosaicod-db-postgres = { workspace = true, optional = true }
 mosaicod-db-test-macros = { workspace = true, optional = true }
 
 [lints]

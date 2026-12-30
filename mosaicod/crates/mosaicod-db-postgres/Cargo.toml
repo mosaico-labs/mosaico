@@ -13,12 +13,11 @@ name = "mosaicod_db_postgres"
 
 [features]
 testing = []
-postgres = ["dep:mosaicod-marshal", "dep:uuid"]
 
 [dependencies]
 mosaicod-core = { workspace = true }
 mosaicod-db-model = { workspace = true }
-mosaicod-marshal = { workspace = true, optional = true }
+mosaicod-marshal = { workspace = true }
 mosaicod-query-model = { workspace = true }
 
 futures = { workspace = true }
@@ -26,7 +25,7 @@ log = { workspace = true }
 tracing = { workspace = true }
 sqlx = { workspace = true }
 url = { workspace = true }
-uuid = { workspace = true, optional = true }
+uuid = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

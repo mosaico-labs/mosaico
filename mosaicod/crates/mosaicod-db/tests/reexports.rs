@@ -1,7 +1,6 @@
 use std::any::TypeId;
 
 use mosaicod_db::{ChunkRecord, ColumnRecord, SPAN_TARGET, UNREGISTERED, schema};
-use mosaicod_db_postgres as postgres;
 
 #[test]
 fn shared_records_resolve_to_the_same_type() {
@@ -10,17 +9,22 @@ fn shared_records_resolve_to_the_same_type() {
         TypeId::of::<schema::ColumnRecord>()
     );
     assert_eq!(
-        TypeId::of::<ColumnRecord>(),
-        TypeId::of::<postgres::ColumnRecord>()
-    );
-    assert_eq!(
         TypeId::of::<ChunkRecord>(),
         TypeId::of::<schema::ChunkRecord>()
     );
-    assert_eq!(
-        TypeId::of::<ChunkRecord>(),
-        TypeId::of::<postgres::ChunkRecord>()
-    );
+    #[cfg(feature = "postgres")]
+    {
+        use mosaicod_db_postgres as postgres;
+
+        assert_eq!(
+            TypeId::of::<ColumnRecord>(),
+            TypeId::of::<postgres::ColumnRecord>()
+        );
+        assert_eq!(
+            TypeId::of::<ChunkRecord>(),
+            TypeId::of::<postgres::ChunkRecord>()
+        );
+    }
 }
 
 #[test]
