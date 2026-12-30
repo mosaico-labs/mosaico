@@ -389,11 +389,11 @@ fn field_schema_is_list(field: &OntologyField, schema: &Schema) -> Result<bool, 
 
 /// Converts an [`OntologyField`] dot-path into a nested DataFusion [`Expr`].
 /// Each segment becomes a `.field()` access on the previous one, e.g.
-/// `"acceleration.x"` -> `col("acceleration").field("x")`.
+/// `"acceleration.x"` -> `ident("acceleration").field("x")`.
 fn unfold_field(field: &OntologyField) -> Expr {
     let parsed = field.field_path();
     let mut all = parsed.field_segments();
-    let mut expr = col(all.next().expect("field has at least one segment"));
+    let mut expr = ident(all.next().expect("field has at least one segment"));
     for seg in all {
         expr = expr.field(seg);
     }
@@ -623,15 +623,15 @@ fn all_op_to_df_expr<V: Into<Value>>(arr: Expr, op: Op<V>) -> Result<Option<Expr
 /// specifier.
 ///
 /// Examples:
-/// - `"pose[?].x"`     ->  `col("pose")`
-/// - `"a.b[?].c.d"`    ->  `col("a").field("b")`
-/// - `"value"`         ->  `col("value")`.
+/// - `"pose[?].x"`     ->  `ident("pose")`
+/// - `"a.b[?].c.d"`    ->  `ident("a").field("b")`
+/// - `"value"`         ->  `ident("value")`.
 fn list_col_expr(field: &OntologyField) -> Expr {
     let parsed = field.field_path();
     let list_idx = parsed.list_access.as_ref().map(|la| la.segment_index);
     let mut segs = parsed.field_segments().enumerate();
     let (_, first) = segs.next().expect("field has at least one segment");
-    let mut expr = col(first);
+    let mut expr = ident(first);
     for (i, seg) in segs {
         if list_idx.is_some_and(|li| i > li) {
             break;
@@ -874,6 +874,8 @@ fn value_to_df_expr(v: Value) -> Expr {
 
 #[cfg(test)]
 mod tests {
+    use ::arrow::array::{ArrayRef, Int64Array, ListArray, RecordBatch};
+    use ::arrow::datatypes::Int64Type;
     use datafusion::datasource::listing::ListingTableUrl;
     use mosaicod_core::traits::AsyncWriteToPath;
     use mosaicod_ext::arrow;
@@ -883,7 +885,15 @@ mod tests {
     use super::*;
 
     async fn write_dummy_file(store: &store::Store, file_path: &str) {
-        let batch = arrow::testing::dummy_batch(7, 10000, 5, 1, 1);
+        write_batch(
+            store,
+            file_path,
+            arrow::testing::dummy_batch(7, 10000, 5, 1, 1),
+        )
+        .await;
+    }
+
+    async fn write_batch(store: &store::Store, file_path: &str, batch: RecordBatch) {
         let schema = batch.schema().clone();
 
         use parquet::arrow::arrow_writer::ArrowWriter;
@@ -943,6 +953,60 @@ mod tests {
         if let Some(ts) = ts_range {
             assert_eq!(ts.start, Some(10010.into()));
             assert_eq!(ts.end, Some(10020.into()));
+        }
+    }
+
+    /// Regression test for #1590
+    #[tokio::test]
+    async fn filter_field_names_are_case_sensitive() {
+        mosaicod_config::testing::load();
+
+        let file_path = "mixed_case.parquet";
+        let store = store::testing::Store::new_random_on_tmp().unwrap();
+        let int = |v: i64| Arc::new(Int64Array::from(vec![v])) as ArrayRef;
+        let list = |v: i64| {
+            Arc::new(ListArray::from_iter_primitive::<Int64Type, _, _>([Some(
+                vec![Some(v)],
+            )])) as ArrayRef
+        };
+        let batch = RecordBatch::try_from_iter([
+            ("timestamp_ns", int(1)),
+            ("K", int(100)),
+            ("k", int(1)),
+            ("Gains", list(100)),
+            ("gains", list(1)),
+        ])
+        .unwrap();
+        write_batch(&store, file_path, batch).await;
+
+        let ts_gw = TimeseriesEngine::try_new((*store).clone(), 0).unwrap();
+
+        for (field, expected) in [
+            ("tag.K", 1),
+            ("tag.k", 0),
+            ("tag.Gains[?]", 1),
+            ("tag.gains[?]", 0),
+        ] {
+            let predicate_grp = OntologyPredicateGroup::new(vec![
+                (
+                    OntologyField::try_new(field.to_owned()).unwrap(),
+                    Op::Between(Range::try_new(50, 150).unwrap()),
+                    None,
+                )
+                    .into(),
+            ]);
+
+            let count = ts_gw
+                .read(file_path, types::Format::Default, None)
+                .await
+                .unwrap()
+                .filter(predicate_grp)
+                .unwrap()
+                .count()
+                .await
+                .unwrap();
+
+            assert_eq!(count, expected, "{field}");
         }
     }
 
