@@ -103,6 +103,7 @@ pub fn error(err: impl AsRef<dyn PublicError + Send + Sync>) {
 }
 
 /// Returns the name to display on the console for the current in use store.
+#[must_use]
 pub fn store_display_name(store: &store::StoreRef) -> String {
     match store.target() {
         store::Target::Filesystem(path) => {

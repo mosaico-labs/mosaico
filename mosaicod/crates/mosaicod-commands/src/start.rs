@@ -45,6 +45,7 @@ pub struct Context {
 }
 
 impl Context {
+    #[must_use]
     pub fn new(log_settings: LogSettings) -> Self {
         Self {
             is_json_output: matches!(log_settings.format, log::Format::Json),
