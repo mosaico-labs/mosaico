@@ -1,8 +1,8 @@
 use mosaicod_db as db;
 use tests::{self, actions, common};
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_tls_with_valid_cert(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_tls_with_valid_cert(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls() // enable tls in the server
         .build()
@@ -22,11 +22,10 @@ async fn test_tls_with_valid_cert(pool: db::testing::Pool) -> sqlx::Result<()> {
         .unwrap();
 
     server.shutdown().await;
-    Ok(())
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_tls_server_with_invalid_cert(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_tls_server_with_invalid_cert(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls_with("./data/wrong_cert.pem", "./data/wrong_key.pem")
         .build()
@@ -34,11 +33,10 @@ async fn test_tls_server_with_invalid_cert(pool: db::testing::Pool) -> sqlx::Res
 
     let res = server.is_shutdown().await;
     assert!(res);
-    Ok(())
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_tls_server_with_no_cert(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_tls_server_with_no_cert(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls_with("", "")
         .build()
@@ -46,11 +44,10 @@ async fn test_tls_server_with_no_cert(pool: db::testing::Pool) -> sqlx::Result<(
 
     let res = server.is_shutdown().await;
     assert!(res);
-    Ok(())
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_tls_client_with_no_cert(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_tls_client_with_no_cert(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls()
         .build()
@@ -60,11 +57,10 @@ async fn test_tls_client_with_no_cert(pool: db::testing::Pool) -> sqlx::Result<(
 
     assert!(res.is_err());
     server.shutdown().await;
-    Ok(())
 }
 
 #[should_panic]
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_tls_client_with_invalid_cert(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_tls() // enable tls in the server

@@ -2746,7 +2746,6 @@ dependencies = [
  "mosaicod-db",
  "mosaicod-grpc-common",
  "sha2",
- "sqlx",
  "subtle",
  "thiserror",
  "tracing",
@@ -2821,6 +2820,7 @@ name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
  "mosaicod-db-postgres",
+ "mosaicod-db-test-macros",
 ]
 
 [[package]]
@@ -2853,6 +2853,15 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "mosaicod-db-test-macros"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2889,7 +2898,6 @@ dependencies = [
  "mosaicod-rw",
  "mosaicod-store",
  "serde_json",
- "sqlx",
  "tokio",
  "tracing",
  "ulid",
@@ -2912,7 +2920,6 @@ dependencies = [
  "mosaicod-instance-registry",
  "mosaicod-store",
  "mosaicod-usage",
- "sqlx",
  "tokio",
  "tokio-util",
  "tonic",
@@ -2990,7 +2997,6 @@ dependencies = [
  "jiff",
  "mosaicod-core",
  "mosaicod-db",
- "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
@@ -3130,7 +3136,6 @@ dependencies = [
  "mosaicod-rw",
  "mosaicod-store",
  "rand 0.10.5",
- "sqlx",
  "tokio",
  "tokio-util",
  "tracing",

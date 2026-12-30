@@ -56,7 +56,7 @@ async fn create_sequences(client: &mut common::Client, count: usize) -> Vec<Stri
     names
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_list_flights_all(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -82,7 +82,7 @@ async fn test_list_flights_all(pool: db::testing::Pool) {
 
 /// A client that stops in the middle of a page resumes right after the last item
 /// it handled.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_list_flights_resume_mid_page(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -108,7 +108,7 @@ async fn test_list_flights_resume_mid_page(pool: db::testing::Pool) {
 }
 
 /// Malformed or unsupported requests return `InvalidArgument`.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_list_flights_invalid_requests(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())

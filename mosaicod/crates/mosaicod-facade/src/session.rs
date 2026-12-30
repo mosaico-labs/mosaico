@@ -210,9 +210,9 @@ mod tests {
         Context::new((*store).clone(), (*database).clone(), ts_gw)
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_create_and_abort(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn test_session_create_and_abort(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -251,13 +251,11 @@ mod tests {
             db::session_find_by_uuid(&mut context.db.connection(), &session_uuid).await,
             Err(db::Error::NotFound)
         ));
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_abort_finalized(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn test_session_abort_finalized(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -299,13 +297,11 @@ mod tests {
         db::session_find_by_uuid(&mut context.db.connection(), &session_uuid)
             .await
             .expect("Finalized session must not be deleted");
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_session_abort_not_found(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn test_session_abort_not_found(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let seq_locator = "test_sequence".parse::<types::SequenceLocator>().unwrap();
@@ -333,12 +329,10 @@ mod tests {
                 "{err:?}"
             );
         }
-
-        Ok(())
     }
 
     /// Finalizing a session with no topics deletes it instead.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_session_finalize_empty_discards(pool: db::testing::Pool) {
         let context = test_context(pool);

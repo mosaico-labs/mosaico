@@ -60,7 +60,7 @@ async fn next_status(stream: &mut Streaming<HealthCheckResponse>) -> Option<Serv
 
 /// Both health services answer without an API key, even when API keys are enforced, while the
 /// Flight service still requires one.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_health_without_api_key(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool)
         .enable_api_key()
@@ -96,20 +96,12 @@ async fn test_health_without_api_key(pool: db::testing::Pool) {
 
 /// Readiness turns `NOT_SERVING` when the database becomes unreachable and back to `SERVING`
 /// once it's reachable again, while liveness stays `SERVING` throughout.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_readiness_follows_database(pool: db::testing::Pool) {
-    let upstream = pool.connect_options();
-    let proxy = TcpProxy::start((upstream.get_host().to_owned(), upstream.get_port())).await;
+    let proxy = TcpProxy::start(db::testing::postgres::endpoint(&pool).unwrap()).await;
 
     // Fails fast while the proxy is cut.
-    let proxied_pool = sqlx::postgres::PgPoolOptions::new()
-        .acquire_timeout(Duration::from_secs(1))
-        .connect_with(
-            (*upstream)
-                .clone()
-                .host(&common::HOST.to_string())
-                .port(proxy.port()),
-        )
+    let proxied_pool = db::testing::postgres::connect_via(&pool, common::HOST, proxy.port())
         .await
         .expect("unable to connect to the database through the proxy");
 
@@ -150,7 +142,7 @@ async fn test_readiness_follows_database(pool: db::testing::Pool) {
 }
 
 /// Open `Watch` streams don't hold up a graceful shutdown: they're told `NOT_SERVING`, then end.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_shutdown_ends_watch_streams(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 

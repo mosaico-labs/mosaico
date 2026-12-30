@@ -6,7 +6,7 @@ Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to
 
 Run from `mosaicod/`. The checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in `CONTRIBUTING.md`.
 
-- `cargo test` needs Postgres and `DATABASE_URL`: the `#[sqlx::test]` tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
+- `cargo test` needs Postgres and `DATABASE_URL`: database tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
 - Run the daemon: start `docker/devel`, `cp env.devel .env` (the daemon loads `.env` from the working directory, and needs the database and store settings), then `cargo run -- server`. It listens on 6726, the default port of the SDK and CLI. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
 
 ## Crate layout
@@ -21,6 +21,7 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 | `mosaicod-proto` | Prost types generated from `../proto`. No logic. |
 | `mosaicod-marshal` | Conversions between proto/JSON and domain types. Serialization dependencies go here. |
 | `mosaicod-db` | Re-exports the database adapter and shared records. |
+| `mosaicod-db-test-macros` | Test attribute for an isolated, migrated database. |
 | `mosaicod-db-model` | Database records and their conversions to domain types. |
 | `mosaicod-db-postgres` | PostgreSQL via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |
 | `mosaicod-store`, `mosaicod-rw` | Object store wrapper, Parquet chunk read/write. |
@@ -69,8 +70,8 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 
 ## Tests
 
-- Unit tests: `#[cfg(test)] mod tests` at the bottom of the source file. Use `#[sqlx::test(migrator = "...::testing::MIGRATOR")]` when a database is needed, `#[tokio::test]` otherwise.
-- The weekly `miri` workflow runs the unit tests under Miri. A test that cannot run under Miri gets `#[cfg_attr(miri, ignore = "...")]` with the reason: every `#[sqlx::test]`, because sqlx calls `getpwuid_r`, which Miri does not emulate, and every test that executes code compiled from C, such as aws-lc through the HTTP client.
+- Unit tests: `#[cfg(test)] mod tests` at the bottom of the source file. Use `#[db::testing::test]` when a database is needed outside the adapter, `#[sqlx::test]` with its migrator inside the adapter, and `#[tokio::test]` otherwise.
+- The weekly `miri` workflow runs the unit tests under Miri. A test that cannot run under Miri gets `#[cfg_attr(miri, ignore = "...")]` with the reason: every database test, because sqlx calls `getpwuid_r`, which Miri does not emulate, and every test that executes code compiled from C, such as aws-lc through the HTTP client.
 - Integration tests: `tests/tests/*.rs`, using the helpers in `tests/src/` (`common::ServerBuilder`, `ClientBuilder`, `actions`).
 - Test helpers in library crates sit behind `#[cfg(any(test, feature = "testing"))]`.
 - Config is a process-wide `OnceLock`: in tests use `mosaicod_config::testing::load()`.

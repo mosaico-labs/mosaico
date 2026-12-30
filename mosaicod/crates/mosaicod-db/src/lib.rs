@@ -8,3 +8,10 @@
 //! | `testing` | Enable database test utilities. | |
 
 pub use mosaicod_db_postgres::*;
+
+/// Utilities for testing database operations.
+#[cfg(feature = "testing")]
+pub mod testing {
+    pub use mosaicod_db_postgres::testing::*;
+    pub use mosaicod_db_test_macros::test;
+}

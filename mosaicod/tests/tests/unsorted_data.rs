@@ -39,7 +39,7 @@ fn dummy_batch(batch_size: u32, sorted_ts: bool, min_ts: u32) -> RecordBatch {
 }
 
 /// Checks that server doesn't crash when serving a do_get request for a topic with data not sorted by timestamp.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_do_get_with_unsorted_timestamp(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())

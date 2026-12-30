@@ -345,9 +345,9 @@ mod tests {
         Context::new((*store).clone(), (*database).clone(), ts_gw)
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn test_sequence_create_and_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn test_sequence_create_and_delete(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let mdata = r#"{
@@ -407,11 +407,9 @@ mod tests {
         delete(&context, &seq_locator, types::allow_data_loss())
             .await
             .expect("Unable to delete the sequence");
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_notify_and_notification_purge(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -485,7 +483,7 @@ mod tests {
         assert!(expected(err.kind()), "{err:?}");
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_not_found(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -500,7 +498,7 @@ mod tests {
 
     /// An open session blocks the delete even without topics: deleting the sequence must not
     /// remove an upload in progress.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_fails_with_open_session(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -530,7 +528,7 @@ mod tests {
     }
 
     /// A finalized session blocks the delete until its topics are deleted, which removes it too.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_fails_with_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -577,22 +575,26 @@ mod tests {
     }
 
     /// The notifications of a sequence do not block its delete and are removed with it.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_removes_notifications(pool: db::testing::Pool) {
-        let context = test_context(pool.clone());
+        let context = test_context(pool);
         let seq_locator: types::SequenceLocator = "test_sequence".parse().unwrap();
         try_create(&context, &seq_locator, None).await.unwrap();
         notify(&context, &seq_locator, NotificationType::Error, "message")
             .await
             .unwrap();
 
+        let notifications = db::testing::sequence_notification_count(&mut context.db.connection())
+            .await
+            .unwrap();
+        assert_eq!(notifications, 1);
+
         delete(&context, &seq_locator, types::allow_data_loss())
             .await
             .unwrap();
 
-        let notifications: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sequence_notification_t")
-            .fetch_one(&pool)
+        let notifications = db::testing::sequence_notification_count(&mut context.db.connection())
             .await
             .unwrap();
         assert_eq!(notifications, 0);
@@ -600,7 +602,7 @@ mod tests {
 
     /// A session created concurrently with the delete either blocks it, or fails because the
     /// sequence is gone: the delete never succeeds while leaving a session behind.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_delete_concurrent_session_create(pool: db::testing::Pool) {
         let context = test_context(pool);

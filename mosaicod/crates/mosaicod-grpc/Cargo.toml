@@ -39,7 +39,6 @@ tracing = { workspace = true }
 mosaicod-config = { workspace = true, features = ["testing"] }
 mosaicod-store = { workspace = true, features = ["testing"] }
 mosaicod-db = { workspace = true, features = ["testing"] }
-sqlx = { workspace = true }
 
 [lints]
 workspace = true

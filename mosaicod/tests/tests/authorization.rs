@@ -128,7 +128,7 @@ async fn setup(client: &mut common::Client) {
         .unwrap();
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_denied_call_rejects_the_whole_call(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().deny_call(Endpoint::TopicInfo);
     let (server, mut client) = start(pool, authorizer).await;
@@ -144,7 +144,7 @@ async fn test_denied_call_rejects_the_whole_call(pool: db::testing::Pool) {
 }
 
 /// A call has no resource to hide, so hiding it denies it with a generic message.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_hidden_call_is_denied(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().hide_call(Endpoint::TopicInfo);
     let (server, mut client) = start(pool, authorizer).await;
@@ -159,7 +159,7 @@ async fn test_hidden_call_is_denied(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_denied_resource(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .deny(Endpoint::DoGet, TOPIC)
@@ -181,7 +181,7 @@ async fn test_denied_resource(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_batch_items(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .hide(Endpoint::TopicInfo, TOPIC)
@@ -207,7 +207,7 @@ async fn test_batch_items(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_sequence_lists_only_allowed_topics(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default()
         .deny(Endpoint::GetFlightInfo, TOPIC)
@@ -238,7 +238,7 @@ async fn test_sequence_lists_only_allowed_topics(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_session_abort_checks_the_sequence(pool: db::testing::Pool) {
     let authorizer = TestAuthorizer::default().hide(Endpoint::SessionAbortByUuid, SEQUENCE);
     let (server, mut client) = start(pool, authorizer).await;
@@ -267,7 +267,7 @@ async fn test_session_abort_checks_the_sequence(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_session_finalize_checks_the_sequence(pool: db::testing::Pool) {
     const OTHER_SEQUENCE: &str = "other_sequence";
     let authorizer = TestAuthorizer::default()
@@ -317,7 +317,7 @@ fn assert_code<T>(result: std::result::Result<T, tonic::Status>, code: tonic::Co
 /// the resource from that endpoint alone, or denying it to the endpoints that create it, makes
 /// the call fail. `list_flights`, `query` and
 /// `info` act on no single resource.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_every_endpoint_checks_its_resource(pool: db::testing::Pool) {
     const OPEN_SEQUENCE: &str = "open_sequence";
     const EMPTY_SEQUENCE: &str = "empty_sequence";

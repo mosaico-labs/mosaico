@@ -170,13 +170,98 @@ pub mod testing {
 
     use std::ops::Deref;
 
+    use sqlx::postgres::PgPoolOptions;
+    use sqlx::testing::{TestArgs, TestFn};
+
+    use super::Error;
+    #[cfg(feature = "postgres")]
+    pub use crate::sql::pg_queries::notification_testing::sequence_notification_count;
+
     /// Connection pool for database tests.
     pub type Pool = sqlx::Pool<super::DatabaseType>;
 
-    /// PostgreSQL-specific helpers for testing lock contention.
+    /// Runs a test in a fresh database with migrations applied.
+    ///
+    /// # Panics
+    ///
+    /// Panics if test database setup fails or the test panics.
+    #[doc(hidden)]
+    pub fn run_test<F>(name: &'static str, test: fn(Pool) -> F)
+    where
+        F: Future<Output = ()>,
+    {
+        // Keep this in sync with `expand_advanced` in sqlx-macros-core's test_attr.rs:
+        // sqlx exposes its test runner for macro expansion, outside its stable public API.
+        let mut args = TestArgs::new(name);
+        args.migrator(&MIGRATOR);
+        TestFn::run_test(test, args);
+    }
+
+    /// Opens a fresh pool using the same database connection options.
+    ///
+    /// The returned future can be moved to another runtime before it is polled.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the connection fails.
+    pub fn fresh_pool(pool: &Pool) -> impl Future<Output = Result<Pool, Error>> + use<> {
+        let options = (*pool.connect_options()).clone();
+        async move { Ok(PgPoolOptions::new().connect_with(options).await?) }
+    }
+
+    /// PostgreSQL-specific test helpers.
     #[cfg(feature = "postgres")]
     pub mod postgres {
+        use std::net::IpAddr;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use sqlx::ConnectOptions;
+        use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+        use super::Pool;
+        use crate::Error;
         pub use crate::sql::pg_queries::lock_testing::{lock_topic_table, waiting_pid};
+
+        /// Returns the TCP host and port of the database connection.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the connection uses a Unix socket.
+        pub fn endpoint(pool: &Pool) -> Result<(String, u16), Error> {
+            let options = tcp_options(pool)?;
+            let host = options
+                .to_url_lossy()
+                .query_pairs()
+                .find(|(key, _)| key == "hostaddr")
+                .map(|(_, address)| address.into_owned())
+                .unwrap_or_else(|| options.get_host().trim_matches(['[', ']']).to_owned());
+            Ok((host, options.get_port()))
+        }
+
+        /// Opens a pool through a different TCP endpoint with a one-second acquire timeout.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the original connection uses a Unix socket or if connecting fails.
+        pub async fn connect_via(pool: &Pool, host: IpAddr, port: u16) -> Result<Pool, Error> {
+            let options = tcp_options(pool)?;
+            Ok(PgPoolOptions::new()
+                .acquire_timeout(Duration::from_secs(1))
+                .connect_with((*options).clone().hostaddr(host).port(port))
+                .await?)
+        }
+
+        fn tcp_options(pool: &Pool) -> Result<Arc<PgConnectOptions>, Error> {
+            let options = pool.connect_options();
+            if options.get_socket().is_some() || options.get_host().starts_with('/') {
+                return Err(sqlx::Error::Configuration(
+                    "PostgreSQL proxy tests require a TCP connection".into(),
+                )
+                .into());
+            }
+            Ok(options)
+        }
     }
 
     /// A wrapper around the [`Database`] struct for testing purposes.
