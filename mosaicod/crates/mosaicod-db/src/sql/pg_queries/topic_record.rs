@@ -773,7 +773,7 @@ mod tests {
                 "name",
                 query::Op::Match(query::Value::Text(pattern.into())),
             );
-            let res = topic_from_query_filter(&mut cx, filter.sequence, filter.topic)
+            let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
                 .await
                 .unwrap();
             let found: Vec<_> = res.iter().map(|r| r.locator_name.as_str()).collect();
