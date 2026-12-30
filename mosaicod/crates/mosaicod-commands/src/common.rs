@@ -19,12 +19,22 @@ pub(crate) fn pin_startup_time() {
         .expect("Startup time already set");
 }
 
+/// Returns the time at which the process started, pinned by [`crate::prepare`].
+///
+/// # Panics
+///
+/// If the startup time hasn't been pinned yet.
 pub fn startup_time() -> &'static std::time::Instant {
     STARTUP_TIME.get().expect(
         "Startup time not initialized, plase call `common::pin_startup_time()` before accessing.",
     )
 }
 
+/// Connects to the database and runs the migrations.
+///
+/// # Errors
+///
+/// Returns an error if the database can't be reached with `config`, or if a migration fails.
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {
     let database = rt.block_on(async {
         let database = db::Database::try_new(config).await?;
@@ -34,6 +44,11 @@ pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::
     Ok(database)
 }
 
+/// Builds the multi-threaded Tokio runtime the commands run on.
+///
+/// # Errors
+///
+/// Returns an internal error if the runtime can't be built.
 pub fn init_runtime() -> Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -41,6 +56,15 @@ pub fn init_runtime() -> Result<tokio::runtime::Runtime> {
         .map_err(|_| core::Error::internal(Some("event loop startup failure".to_owned())))?)
 }
 
+/// Builds the object store from the parameters.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - `MOSAICOD_STORE_ENDPOINT` isn't a valid URL;
+/// - the bucket, the region, the access key or the secret key isn't valid;
+/// - only one of the access key and the secret key is set;
+/// - the store can't be created.
 pub fn init_store() -> Result<store::StoreRef> {
     let params = default::params();
 
@@ -71,6 +95,13 @@ pub fn init_store() -> Result<store::StoreRef> {
     Ok(store)
 }
 
+/// Checks whether `store` can be reached.
+///
+/// # Errors
+///
+/// Returns an error if:
+/// - `store` can't be reached within `MOSAICOD_STORE_CONNECTION_TIMEOUT`;
+/// - `store` answers with an error, such as for wrong credentials or a missing bucket.
 pub fn check_store_connectivity(
     rt: &tokio::runtime::Runtime,
     store: &store::StoreRef,
@@ -83,6 +114,10 @@ pub fn check_store_connectivity(
 }
 
 /// Gets or creates this installation.
+///
+/// # Errors
+///
+/// Returns an error if the installation can't be read from or written to the database.
 #[inline]
 pub fn init_installation(
     rt: &tokio::runtime::Runtime,

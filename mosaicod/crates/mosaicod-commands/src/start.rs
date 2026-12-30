@@ -66,6 +66,12 @@ pub struct LogSettings {
 /// A binary implements it for its own enum of commands, delegating each variant to the
 /// command it holds.
 pub trait Execute {
+    /// Runs the command.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the command fails. [`start`] then prints it and returns a failure
+    /// exit code.
     fn execute(self, ctx: &Context) -> Result<()>;
 }
 
@@ -99,6 +105,11 @@ pub fn start(config: config::ConfigBuilder, cli: impl CommandLine) -> ExitCode {
 
 /// Prepares the process to run a command: pins the startup time, loads the configuration
 /// from the sources of `config` and sets up the logger.
+///
+/// # Errors
+///
+/// Returns an error if the configuration can't be built, such as for a config file that
+/// doesn't exist or a parameter that can't be parsed.
 pub fn prepare(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<LogSettings> {
     common::pin_startup_time();
 
@@ -116,6 +127,10 @@ pub fn prepare(config: config::ConfigBuilder, args: &GlobalArgs) -> Result<LogSe
 }
 
 /// Sets up the logger of the process, plus `layers`, then logs the parameters at debug level.
+///
+/// # Errors
+///
+/// Returns an internal error if the logger can't be set up.
 pub fn init_logger(log_settings: LogSettings, layers: Vec<log::Layer>) -> Result<()> {
     log::init(log_settings.format, log_settings.level, layers)
         .map_err(|e| core::Error::internal(Some(format!("unable to set up the logger: {e}"))))?;
