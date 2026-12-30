@@ -32,13 +32,13 @@ pub struct StoreOptimizer {
 }
 
 impl Execute for StoreOptimizer {
-    fn execute(self, _ctx: &Context) -> Result<()> {
-        store_optimization(self)
+    fn execute(self, ctx: &Context) -> Result<()> {
+        store_optimization(self, ctx)
     }
 }
 
 /// Run the store optimization routine.
-fn store_optimization(args: StoreOptimizer) -> Result<()> {
+fn store_optimization(args: StoreOptimizer, ctx: &Context) -> Result<()> {
     info!("startup multi-threaded runtime");
     let rt = common::init_runtime()?;
 
@@ -62,6 +62,7 @@ fn store_optimization(args: StoreOptimizer) -> Result<()> {
 
     info!("startup database connection");
     let db = common::init_db(&rt, &db_config)?;
+    ctx.connected(&db);
 
     let shutdown = CancellationToken::new();
 

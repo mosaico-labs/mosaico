@@ -7,10 +7,12 @@
 //! [`Execute`].
 
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Args;
 use mosaicod_config::{self as config, default};
 use mosaicod_core::{self as core, error::PublicResult as Result};
+use mosaicod_db as db;
 use mosaicod_grpc as grpc;
 use mosaicod_log as log;
 use tracing::debug;
@@ -35,6 +37,12 @@ pub struct GlobalArgs {
     pub log_level: Option<log::Level>,
 }
 
+/// A function that is called when a command connects to the database. The function receives
+/// the connected database as its argument.
+///
+/// To use it, set [`Context::on_connect`].
+pub type OnConnect = Arc<dyn Fn(&db::Database) + Send + Sync>;
+
 /// What the command being run gets from the binary.
 pub struct Context {
     pub is_json_output: bool,
@@ -42,6 +50,12 @@ pub struct Context {
     /// Authenticates the requests of the server in place of the API keys, whatever the
     /// configuration says about them.
     pub authenticator: Option<grpc::AuthenticatorFactory>,
+    /// Each service command calls this function once, after connecting to the database and
+    /// running the migrations.
+    ///
+    /// For example, a binary can set this function to monitor the database connections with
+    /// [`db::Database::pool_status`].
+    pub on_connect: Option<OnConnect>,
 }
 
 impl Context {
@@ -50,6 +64,15 @@ impl Context {
             is_json_output: matches!(log_settings.format, log::Format::Json),
             grpc_layer: None,
             authenticator: None,
+            on_connect: None,
+        }
+    }
+
+    /// Calls the [`Context::on_connect`] function with `db`. Does nothing if the binary has not
+    /// set that function.
+    pub(crate) fn connected(&self, db: &db::Database) {
+        if let Some(on_connect) = &self.on_connect {
+            on_connect(db);
         }
     }
 }

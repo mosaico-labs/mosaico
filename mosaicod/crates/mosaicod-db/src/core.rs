@@ -95,6 +95,19 @@ pub struct Config {
     pub max_connections: u32,
 }
 
+/// The connections of a [`Database`] at a given moment, see [`Database::pool_status`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolStatus {
+    /// Connections that are open or being opened, idle ones included.
+    pub open: u32,
+
+    /// Open connections that no query or transaction is using, so they are free to be used.
+    pub idle: u32,
+
+    /// Maximum number of connections that can be open at the same time.
+    pub max: u32,
+}
+
 #[derive(Clone)]
 pub struct Database {
     pub(super) pool: Pool<DatabaseType>,
@@ -158,6 +171,23 @@ impl Database {
     pub fn connection(&self) -> Cx<'_> {
         Cx { inner: &self.pool }
     }
+
+    /// Returns the number of open connections, the number of idle ones, and the maximum number
+    /// allowed.
+    ///
+    /// This method only reads counters kept in memory. It never waits for a connection or sends a
+    /// query to the database, so calling it often is cheap.
+    pub fn pool_status(&self) -> PoolStatus {
+        let open = self.pool.size();
+        let idle = u32::try_from(self.pool.num_idle()).unwrap_or(u32::MAX);
+
+        PoolStatus {
+            open,
+            // The two counts are read at different moments, so `idle` could be the greater one.
+            idle: idle.min(open),
+            max: self.pool.options().get_max_connections(),
+        }
+    }
 }
 
 /// Builds the options to connect to the database of `config`.
@@ -214,6 +244,7 @@ pub mod testing {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use sqlx::postgres::PgPoolOptions;
     use tracing::{Event, Level, Subscriber};
@@ -233,6 +264,33 @@ mod tests {
                 self.0.lock().unwrap().push(*event.metadata().level());
             }
         }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn pool_status_follows_the_connections(_: PgPoolOptions, options: PgConnectOptions) {
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect_lazy_with(options);
+        let db = Database { pool };
+        let status = |open, idle| PoolStatus { open, idle, max: 2 };
+
+        assert_eq!(db.pool_status(), status(0, 0));
+
+        let first = db.transaction().await.unwrap();
+        let second = db.transaction().await.unwrap();
+        assert_eq!(db.pool_status(), status(2, 0));
+
+        first.commit().await.unwrap();
+        second.commit().await.unwrap();
+        // A connection goes back to the pool in a background task.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while db.pool_status() != status(2, 2) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the connections never became idle");
     }
 
     #[sqlx::test]

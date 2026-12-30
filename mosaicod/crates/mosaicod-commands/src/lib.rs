@@ -4,5 +4,5 @@ pub mod print;
 
 mod start;
 pub use start::{
-    CommandLine, Context, Execute, GlobalArgs, LogSettings, init_logger, prepare, start,
+    CommandLine, Context, Execute, GlobalArgs, LogSettings, OnConnect, init_logger, prepare, start,
 };
