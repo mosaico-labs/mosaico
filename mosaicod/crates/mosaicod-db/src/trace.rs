@@ -5,21 +5,32 @@
 //! `rollback`. The spans have these fields:
 //!
 //! - `code.file.path` and `code.line.number`: the place in the code that runs the operation
+//! - `db.system.name`: the database system, always `postgresql`
+//! - `db.operation.name`: the SQL command, such as `SELECT` or `COMMIT`
+//! - `db.collection.name`: the first table that the query names, such as `topic_t`
+//! - `db.query.summary`: the command and the table together, such as `SELECT topic_t`
 //! - `error`: the error of the operation, only when it fails
+//!
+//! A field is left out when its value is not known. The full text of a query is never recorded,
+//! because it can be very long.
 //!
 //! A failed operation also logs a `DEBUG` event inside its span.
 //!
 //! A transaction that is dropped before calling `commit` or `rollback` is rolled back
 //! automatically. This automatic rollback has no span.
 
+use std::borrow::Cow;
+
 use futures::future::{BoxFuture, FutureExt};
 use futures::stream::{self, BoxStream, StreamExt, TryStreamExt};
+use sqlx::error::BoxDynError;
 use sqlx::{Database, Describe, Either, Error, Execute, Executor, SqlStr};
 use tracing::field::display;
 use tracing::{Instrument, Span, debug};
 
 use crate::core::DatabaseType;
 
+type Arguments = <DatabaseType as Database>::Arguments;
 type QueryResult = <DatabaseType as Database>::QueryResult;
 type Row = <DatabaseType as Database>::Row;
 type Statement = <DatabaseType as Database>::Statement;
@@ -31,17 +42,31 @@ type TypeInfo = <DatabaseType as Database>::TypeInfo;
 /// the name, which would stop matching without any error if the target were renamed.
 pub const SPAN_TARGET: &str = "mosaicod_db::trace";
 
-/// Opens the span of a database operation. This is a macro because `tracing` needs the name of a
-/// span at compile time. The function that uses it needs `#[track_caller]`, because the span
-/// records the caller as the place of the operation.
+/// Opens the span of a database operation, such as a query or a commit.
+///
+/// - `span!("commit", "COMMIT")` opens a span named `commit` for the SQL command `COMMIT`
+/// - `span!("query")` opens a span named `query` without a command, because the SQL is not known
+///   yet. [`record_summary`] adds the command once the query runs
+///
+/// The span records the place in the code that calls the function using this macro, so that
+/// function needs `#[track_caller]`.
+///
+/// This is a macro because `tracing` needs the name of a span at compile time.
 macro_rules! span {
-    ($name:literal) => {{
+    ($name:literal) => {
+        $crate::trace::span!($name, tracing::field::Empty)
+    };
+    ($name:literal, $command:expr) => {{
         let caller = std::panic::Location::caller();
         tracing::debug_span!(
             target: $crate::trace::SPAN_TARGET,
             $name,
             code.file.path = caller.file(),
             code.line.number = caller.line(),
+            db.system.name = "postgresql",
+            db.query.summary = $command,
+            db.operation.name = $command,
+            db.collection.name = tracing::field::Empty,
             error = tracing::field::Empty,
         )
     }};
@@ -64,6 +89,90 @@ fn record_failure(span: &Span, error: &Error) {
     span.record("error", display(error));
     if let Some(metadata) = span.metadata() {
         span.in_scope(|| debug!("{} failed", metadata.name()));
+    }
+}
+
+/// Fills the `db.*` fields of `span` with the command and the table of the query `sql`.
+///
+/// For example, `SELECT * FROM topic_t` is recorded as the command `SELECT`, the table `topic_t`
+/// and the summary `SELECT topic_t`. Without a table, the summary is the command alone. If the
+/// query doesn't start with an upper-case word, as in `(SELECT ...)`, nothing is recorded.
+fn record_summary(span: &Span, sql: &str) {
+    if span.is_disabled() {
+        return;
+    }
+    let first_word = sql.split_whitespace().next();
+    let Some(command) = first_word.filter(|word| word.bytes().all(|b| b.is_ascii_uppercase()))
+    else {
+        return;
+    };
+
+    span.record("db.operation.name", command);
+    let summary = match table(sql) {
+        Some(table) => {
+            span.record("db.collection.name", table);
+            Cow::Owned(format!("{command} {table}"))
+        }
+        None => Cow::Borrowed(command),
+    };
+    span.record("db.query.summary", &*summary);
+}
+
+/// Returns the name of the first table in the query `sql`.
+///
+/// The name is the word that follows the first `FROM`, `INTO` or `UPDATE`:
+///
+/// - `SELECT * FROM topic_t` returns `topic_t`
+/// - `INSERT INTO chunk_t (a) VALUES ($1)` returns `chunk_t`
+/// - `SELECT 1` returns `None`, because it has no table
+/// - `SELECT * FROM (SELECT ...)` returns `None`, because a subquery follows `FROM`
+fn table(sql: &str) -> Option<&str> {
+    let word = sql
+        .split_whitespace()
+        .skip_while(|word| !matches!(*word, "FROM" | "INTO" | "UPDATE"))
+        .nth(1)?;
+    // The columns can follow the name without a space, as in `INTO chunk_t(column_id, ...)`.
+    let name = word.split('(').next()?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// A query whose SQL can be read before it runs.
+///
+/// The span needs the SQL, but [`Execute::sql`] consumes the query, which could then no longer run.
+/// This type takes all the parts of the query first, and runs in its place.
+struct QueryParts {
+    sql: SqlStr,
+    statement: Option<Statement>,
+    arguments: Option<Result<Arguments, BoxDynError>>,
+    persistent: bool,
+}
+
+impl QueryParts {
+    fn new<'q>(mut query: impl Execute<'q, DatabaseType>) -> Self {
+        Self {
+            arguments: query.take_arguments().transpose(),
+            statement: query.statement().cloned(),
+            persistent: query.persistent(),
+            sql: query.sql(),
+        }
+    }
+}
+
+impl Execute<'_, DatabaseType> for QueryParts {
+    fn sql(self) -> SqlStr {
+        self.sql
+    }
+
+    fn statement(&self) -> Option<&Statement> {
+        self.statement.as_ref()
+    }
+
+    fn take_arguments(&mut self) -> Result<Option<Arguments>, BoxDynError> {
+        self.arguments.take().transpose()
+    }
+
+    fn persistent(&self) -> bool {
+        self.persistent
     }
 }
 
@@ -102,6 +211,8 @@ where
         Q: 'q + Execute<'q, DatabaseType>,
     {
         let Self { inner, span } = self;
+        let query = QueryParts::new(query);
+        record_summary(&span, query.sql.as_str());
         let failed = span.clone();
         let mut results = inner
             .fetch_many(query)
@@ -116,6 +227,8 @@ where
         Q: 'q + Execute<'q, DatabaseType>,
     {
         let Self { inner, span } = self;
+        let query = QueryParts::new(query);
+        record_summary(&span, query.sql.as_str());
         run(span, inner.fetch_optional(query)).boxed()
     }
 
@@ -149,6 +262,7 @@ mod tests {
     use tracing::{Dispatch, Instrument, Level, info, info_span};
     use tracing_subscriber::fmt::format::FmtSpan;
 
+    use super::record_summary;
     use crate::core::Sealed;
     use crate::testing::Database;
 
@@ -220,7 +334,7 @@ mod tests {
         for (span, line) in spans.iter().zip([pool_line, tx_line]) {
             assert!(span.contains(file!()), "{span}");
             assert!(
-                span.contains(&format!("code.line.number={line}}}")),
+                span.contains(&format!("code.line.number={line} ")),
                 "{span}"
             );
         }
@@ -245,7 +359,7 @@ mod tests {
             ("rollback", rollback_line),
         ] {
             let spans = logs.lines_with(&format!("{name}{{"));
-            let place = format!("{:?} code.line.number={line}}}", file!());
+            let place = format!("{:?} code.line.number={line} ", file!());
             assert!(
                 spans
                     .iter()
@@ -267,6 +381,72 @@ mod tests {
         let failures = logs.lines_with("begin failed");
         assert_eq!(failures.len(), 1, "{failures:?}");
         assert!(failures[0].contains("error="), "{failures:?}");
+    }
+
+    #[test]
+    fn summaries() {
+        for (sql, summary) in [
+            (
+                "SELECT * FROM topic_t WHERE id = $1",
+                Some("SELECT topic_t"),
+            ),
+            (
+                "\n  INSERT INTO chunk_t (a) VALUES ($1)",
+                Some("INSERT chunk_t"),
+            ),
+            ("INSERT INTO chunk_t(a) VALUES ($1)", Some("INSERT chunk_t")),
+            ("UPDATE topic_t SET a = $1", Some("UPDATE topic_t")),
+            ("DELETE FROM chunk_t WHERE a = $1", Some("DELETE chunk_t")),
+            ("SELECT 1", Some("SELECT")),
+            ("SELECT * FROM (SELECT 1) AS t", Some("SELECT")),
+            ("(SELECT 1) UNION (SELECT 2)", None),
+            ("", None),
+        ] {
+            let (logs, _guards) = capture(Level::DEBUG);
+            let span = span!("query");
+            record_summary(&span, sql);
+            span.in_scope(|| info!("recorded"));
+
+            let lines = logs.lines_with("recorded");
+            match summary {
+                Some(summary) => assert!(
+                    lines[0].contains(&format!("db.query.summary={summary:?}")),
+                    "{lines:?}"
+                ),
+                None => assert!(!lines[0].contains("db.query.summary"), "{lines:?}"),
+            }
+        }
+    }
+
+    /// Reading the SQL of a query must not change how the query runs.
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn queries_keep_their_arguments(pool: PgPool) {
+        let db = Database::new(pool);
+        let (logs, _guards) = capture(Level::DEBUG);
+
+        for persistent in [true, false] {
+            let sum: i32 = sqlx::query_scalar("SELECT $1 + $2")
+                .bind(40)
+                .bind(2)
+                .persistent(persistent)
+                .fetch_one(db.connection().as_exec())
+                .await
+                .unwrap();
+            assert_eq!(sum, 42);
+        }
+        // Without arguments, `sqlx` can run several statements at once.
+        let script = sqlx::raw_sql("SELECT 1; SELECT 2");
+        assert!(script.execute(db.connection().as_exec()).await.is_ok());
+
+        db.pool().close().await;
+        let query = sqlx::query("SELECT * FROM topic_t");
+        assert!(query.execute(db.connection().as_exec()).await.is_err());
+        let failures = logs.lines_with("query failed");
+        assert!(
+            failures[0].contains(r#"db.query.summary="SELECT topic_t""#),
+            "a query has a summary even without a connection: {failures:?}"
+        );
     }
 
     #[sqlx::test]

@@ -48,13 +48,13 @@ pub struct Tx<'a> {
 impl<'a> Tx<'a> {
     #[track_caller]
     pub fn commit(self) -> impl Future<Output = Result<(), Error>> {
-        let span = trace::span!("commit");
+        let span = trace::span!("commit", "COMMIT");
         async { Ok(trace::run(span, self.inner.commit()).await?) }
     }
 
     #[track_caller]
     pub fn rollback(self) -> impl Future<Output = Result<(), Error>> {
-        let span = trace::span!("rollback");
+        let span = trace::span!("rollback", "ROLLBACK");
         async { Ok(trace::run(span, self.inner.rollback()).await?) }
     }
 }
@@ -144,7 +144,7 @@ impl Database {
     /// database.
     #[track_caller]
     pub fn transaction(&self) -> impl Future<Output = Result<Tx<'_>, Error>> {
-        let span = trace::span!("begin");
+        let span = trace::span!("begin", "BEGIN");
         async {
             Ok(Tx {
                 inner: trace::run(span, self.pool.begin()).await?,
