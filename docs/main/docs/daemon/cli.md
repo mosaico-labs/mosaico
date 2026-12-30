@@ -269,6 +269,42 @@ mosaicod hook rm <ID>...
 mosaicod hook rm 3 4
 ```
 
+## mosaicod notification
+
+Manage sequence and topic notifications.
+
+### ls
+
+List all notifications of a sequence or topic, with their UUID, creation time, type, and message. `list` is an alias.
+
+```bash
+mosaicod notification ls <LOCATOR>
+```
+
+`<LOCATOR>` is a sequence name (e.g. `my_sequence`) or a topic locator (e.g. `my_sequence/my/topic`).
+
+#### Examples
+
+```bash
+mosaicod notification ls my_sequence
+mosaicod notification ls my_sequence/imu/raw
+```
+
+### purge
+
+Delete all notifications of a sequence or topic.
+
+```bash
+mosaicod notification purge <LOCATOR>
+```
+
+#### Examples
+
+```bash
+mosaicod notification purge my_sequence
+mosaicod notification purge my_sequence/imu/raw
+```
+
 ## Common Options
 
 Each `mosaicod` command shares the following common options:

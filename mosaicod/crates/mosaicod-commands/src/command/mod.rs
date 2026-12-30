@@ -16,6 +16,9 @@ pub use ps::*;
 mod hook;
 pub use hook::*;
 
+mod notification;
+pub use notification::*;
+
 mod service_commands;
 pub use service_commands::*;
 
