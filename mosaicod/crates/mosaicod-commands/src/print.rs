@@ -12,7 +12,7 @@ use tracing::error;
 /// or `Installation ID`, so that the values line up.
 const LABEL_WIDTH: usize = 15;
 
-fn format_addr(is_loopback: bool, msg: String) {
+fn format_addr(is_loopback: bool, msg: &str) {
     println!(
         " {} {:LABEL_WIDTH$} {}",
         "=".bold().purple(),
@@ -48,8 +48,8 @@ pub fn startup_info(
     );
 
     if host.is_loopback() {
-        format_addr(true, format!("{host}:{port}").cyan().to_string());
-        format_addr(false, "use --host to expose".dimmed().to_string());
+        format_addr(true, &format!("{host}:{port}").cyan().to_string());
+        format_addr(false, &"use --host to expose".dimmed().to_string());
     } else if host.is_unspecified() {
         // List all machine's network interfaces.
         let addrs = if_addrs::get_if_addrs().unwrap_or_default();
@@ -57,12 +57,12 @@ pub fn startup_info(
             if let IpAddr::V4(ip_v4) = interface.ip() {
                 format_addr(
                     ip_v4.is_loopback(),
-                    format!("{ip_v4}:{port}").cyan().to_string(),
+                    &format!("{ip_v4}:{port}").cyan().to_string(),
                 );
             }
         }
     } else {
-        format_addr(false, format!("{host}:{port}").cyan().to_string());
+        format_addr(false, &format!("{host}:{port}").cyan().to_string());
     }
 
     println!(" {}", "|".bold().purple());

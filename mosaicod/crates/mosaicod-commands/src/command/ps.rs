@@ -19,13 +19,13 @@ pub struct Ps {
 
 impl Execute for Ps {
     fn execute(self, _ctx: &Context) -> Result<()> {
-        ps(self)
+        ps(&self)
     }
 }
 
 /// Lists registered `mosaicod` instances (servers, cleanup routines, and store optimizers) and
 /// summarizes the cleanup routine's current status.
-fn ps(args: Ps) -> Result<()> {
+fn ps(args: &Ps) -> Result<()> {
     let rt = common::init_runtime()?;
 
     let params = default::params();

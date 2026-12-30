@@ -156,7 +156,7 @@ fn auth(auth: ApiKey) -> Result<()> {
             let res: Result<()> = rt.block_on(async {
                 let api_key = api_key::registry::find(&db, &fingerprint).await?;
 
-                print_authz_policy_details(api_key);
+                print_authz_policy_details(&api_key);
 
                 Ok(())
             });
@@ -210,7 +210,7 @@ fn auth(auth: ApiKey) -> Result<()> {
     Ok(())
 }
 
-fn print_authz_policy_details(policy: api_key::ApiKey) {
+fn print_authz_policy_details(policy: &api_key::ApiKey) {
     let created_datetime: types::DateTime = policy.created_at.into();
     let expired_datetime: Option<types::DateTime> = policy.expires_at.map(Into::into);
 

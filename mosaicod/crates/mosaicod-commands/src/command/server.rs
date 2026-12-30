@@ -40,7 +40,7 @@ fn tls_config() -> grpc::TlsConfig {
 impl Execute for Server {
     fn execute(self, ctx: &Context) -> Result<()> {
         server(
-            self,
+            &self,
             ctx.is_json_output,
             ctx.grpc_layer.clone(),
             ctx.authenticator.clone(),
@@ -60,7 +60,7 @@ const CONNECT_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 /// `authenticator`, if set, authenticates the requests in place of the API keys,
 /// see [`Context::authenticator`].
 fn server(
-    args: Server,
+    args: &Server,
     json_format: bool,
     grpc_layer: Option<grpc::Layer>,
     authenticator: Option<grpc::AuthenticatorFactory>,
