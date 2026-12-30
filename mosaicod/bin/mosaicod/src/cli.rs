@@ -99,6 +99,14 @@ mod tests {
     }
 
     #[test]
+    fn log_flags_ignore_case() {
+        let cli = parse(&["--log-level", "INFO", "--log-format", "Json", "server"]);
+
+        assert!(matches!(cli.global.log_level, Some(log::Level::Info)));
+        assert!(matches!(cli.global.log_format, Some(log::Format::Json)));
+    }
+
+    #[test]
     fn server_args_default_to_none_when_unset() {
         let cli = parse(&["server"]);
         let Commands::Service(ServiceCommands::Server(args)) = cli.cmd else {

@@ -19,6 +19,14 @@ impl MemLog {
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
     }
+
+    /// The logs in the JSON format, one object per line.
+    fn json_lines(&self) -> Vec<serde_json::Value> {
+        self.text()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
 }
 
 impl Write for MemLog {
@@ -249,4 +257,68 @@ fn a_valid_rust_log_is_not_reported() {
     let (_, warning) = filter_with(Level::Warning, Some("sqlx=debug"));
 
     assert_eq!(warning, None);
+}
+
+/// Use case: a tool collects the logs of mosaicod and sends them to a log search
+/// service. In the `json` format, each log is one line with a JSON object, and the
+/// time, the level, the message and each field have their own key. So the tool
+/// reads them directly instead of guessing them from the text.
+#[test]
+fn json_output_is_one_object_per_log() {
+    let (logger, log) = mem_logger(Level::Info, Format::Json, None);
+
+    emit(&logger, || {
+        tracing::info!(tag = "ingest", rows = 42, "batch written")
+    });
+    emit(&logger, || tracing::error!(status = 500, "write failed"));
+
+    let lines = log.json_lines();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]["timestamp"].is_string());
+    assert_eq!(lines[0]["level"], "INFO");
+    assert_eq!(lines[0]["fields"]["message"], "batch written");
+    assert_eq!(lines[0]["fields"]["tag"], "ingest");
+    assert_eq!(lines[0]["fields"]["rows"], 42);
+    assert_eq!(lines[1]["level"], "ERROR");
+    assert_eq!(lines[1]["fields"]["status"], 500);
+}
+
+/// Use case: the sysadmin looks for malicious accesses, like a user that
+/// downloads every sequence. The user, the resource and the status code are
+/// separate fields, so the aggregator can filter and count them.
+#[test]
+fn audit_fields_are_separate() {
+    let (logger, log) = mem_logger(Level::Info, Format::Json, None);
+
+    emit(&logger, || {
+        tracing::info!(
+            tag = "audit",
+            user = "alice",
+            sequence = "run_42",
+            status = 200,
+            "sequence downloaded"
+        )
+    });
+    emit(&logger, || {
+        tracing::warn!(
+            tag = "audit",
+            user = "bob",
+            status = 403,
+            "permission denied"
+        )
+    });
+
+    let lines = log.json_lines();
+    assert_eq!(lines.len(), 2);
+
+    let fields = &lines[0]["fields"];
+    assert_eq!(fields["message"], "sequence downloaded");
+    assert_eq!(fields["tag"], "audit");
+    assert_eq!(fields["user"], "alice");
+    assert_eq!(fields["sequence"], "run_42");
+    assert_eq!(fields["status"], 200);
+
+    assert_eq!(lines[1]["level"], "WARN");
+    assert_eq!(lines[1]["fields"]["user"], "bob");
+    assert_eq!(lines[1]["fields"]["status"], 403);
 }

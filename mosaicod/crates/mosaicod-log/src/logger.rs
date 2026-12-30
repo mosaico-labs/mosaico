@@ -101,7 +101,15 @@ where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
     let output = match format {
-        Format::Json => fmt::layer().json().with_writer(writer).boxed(),
+        // Log aggregators filter on the layout of each line, so we set it instead
+        // of relying on the defaults of `tracing-subscriber`, which could change.
+        Format::Json => fmt::layer()
+            .json()
+            .flatten_event(false)
+            .with_current_span(true)
+            .with_span_list(true)
+            .with_writer(writer)
+            .boxed(),
         Format::Pretty | Format::Plain => fmt::layer()
             .with_target(false)
             .with_ansi(format == Format::Pretty)
