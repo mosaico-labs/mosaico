@@ -136,12 +136,15 @@ inherits = "release"
 lto = "thin"
 opt-level = "s"
 
-# Keep gzip compression fast in debug builds (used by full-stack CI tests).
-[profile.dev.package.flate2]
+# Keep gzip compression fast in CI full-stack tests without changing the dev profile.
+[profile.ci]
+inherits = "dev"
+
+[profile.ci.package.flate2]
 opt-level = 3
 
-[profile.dev.package.zlib-rs]
+[profile.ci.package.zlib-rs]
 opt-level = 3
 
-[profile.dev.package.crc32fast]
+[profile.ci.package.crc32fast]
 opt-level = 3

@@ -80,22 +80,28 @@ jobs:
           enable-cache: true
           cache-dependency-glob: sdk/python/uv.lock
 
+      - name: Build mosaicod
+        working-directory: mosaicod
+        env:
+          SQLX_OFFLINE: "true"
+        run: cargo build --profile ci --bin mosaicod
+
       # The variants run on the same runner to build `mosaicod` only once. Each one runs even if
       # an earlier one fails.
       - name: Integration Tests
-        run: ./scripts/tests --full-stack
+        run: ./scripts/tests --full-stack --mosaicod-bin mosaicod/target/ci/mosaicod
 
       - name: Integration Tests (TLS)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-tls
+        run: ./scripts/tests --full-stack-tls --mosaicod-bin mosaicod/target/ci/mosaicod
 
       - name: Integration Tests (API key)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-api-key
+        run: ./scripts/tests --full-stack-api-key --mosaicod-bin mosaicod/target/ci/mosaicod
 
       - name: Integration Tests (gzip)
         if: ${{ !cancelled() }}
-        run: ./scripts/tests --full-stack-gzip
+        run: ./scripts/tests --full-stack-gzip --mosaicod-bin mosaicod/target/ci/mosaicod
 
   rust-e2e-tests:
     name: "Tests on SDK Core (Rust)"
