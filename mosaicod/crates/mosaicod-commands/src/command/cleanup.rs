@@ -30,13 +30,13 @@ pub struct Cleanup {
 }
 
 impl Execute for Cleanup {
-    fn execute(self, _ctx: &Context) -> Result<()> {
-        cleanup(self)
+    fn execute(self, ctx: &Context) -> Result<()> {
+        cleanup(self, ctx)
     }
 }
 
 /// Run the store cleanup routine.
-fn cleanup(args: Cleanup) -> Result<()> {
+fn cleanup(args: Cleanup, ctx: &Context) -> Result<()> {
     info!("startup multi-threaded runtime");
     let rt = common::init_runtime()?;
 
@@ -60,6 +60,7 @@ fn cleanup(args: Cleanup) -> Result<()> {
 
     info!("startup database connection");
     let db = common::init_db(&rt, &db_config)?;
+    ctx.connected(&db);
 
     let shutdown = CancellationToken::new();
 

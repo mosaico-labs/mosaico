@@ -39,12 +39,7 @@ fn tls_config() -> grpc::TlsConfig {
 
 impl Execute for Server {
     fn execute(self, ctx: &Context) -> Result<()> {
-        server(
-            self,
-            ctx.is_json_output,
-            ctx.grpc_layer.clone(),
-            ctx.authenticator.clone(),
-        )
+        server(self, ctx)
     }
 }
 
@@ -55,16 +50,11 @@ const CONNECT_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Start mosaicod server.
 ///
-/// If `json_log` is enabled logs will be formatted in JSON format and startup info
-/// are hidden. `grpc_layer` goes around the gRPC services, see [`Context::grpc_layer`].
-/// `authenticator`, if set, authenticates the requests in place of the API keys,
-/// see [`Context::authenticator`].
-fn server(
-    args: Server,
-    json_format: bool,
-    grpc_layer: Option<grpc::Layer>,
-    authenticator: Option<grpc::AuthenticatorFactory>,
-) -> Result<()> {
+/// When the server starts, this function prints the startup info, unless the logs are in JSON
+/// format.
+///
+/// The binary can customize the server through the fields of `ctx`, described in [`Context`].
+fn server(args: Server, ctx: &Context) -> Result<()> {
     info!("startup multi-threaded runtime");
     let rt = common::init_runtime()?;
 
@@ -87,13 +77,14 @@ fn server(
     };
 
     let (store, db) = rt.block_on(connect(store, &db_config))?;
+    ctx.connected(&db);
 
     let host = args.host.unwrap_or(params.host.value);
     let port = args.port.unwrap_or(params.port.value).get();
 
     let mut server = grpc::Server::new(host, port, store, db.clone());
 
-    if let Some(authenticator) = authenticator {
+    if let Some(authenticator) = ctx.authenticator.clone() {
         if params.api_key_enabled.value {
             warn!(
                 "API keys are enabled in the configuration but ignored: requests are authenticated by the authenticator of this build."
@@ -114,7 +105,7 @@ fn server(
         server.options.gzip(true);
     }
 
-    if let Some(layer) = grpc_layer {
+    if let Some(layer) = ctx.grpc_layer.clone() {
         server.options.layer(layer);
     }
 
@@ -185,7 +176,7 @@ fn server(
     }
 
     let result = server.start_and_wait(&rt, instance_id, || {
-        if !json_format {
+        if !ctx.is_json_output {
             print::startup_info(
                 &host,
                 port,

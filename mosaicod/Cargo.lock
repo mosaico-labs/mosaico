@@ -2783,6 +2783,7 @@ dependencies = [
  "mosaicod-usage",
  "owo-colors",
  "signal-hook",
+ "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
