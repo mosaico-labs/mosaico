@@ -19,12 +19,12 @@ pub struct Cleanup {
     ///
     /// When set to `0` a single cleanup is performed and then the process terminates. Any
     /// value greater than `0` runs the cleanup routine in a loop, sleeping `time_interval`
-    /// seconds between runs. Defaults to MOSAICOD_CLEANUP_TIME_INTERVAL, then `0`.
+    /// seconds between runs. Defaults to `MOSAICOD_CLEANUP_TIME_INTERVAL`, then `0`.
     #[arg(long)]
     pub time_interval: Option<u32>,
 
     /// Maximum period, in seconds, an obsolete file is kept in the store before being
-    /// permanently deleted. Defaults to MOSAICOD_CLEANUP_RETENTION_DURATION, then `86400`.
+    /// permanently deleted. Defaults to `MOSAICOD_CLEANUP_RETENTION_DURATION`, then `86400`.
     #[arg(long)]
     pub retention_duration: Option<u32>,
 }

@@ -20,13 +20,13 @@ pub struct StoreOptimizer {
     ///
     /// When set to `0` a single run is performed and then the process terminates. Any value
     /// greater than `0` runs the routine in a loop, sleeping `time_interval` seconds between
-    /// each. Defaults to MOSAICOD_STORE_OPTIMIZER_TIME_INTERVAL, then `0`.
+    /// each. Defaults to `MOSAICOD_STORE_OPTIMIZER_TIME_INTERVAL`, then `0`.
     #[arg(long)]
     pub time_interval: Option<u32>,
 
     /// Maximum size (in bytes) for an output chunk after optimization.
     /// This is a soft limit, actual files on store may exceed this value slightly.
-    /// Defaults to MOSAICOD_STORE_OPTIMIZER_MAX_CHUNK_SIZE, then `268_435_456` (256 MiB).
+    /// Defaults to `MOSAICOD_STORE_OPTIMIZER_MAX_CHUNK_SIZE`, then `268_435_456` (256 MiB).
     #[arg(long)]
     pub max_chunk_size: Option<NonZero<usize>>,
 }

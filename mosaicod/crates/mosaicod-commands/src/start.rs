@@ -20,17 +20,17 @@ use crate::{common, print};
 /// The flags every mosaicod binary accepts, to add to its CLI with `#[command(flatten)]`.
 #[derive(Args, Debug)]
 pub struct GlobalArgs {
-    /// Path to a config.toml file. Defaults to MOSAICOD_CONFIG_FILE, then
-    /// $XDG_CONFIG_HOME/mosaicod/config.toml (or ~/.config/mosaicod/config.toml),
-    /// then /etc/mosaicod/config.toml, then no config file.
+    /// Path to a config.toml file. Defaults to `MOSAICOD_CONFIG_FILE`, then
+    /// `$XDG_CONFIG_HOME/mosaicod/config.toml` (or `~/.config/mosaicod/config.toml`),
+    /// then `/etc/mosaicod/config.toml`, then no config file.
     #[arg(long, global = true)]
     pub config: Option<std::path::PathBuf>,
 
-    /// Set the log output format. Defaults to MOSAICOD_LOG_FORMAT, then `pretty`.
+    /// Set the log output format. Defaults to `MOSAICOD_LOG_FORMAT`, then `pretty`.
     #[arg(long, global = true)]
     pub log_format: Option<log::Format>,
 
-    /// Set the log level. Defaults to MOSAICOD_LOG_LEVEL, then `warning`.
+    /// Set the log level. Defaults to `MOSAICOD_LOG_LEVEL`, then `warning`.
     #[arg(long, global = true)]
     pub log_level: Option<log::Level>,
 }

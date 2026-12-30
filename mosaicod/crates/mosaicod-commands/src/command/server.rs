@@ -20,12 +20,12 @@ use crate::{Context, Execute, common, print};
 /// Start the mosaicod server.
 #[derive(Args, Debug)]
 pub struct Server {
-    /// Specify a host address. Defaults to MOSAICOD_HOST, then the loopback address
+    /// Specify a host address. Defaults to `MOSAICOD_HOST`, then the loopback address
     /// `127.0.0.1`.
     #[arg(long)]
     pub host: Option<IpAddr>,
 
-    /// Defines the port to listen on. Defaults to MOSAICOD_PORT, then `6726`.
+    /// Defines the port to listen on. Defaults to `MOSAICOD_PORT`, then `6726`.
     #[arg(long)]
     pub port: Option<NonZero<u16>>,
 }
