@@ -62,6 +62,15 @@ impl Default for NumericStats {
     }
 }
 
+// Both halves are exact in f64, so only the final addition rounds.
+fn sample_count_as_f64(count: i64) -> f64 {
+    let bytes = count.to_be_bytes();
+    let (words, _) = bytes.as_chunks::<4>();
+    let high = i32::from_be_bytes(words[0]);
+    let low = u32::from_be_bytes(words[1]);
+    f64::from(high) * 2.0_f64.powi(32) + f64::from(low)
+}
+
 impl NumericStats {
     #[must_use]
     pub fn new() -> Self {
@@ -102,10 +111,6 @@ impl NumericStats {
     /// into these stats, using Chan's parallel algorithm.
     ///
     /// `m2` is the sum of squared deviations from the mean, `sum((x - mean)^2)`.
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "sample counts up to 2^53 are exactly representable as f64"
-    )]
     pub fn merge_moments(&mut self, count: i64, mean: f64, m2: f64) {
         if count == 0 {
             return;
@@ -118,10 +123,11 @@ impl NumericStats {
             (Some(mean_a), Some(m2_a)) => {
                 let delta = mean - mean_a;
 
-                let weight = count as f64 / n as f64;
+                let weight = sample_count_as_f64(count) / sample_count_as_f64(n);
                 (
                     mean_a + delta * weight,
-                    m2_a + m2 + delta * delta * self.valid_sample_count as f64 * weight,
+                    m2_a + m2
+                        + delta * delta * sample_count_as_f64(self.valid_sample_count) * weight,
                 )
             }
             // Moments already discarded as not finite

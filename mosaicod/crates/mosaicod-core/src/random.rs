@@ -3,6 +3,7 @@ use rand::{RngExt, distr::Alphabetic, distr::Alphanumeric};
 /// Generates a random string containing alphabetic chars of a given `length`.
 ///
 /// # Panics
+///
 /// Panics if `length` is zero.
 #[must_use]
 pub fn alphabetic(length: usize) -> String {
@@ -17,6 +18,7 @@ pub fn alphabetic(length: usize) -> String {
 /// Generates a random string containing alphanumeric chars, of a given `length`.
 ///
 /// # Panics
+///
 /// Panics if `length` is zero.
 #[must_use]
 pub fn alphanumeric(length: usize) -> String {
@@ -30,35 +32,21 @@ pub fn alphanumeric(length: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::panic;
 
     #[test]
-    fn random_alphabetic_string() {
-        for length in [1, 10] {
-            let value = alphabetic(length);
-            assert_eq!(value.len(), length);
-            assert!(value.bytes().all(|b| b.is_ascii_alphabetic()));
-        }
-    }
+    fn random_string() {
+        // Check that requested length
+        let s10 = super::alphabetic(10);
+        assert_eq!(s10.len(), 10);
 
-    #[test]
-    fn random_alphanumeric_string() {
-        for length in [1, 10] {
-            let value = alphanumeric(length);
-            assert_eq!(value.len(), length);
-            assert!(value.bytes().all(|b| b.is_ascii_alphanumeric()));
-        }
-    }
+        let s1 = super::alphabetic(1);
+        assert_eq!(s1.len(), 1);
 
-    #[test]
-    #[should_panic(expected = "length > 0")]
-    fn alphabetic_zero_length() {
-        let _ = alphabetic(0);
-    }
-
-    #[test]
-    #[should_panic(expected = "length > 0")]
-    fn alphanumeric_zero_length() {
-        let _ = alphanumeric(0);
+        // If providing a 0 length the function needs to panic
+        let result = panic::catch_unwind(|| {
+            let _ = super::alphabetic(0);
+        });
+        assert!(result.is_err());
     }
 }

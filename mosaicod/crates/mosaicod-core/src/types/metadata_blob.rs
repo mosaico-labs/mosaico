@@ -34,22 +34,26 @@ pub trait MetadataBlob {
     /// Serializes the metadata to text.
     ///
     /// # Errors
+    ///
     /// Returns [`MetadataError::SerializationError`] if the metadata cannot be serialized.
     fn try_to_string(&self) -> Result<String, MetadataError>;
     /// Parses metadata from text.
     ///
     /// # Errors
+    ///
     /// Returns [`MetadataError::DeserializationError`] if parsing fails or
     /// [`MetadataError::InvalidJsonKey`] if a metadata key is invalid.
     fn try_from_str(v: &str) -> Result<impl MetadataBlob, MetadataError>;
     /// Serializes the metadata to bytes.
     ///
     /// # Errors
+    ///
     /// Returns [`MetadataError::SerializationError`] if the metadata cannot be serialized.
     fn to_bytes(&self) -> Result<Vec<u8>, MetadataError>;
     /// Parses metadata from bytes.
     ///
     /// # Errors
+    ///
     /// Returns [`MetadataError::DeserializationError`] if parsing fails or
     /// [`MetadataError::InvalidJsonKey`] if a metadata key is invalid.
     fn try_from_slice(bytes: &[u8]) -> Result<impl MetadataBlob, MetadataError>;

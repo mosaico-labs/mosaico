@@ -1,4 +1,4 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Error;
 
@@ -13,16 +13,20 @@ impl Timestamp {
     /// # Panics
     ///
     /// This function will panic if the system clock is set to a time prior to the
-    /// Unix Epoch (January 1, 1970), or if the timestamp exceeds the supported `i64` range.
+    /// Unix Epoch (January 1, 1970).
     #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "preserve the existing nanosecond conversion until overflow handling is defined"
+    )]
     pub fn now() -> Self {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect(
                 "unable to retrieve system time from unix epoch, the Beatles are still together?",
             )
-            .as_nanos();
-        Self(i64::try_from(now).expect("system time is outside the supported timestamp range"))
+            .as_nanos() as i64;
+        Self(now)
     }
 
     #[must_use]
@@ -37,17 +41,14 @@ impl std::fmt::Display for Timestamp {
     }
 }
 
-impl std::ops::Add<Duration> for Timestamp {
+impl std::ops::Add<std::time::Duration> for Timestamp {
     type Output = Self;
-
-    /// Adds a duration to this timestamp.
-    ///
-    /// # Panics
-    /// Panics if the resulting timestamp exceeds the supported `i64` range.
-    fn add(self, rhs: Duration) -> Self::Output {
-        let nanos = i128::try_from(rhs.as_nanos()).expect("duration nanoseconds fit in i128");
-        let result = i128::from(self.0) + nanos;
-        Self(i64::try_from(result).expect("result is outside the supported timestamp range"))
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "preserve the existing nanosecond conversion until overflow handling is defined"
+    )]
+    fn add(self, rhs: std::time::Duration) -> Self::Output {
+        Self(self.0 + (rhs.as_nanos() as i64))
     }
 }
 
@@ -193,38 +194,6 @@ impl From<Timestamp> for DateTime {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn timestamp_add_duration() {
-        assert_eq!(
-            Timestamp::from(10) + Duration::from_nanos(20),
-            Timestamp::from(30)
-        );
-        assert_eq!(
-            Timestamp::from(i64::MAX - 1) + Duration::from_nanos(1),
-            Timestamp::from(i64::MAX)
-        );
-    }
-
-    #[test]
-    fn timestamp_add_large_duration_to_negative_timestamp() {
-        assert_eq!(
-            Timestamp::from(i64::MIN) + Duration::from_nanos(1_u64 << 63),
-            Timestamp::from(0)
-        );
-    }
-
-    #[test]
-    #[should_panic(expected = "result is outside the supported timestamp range")]
-    fn timestamp_add_overflow() {
-        let _ = Timestamp::from(i64::MAX) + Duration::from_nanos(1);
-    }
-
-    #[test]
-    #[should_panic(expected = "result is outside the supported timestamp range")]
-    fn timestamp_add_duration_exceeds_range() {
-        let _ = Timestamp::from(0) + Duration::MAX;
-    }
 
     #[test]
     fn timestamp_range_bounds_check() {

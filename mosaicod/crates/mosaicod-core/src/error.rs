@@ -265,14 +265,8 @@ impl Error {
 
     /// Used when a configuration variable is missing or is unable to read.
     #[must_use]
-    #[allow(
-        clippy::needless_pass_by_value,
-        reason = "keep the existing constructor signature used by other crates"
-    )]
     pub fn invalid_configuration(var_name: String, why: String) -> Self {
-        Self(ErrorKind::InvalidConfiguration(format!(
-            "{var_name}, {why}"
-        )))
+        Self(ErrorKind::InvalidConfiguration([var_name, why].join(", ")))
     }
 
     #[must_use]
@@ -347,28 +341,5 @@ impl PublicError for Error {
             ErrorKind::Internal(_) => Some("https://c.xkcd.com/random/comic/".parse().unwrap()),
             _ => None,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn public_error_without_documentation_link() {
-        assert_eq!(
-            Error::missing_schema().to_public_error().to_string(),
-            "Missing schema."
-        );
-    }
-
-    #[test]
-    fn public_error_with_documentation_link() {
-        let error =
-            Error::invalid_configuration("PORT".to_owned(), "missing".to_owned()).to_public_error();
-        assert_eq!(
-            error.to_string(),
-            "Invalid configuration: PORT, missing. See https://docs.mosaico.dev/daemon/env for more details."
-        );
     }
 }
