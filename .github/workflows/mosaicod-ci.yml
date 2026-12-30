@@ -9,6 +9,9 @@ on:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
       - "scripts/check_db_boundary.py"
+      - "scripts/check_integration_inventory.py"
+      - "scripts/test_check_db_boundary.py"
+      - "scripts/tests"
       - ".github/workflows/mosaicod-ci.yml"
   pull_request:
     branches: ["main"]
@@ -18,6 +21,9 @@ on:
       - "**/Cargo.toml"
       - "**/Cargo.lock"
       - "scripts/check_db_boundary.py"
+      - "scripts/check_integration_inventory.py"
+      - "scripts/test_check_db_boundary.py"
+      - "scripts/tests"
       - ".github/workflows/mosaicod-ci.yml"
   workflow_dispatch:
   workflow_call:
@@ -51,6 +57,7 @@ jobs:
         run: |
           rustup toolchain install nightly --profile minimal -c rustfmt
           cargo +nightly fmt -- --check
+          python3 ../scripts/test_check_db_boundary.py
           python3 ../scripts/check_db_boundary.py
           cargo clippy --all-targets -- -D warnings
           cargo clippy -p mosaicod-build -p mosaicod-config -p mosaicod-instance-registry -p mosaicod-os -p mosaicod-store --features mosaicod-db/postgres --all-targets --no-deps -- -D warnings -W clippy::pedantic

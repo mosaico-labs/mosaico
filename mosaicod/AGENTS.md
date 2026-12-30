@@ -7,7 +7,8 @@ Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to
 Run from `mosaicod/`. The checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in `CONTRIBUTING.md`.
 
 - The binary enables `postgres` by default. When selecting individual packages that depend on `mosaicod-db`, pass `--features mosaicod-db/postgres`.
-- `cargo test` needs Postgres and `DATABASE_URL`: database tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
+- When testing the selector on its own, run `cargo test -p mosaicod-db --features mosaicod-db/postgres,mosaicod-db/testing` to include the database test harness.
+- `cargo test` needs Postgres and `DATABASE_URL`: database tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up and checks the compiled integration suites before running tests.
 - Run the daemon: start `docker/devel`, `cp env.devel .env` (the daemon loads `.env` from the working directory, and needs the database and store settings), then `cargo run -- server`. It listens on 6726, the default port of the SDK and CLI. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
 
 ## Crate layout

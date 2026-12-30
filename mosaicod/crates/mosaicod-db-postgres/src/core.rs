@@ -289,14 +289,154 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
+    use std::net::Ipv4Addr;
+    use std::process::Command;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
-    use sqlx::postgres::PgPoolOptions;
+    use sqlx::postgres::{PgPoolOptions, PgSslMode};
     use tracing::{Event, Level, Subscriber};
     use tracing_subscriber::Layer;
     use tracing_subscriber::layer::{Context, SubscriberExt};
 
     use super::*;
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn proxy_endpoint_resolves_hostaddr_and_bare_ipv6() {
+        // SQLx inherits PGHOSTADDR even when the options specify a hostname.
+        if std::env::var_os("PGHOSTADDR").is_some() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .env_remove("PGHOSTADDR")
+                .args([
+                    "--exact",
+                    "core::tests::proxy_endpoint_resolves_hostaddr_and_bare_ipv6",
+                ])
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{stdout}\n{stderr}");
+            assert!(
+                stdout.contains("test result: ok. 1 passed; 0 failed;"),
+                "{stdout}"
+            );
+            return;
+        }
+
+        for (options, host, port) in [
+            (
+                PgConnectOptions::new().host("127.0.0.1").port(1234),
+                "127.0.0.1",
+                1234,
+            ),
+            (
+                PgConnectOptions::new()
+                    .host("db.invalid")
+                    .hostaddr(Ipv4Addr::LOCALHOST)
+                    .port(4321),
+                "127.0.0.1",
+                4321,
+            ),
+            ("postgresql://[::1]:5432/test".parse().unwrap(), "::1", 5432),
+        ] {
+            let pool = PgPoolOptions::new().connect_lazy_with(options);
+            assert_eq!(
+                testing::postgres::endpoint(&pool).unwrap(),
+                (host.to_owned(), port)
+            );
+            pool.close().await;
+        }
+    }
+
+    #[sqlx::test(migrator = "testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn proxy_connect_via_preserves_hostname_and_sets_acquire_timeout(pool: testing::Pool) {
+        let options = pool.connect_options();
+        if options.get_socket().is_some() || options.get_host().starts_with('/') {
+            return;
+        }
+        let (host, port) = testing::postgres::endpoint(&pool).unwrap();
+        let stream = std::net::TcpStream::connect((host.as_str(), port)).unwrap();
+        let peer = stream.peer_addr().unwrap();
+        drop(stream);
+        let different_address = if peer.ip() == Ipv4Addr::LOCALHOST {
+            Ipv4Addr::new(127, 0, 0, 2)
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        let different_port = if peer.port() == 1 { 2 } else { 1 };
+        let source = PgPoolOptions::new().connect_lazy_with(
+            (*pool.connect_options())
+                .clone()
+                .host("db.invalid")
+                .hostaddr(different_address)
+                .port(different_port)
+                .ssl_mode(PgSslMode::Prefer),
+        );
+        let proxy = testing::postgres::connect_via(&source, peer.ip(), peer.port())
+            .await
+            .unwrap();
+        assert_eq!(proxy.connect_options().get_host(), "db.invalid");
+        assert_eq!(
+            testing::postgres::endpoint(&proxy).unwrap(),
+            (peer.ip().to_string(), peer.port())
+        );
+        assert_eq!(
+            proxy.options().get_acquire_timeout(),
+            Duration::from_secs(1)
+        );
+        proxy.close().await;
+        source.close().await;
+        pool.close().await;
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn proxy_helpers_reject_unix_socket_endpoints() {
+        for options in [
+            PgConnectOptions::new()
+                .host("localhost")
+                .socket("/var/run/postgresql"),
+            PgConnectOptions::new().host("/var/run/postgresql"),
+        ] {
+            let pool = PgPoolOptions::new().connect_lazy_with(options);
+            let endpoint_error = testing::postgres::endpoint(&pool).unwrap_err();
+            let connection_error =
+                testing::postgres::connect_via(&pool, Ipv4Addr::LOCALHOST.into(), 1)
+                    .await
+                    .unwrap_err();
+            for error in [endpoint_error, connection_error] {
+                let Error::BackendError { source, retryable } = error else {
+                    panic!("expected a backend configuration error, got {error:?}");
+                };
+                assert!(!retryable);
+                assert!(
+                    source
+                        .to_string()
+                        .contains("PostgreSQL proxy tests require a TCP connection")
+                );
+            }
+            pool.close().await;
+        }
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    fn database_runner_distinguishes_test_names() {
+        static NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+        async fn record_database_name(pool: testing::Pool) {
+            let name = pool.connect_options().get_database().unwrap().to_owned();
+            NAMES.lock().unwrap().push(name);
+        }
+
+        testing::run_test(concat!(module_path!(), "::first"), record_database_name);
+        testing::run_test(concat!(module_path!(), "::second"), record_database_name);
+        let names = NAMES.lock().unwrap();
+        assert_eq!(names.len(), 2);
+        assert_ne!(names[0], names[1]);
+    }
 
     /// Records the level of each log that sqlx writes when a connection is taken
     /// from the pool.

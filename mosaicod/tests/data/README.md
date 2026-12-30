@@ -1,1 +1,3 @@
-This directory stores a self signed certificates and a private key used for testing
+This directory stores a test certificate authority, a server certificate signed by it, and the server's private key.
+
+`invalid_cert.pem` contains a deliberately malformed certificate for TLS failure tests.

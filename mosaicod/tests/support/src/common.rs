@@ -30,8 +30,12 @@ pub const HOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// The server's leaf certificate, signed by the test certificate authority.
 pub const TLS_CERT_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/cert.pem");
+/// A deliberately malformed certificate for TLS failure tests.
+pub const TLS_INVALID_CERT_FILE: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../data/invalid_cert.pem");
 const TLS_CA_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/ca.pem");
-const TLS_PRIVATE_KEY_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/key.pem");
+/// The private key matching the server's test certificate.
+pub const TLS_PRIVATE_KEY_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/key.pem");
 
 /// Formats host and port into a valid endpoint string.
 ///
@@ -202,7 +206,7 @@ impl ServerBuilder {
                 )
                 .await
                 {
-                    panic!("flight server error: {}", err);
+                    panic!("Flight server error: {err:?}");
                 }
                 println!("server stopped");
 
@@ -240,11 +244,19 @@ pub struct Server {
 impl Server {
     /// Signals the server to stop and waits for the background task to complete.
     pub async fn shutdown(self) {
-        self.shutdown.shutdown();
-
-        if let Err(e) = self.server_join_handle.await {
+        if let Err(e) = self.try_shutdown().await {
             println!("Flight server failed: {}", e)
         }
+    }
+
+    /// Stops the server and returns the outcome of its background task.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the server task panicked or was canceled.
+    pub async fn try_shutdown(self) -> Result<(), tokio::task::JoinError> {
+        self.shutdown.shutdown();
+        self.server_join_handle.await
     }
 
     /// Returns whether the server task has finished.
@@ -400,32 +412,35 @@ impl ClientBuilder {
     ///
     /// Panics if transport configuration or connection establishment fails.
     pub async fn build(self) -> Client {
+        let url = self.url.to_string();
+        self.try_build()
+            .await
+            .unwrap_or_else(|err| panic!("Unable to connect to `{url}`: {err:?}"))
+    }
+
+    /// Establishes a connection, returning the transport error on failure.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if transport configuration or connection establishment fails.
+    pub async fn try_build(self) -> Result<Client, tonic::transport::Error> {
         let url = self.url.as_str().trim_end_matches('/').to_owned();
 
-        let mut channel = tonic::transport::Channel::from_shared(url.clone())
-            .expect("Unable to create tonic channel");
+        let mut endpoint = tonic::transport::Endpoint::from_shared(url)?;
 
         if let Some(tls_config) = self.tls {
-            channel = channel
-                .tls_config(tls_config)
-                .expect("Problem running TLS configuration");
+            endpoint = endpoint.tls_config(tls_config)?;
         }
 
-        let channel = channel.connect().await.unwrap_or_else(|e| {
-            if let Some(e) = std::error::Error::source(&e) {
-                panic!("Unable to connect to `{}`: {}", url, e)
-            } else {
-                panic!("Unable to connect to `{}`: {}", url, e);
-            }
-        });
+        let channel = endpoint.connect().await?;
 
         let interceptor = self
             .api_key_interceptor
             .unwrap_or(ApiKeyInterceptor { api_key: None });
 
-        Client {
+        Ok(Client {
             client: FlightServiceClient::with_interceptor(channel, interceptor),
-        }
+        })
     }
 }
 /// A dummy client that communicates to mosaicod.

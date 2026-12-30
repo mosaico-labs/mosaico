@@ -52,3 +52,65 @@ fn expand(
         }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use quote::quote;
+    use syn::parse_quote;
+
+    use super::expand;
+
+    #[test]
+    fn expands_to_a_test_using_the_consumer_path() {
+        let function = parse_quote! {
+            #[cfg_attr(miri, ignore)]
+            pub(crate) async fn migrated(pool: db::testing::Pool) {
+                #![allow(unused_variables)]
+                check(pool).await;
+            }
+        };
+        let expanded = expand(proc_macro2::TokenStream::new(), function).unwrap();
+        let expected = quote! {
+            #[cfg_attr(miri, ignore)]
+            #[::core::prelude::v1::test]
+            pub(crate) fn migrated() {
+                async fn migrated(pool: db::testing::Pool) {
+                    #![allow(unused_variables)]
+                    check(pool).await;
+                }
+                ::mosaicod_db::testing::run_test(
+                    concat!(module_path!(), "::", stringify!(migrated)),
+                    migrated,
+                );
+            }
+        };
+        assert_eq!(expanded.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn rejects_attribute_arguments() {
+        let error = expand(
+            quote!(fixtures),
+            parse_quote!(
+                async fn migrated(pool: db::testing::Pool) {}
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "database tests take no attribute arguments"
+        );
+    }
+
+    #[test]
+    fn rejects_synchronous_tests() {
+        let error = expand(
+            proc_macro2::TokenStream::new(),
+            parse_quote!(
+                fn migrated(pool: db::testing::Pool) {}
+            ),
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "database tests must be async");
+    }
+}

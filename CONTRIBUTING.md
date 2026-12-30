@@ -261,6 +261,7 @@ These are the checks CI runs. Run the ones for the components you changed before
 
 ```bash
 cargo +nightly fmt -- --check
+python3 ../scripts/test_check_db_boundary.py
 python3 ../scripts/check_db_boundary.py
 cargo clippy --all-targets -- -D warnings
 cargo clippy -p mosaicod-build -p mosaicod-config -p mosaicod-instance-registry -p mosaicod-os -p mosaicod-store --features mosaicod-db/postgres --all-targets --no-deps -- -D warnings -W clippy::pedantic

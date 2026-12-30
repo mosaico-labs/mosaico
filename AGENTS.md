@@ -10,7 +10,7 @@ Mosaico is a data platform for robotics and Physical AI. This monorepo holds:
 | `docs/main/` | User docs, Docusaurus, published at docs.mosaico.dev. |
 | `docs/py/` | Python SDK API reference, MkDocs + mkdocstrings, published at docs.mosaico.dev/python-sdk. |
 | `docker/` | `devel/` compose for manual development, `testing/` compose used by the test scripts, `dockerfiles/`. |
-| `scripts/` | `tests` (all test suites), `dev_env` (throwaway local daemon), and `check_db_boundary.py` (database dependency and feature checks). |
+| `scripts/` | `tests` (all test suites), `dev_env` (throwaway local daemon), `check_db_boundary.py` (database dependency and feature checks), `check_integration_inventory.py` (compiled integration suite registration), and `test_check_db_boundary.py` (tests for those checks, feature and integration suite declarations and the database test attribute). |
 | `.agents/` | User-facing Agent Skills and their evals, for people *using* Mosaico. Not contributor instructions. |
 
 The SDK talks to the daemon over Apache Arrow Flight (gRPC). Control calls are Flight `do_action`, data goes through `do_put` / `do_get`, and the protobuf messages from `proto/` travel inside the Flight fields.

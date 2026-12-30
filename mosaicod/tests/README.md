@@ -30,4 +30,4 @@ To run only one contract module, filter by its name:
 cargo test -p tests --features mosaicod-db/postgres auth::
 ```
 
-Select the same backend for both packages. The `mosaicod` binary enables PostgreSQL by default, and `./scripts/tests --mosaicod` from the repository root runs the unit and integration suites.
+Select the same backend for both packages. The `mosaicod` binary enables PostgreSQL by default, and `./scripts/tests --mosaicod` from the repository root runs the unit and integration suites. The script checks the compiled integration suites for required tests in their intended packages before running them.
