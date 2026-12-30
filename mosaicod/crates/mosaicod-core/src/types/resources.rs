@@ -10,9 +10,6 @@ use crate::{Error, constants, traits, types};
 // RESOURCE LOCATOR
 // ////////////////////////////////////////////////////////////////////////////
 
-/// List of invalid symbols in a locator name.
-static INVALID_CHARS: &[char] = &['!', '\"', '\'', '*', '£', '$', '%', '&', '.', ' '];
-
 /// Enumerates the types of resources available in Mosaico.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResourceKind {
@@ -39,19 +36,14 @@ pub trait Locator: std::fmt::Display {
     fn kind() -> ResourceKind;
 }
 
-/// Checks if value has symbols not admitted for a locator.
-///
-/// The following criteria must be met:
-/// - non-ASCII chars are not allowed
-/// - ASCII control characters (e.g. newline, tab) are not allowed
-/// - special symbols `! " ' * £ $ % &` are not allowed.
-fn has_invalid_symbols(value: &str, others: Option<&[char]>) -> bool {
-    value.chars().any(|c| {
-        !c.is_ascii()
-            || c.is_ascii_control()
-            || INVALID_CHARS.contains(&c)
-            || others.is_some_and(|o| o.contains(&c))
-    })
+/// Returns whether `name` is a valid name of a sequence, a session or a topic:
+/// it begins with an ASCII letter or digit and holds only ASCII letters,
+/// digits, `-` and `_`, and also `/` when `nested`.
+fn is_valid_name(name: &str, nested: bool) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || (nested && c == '/'))
 }
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -78,11 +70,7 @@ impl Locator for TopicLocator {
 
 /// Checks whether the given string is a valid topic part or not.
 fn is_invalid_topic(topic: &str) -> bool {
-    topic.is_empty()
-        || topic.starts_with('/')
-        || topic.ends_with('/')
-        || topic.contains("//")
-        || has_invalid_symbols(topic, Some(&[':']))
+    !is_valid_name(topic, true) || topic.ends_with('/') || topic.contains("//")
 }
 
 impl FromStr for TopicLocator {
@@ -334,7 +322,7 @@ impl FromStr for SessionLocator {
 
         let sequence = SequenceLocator::from_str(sequence_part)?;
 
-        if session_part.is_empty() || has_invalid_symbols(session_part, Some(&['/'])) {
+        if !is_valid_name(session_part, false) {
             return Err(Error::bad_locator(s.to_owned()));
         }
 
@@ -386,13 +374,7 @@ impl FromStr for SequenceLocator {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Error> {
-        if s.is_empty() || has_invalid_symbols(s, None) {
-            return Err(Error::bad_locator(s.to_owned()));
-        }
-
-        let slash_colon_count = s.chars().filter(|c| c == &':' || c == &'/').count();
-
-        if slash_colon_count != 0 {
+        if !is_valid_name(s, false) {
             return Err(Error::bad_locator(s.to_owned()));
         }
 
@@ -587,26 +569,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_has_invalid_symbols() {
-        assert!(has_invalid_symbols("/!\"my/resource/name", None));
+    fn test_is_valid_name() {
+        for name in ["name", "Name_1", "1-name", "a"] {
+            assert!(is_valid_name(name, false), "{name}");
+        }
+        assert!(is_valid_name("my/nested-name_1", true));
 
-        assert!(has_invalid_symbols("/my/resource/na.me", None));
-
-        assert!(has_invalid_symbols("/èmy/resource/name", None));
-
-        assert!(has_invalid_symbols("my/resourcè/name", None));
-
-        assert!(has_invalid_symbols("my/resource/name", Some(&['/'])));
-
-        assert!(has_invalid_symbols("my/resource:name", Some(&[':'])));
-
-        assert!(has_invalid_symbols("my/resource\nname", None));
-
-        assert!(has_invalid_symbols("my/resource\tname", None));
-
-        assert!(!has_invalid_symbols("my/resource:name/", None));
-
-        assert!(!has_invalid_symbols("my/resource_name", None));
+        for name in [
+            "", "_name", "-name", "/name", "na.me", "na me", "èname", "namè",
+        ] {
+            assert!(!is_valid_name(name, false), "{name}");
+        }
+        // The characters with a special meaning in a pattern.
+        for c in [
+            '*', '?', '#', '[', ']', '^', '~', '\\', '!', '&', '$', '%', ':', '\n',
+        ] {
+            assert!(!is_valid_name(&format!("na{c}me"), true), "{c:?}");
+        }
+        assert!(!is_valid_name("my/name", false));
     }
 
     #[test]
@@ -683,9 +663,16 @@ mod tests {
                 .is_err()
         );
         assert!("another:wrong_sequence".parse::<SequenceLocator>().is_err());
+        assert!("_wrong_sequence".parse::<SequenceLocator>().is_err());
+        assert!("wrong#sequence".parse::<SequenceLocator>().is_err());
+        assert!("wrong?sequence".parse::<SequenceLocator>().is_err());
 
         let loc = "my_sequence".parse::<SequenceLocator>().unwrap();
         assert_eq!(loc, "my_sequence");
+
+        for name in ["1sequence", "my-sequence", "My_Sequence-2"] {
+            assert!(name.parse::<SequenceLocator>().is_ok(), "{name}");
+        }
     }
 
     #[test]
@@ -698,6 +685,7 @@ mod tests {
         assert!("sequence:wrong:session".parse::<SessionLocator>().is_err());
         assert!("sequence:wrong/session".parse::<SessionLocator>().is_err());
         assert!("sequence:wrong_session:".parse::<SessionLocator>().is_err());
+        assert!("sequence:wrong#session".parse::<SessionLocator>().is_err());
         assert!(
             "  sequence:wrong_session  "
                 .parse::<SessionLocator>()
@@ -706,6 +694,14 @@ mod tests {
 
         let loc = "my_sequence:my_session".parse::<SessionLocator>().unwrap();
         assert_eq!(loc.to_string(), "my_sequence:my_session");
+    }
+
+    #[test]
+    fn test_generated_session_locator_parses_back() {
+        let sequence = "my_sequence".parse::<SequenceLocator>().unwrap();
+        let loc = SessionLocator::new(sequence);
+        let parsed = loc.to_string().parse::<SessionLocator>().unwrap();
+        assert_eq!(parsed.to_string(), loc.to_string());
     }
 
     #[test]
@@ -724,6 +720,9 @@ mod tests {
         assert!("/my_sequence/my_topic".parse::<TopicLocator>().is_err());
         assert!(" my_sequence/my_topic ".parse::<TopicLocator>().is_err());
         assert!("my_sequence//my_topic".parse::<TopicLocator>().is_err());
+        assert!("my_sequence/_my_topic".parse::<TopicLocator>().is_err());
+        assert!("my_sequence/my[topic]".parse::<TopicLocator>().is_err());
+        assert!("my_sequence/my_topic?".parse::<TopicLocator>().is_err());
         assert!(
             "my_sequence/my_topic//subtopic"
                 .parse::<TopicLocator>()
@@ -737,6 +736,15 @@ mod tests {
             .parse::<TopicLocator>()
             .unwrap();
         assert_eq!(loc.to_string(), "my_sequence/my_topic/my_subtopic");
+
+        // Only the first character of the topic name must be a letter or a digit.
+        for name in [
+            "my_sequence/1topic",
+            "my_sequence/my-topic/_raw",
+            "my_sequence/cam/-x",
+        ] {
+            assert!(name.parse::<TopicLocator>().is_ok(), "{name}");
+        }
     }
 
     #[test]

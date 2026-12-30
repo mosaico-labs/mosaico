@@ -777,6 +777,15 @@ async fn test_sequence_create_invalid_chars(pool: db::testing::Pool) {
         "with_emoji_🚀",
         "caffè",
         "モザイク",
+        "with?question",
+        "with#hash",
+        "with[brackets]",
+        "with^caret",
+        "with~tilde",
+        "with\\backslash",
+        "with:colon",
+        "_underscore_first",
+        "-dash_first",
     ];
 
     for name in bad_names {
@@ -787,6 +796,13 @@ async fn test_sequence_create_invalid_chars(pool: db::testing::Pool) {
             "name {:?} should be rejected",
             name
         );
+    }
+
+    // Allowed names.
+    for name in ["1run", "run-1", "Run_2-b"] {
+        actions::sequence_create(&mut client, name, "")
+            .await
+            .unwrap_or_else(|e| panic!("name {name:?} should be accepted: {e:?}"));
     }
 
     server.shutdown().await;

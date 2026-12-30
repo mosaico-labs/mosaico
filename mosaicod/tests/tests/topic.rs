@@ -133,6 +133,50 @@ async fn test_topic_create(pool: db::testing::Pool) -> sqlx::Result<()> {
 }
 
 #[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_topic_create_invalid_chars(pool: db::testing::Pool) {
+    let server = common::ServerBuilder::new(common::HOST, pool).build().await;
+    let mut client = common::ClientBuilder::new(common::HOST, server.port())
+        .build()
+        .await;
+
+    let sequence_name = "test_sequence";
+    actions::sequence_create(&mut client, sequence_name, "")
+        .await
+        .unwrap();
+    let (_, session_uuid) = actions::session_create(&mut client, sequence_name)
+        .await
+        .unwrap();
+
+    for topic in [
+        "cam#1",
+        "cam?",
+        "cam[0]",
+        "cam*",
+        "_cam",
+        "cam/fr ont",
+        "cam:1",
+    ] {
+        let name = format!("{sequence_name}/{topic}");
+        let res = actions::topic_create(&mut client, &session_uuid, &name, "").await;
+        assert_eq!(
+            res.unwrap_err().code(),
+            tonic::Code::InvalidArgument,
+            "topic name {name:?} should be rejected"
+        );
+    }
+
+    // Only the first character of the topic name must be a letter or a digit.
+    for topic in ["1cam", "cam-1/front_left", "cam/_raw", "cam/-raw"] {
+        let name = format!("{sequence_name}/{topic}");
+        actions::topic_create(&mut client, &session_uuid, &name, "")
+            .await
+            .unwrap_or_else(|e| panic!("topic name {name:?} should be accepted: {e:?}"));
+    }
+
+    server.shutdown().await;
+}
+
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
 async fn test_topic_create_invalid_format(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())

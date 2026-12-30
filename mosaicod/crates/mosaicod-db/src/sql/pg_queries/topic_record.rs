@@ -799,15 +799,17 @@ mod tests {
             .await
             .unwrap();
 
-        // Each topic also stores its name under `name`, to match it as a metadata value too.
-        for name in ["a[b", "a]b", "a~b", r"a\b", "a-b", "a^b", "axb", "a5b"] {
+        // Topic names can't hold these characters, so each topic stores its value in its
+        // user metadata, under `name`.
+        let values = ["a[b", "a]b", "a~b", r"a\b", "a-b", "a^b", "axb", "a5b"];
+        for (i, value) in values.iter().enumerate() {
             let metadata = marshal::JsonMetadataBlob::try_from_str(
-                &serde_json::json!({ "name": name }).to_string(),
+                &serde_json::json!({ "name": value }).to_string(),
             )
             .unwrap();
             topic_create(
                 &mut cx,
-                &format!("classes/{name}").parse().unwrap(),
+                &format!("classes/t{i}").parse().unwrap(),
                 session.uuid(),
                 "",
                 "",
@@ -817,6 +819,10 @@ mod tests {
             .await
             .unwrap();
         }
+        let locator_of = |value: &str| {
+            let i = values.iter().position(|v| *v == value).unwrap();
+            format!("classes/t{i}")
+        };
 
         // The characters the regex engines treat specially inside a class are literal, and
         // a leading `^` negates the class.
@@ -824,26 +830,19 @@ mod tests {
             (r"[][~\-]", ["a-b", "a[b", r"a\b", "a]b", "a~b"]),
             ("[^]^0-9]", ["a-b", "a[b", r"a\b", "a~b", "axb"]),
         ] {
-            let by_name = query::TopicFilter {
-                name: Some(query::Op::Match(format!("/a{class}b"))),
-                ..Default::default()
-            };
-            let by_metadata = topic_filter(
+            let filter = topic_filter(
                 None,
                 "name",
                 query::Op::Match(query::Value::Text(format!("a{class}b"))),
-            )
-            .topic;
-            for filter in [by_name, by_metadata.unwrap()] {
-                let res = topic_record_from_query_filter(&mut cx, None, Some(filter))
-                    .await
-                    .unwrap();
-                let mut found: Vec<_> = res.iter().map(|r| r.locator_name.as_str()).collect();
-                found.sort_unstable();
-                let mut expected = expected.map(|name| format!("classes/{name}"));
-                expected.sort_unstable();
-                assert_eq!(found, expected, "class {class}");
-            }
+            );
+            let res = topic_record_from_query_filter(&mut cx, filter.sequence, filter.topic)
+                .await
+                .unwrap();
+            let mut found: Vec<_> = res.iter().map(|r| r.locator_name.clone()).collect();
+            found.sort_unstable();
+            let mut expected = expected.map(locator_of);
+            expected.sort_unstable();
+            assert_eq!(found, expected, "class {class}");
         }
     }
 
