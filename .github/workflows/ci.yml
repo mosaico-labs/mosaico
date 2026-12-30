@@ -67,6 +67,8 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2.9.3
         with:
+          # Separate from the default `dev` cache because `rust-cache` does not hash `[profile.*]`.
+          key: ci
           workspaces: |
             mosaicod -> target
             sdk -> target
