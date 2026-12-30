@@ -5,7 +5,7 @@ use mosaicod_query as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
-use crate::{Error, core::AsExec, sql::schema};
+use crate::{ChunkToScan, Error, core::AsExec, sql::schema};
 
 pub async fn column_get_or_create(
     exec: &mut impl AsExec,
@@ -201,16 +201,9 @@ pub async fn column_chunk_textual_create_batch(
 pub async fn chunks_from_filters(
     exec: &mut impl AsExec,
     filter: query::OntologyPredicateGroup<query::Value>,
-    on_topics: Option<&Vec<schema::TopicRecord>>, // (cabba) TODO: pass only topic names or ids?
-) -> Result<Vec<schema::ChunkRecord>, Error> {
-    // Collect topic ids, if any
-    let ids: Vec<i64> = if let Some(topics) = on_topics {
-        topics.iter().map(|t| t.topic_id as i64).collect()
-    } else {
-        Vec::new()
-    };
-
-    let (query, values) = super::ChunkQueryBuilder::build(filter, ids)?;
+    on_topic_ids: Vec<i32>,
+) -> Result<Vec<ChunkToScan>, Error> {
+    let (query, values) = super::ChunkQueryBuilder::build(filter, on_topic_ids)?;
 
     trace!("chunk SQL query values: {:?}", values);
     trace!("chunk SQL query: {}", query);
@@ -229,8 +222,8 @@ pub async fn chunks_from_filters(
         r = bind_value(r, v);
     }
 
-    let r = r.map(cast_chunk_data).fetch_all(exec.as_exec()).await?;
-    r.into_iter().collect()
+    let rows = r.map(cast_chunk_to_scan).fetch_all(exec.as_exec()).await?;
+    rows.into_iter().collect()
 }
 
 type PgQuery<'q> = sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>;
@@ -260,14 +253,8 @@ fn bind_value(r: PgQuery<'_>, v: query::Value) -> PgQuery<'_> {
 pub async fn topic_ids_from_aggregated_filters(
     exec: &mut impl AsExec,
     filter: query::OntologyPredicateGroup<query::Value>,
-    on_topics: Option<&Vec<schema::TopicRecord>>,
+    on_topics: Vec<i32>,
 ) -> Result<Vec<i32>, Error> {
-    let ids: Vec<i64> = if let Some(topics) = on_topics {
-        topics.iter().map(|t| t.topic_id as i64).collect()
-    } else {
-        Vec::new()
-    };
-
     // Before building the query, some predicates need to know how their field is stored,
     // which only the db can tell:
     // - aggregators that always take a numeric operand (e.g. COUNT_VALID) can't infer from
@@ -312,7 +299,8 @@ pub async fn topic_ids_from_aggregated_filters(
         }
     }
 
-    let (query, values) = super::TopicAggregateQueryBuilder::build(filter, ids, &field_kinds)?;
+    let (query, values) =
+        super::TopicAggregateQueryBuilder::build(filter, on_topics, &field_kinds)?;
 
     trace!("aggregated topic SQL query values: {:?}", values);
     trace!("aggregated topic SQL query: {}", query);
@@ -330,10 +318,11 @@ pub async fn topic_ids_from_aggregated_filters(
         r = bind_value(r, v);
     }
 
-    let rows = r.fetch_all(exec.as_exec()).await?;
-    rows.iter()
-        .map(|row| row.try_get("topic_id").map_err(Error::from))
-        .collect()
+    let rows = r
+        .map(|row| row.try_get::<i32, _>("topic_id").map_err(Error::from))
+        .fetch_all(exec.as_exec())
+        .await?;
+    rows.into_iter().collect()
 }
 
 /// Returns the kind of the stats stored for `field` and whether they are computed on
@@ -367,17 +356,12 @@ async fn field_stats_kind(
     })
 }
 
-fn cast_chunk_data(row: PgRow) -> Result<schema::ChunkRecord, Error> {
-    Ok(schema::ChunkRecord {
-        chunk_id: row.try_get("chunk_id")?,
-        chunk_uuid: row.try_get("chunk_uuid")?,
+fn cast_chunk_to_scan(row: PgRow) -> Result<schema::ChunkToScan, Error> {
+    Ok(schema::ChunkToScan {
         topic_id: row.try_get("topic_id")?,
         data_file: row.try_get("data_file")?,
-        size_bytes: row.try_get("size_bytes")?,
-        arrow_size_bytes: row.try_get("arrow_size_bytes")?,
-        row_count: row.try_get("row_count")?,
-        first_sample_timestamp_ns: row.try_get("first_sample_timestamp_ns")?,
-        last_sample_timestamp_ns: row.try_get("last_sample_timestamp_ns")?,
+        serialization_format: row.try_get("serialization_format")?,
+        surely_matches: row.try_get("surely_matches")?,
     })
 }
 

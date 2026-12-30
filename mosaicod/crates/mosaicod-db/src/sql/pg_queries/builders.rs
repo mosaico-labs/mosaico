@@ -2,43 +2,124 @@ use mosaicod_query as query;
 
 use super::stats_kind::StatsKind;
 
+/// Builds the query returning the chunks that may match every predicate in a filter,
+/// according to their stats.
 pub struct ChunkQueryBuilder {
     placeholder_counter: usize,
+    predicate_counter: usize,
+    /// For each predicate, in order, whether the stats can prove its match
+    proof_allowed: std::vec::IntoIter<bool>,
+
+    joins: Vec<String>,
+    /// The [`Proof`] of each predicate, in order
+    proofs: Vec<Proof>,
+}
+
+/// Whether the stats can prove that a chunk matches a predicate.
+enum Proof {
+    /// The stats can never prove the match
+    Unprovable,
+    /// The match is proven when these conditions hold
+    Conditions(MatchConditions),
+}
+
+/// Conditions proving that a chunk matches a predicate.
+struct MatchConditions {
+    /// At least one row satisfies the predicate
+    some: String,
+    /// Every row of the chunk satisfies the predicate
+    all: String,
+}
+
+/// `surely_matches` is true when the stats prove that one row satisfies all the predicates: each
+/// predicate holds on some row, and at most one (`not_all`) does not hold on every row.
+fn surely_matches(proofs: &[Proof]) -> String {
+    if proofs.is_empty() {
+        "chunk.row_count > 0".to_owned()
+    } else {
+        let mut not_all = Vec::with_capacity(proofs.len());
+        let mut all_or_some = Vec::with_capacity(proofs.len());
+
+        for proof in proofs {
+            let Proof::Conditions(MatchConditions { some, all }) = proof else {
+                return "FALSE".to_owned();
+            };
+            not_all.push(format!("(NOT ({all}))::int"));
+            all_or_some.push(format!("(({all}) OR ({some}))"));
+        }
+
+        format!(
+            "chunk.row_count > 0 AND ({} <= 1) AND {}",
+            not_all.join(" + "),
+            all_or_some.join(" AND ")
+        )
+    }
 }
 
 impl ChunkQueryBuilder {
+    /// Returns the SQL query and the values to bind, in placeholder order.
+    ///
+    /// The search is restricted to `on_topic_ids`, or covers every topic if the list is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a predicate has an empty `in` list, an `in` list with values of
+    /// different types or not supported, or an empty `match` pattern.
     pub fn build(
         filter: query::OntologyPredicateGroup<query::Value>,
-        on_topic_ids: Vec<i64>,
+        on_topic_ids: Vec<i32>,
     ) -> Result<(String, Vec<query::Value>), query::Error> {
-        let mut qb = query::ClausesCompiler::new();
-
-        let mut pidx = 1;
-
-        if !on_topic_ids.is_empty() {
-            let mut by_topic_mapper = FilterChunksByTopicMapper::new();
-
-            qb = qb.expr(
-                "", // this element will not be used
-                query::Op::In(on_topic_ids),
-                &mut by_topic_mapper,
-            );
-
-            pidx = by_topic_mapper.placeholder_counter;
-        }
+        // The list specifiers (`[?]`, `[!]`, `[N]`) change how DataFusion evaluates a predicate,
+        // but are not part of the field passed to `compile_clause`: their match is never proven.
+        let proof_allowed = filter
+            .group
+            .iter()
+            .map(|p| p.ontology_field().field_path().specifier().is_none())
+            .collect::<Vec<_>>();
 
         let mut qb_chunk = Self {
-            placeholder_counter: pidx,
+            placeholder_counter: 1,
+            predicate_counter: 0,
+            proof_allowed: proof_allowed.into_iter(),
+
+            joins: Vec::new(),
+            proofs: Vec::new(),
         };
 
-        qb = qb.ontology_predicate_group(filter, &mut qb_chunk);
+        let mut values = Vec::new();
+        let mut candidates = Vec::new();
+        if !on_topic_ids.is_empty() {
+            let p = qb_chunk.consume_placeholder();
+            candidates.push(format!("chunk.topic_id = ANY({p})"));
+            values.push(query::Value::IntegerArray(
+                on_topic_ids
+                    .into_iter()
+                    .map(|id| id as query::Integer)
+                    .collect(),
+            ));
+        }
 
-        let qr = qb.compile()?;
-        let joined_clauses = qr.clauses.join(" INTERSECT ");
+        let qr = query::ClausesCompiler::new()
+            .ontology_predicate_group(filter, &mut qb_chunk)
+            .compile()?;
 
-        let query = build_query(joined_clauses);
+        values.extend(qr.values);
+        candidates.extend(qr.clauses);
 
-        Ok((query, qr.values))
+        let join_clauses = qb_chunk.joins.join("\n");
+        let candidate_clauses = if candidates.is_empty() {
+            "TRUE".to_owned()
+        } else {
+            candidates.join("\n AND ")
+        };
+
+        let query = build_query(
+            surely_matches(&qb_chunk.proofs),
+            join_clauses,
+            candidate_clauses,
+        );
+
+        Ok((query, values))
     }
 
     fn consume_placeholder(&mut self) -> String {
@@ -48,36 +129,28 @@ impl ChunkQueryBuilder {
     }
 }
 
-pub fn build_query(joined_clauses: String) -> String {
+/// Assembles the query of [`ChunkQueryBuilder`].
+pub fn build_query(surely_matches: String, joins: String, candidates: String) -> String {
     format!(
-        "WITH __selected_chunks__ AS({joined_clauses}) SELECT chunk_t.* FROM chunk_t JOIN __selected_chunks__ USING (chunk_id)"
+        "SELECT chunk.topic_id, chunk.data_file, topic.serialization_format,
+         ({surely_matches}) as surely_matches
+         FROM chunk_t chunk
+         JOIN topic_t topic ON topic.topic_id = chunk.topic_id
+         {joins}
+         WHERE {candidates}"
     )
 }
 
-fn build_clause_union(where_clauses: &str) -> String {
+/// Builds the SQL condition checking that the chunk has numeric or textual stats for the column
+/// `col_alias`.
+fn stats_exist(col_alias: &str, null_check: &str) -> String {
     let numeric = format!(
-        "SELECT chunk_id FROM chunk_t
-        JOIN column_chunk_numeric_t __stats__ USING(chunk_id)
-        JOIN column_t __column__ USING(column_id)
-        WHERE {where_clauses}"
-    );
-    let textual = format!(
-        "SELECT chunk_id FROM chunk_t
-        JOIN column_chunk_textual_t __stats__ USING(chunk_id)
-        JOIN column_t __column__ USING(column_id)
-        WHERE {where_clauses}"
-    );
-    format!("({numeric}) UNION ({textual})")
-}
+        "SELECT 1 FROM column_chunk_numeric_t __stats__
+             WHERE __stats__.column_id = {col_alias}.column_id AND __stats__.chunk_id = chunk.chunk_id {null_check}");
 
-fn build_clause(where_clauses: String, v: &query::Value) -> String {
-    format!(
-        "SELECT chunk_id FROM chunk_t
-        JOIN {} __stats__ USING(chunk_id)
-        JOIN column_t __column__ USING(column_id)
-        WHERE {where_clauses}",
-        StatsKind::from_value(v).table()
-    )
+    let textual = format!("SELECT 1 FROM column_chunk_textual_t __stats__
+             WHERE __stats__.column_id = {col_alias}.column_id AND __stats__.chunk_id = chunk.chunk_id {null_check}");
+    format!("(EXISTS ({numeric}) OR EXISTS({textual}))")
 }
 
 /// Builds the SQL condition matching the column of an ontology field.
@@ -102,6 +175,91 @@ pub(super) fn column_match(field: &str, ptag: &str, ppath: &str) -> (String, Vec
     )
 }
 
+fn join_column(alias: &str, field: &str, ptag: &str, ppath: &str) -> (String, Vec<query::Value>) {
+    let (tag, path) = field.split_once('.').unwrap_or((field, ""));
+    (
+        format!(
+            "JOIN column_t {alias} ON {alias}.ontology_tag = {ptag} AND {alias}.column_name = {ppath}"
+        ),
+        vec![
+            query::Value::Text(tag.to_owned()),
+            query::Value::Text(path.to_owned()),
+        ],
+    )
+}
+
+/// Builds the `JOIN` on the stats of the column `col_alias`, from the table for the type of `v`.
+fn join_stats(col_alias: &str, stat_alias: &str, v: &query::Value) -> String {
+    format!(
+        "JOIN {} {stat_alias} ON {stat_alias}.column_id = {col_alias}.column_id AND {stat_alias}.chunk_id = chunk.chunk_id",
+        StatsKind::from_value(v).table()
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Comparison {
+    Strict,
+    NonStrict,
+}
+
+/// Returns true if comparing `v` with the stats in Postgres gives the answer DataFusion
+/// gives on the rows of the chunk.
+///
+/// The stats are 64-bit floats, so integers from 2^53 on may be rounded, and Postgres treats
+/// `-0.0` and `0.0` as equal while DataFusion does not. Both can only turn different values
+/// into equal ones, so a strict comparison that holds on the stats also holds on the rows.
+fn same_operand(v: &query::Value, cmp: Comparison) -> bool {
+    const MAX_EXACT_FLOAT_INTEGER: u64 = 1 << 53;
+    match v {
+        query::Value::Integer(i) => {
+            cmp == Comparison::Strict || (*i != 0 && i.unsigned_abs() < MAX_EXACT_FLOAT_INTEGER)
+        }
+        query::Value::Float(f) => !f.is_nan() && (cmp == Comparison::Strict || *f != 0.0),
+        query::Value::Text(_) | query::Value::Boolean(_) => true,
+        _ => false,
+    }
+}
+
+/// Builds the [`Proof`] of a predicate with operand `v`, [`Proof::Unprovable`] if the stats cannot
+/// prove its match.
+fn make_proof(
+    proof_allowed: bool,
+    stat_alias: &str,
+    v: &query::Value,
+    op: Comparison,
+    some: impl FnOnce(&str, &str) -> String,
+    all: impl FnOnce(&str, &str) -> String,
+) -> Proof {
+    if !proof_allowed || !same_operand(v, op) {
+        return Proof::Unprovable;
+    }
+
+    let (min, max, some_guard, all_guard) = match StatsKind::from_value(v) {
+        StatsKind::Numeric => (
+            format!("{stat_alias}.min_value"),
+            format!("{stat_alias}.max_value"),
+            format!(
+                "NOT {stat_alias}.is_list AND {stat_alias}.min_value <= {stat_alias}.max_value"
+            ),
+            format!(
+                "NOT {stat_alias}.is_list AND {stat_alias}.null_count = 0 AND {stat_alias}.nan_count = 0"
+            ),
+        ),
+        // DataFusion compares strings byte by byte, as the "C" collation does
+        StatsKind::Textual => (
+            format!(r#"{stat_alias}.min_value COLLATE "C""#),
+            format!(r#"{stat_alias}.max_value COLLATE "C""#),
+            format!("NOT {stat_alias}.is_list AND {stat_alias}.null_count < chunk.row_count"),
+            format!("NOT {stat_alias}.is_list AND {stat_alias}.null_count = 0"),
+        ),
+    };
+
+    Proof::Conditions(MatchConditions {
+        some: format!("{some_guard} AND ({})", some(&min, &max)),
+        all: format!("{all_guard} AND ({})", all(&min, &max)),
+    })
+}
+
 impl query::CompileClause for ChunkQueryBuilder {
     fn compile_clause<V>(
         &mut self,
@@ -111,13 +269,22 @@ impl query::CompileClause for ChunkQueryBuilder {
     where
         V: Into<query::Value> + query::IsSupportedOp,
     {
+        let proof_allowed = self.proof_allowed.next().unwrap_or(false);
         let ptag = self.consume_placeholder();
         let ppath = self.consume_placeholder();
-        let (column, column_values) = column_match(field, &ptag, &ppath);
 
-        let clause = match op {
+        let i = self.predicate_counter;
+        self.predicate_counter += 1;
+        let col_alias = format!("__column{i}__");
+        let stat_alias = format!("__stats{i}__");
+        let (col_join, col_values) = join_column(&col_alias, field, &ptag, &ppath);
+        self.joins.push(col_join);
+
+        let mut join_clause = None;
+        let (candidate, proof, values) = match op {
             query::Op::Eq(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 match &v {
                     // Array equality cannot be pruned with scalar min/max stats; just
                     // check that the column exists in the chunk and let DataFusion filter.
@@ -125,91 +292,182 @@ impl query::CompileClause for ChunkQueryBuilder {
                     | query::Value::FloatArray(_)
                     | query::Value::TextArray(_)
                     | query::Value::BooleanArray(_) => {
-                        query::CompiledClause::new(build_clause(column, &v), vec![])
+                        ("TRUE".to_owned(), Proof::Unprovable, vec![])
                     }
                     _ => {
                         let p = self.consume_placeholder();
-                        let clause = format!(
-                            "{column} AND __stats__.min_value <= {p} AND __stats__.max_value >= {p}"
+                        let candidate_clause =
+                            format!("{0}.min_value <= {p} AND {0}.max_value >= {p}", stat_alias);
+
+                        let proof = make_proof(
+                            proof_allowed,
+                            &stat_alias,
+                            &v,
+                            Comparison::NonStrict,
+                            |min, max| format!("{min} = {p} OR {max} = {p}"),
+                            |min, max| format!("{min} = {p} AND {max} = {p}"),
                         );
-                        query::CompiledClause::new(build_clause(clause, &v), vec![v])
+
+                        (candidate_clause, proof, vec![v])
                     }
                 }
             }
             query::Op::Neq(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 match &v {
                     query::Value::IntegerArray(_)
                     | query::Value::FloatArray(_)
                     | query::Value::TextArray(_)
                     | query::Value::BooleanArray(_) => {
-                        query::CompiledClause::new(build_clause(column, &v), vec![])
+                        ("TRUE".to_owned(), Proof::Unprovable, vec![])
                     }
                     _ => {
                         // Skip the chunk only when all its values equal `v`. The form
                         // `min < v OR max > v` would also skip the numeric chunks with only
                         // nulls or NaN, whose placeholder bounds have min > max.
                         let p = self.consume_placeholder();
-                        let clause = format!(
-                            "{column} AND NOT (__stats__.min_value = {p} AND __stats__.max_value = {p})"
+                        let candidate_clause = format!(
+                            "NOT ({0}.min_value = {p} AND {0}.max_value = {p})",
+                            stat_alias
                         );
-                        query::CompiledClause::new(build_clause(clause, &v), vec![v])
+                        let proof = make_proof(
+                            proof_allowed,
+                            &stat_alias,
+                            &v,
+                            Comparison::Strict,
+                            |min, max| format!("{min} <> {p} OR {max} <> {p}"),
+                            |min, max| format!("{max} < {p} OR {min} > {p}"),
+                        );
+
+                        (candidate_clause, proof, vec![v])
                     }
                 }
             }
             query::Op::Leq(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
-                let clause = format!("{column} AND __stats__.min_value <= {p}");
-                query::CompiledClause::new(build_clause(clause, &v), vec![v])
+                let proof = make_proof(
+                    proof_allowed,
+                    &stat_alias,
+                    &v,
+                    Comparison::NonStrict,
+                    |min, _| format!("{min} <= {p}"),
+                    |_, max| format!("{max} <= {p}"),
+                );
+                let candidate_clause = format!("{stat_alias}.min_value <= {p}");
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Geq(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
-                let clause = format!("{column} AND __stats__.max_value >= {p}");
-                query::CompiledClause::new(build_clause(clause, &v), vec![v])
+                let candidate_clause = format!("{stat_alias}.max_value >= {p}");
+                let proof = make_proof(
+                    proof_allowed,
+                    &stat_alias,
+                    &v,
+                    Comparison::NonStrict,
+                    |_, max| format!("{max} >= {p}"),
+                    |min, _| format!("{min} >= {p}"),
+                );
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Lt(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
-                let clause = format!("{column} AND __stats__.min_value < {p}");
-                query::CompiledClause::new(build_clause(clause, &v), vec![v])
+                let candidate_clause = format!("{stat_alias}.min_value < {p}");
+                let proof = make_proof(
+                    proof_allowed,
+                    &stat_alias,
+                    &v,
+                    Comparison::Strict,
+                    |min, _| format!("{min} < {p}"),
+                    |_, max| format!("{max} < {p}"),
+                );
+                (candidate_clause, proof, vec![v])
             }
             query::Op::Gt(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
                 let p = self.consume_placeholder();
-                let clause = format!("{column} AND __stats__.max_value > {p}");
-                query::CompiledClause::new(build_clause(clause, &v), vec![v])
+                let candidate_clause = format!("{stat_alias}.max_value > {p}");
+                let proof = make_proof(
+                    proof_allowed,
+                    &stat_alias,
+                    &v,
+                    Comparison::Strict,
+                    |_, max| format!("{max} > {p}"),
+                    |min, _| format!("{min} > {p}"),
+                );
+                (candidate_clause, proof, vec![v])
             }
 
-            query::Op::Ex => query::CompiledClause::new(build_clause_union(&column), vec![]),
+            query::Op::Ex => {
+                let candidate_clause = stats_exist(&col_alias, "");
+                (candidate_clause, Proof::Unprovable, vec![])
+            }
             query::Op::Nex => {
-                let clause = format!("{column} AND __stats__.null_count > 0");
-                query::CompiledClause::new(build_clause_union(&clause), vec![])
+                let candidate_clause = stats_exist(&col_alias, "AND __stats__.null_count > 0");
+                (candidate_clause, Proof::Unprovable, vec![])
             }
 
             query::Op::Between(range) => {
                 let vmin = range.min.into();
                 let vmax = range.max.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &vmin));
                 let pmin = self.consume_placeholder();
                 let pmax = self.consume_placeholder();
-                let clause = format!(
-                    "{column} AND __stats__.min_value <= {pmax} AND __stats__.max_value >= {pmin}"
+                let candidate_clause = format!(
+                    "{0}.min_value <= {pmax} AND {0}.max_value >= {pmin}",
+                    stat_alias
                 );
-
-                query::CompiledClause::new(build_clause(clause, &vmin), vec![vmin, vmax])
+                let proof = if same_operand(&vmax, Comparison::NonStrict) {
+                    make_proof(
+                        proof_allowed,
+                        &stat_alias,
+                        &vmin,
+                        Comparison::NonStrict,
+                        |min, max| {
+                            format!(
+                                "({min} >= {pmin} AND {min} <= {pmax}) OR ({max} >= {pmin} AND {max} <= {pmax})"
+                            )
+                        },
+                        |min, max| format!("{min} >= {pmin} AND {max} <= {pmax}"),
+                    )
+                } else {
+                    Proof::Unprovable
+                };
+                (candidate_clause, proof, vec![vmin, vmax])
             }
 
             query::Op::Outside(range) => {
                 let vmin = range.min.into();
                 let vmax = range.max.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &vmin));
                 let pmin = self.consume_placeholder();
                 let pmax = self.consume_placeholder();
-                let clause = format!(
-                    "{column} AND (__stats__.min_value < {pmin} OR __stats__.max_value > {pmax})"
+                let candidate_clause = format!(
+                    "({0}.min_value < {pmin} OR {0}.max_value > {pmax})",
+                    stat_alias
                 );
 
-                query::CompiledClause::new(build_clause(clause, &vmin), vec![vmin, vmax])
+                let proof = if same_operand(&vmax, Comparison::Strict) {
+                    make_proof(
+                        proof_allowed,
+                        &stat_alias,
+                        &vmin,
+                        Comparison::Strict,
+                        |min, max| format!("{min} < {pmin} OR {max} > {pmax}"),
+                        |min, max| format!("{max} < {pmin} OR {min} > {pmax}"),
+                    )
+                } else {
+                    Proof::Unprovable
+                };
+
+                (candidate_clause, proof, vec![vmin, vmax])
             }
 
             query::Op::In(items) => {
@@ -278,17 +536,38 @@ impl query::CompileClause for ChunkQueryBuilder {
                     _ => return Err(query::Error::unsupported_op(field.into())),
                 };
 
-                let clause = format!(
-                    "{column} AND EXISTS (
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &values[0]));
+                let candidate_clause = format!(
+                    "EXISTS (
                         SELECT 1 FROM UNNEST({p}::{cast}[]) AS v
-                        WHERE __stats__.min_value <= v AND __stats__.max_value >= v
-                    )"
+                        WHERE {0}.min_value <= v AND {0}.max_value >= v
+                    )",
+                    stat_alias
                 );
 
-                query::CompiledClause::new(build_clause(clause, &values[0]), vec![array_value])
+                let allowed = values
+                    .iter()
+                    .all(|v| same_operand(v, Comparison::NonStrict));
+                let proof = if allowed {
+                    make_proof(
+                        proof_allowed,
+                        &stat_alias,
+                        &values[0],
+                        Comparison::NonStrict,
+                        |min, max| {
+                            format!("{min} = ANY({p}::{cast}[]) OR {max} = ANY({p}::{cast}[])")
+                        },
+                        |min, max| format!("{min} = {max} AND {min} = ANY({p}::{cast}[])"),
+                    )
+                } else {
+                    Proof::Unprovable
+                };
+
+                (candidate_clause, proof, vec![array_value])
             }
             query::Op::Match(v) => {
                 let v = v.into();
+                join_clause = Some(join_stats(&col_alias, &stat_alias, &v));
 
                 if let query::Value::Text(text) = &v
                     && text.is_empty()
@@ -301,80 +580,20 @@ impl query::CompileClause for ChunkQueryBuilder {
                 // value (e.g. range ["apple", "zebra"] tells us nothing about whether "truck.*"
                 // matches any row). All chunks that have the column are kept; DataFusion filters
                 // row-by-row at query execution time.
-                query::CompiledClause::new(build_clause(column, &v), vec![])
+                ("TRUE".to_owned(), Proof::Unprovable, vec![])
             }
         };
+
+        if let Some(jc) = join_clause {
+            self.joins.push(jc);
+        }
+
+        self.proofs.push(proof);
 
         // The column placeholders are consumed first, so their values come first
-        let (clause, values) = clause.into_parts();
         Ok(query::CompiledClause::new(
-            clause,
-            column_values.into_iter().chain(values).collect(),
+            candidate,
+            col_values.into_iter().chain(values).collect(),
         ))
-    }
-}
-
-/// Used to append restrict the query to only a set of topic.
-struct FilterChunksByTopicMapper {
-    placeholder_counter: usize,
-}
-
-impl FilterChunksByTopicMapper {
-    pub fn new() -> Self {
-        Self {
-            placeholder_counter: 1,
-        }
-    }
-
-    fn consume_placeholder(&mut self) -> String {
-        let p = format!("${}", self.placeholder_counter);
-        self.placeholder_counter += 1;
-        p
-    }
-}
-
-impl query::CompileClause for FilterChunksByTopicMapper {
-    fn compile_clause<V>(
-        &mut self,
-        _field: &str,
-        op: query::Op<V>,
-    ) -> Result<query::CompiledClause, query::Error>
-    where
-        V: Into<query::Value> + query::IsSupportedOp,
-    {
-        let clause = match op {
-            query::Op::In(items) => {
-                // Each item is expected to be an integer
-                // holding the primary key of a topic (`topic_t.topic_id`).
-                if items.is_empty() {
-                    return Ok(query::CompiledClause::empty());
-                }
-
-                // Collect topic_id
-                let values: Vec<query::Integer> = items
-                    .into_iter()
-                    .map(|v| match v.into() {
-                        query::Value::Integer(id) => Ok(id),
-                        _ => Err(query::Error::unsupported_op(
-                            "Topic filter expects integer topic ids".into(),
-                        )),
-                    })
-                    .collect::<Result<_, _>>()?;
-
-                let clause = format!(
-                    "SELECT chunk_id FROM chunk_t WHERE chunk_t.topic_id = ANY({})",
-                    self.consume_placeholder()
-                );
-
-                query::CompiledClause::new(clause, vec![query::Value::IntegerArray(values)])
-            }
-            _ => {
-                return Err(query::Error::unsupported_op(
-                    "only topic filter with in clause supported".into(),
-                ));
-            }
-        };
-
-        Ok(clause)
     }
 }

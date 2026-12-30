@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sequence_id, locator_name FROM sequence_t WHERE sequence_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sequence_id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "sequence_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "locator_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sequence_t",
+            "name": "locator_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d0b68650998b84c22cb89731664b0b5ea5b73d724e51faca4914bd69d578c19d"
+}

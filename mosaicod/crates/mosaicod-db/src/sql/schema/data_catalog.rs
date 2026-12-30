@@ -1,4 +1,5 @@
 use mosaicod_core::types;
+use tracing::error;
 
 use crate as db;
 
@@ -142,4 +143,34 @@ impl ColumnChunkNumericRecord {
             is_list,
         }
     }
+}
+
+/// Chunk to scan by DataFusion. Contains only necessary info to prepare the query
+#[derive(Debug)]
+pub struct ChunkToScan {
+    pub topic_id: i32,
+    pub(crate) data_file: String,
+    pub(crate) serialization_format: String,
+    pub surely_matches: bool,
+}
+
+impl ChunkToScan {
+    pub fn data_file(&self) -> &std::path::Path {
+        std::path::Path::new(&self.data_file)
+    }
+
+    pub fn serialization_format(&self) -> Option<types::Format> {
+        self.serialization_format
+            .parse()
+            .inspect_err(|e| error!("BUG: invalid serialization format in database: {}", e))
+            .ok()
+    }
+}
+
+#[derive(Debug)]
+pub struct TopicResult {
+    pub topic_id: i32,
+    pub sequence_id: i32,
+    pub(crate) locator_name: String,
+    pub(crate) ontology_tag: String,
 }

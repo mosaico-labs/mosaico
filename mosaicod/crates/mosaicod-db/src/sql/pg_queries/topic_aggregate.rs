@@ -13,7 +13,7 @@ pub struct TopicAggregateQueryBuilder;
 impl TopicAggregateQueryBuilder {
     pub fn build(
         filter: query::OntologyPredicateGroup<query::Value>,
-        on_topic_ids: Vec<i64>,
+        on_topic_ids: Vec<i32>,
         field_kinds: &HashMap<String, StatsKind>,
     ) -> Result<(String, Vec<query::Value>), query::Error> {
         let placeholder = query::Placeholder::new();
@@ -24,7 +24,12 @@ impl TopicAggregateQueryBuilder {
             String::new()
         } else {
             let p = placeholder.clone().consume();
-            values.push(query::Value::IntegerArray(on_topic_ids));
+            values.push(query::Value::IntegerArray(
+                on_topic_ids
+                    .into_iter()
+                    .map(|x| x as query::Integer)
+                    .collect::<Vec<_>>(),
+            ));
             format!("AND chunk_t.topic_id = ANY(${p})")
         };
 

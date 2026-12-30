@@ -4,6 +4,24 @@ use tracing::{trace, warn};
 
 use crate::{Error, core::AsExec, sql::schema};
 
+/// Return the (sequence_id, locator_name) pairs for the given sequence ids.
+pub async fn sequence_locators_find_by_ids(
+    exe: &mut impl AsExec,
+    ids: &[i32],
+) -> Result<Vec<(i32, String)>, Error> {
+    trace!("searching {} sequence records by ids", ids.len());
+    let rows = sqlx::query!(
+        "SELECT sequence_id, locator_name FROM sequence_t WHERE sequence_id = ANY($1)",
+        ids
+    )
+    .fetch_all(exe.as_exec())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.sequence_id, r.locator_name))
+        .collect())
+}
+
 /// Find a sequence given its id.
 pub async fn sequence_find_by_id(
     exe: &mut impl AsExec,
