@@ -23,6 +23,20 @@ const MAX_CONCURRENT_DELIVERIES: usize = 16;
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(10)];
 
+/// The `tracing` target of the warnings about lost events.
+///
+/// An event is lost when it is dropped before being sent to the hooks, or when a hook has not
+/// accepted it and no more attempts will be made. Each warning has a `reason` field that says why:
+///
+/// - `queue_full`: too many events were already waiting to be sent
+/// - `load_hooks`: the list of hooks could not be read from the database
+/// - `serialize`: the event could not be converted to JSON
+/// - `transport`: the request to the hook failed without a response, for example on a timeout
+/// - `status`: the hook answered, but not with a success (2xx) status
+///
+/// Use this constant to select these warnings in a `tracing` filter, for example to count them.
+pub const FAILURE_TARGET: &str = "mosaicod_hook::failure";
+
 /// The worker couldn't be started.
 #[derive(Debug, thiserror::Error)]
 #[error("cannot build the hook HTTP client: {0}")]
@@ -68,7 +82,11 @@ impl Dispatcher {
         match self.tx.try_send(event) {
             Ok(()) => (),
             Err(mpsc::error::TrySendError::Full(_)) => {
-                warn!("hook queue is full, dropping a `{name}` event");
+                warn!(
+                    target: FAILURE_TARGET,
+                    reason = "queue_full",
+                    "hook queue is full, dropping a `{name}` event"
+                );
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
                 debug!("hook worker has stopped, dropping a `{name}` event");
@@ -135,7 +153,11 @@ async fn run_worker(
         let hooks = match db::hook_find_all(&mut db.connection()).await {
             Ok(hooks) => hooks,
             Err(e) => {
-                warn!("cannot load the hooks, dropping a `{name}` event: {e}");
+                warn!(
+                    target: FAILURE_TARGET,
+                    reason = "load_hooks",
+                    "cannot load the hooks, dropping a `{name}` event: {e}"
+                );
                 continue;
             }
         };
@@ -149,7 +171,11 @@ async fn run_worker(
         let body = match marshal::JsonHookEvent::new(&event_id, event).to_bytes() {
             Ok(body) => Bytes::from(body),
             Err(e) => {
-                warn!("cannot serialize a `{name}` event, dropping it: {e}");
+                warn!(
+                    target: FAILURE_TARGET,
+                    reason = "serialize",
+                    "cannot serialize a `{name}` event, dropping it: {e}"
+                );
                 continue;
             }
         };
@@ -178,6 +204,8 @@ async fn run_worker(
                     res = deliver(&client, hook.hook_id, &hook.url, body, &policy) => {
                         if let Err(e) = res {
                             warn!(
+                                target: FAILURE_TARGET,
+                                reason = e.reason(),
                                 "delivery of `{name}` event {event_id} to hook {} failed: {e}",
                                 hook.hook_id,
                             );
@@ -202,6 +230,14 @@ enum DeliveryError {
 }
 
 impl DeliveryError {
+    /// Returns the name that identifies this error in the `reason` field of the logged warning.
+    const fn reason(&self) -> &'static str {
+        match self {
+            Self::Transport(_) => "transport",
+            Self::Status(_) => "status",
+        }
+    }
+
     fn is_retryable(&self) -> bool {
         match self {
             Self::Transport(_) => true,
@@ -264,15 +300,77 @@ async fn send(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Debug;
+    use std::sync::Mutex;
     use std::time::Instant;
 
     use httpmock::Method::POST;
     use httpmock::{Mock, MockServer, Then};
+    use tracing::field::{Field, Visit};
+    use tracing::subscriber::{DefaultGuard, NoSubscriber};
+    use tracing::{Dispatch, Event, Subscriber};
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::{Context, SubscriberExt};
 
     use super::*;
 
     /// The body [`deliver_to`] sends.
     const BODY: &str = r#"{"id":"test"}"#;
+
+    /// Records the `reason` field of each warning about a lost event, in the order they are logged.
+    #[derive(Clone, Default)]
+    struct Failures(Arc<Mutex<Vec<String>>>);
+
+    impl Failures {
+        /// Records the warnings logged on the current thread until the returned guards are dropped.
+        ///
+        /// `tracing` remembers for the whole process whether a warning is enabled. With a single
+        /// subscriber, it asks only the thread that logs the warning first, so a test that records
+        /// nothing could disable it for every test. The second, empty subscriber prevents this,
+        /// because `tracing` then asks all the subscribers.
+        fn collect() -> (Self, (Dispatch, DefaultGuard)) {
+            let failures = Self::default();
+            let other = Dispatch::new(NoSubscriber::new());
+            let guard = tracing::subscriber::set_default(
+                tracing_subscriber::registry().with(failures.clone()),
+            );
+            (failures, (other, guard))
+        }
+
+        fn reasons(&self) -> Vec<String> {
+            self.0.lock().unwrap().clone()
+        }
+
+        /// Waits until `n` failures are logged, and returns their reasons.
+        async fn wait_for(&self, n: usize) -> Vec<String> {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.reasons().len() < n {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the failures were not logged");
+            self.reasons()
+        }
+    }
+
+    impl<S: Subscriber> Layer<S> for Failures {
+        fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+            if event.metadata().target() == FAILURE_TARGET {
+                event.record(&mut self.clone());
+            }
+        }
+    }
+
+    impl Visit for Failures {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if field.name() == "reason" {
+                self.0.lock().unwrap().push(value.to_owned());
+            }
+        }
+
+        fn record_debug(&mut self, _: &Field, _: &dyn Debug) {}
+    }
 
     fn test_policy() -> Policy {
         Policy {
@@ -435,6 +533,7 @@ mod tests {
         let err = deliver_to(&url, &policy).await.unwrap_err();
 
         assert!(matches!(err, DeliveryError::Transport(_)));
+        assert_eq!(err.reason(), "transport");
         assert!(!err.to_string().contains(&addr), "{err}");
         // It waited before both retries.
         assert!(start.elapsed() >= Duration::from_millis(200));
@@ -442,6 +541,7 @@ mod tests {
 
     #[test]
     fn emit_drops_events_when_the_queue_is_full() {
+        let (failures, _guards) = Failures::collect();
         let (tx, mut rx) = mpsc::channel(1);
         let dispatcher = Dispatcher { tx };
 
@@ -454,5 +554,33 @@ mod tests {
         // With the worker gone, events are dropped too.
         drop(rx);
         dispatcher.emit(session_uploaded());
+
+        assert_eq!(failures.reasons(), ["queue_full"]);
+    }
+
+    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn worker_logs_the_reason_of_each_failure(pool: db::testing::Pool) {
+        let receiver = MockServer::start_async().await;
+        receiver
+            .mock_async(|when, then| {
+                when.method(POST);
+                then.status(404);
+            })
+            .await;
+        let database = db::testing::Database::new(pool.clone());
+        db::hook_create(&mut database.connection(), &receiver.base_url(), 0)
+            .await
+            .unwrap();
+
+        let (failures, _guards) = Failures::collect();
+        let dispatcher = Dispatcher::spawn((*database).clone(), CancellationToken::new()).unwrap();
+
+        dispatcher.emit(session_uploaded());
+        assert_eq!(failures.wait_for(1).await, ["status"]);
+
+        pool.close().await;
+        dispatcher.emit(session_uploaded());
+        assert_eq!(failures.wait_for(2).await, ["status", "load_hooks"]);
     }
 }
