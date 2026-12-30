@@ -307,7 +307,9 @@ Run `./scripts/tests --help` for the other test suites.
 
 ### Opening Pull Requests
 
-1. **Push** the branch, to your fork if you made one, and open a **Pull Request** against `main`. If it addresses an Issue, write `Close #<issue-number>` in its description, e.g. `Close #123`
+1. **Push** the branch (to your fork, if you are an external contributor) and open a **Pull Request** against `main`. If it addresses an Issue (or more), fill in the "Which Issue does this PR close?" section of its description:
+   - `Close #<issue-number>` when the PR fully resolves the Issue, e.g. `Close #123`. Merging the PR closes the Issue
+   - `Part of #<issue-number>` when the PR resolves only a part of it, e.g. `Part of #123`. The Issue stays open
 2. Ensure all automated checks pass before requesting a review. See [Checks to run locally before opening a PR](#checks-to-run-locally-before-opening-a-pr) to run them locally
 
 > [!NOTE]
@@ -331,7 +333,7 @@ The reviewer shouldn't have to guess the intent.
 - **Title:** what changes, following the [PR title format](#use-conventional-pr-titles)
 - **Body:** fills in the sections of the [PR template](.github/pull_request_template.md)
 
-Keep the body short: a sentence or two per section, only what a reviewer needs to know. Leave out what is already visible in the diff, such as file lists or the commit messages. Under "Are these changes tested?", say what you ran and what you could not verify. Delete the sections about user-facing changes and documentation updates when they don't apply.
+Keep the body short: a sentence or two per section, only what a reviewer needs to know. Leave out what is already visible in the diff, such as file lists or the commit messages. Under "Are these changes tested?", say what you ran and what you could not verify. Delete the sections about the closed Issue, user-facing changes and documentation updates when they don't apply.
 
 If an AI agent worked on the PR and you are not yet listed in [CONTRIBUTORS.md](CONTRIBUTORS.md), state in the body what it was used for (for example: writing the implementation, writing tests, drafting docs, reviewing). One short, factual line is enough.
 
