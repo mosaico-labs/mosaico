@@ -2955,10 +2955,12 @@ dependencies = [
  "mosaicod-marshal",
  "reqwest",
  "rustls",
+ "sqlx",
  "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
