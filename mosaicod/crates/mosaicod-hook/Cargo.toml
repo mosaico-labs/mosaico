@@ -14,7 +14,7 @@ name = "mosaicod_hook"
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-db = { workspace = true }
 mosaicod-marshal = { workspace = true }
 
 bytes = { workspace = true }

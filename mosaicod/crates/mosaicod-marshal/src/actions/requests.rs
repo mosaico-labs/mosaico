@@ -31,7 +31,7 @@ pub use mosaicod_proto::v1::requests::TopicClusterizeParams;
 pub use mosaicod_proto::v1::requests::TopicCreate;
 /// Request used to abort an open session, identified by its uuid or by its locator.
 pub use mosaicod_proto::v1::requests::{SessionAbort, session_abort};
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 
 /// Converts a [`SessionAbort`] request into the session to abort.
 ///

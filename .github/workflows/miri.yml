@@ -47,11 +47,12 @@ jobs:
           SQLX_OFFLINE: "true"
           # Lets the tests read files and the clock, which Miri blocks by default
           MIRIFLAGS: "-Zmiri-disable-isolation"
-        # - `--exclude tests`: the integration tests all use `#[sqlx::test]`,
-        #   which cannot run under Miri
+        # - `--exclude tests --exclude tests-postgres`:
+        #   the integration tests open database connections through the harness, and SQLx
+        #   calls getpwuid_r (a function that Miri does not emulate)
         # - `--no-fail-fast`: without it, Cargo stops at the first test target
         #   that fails, so an error in one crate would hide the other results
-        run: cargo miri test --workspace --exclude tests --no-fail-fast 2>&1 | tee miri.log
+        run: cargo miri test --workspace --exclude tests --exclude tests-postgres --no-fail-fast 2>&1 | tee miri.log
 
       - name: Upload the log
         id: log

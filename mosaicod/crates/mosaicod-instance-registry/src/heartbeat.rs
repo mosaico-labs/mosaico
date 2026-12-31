@@ -169,7 +169,7 @@ mod tests {
         calls.load(Ordering::Relaxed)
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn on_heartbeat_is_called_on_every_heartbeat(pool: db::testing::Pool) {
         let db = db::testing::Database::new(pool);
@@ -180,7 +180,7 @@ mod tests {
         assert!((2..=20).contains(&calls), "{calls} calls");
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn on_heartbeat_is_called_while_the_database_is_unreachable(pool: db::testing::Pool) {
         let db = db::testing::Database::new(pool.clone());

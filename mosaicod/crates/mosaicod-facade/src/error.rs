@@ -26,7 +26,7 @@ impl From<String> for Error {
 impl From<mosaicod_db::Error> for Error {
     fn from(err: mosaicod_db::Error) -> Self {
         match err {
-            mosaicod_db::Error::QueryError(e) => Self::Query(e),
+            mosaicod_db::Error::QueryError(e) => Self::Query(e.into()),
             err => Self::Internal(Box::new(err)),
         }
     }
