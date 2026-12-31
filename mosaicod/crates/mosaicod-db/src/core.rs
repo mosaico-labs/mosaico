@@ -20,6 +20,32 @@ pub(crate) type DatabaseType = sqlx::Postgres;
 /// If the record has this id is not registered in the database.
 pub const UNREGISTERED: i32 = -1;
 
+/// External callers can accept an executor through [`AsExec`].
+///
+/// ```
+/// use mosaicod_db::AsExec;
+///
+/// fn accepts_executor(_: &mut impl AsExec) {}
+/// ```
+///
+/// External crates cannot implement [`AsExec`].
+///
+/// ```compile_fail,E0277
+/// use mosaicod_db::AsExec;
+///
+/// struct ExternalConnection;
+/// impl AsExec for ExternalConnection {}
+/// ```
+///
+/// Even a generic caller cannot access the executor.
+///
+/// ```compile_fail,E0624
+/// use mosaicod_db::*;
+///
+/// fn access_executor(connection: &mut impl AsExec) {
+///     let _ = connection.as_exec();
+/// }
+/// ```
 pub(crate) trait Sealed {
     #[cfg_attr(
         not(any(test, feature = "postgres")),
