@@ -94,6 +94,7 @@ pub struct Options {
 }
 
 impl Options {
+    #[must_use]
     pub fn new(host: IpAddr, port: u16) -> Self {
         Self {
             host,
@@ -154,6 +155,7 @@ impl Options {
 
 impl Server {
     /// Creates a new server.
+    #[must_use]
     pub fn new(host: IpAddr, port: u16, store: store::StoreRef, db: db::Database) -> Self {
         Self {
             options: Options::new(host, port),
@@ -165,6 +167,7 @@ impl Server {
     }
 
     /// Returns the handle that drains the server on shutdown.
+    #[must_use]
     pub fn drain(&self) -> Drain {
         Drain {
             draining: self.draining.clone(),
@@ -181,6 +184,11 @@ impl Server {
     /// between, a background task sends its heartbeats until the server shuts down, so that
     /// the entry isn't purged as expired. The heartbeat also drives the readiness health status
     /// (see [`health::READINESS_SERVICE`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the hook dispatcher cannot be started.
+    /// Errors from [`serve`] are not returned: they are logged, and the server stops.
     pub fn start_and_wait<F>(
         &mut self,
         rt: &tokio::runtime::Runtime,
@@ -274,11 +282,41 @@ impl Drain {
     }
 }
 
+/// Creates the gRPC server builder, with the connection age limits and TLS set in `opts`.
+fn server_builder(opts: &Options) -> std::result::Result<TonicServer, Box<dyn std::error::Error>> {
+    let mut builder = TonicServer::builder();
+
+    if let Some(age) = opts.max_connection_age {
+        builder = builder.max_connection_age(age);
+    }
+    if let Some(grace) = opts.max_connection_age_grace {
+        builder = builder.max_connection_age_grace(grace);
+    }
+
+    if let Some(tls) = &opts.tls {
+        builder = builder.tls_config(ext::tonic::load_tls_config(
+            &tls.certificate_file,
+            &tls.private_key_file,
+        )?)?;
+    }
+
+    Ok(builder)
+}
+
 /// Configures all gRPC services and start to serve requests.
 /// This function is blocking until a shutdown signal is received, if configured.
 ///
 /// `db_reachable` and `draining` drive the readiness health status, see
 /// [`health::READINESS_SERVICE`].
+///
+/// # Errors
+///
+/// Returns an error if:
+///
+/// - the flight service cannot be created
+/// - the TLS certificate or private key cannot be loaded
+/// - the gRPC port or the health port cannot be bound
+/// - the gRPC server or the health service fails while serving
 pub async fn serve(
     store: store::StoreRef,
     db: db::Database,
@@ -291,6 +329,8 @@ pub async fn serve(
     let addr = SocketAddr::new(opts.host, opts.port);
 
     let grpc_flight_svc = grpc_flight::Service::try_new(store, db.clone(), hooks)?;
+
+    let builder = server_builder(&opts)?;
 
     let auth_enabled = opts.authenticator.is_some();
     let auth_factory = opts
@@ -306,30 +346,13 @@ pub async fn serve(
         .layer(auth_layer)
         .into_inner();
 
-    let mut builder = TonicServer::builder();
+    let tls_enabled = opts.tls.is_some();
 
-    let mut tls_enabled = false;
-
-    if let Some(age) = opts.max_connection_age {
-        builder = builder.max_connection_age(age);
-    }
-    if let Some(grace) = opts.max_connection_age_grace {
-        builder = builder.max_connection_age_grace(grace);
-    }
-
-    if opts.health_port.is_none() && opts.tls.is_some() {
+    if opts.health_port.is_none() && tls_enabled {
         warn!(
             "TLS is enabled and no health port is set, so health checks that cannot use \
              TLS cannot reach the health service"
         );
-    }
-
-    if let Some(tls) = opts.tls {
-        builder = builder.tls_config(ext::tonic::load_tls_config(
-            &tls.certificate_file,
-            &tls.private_key_file,
-        )?)?;
-        tls_enabled = true;
     }
 
     if !tls_enabled {
