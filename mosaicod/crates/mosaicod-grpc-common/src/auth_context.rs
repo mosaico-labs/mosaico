@@ -6,7 +6,9 @@ use mosaicod_core::{
     self as core,
     types::{
         SequenceLocator, SessionLocator, TopicLocator,
-        authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint},
+        authorization::{
+            AuthResource, Authorizer, Decision, Denial, Endpoint, FilterScope, LocatorFilter,
+        },
     },
 };
 
@@ -112,6 +114,12 @@ impl AuthContext {
     pub fn decide_topic(&self, topic: &TopicLocator) -> Decision {
         self.authorizer
             .authorize_resource(self.endpoint, AuthResource::Topic(topic))
+    }
+
+    /// Returns the [`LocatorFilter`] of [`Authorizer::locator_filter`] for `scope`, for the
+    /// endpoints that return lists.
+    pub fn locator_filter(&self, scope: FilterScope) -> LocatorFilter {
+        self.authorizer.locator_filter(self.endpoint, scope)
     }
 
     /// Checks `resource`, reporting a [`Denial::HideResource`] as `reported` not found.

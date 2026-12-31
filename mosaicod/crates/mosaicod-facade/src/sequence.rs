@@ -119,14 +119,19 @@ pub async fn try_create(
     Ok(record.uuid())
 }
 
-/// Returns the page of sequences requested by `cmd`, each with the cursor
+/// Returns the page of the sequences passing `filter` requested by `cmd`, each with the cursor
 /// pointing just past it.
+///
+/// # Errors
+///
+/// Returns an internal error if the database query fails.
 pub async fn page(
     context: &Context,
     cmd: &types::flight::ListFlightsCmd,
+    filter: &types::authorization::LocatorFilter,
 ) -> Result<Vec<types::SequenceListEntry>> {
     let mut cx = context.db.connection();
-    Ok(db::sequence_find_page(&mut cx, &cmd.start, cmd.limit).await?)
+    Ok(db::sequence_find_page(&mut cx, &cmd.start, cmd.limit, filter).await?)
 }
 
 /// Add a notification to the sequence.

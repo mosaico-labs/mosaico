@@ -4,25 +4,28 @@
 //! `Criteria.expression`.
 use arrow_flight::{Criteria, FlightDescriptor, FlightEndpoint, FlightInfo, Ticket};
 use futures::stream::BoxStream;
+use mosaicod_core::types::authorization::FilterScope;
 use mosaicod_facade as facade;
-use mosaicod_grpc_common as grpc_common;
+use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal as marshal;
 use tracing::{info, trace};
 
-/// Lists a page of sequences.
+/// Lists a page of the sequences the caller may see.
 ///
 /// `Criteria.expression` is a serialized `ListFlightsCmd`. Each sequence is a minimal
 /// `FlightInfo` carrying its name in the descriptor path and, in `app_metadata`, the
 /// cursor pointing just past it.
 pub async fn list_flights(
     ctx: &facade::Context,
+    auth: &AuthContext,
     criteria: Criteria,
 ) -> grpc_common::Result<BoxStream<'static, grpc_common::Result<FlightInfo>>> {
     let cmd = marshal::flight::list_flights_cmd(&criteria.expression)?;
 
     info!("listing sequences from {:?} ({:?})", cmd.start, cmd.limit);
 
-    let entries = facade::sequence::page(ctx, &cmd).await?;
+    let filter = auth.locator_filter(FilterScope::Sequence);
+    let entries = facade::sequence::page(ctx, &cmd, &filter).await?;
 
     trace!("found {} sequences", entries.len());
 

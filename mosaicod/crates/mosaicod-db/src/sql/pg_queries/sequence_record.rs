@@ -1,7 +1,8 @@
-use mosaicod_core::types;
+use mosaicod_core::types::{self, authorization::LocatorFilter};
 use mosaicod_marshal as marshal;
 use tracing::{trace, warn};
 
+use super::LocatorPatterns;
 use crate::{Error, core::AsExec, sql::schema};
 
 /// Return the (sequence_id, locator_name) pairs for the given sequence ids.
@@ -140,14 +141,24 @@ pub async fn sequence_find_all_sessions(
     Ok(res)
 }
 
-/// Returns a page of sequences in ascending order: the first page in the given order, or
-/// the page strictly after a cursor, in the cursor's order.
+/// Returns a page of the sequences that pass `filter`, in ascending order: the first page in
+/// the given order, or the page strictly after a cursor, in the cursor's order.
+///
+/// # Errors
+///
+/// Returns [`Error::BadData`] if a stored sequence name is not a valid locator, and an error
+/// if the query fails.
 pub async fn sequence_find_page(
     exe: &mut impl AsExec,
     start: &types::ListStart,
     limit: types::ListLimit,
+    filter: &LocatorFilter,
 ) -> Result<Vec<types::SequenceListEntry>, Error> {
     trace!("retrieving a page of sequences from {:?}", start);
+
+    let Some(patterns) = LocatorPatterns::new(filter) else {
+        return Ok(Vec::new());
+    };
 
     let limit = match limit {
         types::ListLimit::Unlimited => None,
@@ -156,37 +167,45 @@ pub async fn sequence_find_page(
 
     match start {
         types::ListStart::First(types::SequenceOrder::CreatedAt) => {
-            page_by_created_at(exe, i64::MIN, i32::MIN, limit).await
+            page_by_created_at(exe, i64::MIN, i32::MIN, limit, &patterns).await
         }
-        types::ListStart::First(types::SequenceOrder::Name) => page_by_name(exe, "", limit).await,
+        types::ListStart::First(types::SequenceOrder::Name) => {
+            page_by_name(exe, "", limit, &patterns).await
+        }
         types::ListStart::After(types::SequenceCursor::CreatedAt {
             created_at,
             sequence_id,
-        }) => page_by_created_at(exe, created_at.as_i64(), *sequence_id, limit).await,
+        }) => page_by_created_at(exe, created_at.as_i64(), *sequence_id, limit, &patterns).await,
         types::ListStart::After(types::SequenceCursor::Name(name)) => {
-            page_by_name(exe, name, limit).await
+            page_by_name(exe, name, limit, &patterns).await
         }
     }
 }
 
-/// Returns the sequences after `(created_at, sequence_id)`, in creation order.
+/// Returns the sequences after `(created_at, sequence_id)` that pass `patterns`, in creation
+/// order.
 async fn page_by_created_at(
     exe: &mut impl AsExec,
     created_at: i64,
     sequence_id: i32,
     limit: Option<i64>,
+    patterns: &LocatorPatterns,
 ) -> Result<Vec<types::SequenceListEntry>, Error> {
     let rows = sqlx::query!(
         r#"
             SELECT creation_unix_tstamp, sequence_id, locator_name
             FROM sequence_t
             WHERE (creation_unix_tstamp, sequence_id) > ($1, $2)
+                AND ($4::text IS NULL OR locator_name ~ $4::text)
+                AND ($5::text IS NULL OR locator_name !~ $5::text)
             ORDER BY creation_unix_tstamp, sequence_id
             LIMIT $3
         "#,
         created_at,
         sequence_id,
         limit,
+        patterns.allow.as_deref(),
+        patterns.deny.as_deref(),
     )
     .fetch_all(exe.as_exec())
     .await?;
@@ -204,22 +223,28 @@ async fn page_by_created_at(
         .collect()
 }
 
-/// Returns the sequences whose name sorts after `after`, in name order.
+/// Returns the sequences whose name sorts after `after` and that pass `patterns`, in name
+/// order.
 async fn page_by_name(
     exe: &mut impl AsExec,
     after: &str,
     limit: Option<i64>,
+    patterns: &LocatorPatterns,
 ) -> Result<Vec<types::SequenceListEntry>, Error> {
     let names = sqlx::query_scalar!(
         r#"
             SELECT locator_name
             FROM sequence_t
             WHERE locator_name > $1
+                AND ($3::text IS NULL OR locator_name ~ $3::text)
+                AND ($4::text IS NULL OR locator_name !~ $4::text)
             ORDER BY locator_name
             LIMIT $2
         "#,
         after,
         limit,
+        patterns.allow.as_deref(),
+        patterns.deny.as_deref(),
     )
     .fetch_all(exe.as_exec())
     .await?;
@@ -410,13 +435,19 @@ mod tests {
         page.iter().map(|e| e.locator.to_string()).collect()
     }
 
-    /// Walks the whole listing page by page, returning each page's names.
-    async fn walk(exe: &mut impl AsExec, order: SequenceOrder, page_size: u32) -> Vec<Vec<String>> {
+    /// Walks the whole listing of the sequences passing `filter` page by page, returning each
+    /// page's names.
+    async fn walk_filtered(
+        exe: &mut impl AsExec,
+        order: SequenceOrder,
+        page_size: u32,
+        filter: &LocatorFilter,
+    ) -> Vec<Vec<String>> {
         let mut pages = vec![];
         let mut start = ListStart::First(order);
 
         loop {
-            let page = sequence_find_page(exe, &start, ListLimit::from(page_size))
+            let page = sequence_find_page(exe, &start, ListLimit::from(page_size), filter)
                 .await
                 .unwrap();
             pages.push(names(&page));
@@ -502,16 +533,26 @@ mod tests {
         insert_fixture(&mut cx).await;
 
         for order in [SequenceOrder::CreatedAt, SequenceOrder::Name] {
-            let first = sequence_find_page(&mut cx, &ListStart::First(order), ListLimit::from(2))
-                .await
-                .unwrap();
+            let first = sequence_find_page(
+                &mut cx,
+                &ListStart::First(order),
+                ListLimit::from(2),
+                &LocatorFilter::allow_all(),
+            )
+            .await
+            .unwrap();
             let last = first.last().unwrap();
             let after = ListStart::After(last.cursor.clone());
 
             let expected = names(
-                &sequence_find_page(&mut cx, &after, ListLimit::Unlimited)
-                    .await
-                    .unwrap(),
+                &sequence_find_page(
+                    &mut cx,
+                    &after,
+                    ListLimit::Unlimited,
+                    &LocatorFilter::allow_all(),
+                )
+                .await
+                .unwrap(),
             );
 
             let mut tx = database.transaction().await.unwrap();
@@ -519,9 +560,14 @@ mod tests {
                 .await
                 .unwrap();
 
-            let next = sequence_find_page(&mut tx, &after, ListLimit::Unlimited)
-                .await
-                .unwrap();
+            let next = sequence_find_page(
+                &mut tx,
+                &after,
+                ListLimit::Unlimited,
+                &LocatorFilter::allow_all(),
+            )
+            .await
+            .unwrap();
             assert_eq!(names(&next), expected, "{order:?}");
             // Roll back, so the next order starts from the same fixture.
             drop(tx);
@@ -540,6 +586,7 @@ mod tests {
             &mut cx,
             &ListStart::First(SequenceOrder::CreatedAt),
             ListLimit::from(2),
+            &LocatorFilter::allow_all(),
         )
         .await
         .unwrap();
@@ -552,9 +599,81 @@ mod tests {
             &mut cx,
             &ListStart::After(first.last().unwrap().cursor.clone()),
             ListLimit::Unlimited,
+            &LocatorFilter::allow_all(),
         )
         .await
         .unwrap();
         assert_eq!(names(&rest), vec!["echo", "bravo", "delta", "ahead"]);
+    }
+
+    /// Walks the whole listing page by page, returning each page's names.
+    async fn walk(exe: &mut impl AsExec, order: SequenceOrder, page_size: u32) -> Vec<Vec<String>> {
+        walk_filtered(exe, order, page_size, &LocatorFilter::allow_all()).await
+    }
+
+    /// A filtered listing skips the sequences that don't pass the filter without shortening
+    /// the pages, in both orders. The patterns match the whole name.
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn page_walk_filtered(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+        insert_fixture(&mut cx).await;
+
+        let filter = LocatorFilter::patterns(
+            vec!["[a-d]*".parse().unwrap(), "echo".parse().unwrap()],
+            vec!["b*".parse().unwrap(), "lpha".parse().unwrap()],
+        );
+
+        assert_eq!(
+            walk_filtered(&mut cx, SequenceOrder::CreatedAt, 2, &filter).await,
+            vec![vec!["charlie", "alpha"], vec!["echo", "delta"], vec![]]
+        );
+        assert_eq!(
+            walk_filtered(&mut cx, SequenceOrder::Name, 2, &filter).await,
+            vec![vec!["alpha", "charlie"], vec!["delta", "echo"], vec![]]
+        );
+    }
+
+    /// The wildcards of every pattern keep their meaning once the patterns are joined into one
+    /// regular expression, and regular expression syntax in a pattern is literal.
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn page_filtered_by_joined_patterns(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+        insert_fixture(&mut cx).await;
+
+        let globs = |patterns: &[&str]| patterns.iter().map(|p| p.parse().unwrap()).collect();
+        let allow = ["?lpha", "[b-c]*", "d[^x]lta", "e#*"];
+        for (allow, deny, expected) in [
+            (
+                &allow[..],
+                &[][..],
+                vec!["alpha", "bravo", "charlie", "delta"],
+            ),
+            (&allow, &["b*"], vec!["alpha", "charlie", "delta"]),
+            (&["x)|(.*"], &[], vec![]),
+        ] {
+            let filter = LocatorFilter::patterns(globs(allow), globs(deny));
+            assert_eq!(
+                walk_filtered(&mut cx, SequenceOrder::Name, 10, &filter).await,
+                vec![expected],
+                "allow {allow:?}, deny {deny:?}"
+            );
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn page_filtered_by_deny_all_is_empty(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+        insert_fixture(&mut cx).await;
+
+        assert_eq!(
+            walk_filtered(&mut cx, SequenceOrder::Name, 2, &LocatorFilter::deny_all()).await,
+            vec![Vec::<String>::new()]
+        );
     }
 }

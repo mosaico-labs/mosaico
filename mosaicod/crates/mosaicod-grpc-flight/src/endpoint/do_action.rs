@@ -125,9 +125,11 @@ pub async fn do_action(
         }
 
         // Query
-        ActionRequest::Query(data) => query_action::execute(ctx, requests::query_filter(*data))
-            .await?
-            .into_stream(),
+        ActionRequest::Query(data) => {
+            query_action::execute(ctx, auth, requests::query_filter(*data))
+                .await?
+                .into_stream()
+        }
 
         // Misc
         ActionRequest::Info(_) => misc::info()?.into_stream(),

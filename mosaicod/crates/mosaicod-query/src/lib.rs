@@ -19,4 +19,4 @@ mod error;
 pub use error::*;
 
 pub mod regex;
-pub use regex::{glob_to_regex, parse_glob};
+pub use regex::{glob_to_regex, globs_to_regex, parse_glob};
