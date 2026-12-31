@@ -2,9 +2,9 @@
 #
 # Roles:
 #   @cabba      mosaicod maintainer (daemon, Docker images, daemon docs)
-#   @fdicorato  Python SDK maintainer (SDK, Python docs, pre-commit hooks)
+#   @fdicorato  Python SDK maintainer (SDK, Python docs)
 #   @aartoni    Dependency maintainer (lock files and package manifests)
-#   @Luni-4     CI and repository automation maintainer (.github)
+#   @Luni-4     CI and repository automation maintainer (.github, Git hooks)
 
 # Fallback: root files (README.md, LICENSE, CONTRIBUTING.md, .gitignore)
 # and anything not listed below
@@ -22,7 +22,7 @@
 /sdk/python/uv.lock              @fdicorato @aartoni
 /sdk/python/pyproject.toml       @fdicorato @aartoni
 
-/.pre-commit-config.yaml         @fdicorato
+/.githooks/                      @cabba @Luni-4
 
 /docs/                           @cabba @fdicorato
 /docs/main/docs/daemon/          @cabba

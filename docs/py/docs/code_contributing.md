@@ -1,6 +1,6 @@
 # Contributing
 
-If you plan to contribute to the codebase, you need to set up the pre-commit hooks in addition to the standard installation. These hooks enforce code quality checks automatically on every commit.
+If you plan to contribute to the codebase, set up the Git hooks in addition to the standard installation. They check the quality of your code on every commit.
 
 ## Prerequisites
 
@@ -16,41 +16,45 @@ Clone the repository and navigate to the SDK directory:
 cd mosaico/sdk/python
 ```
 
-Install dependencies **and** register the pre-commit hooks in a single step:
+Install the dependencies **and** turn on the Git hooks:
 
 ```bash
-uv sync --locked && uv run --locked pre-commit install
+uv sync --locked && git config core.hooksPath .githooks
 ```
 
-The first command also compiles the extension module `mosaicolabs._core` with [maturin](https://www.maturin.rs/), from the PyO3 binding in `sdk/python/rust` and the Rust crates in `sdk/crates`; `uv sync` compiles it again when their sources change. The second command installs the Git hook under `.git/hooks/pre-commit`, wiring it to the rules defined in `.pre-commit-config.yaml`. From that point on, every `git commit` will automatically run **Ruff** (linting and formatting) against your staged files — the commit is blocked if any check fails, keeping the codebase consistently clean.
+The first command also compiles the extension module `mosaicolabs._core` with [maturin](https://www.maturin.rs/), from the PyO3 binding in `sdk/python/rust` and the Rust crates in `sdk/crates`; `uv sync` compiles it again when their sources change. The second command tells Git to use the hooks in the `.githooks` folder of the repository, instead of those in `.git/hooks`. From then on, a commit that changes Python files is blocked if [Ruff](https://docs.astral.sh/ruff/) finds a problem.
 
-> **Why this matters:** Skipping `pre-commit install` means your commits will bypass all quality gates. CI will catch the issues anyway, but fixing them after the fact is more disruptive than catching them locally before pushing.
+> **Why this matters:** Without the hooks, you only find out about these problems when CI fails on your Pull Request.
 
 ## What the hooks do
 
-The `.pre-commit-config.yaml` currently configures the following actions via [Ruff](https://docs.astral.sh/ruff/):
+When a commit changes Python files, the hook runs two checks on the SDK:
 
-- **Linting** — detects common errors, unused imports, and style violations
-- **Formatting** — auto-formats code to a consistent style
+- **Formatting**: the code follows a consistent style
+- **Linting**: the code has no common errors, unused imports or style violations
+
+The hook reports the problems without changing your files. The hooks also run the format, lint and documentation checks of the Rust code when you change it.
 
 ## Running checks manually
 
-You can trigger the hooks on demand without committing:
+You can run the same checks without committing, from `sdk/python/`:
 
 ```bash
-# Run on all files
-uv run --locked pre-commit run --all-files
-
-# Run on staged files only
-uv run --locked pre-commit run
+uv run --locked --only-group dev ruff format --check .
+uv run --locked --only-group dev ruff check .
 ```
 
-## Verify the hook is installed
-
-After setup, confirm the hook is in place:
+To fix the problems that Ruff can fix by itself:
 
 ```bash
-ls ../../.git/hooks/pre-commit
+uv run --locked --only-group dev ruff check --fix .
+uv run --locked --only-group dev ruff format .
 ```
 
-You should see the file present. If it is missing, re-run `uv run --locked pre-commit install`.
+## Verify the hooks are on
+
+```bash
+git config core.hooksPath
+```
+
+The command prints `.githooks`. If it prints nothing, run `git config core.hooksPath .githooks`.

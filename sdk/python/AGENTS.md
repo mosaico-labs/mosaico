@@ -6,7 +6,7 @@ Python SDK and CLI. Read the root `AGENTS.md` first. This file adds what is spec
 
 Run from `sdk/python/` and always keep `--locked`. The setup, with the required Python, uv and Rust versions, is in "Python SDK setup" in `CONTRIBUTING.md`, and the checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in the same file. On every PR, CI runs the unit tests on Python 3.11 and 3.15 and the full-stack tests on Python 3.11. Both run on Python 3.11 to 3.15 every night and before a release.
 
-The pre-commit hook runs `ruff check --fix` and `ruff format` on every commit. To run only the unit tests, which need no daemon, use `uv run --locked pytest testing -k unit`.
+The Git hook in `.githooks/pre-commit` checks lint and format with `ruff` when a commit changes Python files, without fixing them. To run only the unit tests, which need no daemon, use `uv run --locked pytest testing -k unit`.
 
 - Unit and integration tests are selected by `-k unit` / `-k integration`, which match the directory names in `testing/`. `testing/` uses no pytest markers, so don't put `unit` or `integration` in the name of a test that belongs to the other suite.
 - Integration tests need a running daemon. `scripts/tests` starts one on port **6276**. The SDK and CLI default port is **6726**, so don't confuse the two.

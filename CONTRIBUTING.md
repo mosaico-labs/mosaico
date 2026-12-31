@@ -241,6 +241,25 @@ If the change affects how Mosaico behaves or how it is used, such as an API, a c
 
 The backend (`mosaicod`), Python SDK (`sdk/python`, with its Rust crates in `sdk/crates`), and documentation (`docs`) each live in their own directory. Before running the checks, set up the components you changed: the Python SDK setup is described below, the `mosaicod` build and setup are in the [official documentation](https://docs.mosaico.dev/daemon), and the documentation builds are in the [development guide](docs/main/docs/dev/testing_and_dev.md).
 
+#### Git hooks
+
+The hooks in `.githooks/` run the format, lint and Rust documentation checks for the components you changed: format and lint when you commit, documentation when you push. Turn them on once per clone, in one of these ways:
+
+- Tell Git to use the folder (recommended). Git then ignores the hooks in `.git/hooks`:
+
+  ```bash
+  git config core.hooksPath .githooks
+  ```
+
+- Link only the hooks you want, from the repository root. This keeps any other hook you have in `.git/hooks`:
+
+  ```bash
+  ln -s ../../.githooks/pre-commit .git/hooks/pre-commit
+  ln -s ../../.githooks/pre-push .git/hooks/pre-push
+  ```
+
+The format checks and `ruff` only look at what you staged, while clippy and the documentation checks read your working folder, so there changes that you have not staged count too. The hooks only report problems: fix them, stage the changes and commit again. The Python checks need uv, and the Rust checks need the stable and nightly toolchains. To skip the hooks once, add `--no-verify` to `git commit` or `git push`.
+
 #### Python SDK setup
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or newer and the latest stable release of [Rust](https://www.rust-lang.org/tools/install), then run from the repository root:
@@ -248,7 +267,6 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) 0.13.1 or 
 ```bash
 cd sdk/python
 uv sync --locked
-uv run --locked pre-commit install
 ```
 
 The SDK supports Python 3.11 or newer. uv creates the local `.venv`, installs the SDK in editable mode, builds its Rust extension with maturin, and includes development tools. Python changes take effect right away; after changing Rust code, rebuild the extension with `uv sync --locked --reinstall-package mosaicolabs`. See the [development guide](docs/main/docs/dev/testing_and_dev.md) for dependency updates.
