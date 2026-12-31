@@ -184,7 +184,7 @@ class CameraInfoAdapter(ROSAdapterBase[CameraInfo]):
         _validate_msgdata(cls, ros_data, case_insensitive=True)
 
         binning = None
-        if ros_data["binning_x"] > 1 and ros_data["binning_y"] > 1:
+        if ros_data["binning_x"] > 1 or ros_data["binning_y"] > 1:
             binning = Vector2d(x=ros_data["binning_x"], y=ros_data["binning_y"])
 
         roi = ROIAdapter.from_dict(ros_data["roi"])

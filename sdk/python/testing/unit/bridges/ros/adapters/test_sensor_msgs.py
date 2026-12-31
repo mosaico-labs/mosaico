@@ -1,6 +1,7 @@
 import math
 import sys
 from dataclasses import asdict
+from typing import Tuple
 
 import numpy as np
 import pytest
@@ -188,6 +189,26 @@ class TestCameraInfoAdapter:
         ms_msg = CameraInfoAdapter.translate(camera_info_ros1msg)
 
         assert_camera_info(ms_msg.get_data(CameraInfo), camera_info_ros1msg.data_field)
+
+    @pytest.mark.parametrize("binning", [(2, 1), (1, 2), (2, 0), (0, 2), (2, 2)])
+    def test_from_dict_binning(
+        self, camera_info_ros2msg: ROSMessage, binning: Tuple[int, int]
+    ):
+        data = camera_info_ros2msg.data_field
+        data["binning_x"], data["binning_y"] = binning
+
+        assert CameraInfoAdapter.from_dict(data).binning == Vector2d(
+            x=binning[0], y=binning[1]
+        )
+
+    @pytest.mark.parametrize("binning", [(0, 0), (1, 1), (1, 0)])
+    def test_from_dict_no_binning(
+        self, camera_info_ros2msg: ROSMessage, binning: Tuple[int, int]
+    ):
+        data = camera_info_ros2msg.data_field
+        data["binning_x"], data["binning_y"] = binning
+
+        assert CameraInfoAdapter.from_dict(data).binning is None
 
     def test_translate_camera_info2(self, camera_info_ros2msg: ROSMessage):
         ms_msg = CameraInfoAdapter.translate(camera_info_ros2msg)
