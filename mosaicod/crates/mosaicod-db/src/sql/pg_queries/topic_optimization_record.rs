@@ -1,7 +1,11 @@
 use mosaicod_core::types;
 use tracing::{trace, warn};
 
-use crate::{Error, core::AsExec, sql::schema};
+use crate::{
+    Error,
+    core::{AsExec, Sealed, Tx},
+    sql::schema,
+};
 
 /// Deletes from the optimization table topics for which the optimization routine appears to take too long.
 pub async fn topic_optimization_delete_stale(
@@ -40,13 +44,18 @@ pub async fn topic_update_optimization_list(exe: &mut impl AsExec) -> Result<u64
     Ok(res.rows_affected())
 }
 
-/// Retrieves the first topic inside topic_optimization_t table for which the optimization process has not yet started.
+/// Claims the first available topic for optimization until the transaction ends.
 ///
-/// Note: the row containing the returned record is locked by default.
-pub async fn topic_next_to_be_optimized(
-    exe: &mut impl AsExec,
+/// Returns `None` if no pending topic is available. Call [`topic_start_optimization`]
+/// in the same transaction before committing to keep the job assigned.
+///
+/// # Errors
+///
+/// Returns an error if the database cannot claim a topic.
+pub async fn topic_optimization_claim_next(
+    tx: &mut Tx<'_>,
 ) -> Result<Option<schema::TopicOptimizationRecord>, Error> {
-    trace!("updating topic optimization list");
+    trace!("claiming the next topic for optimization");
 
     Ok(sqlx::query_as!(
         schema::TopicOptimizationRecord,
@@ -58,7 +67,7 @@ pub async fn topic_next_to_be_optimized(
            FOR UPDATE SKIP LOCKED
            "#,
     )
-    .fetch_optional(exe.as_exec())
+    .fetch_optional(tx.as_exec())
     .await?)
 }
 
@@ -171,13 +180,13 @@ mod tests {
 
         let mut first = db.transaction().await.unwrap();
         let mut second = db.transaction().await.unwrap();
-        let job = topic_next_to_be_optimized(&mut first)
+        let job = topic_optimization_claim_next(&mut first)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(job.topic_id, ids[0]);
 
-        let next = timeout(WAIT_TIMEOUT, topic_next_to_be_optimized(&mut second))
+        let next = timeout(WAIT_TIMEOUT, topic_optimization_claim_next(&mut second))
             .await
             .expect("the second worker did not claim a topic before the timeout")
             .unwrap()

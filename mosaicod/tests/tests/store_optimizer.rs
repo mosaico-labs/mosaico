@@ -9,6 +9,22 @@ use mosaicod_rw::ToProperties;
 use mosaicod_store as store;
 use tests::{self, actions, cleanup, common, store_optimizer};
 
+async fn assert_optimization_queue_empty(db: &db::Database, topic: &types::TopicLocator) {
+    let mut tx = db.transaction().await.unwrap();
+    assert!(
+        db::topic_optimization_claim_next(&mut tx)
+            .await
+            .unwrap()
+            .is_none(),
+        "a topic was available for optimization while checking {topic}"
+    );
+    assert_eq!(
+        db::topic_optimization_count(&mut tx).await.unwrap(),
+        0,
+        "the optimization queue was not empty while checking {topic}"
+    );
+}
+
 /// Does not take into account metadata.s
 fn record_batches_equal(b1: &RecordBatch, b2: &RecordBatch) -> bool {
     // print_batches(&[b1.clone()]).unwrap();
@@ -115,19 +131,7 @@ async fn test_store_optimization_1(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -303,19 +307,7 @@ async fn test_store_optimization_2(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -440,19 +432,7 @@ async fn test_store_optimization_3(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -631,19 +611,7 @@ async fn test_store_optimization_4(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -696,19 +664,7 @@ async fn test_store_optimization_4(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator2).await;
 
     assert!(
         server
@@ -836,19 +792,7 @@ async fn test_store_optimization_5(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -1039,19 +983,7 @@ async fn test_store_optimization_multi_1(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator).await;
 
     assert!(
         server
@@ -1104,19 +1036,7 @@ async fn test_store_optimization_multi_1(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator2).await;
 
     assert!(
         server
@@ -1169,19 +1089,7 @@ async fn test_store_optimization_multi_1(pool: db::testing::Pool) {
             .is_some()
     );
 
-    assert!(
-        db::topic_next_to_be_optimized(&mut server.db.connection())
-            .await
-            .unwrap()
-            .is_none()
-    );
-
-    assert_eq!(
-        db::topic_optimization_count(&mut server.db.connection())
-            .await
-            .unwrap(),
-        0
-    );
+    assert_optimization_queue_empty(&server.db, &topic_locator3).await;
 
     assert!(
         server
