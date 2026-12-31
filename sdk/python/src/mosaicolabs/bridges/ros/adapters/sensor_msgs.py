@@ -62,6 +62,12 @@ from .helpers import (
 )
 from .std_msgs import HeaderAdapter
 
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# `compressed_depth_image_transport` puts a `ConfigHeader` before the image: an int32
+# format and two float32 quantization parameters
+_DEPTH_CONFIG_HEADER_SIZE = 12
+
 
 @register_default_adapter(is_default=True)
 class CameraInfoAdapter(ROSAdapterBase[CameraInfo]):
@@ -1310,6 +1316,9 @@ class CompressedImageAdapter(ROSAdapterBase[CompressedImage]):
             mosaico_compressed_image = CompressedImageAdapter.from_dict(ros_data)
             ```
 
+        The `ConfigHeader` that `compressedDepth` puts before a 16-bit PNG is removed.
+        For `32FC1` it stays in the data, because it holds the quantization parameters.
+
         Args:
             ros_data (dict): The raw dictionary from the ROS message.
 
@@ -1328,11 +1337,10 @@ class CompressedImageAdapter(ROSAdapterBase[CompressedImage]):
         # https://docs.ros.org/en/noetic/api/sensor_msgs/html/msg/CompressedImage.html
         # or https://docs.ros2.org/foxy/api/sensor_msgs/msg/CompressedImage.html
         img_format = ros_data["format"]
+        data = bytes(ros_data["data"])
 
         if not img_format:  # In case nothig is specified -> PNG
-            return CompressedImage(
-                data=bytes(ros_data["data"]), format=ImageFormat.PNG, header=ms_header
-            )
+            return CompressedImage(data=data, format=ImageFormat.PNG, header=ms_header)
 
         parts = img_format.split()
 
@@ -1357,6 +1365,11 @@ class CompressedImageAdapter(ROSAdapterBase[CompressedImage]):
                 codec: str = parts[1] if len(parts) > 1 else "png"
             else:
                 codec: str = parts[2] if len(parts) > 2 else "png"
+                # 32FC1 depths can't be restored without the quantization parameters
+                if not img_format.startswith("32FC1") and data.startswith(
+                    _PNG_SIGNATURE, _DEPTH_CONFIG_HEADER_SIZE
+                ):
+                    data = data[_DEPTH_CONFIG_HEADER_SIZE:]
 
         format: ImageFormat = ImageFormat.RAW
         try:
@@ -1364,9 +1377,7 @@ class CompressedImageAdapter(ROSAdapterBase[CompressedImage]):
         except AttributeError:
             print(f"{codec} is unsupported. Falling back to RAW type")
 
-        return CompressedImage(
-            data=bytes(ros_data["data"]), format=format, header=ms_header
-        )
+        return CompressedImage(data=data, format=format, header=ms_header)
 
     @classmethod
     def to_ros(
