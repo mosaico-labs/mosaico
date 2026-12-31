@@ -49,6 +49,21 @@ from ..loader_base import MosaicoLoader
 # Set the hierarchical logger
 logger = get_logger(__name__)
 
+_ROS2_DISTROS = tuple(
+    store for store in Stores if store not in (Stores.EMPTY, Stores.ROS1_NOETIC)
+)
+"""Every ROS 2 distribution of rosbags, including those added by its new releases."""
+
+_ROSBAG2_V8_DISTROS = (
+    Stores.ROS2_DASHING,
+    Stores.ROS2_ELOQUENT,
+    Stores.ROS2_FOXY,
+    Stores.ROS2_GALACTIC,
+    Stores.ROS2_HUMBLE,
+    Stores.ROS2_IRON,
+)
+"""The ROS 2 distributions before Jazzy, written in version 8 of the rosbag2 format."""
+
 
 # --- Configuration ---
 @dataclass
@@ -244,8 +259,8 @@ class ROSSequenceExtractor(SequenceExtractor):
            is a single file rather than a directory.
         2. For **ROS 2**: opens a `rosbags.rosbag2.Writer` on `path` itself with the
            requested `storage_plugin`; the writer creates the directory. The bag format
-           version is inferred from the distro (version 9 for Jazzy / Kilted / LATEST,
-           version 8 for all others).
+           version is inferred from the distro (version 8 for the distributions older
+           than Jazzy, version 9 for all others).
 
         Args:
             path (Path): The output directory for the bag file, already validated and
@@ -264,14 +279,7 @@ class ROSSequenceExtractor(SequenceExtractor):
 
         else:
             # Deducing rosbag2 version from ROS_DISTRO
-            if (
-                self.cfg.ros_distro is Stores.ROS2_JAZZY
-                or self.cfg.ros_distro is Stores.ROS2_KILTED
-                or self.cfg.ros_distro is Stores.LATEST
-            ):
-                bagversion = 9
-            else:
-                bagversion = 8
+            bagversion = 8 if self.cfg.ros_distro in _ROSBAG2_V8_DISTROS else 9
 
             bagwriter = Ros2Writer(
                 path, storage_plugin=self.cfg.storage_plugin, version=bagversion
@@ -355,17 +363,9 @@ class ROSSequenceExtractor(SequenceExtractor):
                     ros_msgtype,
                     typestore=self.typestore,
                 )
-            elif self.cfg.ros_distro in [
-                Stores.LATEST,
-                Stores.ROS2_DASHING,
-                Stores.ROS2_ELOQUENT,
-                Stores.ROS2_FOXY,
-                Stores.ROS2_GALACTIC,
-                Stores.ROS2_HUMBLE,
-                Stores.ROS2_IRON,
-                Stores.ROS2_JAZZY,
-                Stores.ROS2_KILTED,
-            ] and isinstance(writer, Ros2Writer):
+            elif self.cfg.ros_distro in _ROS2_DISTROS and isinstance(
+                writer, Ros2Writer
+            ):
                 new_connection = writer.add_connection(
                     t_name,
                     ros_msgtype,
