@@ -6,8 +6,7 @@
 //! The filtering logic is built hierarchically using four core concepts:
 //!
 //! -   _Value_: the unit of data.
-//!     A wrapper ([`Value`]) that allows heterogeneous types (Integers, Floats, Strings, Booleans)
-//!     to be treated uniformly within dynamic containers.
+//!     A [`Value`] represents an integer, float, string, boolean, or array of one of these types.
 //!
 //! -   _Operation_ ([`Op`]): the logical predicate.
 //!     An [`Op`] defines *how* to compare data. It represents specific conditions like equality
@@ -40,7 +39,7 @@ pub type Text = String;
 
 #[derive(Debug, thiserror::Error)]
 pub enum OpError {
-    /// Occurs when a field expects a specific type (e.g., String) but receives another (e.g., Numeric).
+    /// The operand is missing or has an invalid type or shape for the operation or field.
     #[error("wrong type")]
     WrongType,
 
@@ -48,33 +47,33 @@ pub enum OpError {
     #[error("unsupported operation")]
     UnsupportedOperation,
 
-    /// Occurs when constructing a [`Range`] where `min > max`.
+    /// The lower bound of a [`Range`] exceeds its upper bound.
     #[error("empty range")]
     EmptyRange,
 
-    /// Occurs when `Op::In` is constructed with an empty list of values.
+    /// An [`Op::In`] comparison requires at least one value.
     #[error("in operator requires at least one value")]
     EmptyIn,
 
-    /// Occurs when `Op::Match` is constructed with an empty pattern string.
+    /// An [`Op::Match`] comparison requires a nonempty pattern.
     #[error("match pattern cannot be empty")]
     EmptyPattern,
 
-    /// Occurs when a plain list `eq`/`neq` literal exceeds the maximum unrollable size.
+    /// An array equality or inequality comparison exceeds the maximum supported list length.
     #[error("list literal exceeds the maximum size of {max} for equality comparison")]
     ListTooLarge { max: usize },
 
-    /// Occurs when `Op::Match` is constructed with a pattern exceeding the maximum length.
+    /// A wildcard pattern in an [`Op::Match`] comparison or in a metadata key name exceeds
+    /// the maximum length.
     #[error("match pattern too long")]
     PatternTooLong,
 
-    /// Occurs when `Op::Match` is constructed with a malformed pattern.
+    /// The pattern in an [`Op::Match`] comparison could not be converted to a valid regex.
     #[error("match pattern conversion to POSIX regex error: {0}")]
     MalformedPattern(String),
 }
 
-/// A wrapper enum to allow heterogeneous values (Numbers and Strings)
-/// to coexist in dynamic containers like metadata.
+/// A scalar or array value used in filter operands.
 #[derive(Debug, Clone, PartialEq, PartialOrd)]
 pub enum Value {
     Integer(Integer),
@@ -389,7 +388,6 @@ impl OntologyField {
             }
 
             if let Some(specifier) = specifier {
-                // A second specifier in the same path is not allowed.
                 if list_access.is_some() {
                     return Err(super::Error::bad_field(v));
                 }
@@ -531,12 +529,12 @@ pub struct OntologyFilter {
 }
 
 impl OntologyFilter {
-    /// Creates a new Metadata instance from a [`HashMap`].
+    /// Creates a filter containing the given ontology predicates.
     pub fn new(v: Vec<OntologyPredicate<Value>>) -> Self {
         Self { ontology: v }
     }
 
-    /// Creates an empty Metadata instance.
+    /// Creates a filter without ontology predicates.
     pub fn empty() -> Self {
         Self {
             ontology: Vec::new(),
@@ -550,7 +548,7 @@ impl OntologyFilter {
             .map(|e| e.ontology_field().ontology_tag())
     }
 
-    /// Exports filter data as a unique predicate group.
+    /// Returns the predicates as a single group.
     pub fn into_ontology_predicate_group(self) -> OntologyPredicateGroup<Value> {
         OntologyPredicateGroup::new(self.ontology)
     }
@@ -630,7 +628,6 @@ where
             Op::Nex => true,
             Op::Between(range) => range.min.support_ordering(),
             Op::Outside(range) => range.min.support_ordering(),
-            // If no elements are provided the operation is unsupported
             // (cabba) TODO: check if there is a way to access these methods
             // directly from T
             Op::In(items) => !items.is_empty() && items[0].support_in(),
@@ -655,7 +652,7 @@ pub struct Filter {
 }
 
 impl Filter {
-    /// Returns true if there are no filters applied.
+    /// Returns true if no domain filter is present.
     pub fn is_empty(&self) -> bool {
         self.sequence.is_none() && self.topic.is_none() && self.ontology.is_none()
     }
@@ -818,6 +815,146 @@ mod tests {
 
             let ontology_tag = split.group[0].ontology_field().ontology_tag();
             assert!(ontology_tag == "image" || ontology_tag == "imu");
+        }
+    }
+
+    #[test]
+    fn list_access_preserves_the_path_and_selects_the_right_segment() {
+        let nested = "robot.arm.joints.angle";
+        for (input, plain, segment_index, specifier) in [
+            (
+                "robot.arm.joints[0].angle",
+                nested,
+                1,
+                IndexSpecifier::At(0),
+            ),
+            ("robot.arm.joints[?].angle", nested, 1, IndexSpecifier::Any),
+            ("robot.arm.joints[!].angle", nested, 1, IndexSpecifier::All),
+            ("imu.x[!]", "imu.x", 0, IndexSpecifier::All),
+            (
+                "robot.joints[42].angle",
+                "robot.joints.angle",
+                0,
+                IndexSpecifier::At(42),
+            ),
+        ] {
+            let field = OntologyField::try_new(input.into()).unwrap();
+            assert_eq!(field.to_string(), input);
+            assert_eq!(field.field_str(), plain);
+            assert_eq!(
+                field.field_path().list_access,
+                Some(ListAccess {
+                    segment_index,
+                    specifier
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_list_access_reports_the_original_field() {
+        for path in [
+            "robot.arms[?].joints[0].angle",
+            "imu.x[]",
+            "imu.x[-1]",
+            "imu.x[18446744073709551616]",
+            "imu.x[0",
+            "imu.x[0][1]",
+            "imu.x[0]y",
+            "imu.x[a]",
+        ] {
+            assert!(
+                matches!(
+                    OntologyField::try_new(path.into()),
+                    Err(crate::Error::BadField { field, .. }) if field == path
+                ),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_by_aggregator_separates_otherwise_identical_predicates() {
+        let field = OntologyField::try_new("imu.acceleration.x".into()).unwrap();
+        let ops = [Op::Gt(Value::Integer(5)), Op::Lt(Value::Integer(10))];
+        let plain = ops.clone().map(|op| (field.clone(), op, None));
+        let aggregate = ops.map(|op| (field.clone(), op, Some(Aggregator::Max)));
+        let parts = |group: OntologyPredicateGroup<Value>| {
+            group
+                .into_iter()
+                .map(OntologyPredicate::into_parts)
+                .collect::<Vec<_>>()
+        };
+        for (first, second) in [(&plain, &aggregate), (&aggregate, &plain)] {
+            let predicates = first
+                .iter()
+                .zip(second)
+                .flat_map(|(a, b)| [a.clone().into(), b.clone().into()])
+                .collect();
+            let (aggregate_group, plain_group) =
+                OntologyPredicateGroup::new(predicates).split_by_aggregator();
+            assert_eq!(parts(aggregate_group), aggregate);
+            assert_eq!(parts(plain_group), plain);
+        }
+    }
+
+    #[test]
+    fn ranges_accept_ordered_and_equal_bounds_but_reject_reversed_bounds() {
+        for (min, max) in [(1, 2), (2, 2)] {
+            assert_eq!(Range::try_new(min, max).unwrap(), Range { min, max });
+        }
+        assert!(matches!(Range::try_new(2, 1), Err(OpError::EmptyRange)));
+    }
+
+    #[test]
+    fn operand_returns_the_representative_value_when_present() {
+        let range = Range::try_new(1, 2).unwrap();
+        for (op, expected) in [
+            (Op::Between(range.clone()), Some(1)),
+            (Op::Outside(range), Some(1)),
+            (Op::In(vec![2, 3]), Some(2)),
+            (Op::In(vec![]), None),
+            (Op::Eq(4), Some(4)),
+            (Op::Ex, None),
+            (Op::Nex, None),
+        ] {
+            assert_eq!(op.operand(), expected.as_ref(), "{op:?}");
+        }
+    }
+
+    #[test]
+    fn supported_operations_depend_on_the_operand_type() {
+        let flags = Range::try_new(Value::Boolean(false), Value::Boolean(true)).unwrap();
+        for (op, supported) in [
+            (Op::Eq(Value::IntegerArray(vec![1])), true),
+            (Op::Neq(Value::Boolean(false)), true),
+            (Op::Lt(Value::Boolean(true)), false),
+            (Op::Geq(Value::FloatArray(vec![1.0])), false),
+            (Op::Gt(Value::Integer(1)), true),
+            (Op::Leq(Value::from("a")), true),
+            (Op::Match(Value::Integer(1)), false),
+            (Op::Match(Value::from("a*")), true),
+            (Op::Between(flags.clone()), false),
+            (Op::Outside(flags), false),
+            (Op::Ex, true),
+            (Op::Nex, true),
+        ] {
+            assert_eq!(op.is_supported_op(), supported, "{op:?}");
+        }
+        assert!(!Op::In(vec![Timestamp::default()]).is_supported_op());
+        assert!(!Op::Lt(Text::from("a")).is_supported_op());
+    }
+
+    #[test]
+    fn membership_supports_nonempty_scalar_lists() {
+        for (values, supported) in [
+            (vec![], false),
+            (vec![Value::Boolean(false)], true),
+            (vec![Value::Integer(1), Value::Integer(2)], true),
+            (vec![Value::IntegerArray(vec![1])], false),
+        ] {
+            let op = Op::In(values);
+            assert_eq!(op.is_supported_op(), supported, "{op:?}");
         }
     }
 }

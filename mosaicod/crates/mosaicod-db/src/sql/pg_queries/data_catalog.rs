@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use mosaicod_core::types::{self};
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 

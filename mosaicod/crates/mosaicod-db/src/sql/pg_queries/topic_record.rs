@@ -1,9 +1,11 @@
 use mosaicod_core::types;
 use mosaicod_marshal as marshal;
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
+use super::clause::{ClausesCompiler, CompilerResult};
+use super::placeholder::Placeholder;
 use crate::{
     Error, TopicResult,
     core::{AsExec, DatabaseType},
@@ -365,9 +367,9 @@ pub async fn topic_delete_path_in_store(
 pub(super) fn compile_filters(
     sequence: Option<query::SequenceFilter>,
     topic: Option<query::TopicFilter>,
-    placeholder: query::Placeholder,
-) -> Result<query::CompilerResult, Error> {
-    let mut qb = query::ClausesCompiler::new();
+    placeholder: Placeholder,
+) -> Result<CompilerResult, Error> {
+    let mut qb = ClausesCompiler::new();
 
     let mut sql_fmt = super::SqlQueryCompiler::new(placeholder.clone());
     let mut json_fmt = super::JsonQueryCompiler::new(placeholder);
@@ -464,7 +466,7 @@ pub async fn topic_from_query_filter(
     "#;
 
     // The placeholder counter is shared: the clauses added below continue its numbering
-    let mut placeholder = query::Placeholder::new();
+    let mut placeholder = Placeholder::new();
     let qr = compile_filters(filter_seq, filter_top, placeholder.clone())?;
 
     let mut clauses = qr.clauses;
@@ -492,7 +494,7 @@ pub async fn topic_from_query_filter(
     // operand of another type would be silently misread (an integer decoded as a float).
     //
     // SAFETY (SQL): the only user input in `query` is the `user_metadata` keys,
-    // which `valid_key` of `query_rs` in the `mosaicod-marshal` crate restricts
+    // which `valid_key` in the `query` module of the `mosaicod-marshal` crate restricts
     // to a safe set of characters. All values are bound as parameters.
     let mut r = bind_filter_values(
         sqlx::query(sqlx::AssertSqlSafe(query)).persistent(false),
@@ -948,7 +950,8 @@ mod tests {
         assert_eq!(res[0].locator_name, "my_sequence/topic");
         assert_eq!(res[1].locator_name, "my_sequence/topic2");
 
-        // Search for "key8" as list item inside sequence's user metadata. This works beacuse Postgres uses LAX mode by default.
+        // In lax mode, Postgres treats the object at "key3" as a single-element array
+        // for [*], allowing .key8 to read its property.
         let filter = sequence_filter(
             Some(query::Op::Match("my_sequence*".into())),
             "*[*].key8",

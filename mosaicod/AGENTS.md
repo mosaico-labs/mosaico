@@ -22,7 +22,8 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 | `mosaicod-marshal` | Conversions between proto/JSON and domain types. Serialization dependencies go here. |
 | `mosaicod-db` | Postgres via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |
 | `mosaicod-store`, `mosaicod-rw` | Object store wrapper, Parquet chunk read/write. |
-| `mosaicod-query` | Query IR on DataFusion. |
+| `mosaicod-query-model` | Filter predicates, operators and validation shared by the protocol converters and query backends. |
+| `mosaicod-query` | Executes time series queries with DataFusion. |
 | `mosaicod-facade` | Business logic and transactions across DB and store. |
 | `mosaicod-grpc-flight`, `mosaicod-grpc-common`, `mosaicod-grpc` | Arrow Flight endpoints and actions, auth layer and error mapping, server startup. |
 | `mosaicod-hook`, `mosaicod-task`, `mosaicod-instance-registry` | Webhooks, background tasks (cleanup, store optimizer), instance heartbeat. |
