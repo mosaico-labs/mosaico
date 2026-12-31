@@ -1,5 +1,6 @@
 import pyarrow as pa
 import pytest
+from google.protobuf.descriptor_pb2 import FileDescriptorSet
 from mcap_protobuf.schema import build_file_descriptor_set
 
 from mosaicolabs.bridges.protocols.mcap.converters import ProtobufSchemaConverter
@@ -13,6 +14,7 @@ from ..config import (
     MAGN_PROTOBUF_MSGTYPE,
     VARIANT_PROTOBUF_CLS,
     VARIANT_PROTOBUF_MSGTYPE,
+    make_root_first_schema_def,
 )
 
 STAMP_EXPECTED_STRUCT = pa.struct(
@@ -207,6 +209,38 @@ def test_convert_protobuf(message_class, msgtype, expected_struct):
     result = ProtobufSchemaConverter.convert_protobuf(fds_bytes, msgtype)
 
     assert result == expected_struct
+
+
+def test_convert_protobuf_root_first():
+    """A file can come before the ones it imports in the `FileDescriptorSet`."""
+    schema_def = make_root_first_schema_def(IMU_PROTOBUF_CLS)
+
+    result = ProtobufSchemaConverter.convert_protobuf(schema_def, IMU_PROTOBUF_MSGTYPE)
+
+    assert result == IMU_EXPECTED_STRUCT
+
+
+def test_get_schema_class_root_first():
+    """The message class built from a root-first `FileDescriptorSet` reads the original
+    message."""
+    msg = IMU_PROTOBUF_CLS(calibrated=True, orientation={"w": 1.0})
+
+    schema_class = ProtobufSchemaConverter.get_schema_class(
+        IMU_PROTOBUF_MSGTYPE, make_root_first_schema_def(IMU_PROTOBUF_CLS)
+    )
+
+    decoded = schema_class.FromString(msg.SerializeToString())
+    assert decoded.calibrated is True
+    assert decoded.orientation.w == 1.0
+
+
+def test_convert_protobuf_missing_import():
+    """A `FileDescriptorSet` without one of the imported files is rejected."""
+    root_file = build_file_descriptor_set(IMU_PROTOBUF_CLS).file[-1]
+    schema_def = FileDescriptorSet(file=[root_file]).SerializeToString()
+
+    with pytest.raises(TypeError, match="common.proto"):
+        ProtobufSchemaConverter.convert_protobuf(schema_def, IMU_PROTOBUF_MSGTYPE)
 
 
 def test_stringify_schema_def_round_trips_to_original_bytes():

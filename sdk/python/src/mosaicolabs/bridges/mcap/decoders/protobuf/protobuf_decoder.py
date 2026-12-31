@@ -1,7 +1,6 @@
 from typing import Any, ClassVar, Dict
 
 from google.protobuf.descriptor import Descriptor
-from google.protobuf.descriptor_pb2 import FileDescriptorSet
 from google.protobuf.descriptor_pool import DescriptorPool
 from google.protobuf.json_format import (
     _Printer,  # pyright: ignore[reportAttributeAccessIssue]
@@ -11,6 +10,7 @@ from mcap.decoder import DecoderFactory
 from mcap.records import Schema
 from mcap_protobuf.decoder import DecoderFactory as ProtobufDecoderFactory
 
+from ....protocols.mcap.helpers import _add_file_descriptor_set
 from ..decoder_base import MCAPMsgDecoderBase
 from ..registry import register_decoder
 from .rules_matcher import ProtobufRulesMatcher
@@ -92,8 +92,7 @@ class MCAPProtobufMsgDecoder(MCAPMsgDecoderBase[ProtobufMsg]):
         try:
             descr = self._descriptor_pool.FindMessageTypeByName(schema_name)
         except KeyError:
-            for file_proto in FileDescriptorSet.FromString(schema_def).file:
-                self._descriptor_pool.Add(file_proto)
+            _add_file_descriptor_set(self._descriptor_pool, schema_def)
             descr = self._descriptor_pool.FindMessageTypeByName(schema_name)
 
         return descr
