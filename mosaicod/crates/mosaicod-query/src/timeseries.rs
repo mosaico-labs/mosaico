@@ -486,9 +486,7 @@ fn scalar_op_to_df_expr<V: Into<Value>>(expr: Expr, op: Op<V>) -> Result<Option<
                 return Err(Error::unsupported_op(expr.to_string()));
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, expr.to_string()))?
-                .to_string();
+            let regex_pattern = super::glob_to_regex(&super::parse_glob(&text, expr.to_string())?);
 
             regexp_like(expr, value_to_df_expr(regex_pattern.into()), None)
         }
@@ -536,9 +534,7 @@ fn any_op_to_df_expr<V: Into<Value>>(arr: Expr, op: Op<V>) -> Result<Option<Expr
                 return Err(Error::unsupported_op(arr.to_string()));
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, arr.to_string()))?
-                .to_string();
+            let regex_pattern = super::glob_to_regex(&super::parse_glob(&text, arr.to_string())?);
 
             let x = lambda_var("x");
             let body = regexp_like(x, value_to_df_expr(regex_pattern.into()), None);
@@ -602,9 +598,7 @@ fn all_op_to_df_expr<V: Into<Value>>(arr: Expr, op: Op<V>) -> Result<Option<Expr
                 return Err(Error::unsupported_op(arr.to_string()));
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, arr.to_string()))?
-                .to_string();
+            let regex_pattern = super::glob_to_regex(&super::parse_glob(&text, arr.to_string())?);
 
             let x = lambda_var("x");
             let body = not(regexp_like(x, value_to_df_expr(regex_pattern.into()), None));
@@ -728,9 +722,8 @@ fn struct_elem_predicate<V: Into<Value>>(
                 return Err(Error::unsupported_op(field_segments.join(".")));
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, field_segments.join(".")))?
-                .to_string();
+            let regex_pattern =
+                super::glob_to_regex(&super::parse_glob(&text, field_segments.join("."))?);
 
             regexp_like(make_fe(), value_to_df_expr(regex_pattern.into()), None)
         }
