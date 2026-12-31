@@ -20,12 +20,12 @@ use crate::{Context, Execute, common, print};
 /// Start the mosaicod server.
 #[derive(Args, Debug)]
 pub struct Server {
-    /// Specify a host address. Defaults to MOSAICOD_HOST, then the loopback address
+    /// Specify a host address. Defaults to `MOSAICOD_HOST`, then the loopback address
     /// `127.0.0.1`.
     #[arg(long)]
     pub host: Option<IpAddr>,
 
-    /// Defines the port to listen on. Defaults to MOSAICOD_PORT, then `6726`.
+    /// Defines the port to listen on. Defaults to `MOSAICOD_PORT`, then `6726`.
     #[arg(long)]
     pub port: Option<NonZero<u16>>,
 }
@@ -40,7 +40,7 @@ fn tls_config() -> grpc::TlsConfig {
 impl Execute for Server {
     fn execute(self, ctx: &Context) -> Result<()> {
         server(
-            self,
+            &self,
             ctx.is_json_output,
             ctx.grpc_layer.clone(),
             ctx.authenticator.clone(),
@@ -60,7 +60,7 @@ const CONNECT_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 /// `authenticator`, if set, authenticates the requests in place of the API keys,
 /// see [`Context::authenticator`].
 fn server(
-    args: Server,
+    args: &Server,
     json_format: bool,
     grpc_layer: Option<grpc::Layer>,
     authenticator: Option<grpc::AuthenticatorFactory>,
@@ -93,53 +93,12 @@ fn server(
 
     let mut server = grpc::Server::new(host, port, store, db.clone());
 
-    if let Some(authenticator) = authenticator {
-        if params.api_key_enabled.value {
-            warn!(
-                "API keys are enabled in the configuration but ignored: requests are authenticated by the authenticator of this build."
-            );
-        }
-        server.options.authenticator(authenticator);
-    } else if params.api_key_enabled.value {
-        server
-            .options
-            .authenticator(api_key::ApiKeyAuthenticator::factory());
-    }
-
-    if params.tls_enabled.value {
-        server.options.tls(tls_config());
-    }
-
-    if params.gzip_enabled.value {
-        server.options.gzip(true);
-    }
-
-    if let Some(layer) = grpc_layer {
-        server.options.layer(layer);
-    }
+    set_options(&mut server, grpc_layer, authenticator)?;
 
     // (cabba) NOTE: maybe we need to return a more specific error ?
     let mut signals = Signals::new([SIGINT, SIGTERM]).map_err(|_| {
         core::Error::internal(Some("unable to create termination signal".to_owned()))
     })?;
-
-    if params.health_port.value != 0 {
-        server.options.health_port(params.health_port.value);
-    }
-
-    let grace = params.max_connection_age_grace.value;
-    if params.max_connection_age.value != 0 {
-        server.options.max_connection_age(
-            Duration::from_secs(params.max_connection_age.value.into()),
-            (grace != 0).then(|| Duration::from_secs(grace.into())),
-        );
-    } else if grace != 0 {
-        return Err(core::Error::invalid_configuration(
-            params.max_connection_age_grace.env.clone(),
-            format!("requires {} to be set", params.max_connection_age.env),
-        )
-        .into());
-    }
 
     // The first signal drains the server: the health service reports it as not ready, so
     // the load balancer stops sending it connections, and after the delay the server sends
@@ -166,7 +125,9 @@ fn server(
         &mut db.connection(),
         types::InstanceKind::Server,
         &local_hostname(),
-        std::process::id() as i32,
+        i32::try_from(std::process::id()).map_err(|e| {
+            core::Error::internal(Some(format!("unable to convert the process ID: {e}")))
+        })?,
         jiff::Timestamp::now().as_second(),
         // The server has no one-shot mode: it always runs until shut down.
         false,
@@ -208,6 +169,61 @@ fn server(
     }
 
     result
+}
+
+/// Sets the options of `server` from the parameters, plus `grpc_layer` and `authenticator`,
+/// see [`Context::grpc_layer`] and [`Context::authenticator`].
+fn set_options(
+    server: &mut grpc::Server,
+    grpc_layer: Option<grpc::Layer>,
+    authenticator: Option<grpc::AuthenticatorFactory>,
+) -> Result<()> {
+    let params = default::params();
+
+    if let Some(authenticator) = authenticator {
+        if params.api_key_enabled.value {
+            warn!(
+                "API keys are enabled in the configuration but ignored: requests are authenticated by the authenticator of this build."
+            );
+        }
+        server.options.authenticator(authenticator);
+    } else if params.api_key_enabled.value {
+        server
+            .options
+            .authenticator(api_key::ApiKeyAuthenticator::factory());
+    }
+
+    if params.tls_enabled.value {
+        server.options.tls(tls_config());
+    }
+
+    if params.gzip_enabled.value {
+        server.options.gzip(true);
+    }
+
+    if let Some(layer) = grpc_layer {
+        server.options.layer(layer);
+    }
+
+    if params.health_port.value != 0 {
+        server.options.health_port(params.health_port.value);
+    }
+
+    let grace = params.max_connection_age_grace.value;
+    if params.max_connection_age.value != 0 {
+        server.options.max_connection_age(
+            Duration::from_secs(params.max_connection_age.value.into()),
+            (grace != 0).then(|| Duration::from_secs(grace.into())),
+        );
+    } else if grace != 0 {
+        return Err(core::Error::invalid_configuration(
+            params.max_connection_age_grace.env.clone(),
+            format!("requires {} to be set", params.max_connection_age.env),
+        )
+        .into());
+    }
+
+    Ok(())
 }
 
 /// Reaches the object store and connects to the database, then runs the migrations.

@@ -100,32 +100,8 @@ fn auth(auth: ApiKey) -> Result<()> {
         } => {
             let permissions = permissions.parse()?;
 
-            // Only one at a time between expires_at and expires_in can be set.
-            let expiration_datetime: Option<types::Timestamp> = if let Some(expires_in) = expires_in
-            {
-                Some(
-                    types::Timestamp::now()
-                        + expires_in
-                            .parse::<iso8601::Duration>()
-                            .map_err(|e| core::Error::unsupported_time(e.to_string()))?
-                            .into(),
-                )
-            } else if let Some(expires_at) = expires_at {
-                let parsed_datetime: types::Timestamp = expires_at
-                    .parse::<jiff::Timestamp>()
-                    .map_err(|e| core::Error::unsupported_time(e.to_string()))?
-                    .try_into()?;
-
-                if parsed_datetime < types::Timestamp::now() {
-                    Err(core::Error::unsupported_time(
-                        "invalid (past date)".to_owned(),
-                    ))?;
-                }
-
-                Some(parsed_datetime)
-            } else {
-                None
-            };
+            let expiration_datetime =
+                expiration_datetime(expires_in.as_deref(), expires_at.as_deref())?;
 
             // If no description is provided use the empty string
             let description = description.unwrap_or_default();
@@ -156,7 +132,7 @@ fn auth(auth: ApiKey) -> Result<()> {
             let res: Result<()> = rt.block_on(async {
                 let api_key = api_key::registry::find(&db, &fingerprint).await?;
 
-                print_authz_policy_details(api_key);
+                print_authz_policy_details(&api_key);
 
                 Ok(())
             });
@@ -203,16 +179,50 @@ fn auth(auth: ApiKey) -> Result<()> {
                 Ok(())
             });
 
-            res?
+            res?;
         }
-    };
+    }
 
     Ok(())
 }
 
-fn print_authz_policy_details(policy: api_key::ApiKey) {
+/// Computes the expiration time of a new key from one of:
+/// - `expires_in`: an ISO 8601 duration, counted from now;
+/// - `expires_at`: an RFC 3339 datetime, which can't be in the past.
+///
+/// Clap lets only one of them be set. Without either, returns `None`: the key never expires.
+fn expiration_datetime(
+    expires_in: Option<&str>,
+    expires_at: Option<&str>,
+) -> Result<Option<types::Timestamp>> {
+    if let Some(expires_in) = expires_in {
+        let duration = expires_in
+            .parse::<iso8601::Duration>()
+            .map_err(core::Error::unsupported_time)?;
+        return Ok(Some(types::Timestamp::now() + duration.into()));
+    }
+
+    let Some(expires_at) = expires_at else {
+        return Ok(None);
+    };
+
+    let parsed_datetime: types::Timestamp = expires_at
+        .parse::<jiff::Timestamp>()
+        .map_err(|e| core::Error::unsupported_time(e.to_string()))?
+        .try_into()?;
+
+    if parsed_datetime < types::Timestamp::now() {
+        Err(core::Error::unsupported_time(
+            "invalid (past date)".to_owned(),
+        ))?;
+    }
+
+    Ok(Some(parsed_datetime))
+}
+
+fn print_authz_policy_details(policy: &api_key::ApiKey) {
     let created_datetime: types::DateTime = policy.created_at.into();
-    let expired_datetime: Option<types::DateTime> = policy.expires_at.map(|t| t.into());
+    let expired_datetime: Option<types::DateTime> = policy.expires_at.map(Into::into);
 
     println!("{:>13} {}", "CREATED:".bold(), created_datetime);
 
