@@ -211,7 +211,7 @@ mod internal {
                     // A partial wildcard: JSONPath can't match key names by pattern,
                     // so manual parsing.
                     // e.g. `task_*` -> `$ ? (@.type() == "object").keyvalue()
-                    //                     ? (@.key like_regex "^task_.*$").value`
+                    //                     ? (@.key like_regex "(?s)^task_.*$").value`
                     _ if name.contains('*') => {
                         let regex = query::wildcard_to_posix_regex(name)
                             .map_err(|e| query::regex_to_query_error(e, subfield.to_owned()))?;
@@ -487,7 +487,10 @@ mod tests {
             .iter()
             .position(|c| c == r#"mosaico_regex_match(topic.locator_name, $1)"#)
         {
-            assert_eq!(qr.values[idx], query::Value::Text("^my-topic$".to_owned()));
+            assert_eq!(
+                qr.values[idx],
+                query::Value::Text("(?s)^my-topic$".to_owned())
+            );
         } else {
             panic!("match not found");
         }
@@ -604,7 +607,9 @@ mod tests {
         assert!(found, "match clause not found in {:?}", qr.clauses);
         assert_eq!(
             qr.values[0],
-            query::Value::Text("$.\"vehicle\".\"name\" ? (@ like_regex \"^truck$\")".to_owned())
+            query::Value::Text(
+                "$.\"vehicle\".\"name\" ? (@ like_regex \"(?s)^truck$\")".to_owned()
+            )
         );
     }
 
@@ -626,7 +631,7 @@ mod tests {
         assert_eq!(
             qr.values[0],
             query::Value::Text(
-                r#"$."vehicle"."name" ? (@ like_regex "^say \"v1\\.0\"$")"#.to_owned()
+                r#"$."vehicle"."name" ? (@ like_regex "(?s)^say \"v1\\.0\"$")"#.to_owned()
             )
         );
     }
@@ -650,7 +655,7 @@ mod tests {
         let qr = cc.compile().expect("problem building query");
 
         for path in [
-            r#"'$."my task" ? (@.type() == "object").keyvalue() ? (@.key like_regex "^task_.*$").value."b-1"[0]'"#,
+            r#"'$."my task" ? (@.type() == "object").keyvalue() ? (@.key like_regex "(?s)^task_.*$").value."b-1"[0]'"#,
             r#"'$."a"."b"'"#,
             r#"'$."a".*'"#,
         ] {

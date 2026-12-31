@@ -47,8 +47,8 @@ Both `with_name_match()` and the `match=` keyword of `with_user_metadata()` acce
 
 | Wildcard | Description | Example | Matches |
 | --- | --- | --- | --- |
-| `*` | Zero or more characters, including spaces | `test_drive*` | `test_drive_01`, `test_drive_winter` |
-| `?` | Exactly one character, including spaces | `?ublic` | `public` (not `private`) |
+| `*` | Zero or more characters, including spaces and newlines | `test_drive*` | `test_drive_01`, `test_drive_winter` |
+| `?` | Exactly one character, including spaces and newlines | `?ublic` | `public` (not `private`) |
 | `[]` | One character of a set or range; `[^…]` negates it, and other characters inside are literal | `[rl]*` | `raw`, `labeled` |
 | `#` | Any single digit (`0`-`9`); shorthand for `[0-9]` | `test-sequence-#` | `test-sequence-1` |
 

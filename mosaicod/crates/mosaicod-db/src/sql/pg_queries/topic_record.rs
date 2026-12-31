@@ -848,6 +848,59 @@ mod tests {
 
     #[sqlx::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_match_newline(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        let mut cx = database.connection();
+
+        let sequence = sequence_create(
+            &mut cx,
+            &"lines".parse().unwrap(),
+            &types::SequencePathInStore::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        let session = session_create(&mut cx, &types::SessionLocator::new(sequence.locator()))
+            .await
+            .unwrap();
+        let metadata = marshal::JsonMetadataBlob::try_from_str(
+            &serde_json::json!({ "notes": "line 1\nline 2" }).to_string(),
+        )
+        .unwrap();
+        topic_create(
+            &mut cx,
+            &"lines/notes".parse().unwrap(),
+            session.uuid(),
+            "",
+            "",
+            Some(types::TopicPathInStore::new()),
+            Some(metadata.into()),
+        )
+        .await
+        .unwrap();
+
+        for (pattern, matches) in [
+            ("line 1*line 2", true),
+            ("line 1?line 2", true),
+            ("line 1[^x]line 2", true),
+            ("line 1\nline 2", true),
+            ("line 1#line 2", false),
+        ] {
+            let filter = topic_filter(
+                None,
+                "notes",
+                query::Op::Match(query::Value::Text(pattern.to_owned())),
+            )
+            .topic;
+            let res = topic_record_from_query_filter(&mut cx, None, filter)
+                .await
+                .unwrap();
+            assert_eq!(res.len(), usize::from(matches), "pattern {pattern:?}");
+        }
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_topic_from_query_filter_with_glob_pattern(pool: Pool<DatabaseType>) {
         let database = testing::Database::new(pool);
 
