@@ -386,7 +386,9 @@ impl StoreOptimizer {
         let mut tx = self.db.transaction().await?;
 
         Ok(
-            if let Some(topic_to_optimize_record) = db::topic_next_to_be_optimized(&mut tx).await? {
+            if let Some(topic_to_optimize_record) =
+                db::topic_optimization_claim_next(&mut tx).await?
+            {
                 // Update start_unix_tstamp and opt_path_in_store for the retrieved topic_to_optimize_record.
                 let opt_path_in_store = types::TopicPathInStore::new();
 

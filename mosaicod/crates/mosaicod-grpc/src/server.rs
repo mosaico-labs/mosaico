@@ -432,7 +432,7 @@ mod tests {
     /// invalid bind address), `start_and_wait` must still join both the flight and the cleanup
     /// background tasks instead of hanging forever waiting on a shutdown signal that never
     /// comes.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn test_start_and_wait_joins_all_tasks_on_first_failure(pool: db::testing::Pool) {
         // "123.123.123.123" is a valid IP address, but no interface has this IP associated.
@@ -473,11 +473,8 @@ mod tests {
     /// Starts a server on `host` and `port`, and on `health_port` if set, in a new thread
     /// with its own runtime.
     ///
-    /// The instance registration and `start_and_wait`'s queries run on that runtime.
-    /// `pool`, however, was established under the ambient `#[sqlx::test]` runtime: a
-    /// `sqlx::Pool`'s already-open connections are tied to the reactor of whichever runtime
-    /// was driving them when they were opened, and can't be safely reused from a different
-    /// runtime. So the server gets a fresh pool, opened from within its own runtime.
+    /// The test pool's open connections belong to the test runtime. The server opens a
+    /// fresh pool on its own runtime using the same connection options.
     fn spawn_server(
         pool: &db::testing::Pool,
         host: &str,
@@ -489,7 +486,7 @@ mod tests {
 
         let test_store =
             store::testing::Store::new_random_on_tmp().expect("failed to create test store");
-        let connect_options = pool.connect_options();
+        let open_pool = db::testing::fresh_pool(pool);
         let host: IpAddr = host.parse().expect("invalid host");
 
         let (drain_tx, drain_rx) = mpsc::channel();
@@ -501,8 +498,7 @@ mod tests {
                 .expect("failed to build tokio runtime");
 
             let test_db = rt.block_on(async {
-                let fresh_pool = sqlx::postgres::PgPoolOptions::new()
-                    .connect_with((*connect_options).clone())
+                let fresh_pool = open_pool
                     .await
                     .expect("failed to open a fresh pool on `rt`");
                 db::testing::Database::new(fresh_pool)
@@ -600,7 +596,7 @@ mod tests {
     /// Covers the drain that the health probes see, on the main port and on the health
     /// port. The drain reports the server as not ready at once, keeps it alive and serving
     /// during the delay, then stops the server.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn drain_reports_not_ready_then_stops(pool: db::testing::Pool) {
         use health::{LIVENESS_SERVICE, READINESS_SERVICE};

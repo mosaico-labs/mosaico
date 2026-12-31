@@ -19,6 +19,7 @@ mosaicod-marshal = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-rw = { workspace = true }
 mosaicod-query = { workspace = true }
+mosaicod-query-model = { workspace = true }
 mosaicod-db = { workspace = true, features = ["postgres"] }
 
 arrow = { workspace = true }
@@ -29,7 +30,6 @@ url = { workspace = true }
 
 [dev-dependencies]
 mosaicod-config = { workspace = true, features = ["testing"] }
-sqlx = { workspace = true }
 mosaicod-store = { workspace = true, features = ["testing"] }
 mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
 serde_json = { workspace = true }

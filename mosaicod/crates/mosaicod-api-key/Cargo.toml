@@ -23,7 +23,6 @@ subtle = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
-sqlx = { workspace = true }
 mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
 
 [lints]

@@ -82,8 +82,8 @@ async fn create_and_upload(
     assert!(response.into_inner().message().await.unwrap().is_none());
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_topic_upload_sends_topic_uploaded(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_topic_upload_sends_topic_uploaded(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -123,11 +123,10 @@ async fn test_topic_upload_sends_topic_uploaded(pool: db::testing::Pool) -> sqlx
     wait_for(&hook, 1).await;
 
     server.shutdown().await;
-    Ok(())
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_session_finalize_sends_session_uploaded(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_session_finalize_sends_session_uploaded(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -176,12 +175,11 @@ async fn test_session_finalize_sends_session_uploaded(pool: db::testing::Pool) -
     wait_for(&session_event, 1).await;
 
     server.shutdown().await;
-    Ok(())
 }
 
 /// A session finalized with no topics is discarded and sends no `session_uploaded` event.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_discarded_session_sends_no_event(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_discarded_session_sends_no_event(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
         .build()
@@ -242,11 +240,10 @@ async fn test_discarded_session_sends_no_event(pool: db::testing::Pool) -> sqlx:
     empty_event.assert_calls_async(0).await;
 
     server.shutdown().await;
-    Ok(())
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
-async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> sqlx::Result<()> {
+#[db::testing::test]
+async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) {
     let database = db::testing::Database::new(pool);
     let first = MockServer::start_async().await;
     let second = MockServer::start_async().await;
@@ -282,6 +279,4 @@ async fn test_worker_sends_each_event_to_every_hook(pool: db::testing::Pool) -> 
     assert_eq!(first_ids, sorted(&second_ids));
 
     shutdown.cancel();
-
-    Ok(())
 }

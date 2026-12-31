@@ -430,7 +430,7 @@ async fn query_topics_by_aggregator(
     .map(|items| topic_locators(&items))
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_neq_includes_range_containing_value(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -496,7 +496,7 @@ async fn test_ontology_neq_includes_range_containing_value(pool: db::testing::Po
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_exist_returns_topic_with_column(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -538,7 +538,7 @@ async fn test_ontology_exist_returns_topic_with_column(pool: db::testing::Pool) 
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_exist_works_on_text_column(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -579,7 +579,7 @@ async fn test_ontology_exist_works_on_text_column(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_not_exist_returns_chunks_with_nulls(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -623,7 +623,7 @@ async fn test_ontology_not_exist_returns_chunks_with_nulls(pool: db::testing::Po
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_in_returns_chunks_overlapping_any_value(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -694,7 +694,7 @@ async fn test_ontology_in_returns_chunks_overlapping_any_value(pool: db::testing
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_in_single_value_acts_like_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -732,7 +732,7 @@ async fn test_ontology_in_single_value_acts_like_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_eq_with_many_chunks_per_topic(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -793,7 +793,7 @@ async fn test_ontology_eq_with_many_chunks_per_topic(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_match_filters_by_regex(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -840,7 +840,7 @@ async fn test_ontology_match_filters_by_regex(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_match_excludes_topics_without_column(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -879,7 +879,7 @@ async fn test_ontology_match_excludes_topics_without_column(pool: db::testing::P
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_in_unnest_no_false_positives(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -928,7 +928,7 @@ async fn test_ontology_in_unnest_no_false_positives(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_in_text_values(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -995,7 +995,7 @@ async fn test_ontology_in_text_values(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_neq_boundary_values(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1097,7 +1097,7 @@ async fn test_ontology_neq_boundary_values(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_combined_in_and_geq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1149,7 +1149,7 @@ async fn test_ontology_combined_in_and_geq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1200,7 +1200,7 @@ async fn test_ontology_any_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_neq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1264,7 +1264,7 @@ async fn test_ontology_any_neq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_ordering(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1394,7 +1394,7 @@ async fn test_ontology_any_ordering(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_between(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1485,7 +1485,7 @@ async fn test_ontology_any_between(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_in(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1576,7 +1576,7 @@ async fn test_ontology_any_in(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_all_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1645,7 +1645,7 @@ async fn test_ontology_all_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_all_neq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1736,7 +1736,7 @@ async fn test_ontology_all_neq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_all_ordering(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1900,7 +1900,7 @@ async fn test_ontology_all_ordering(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_at_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -1992,7 +1992,7 @@ async fn test_ontology_at_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_at_ordering(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2083,7 +2083,7 @@ async fn test_ontology_at_ordering(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_at_outside(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2175,7 +2175,7 @@ async fn test_ontology_at_outside(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_list_db_pruning(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2269,7 +2269,7 @@ async fn test_ontology_list_db_pruning(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_match(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2390,7 +2390,7 @@ async fn test_ontology_any_match(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_all_match(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2488,7 +2488,7 @@ async fn test_ontology_all_match(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_list_of_struct_any(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2564,7 +2564,7 @@ async fn test_ontology_list_of_struct_any(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_duplicate_specifier_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2589,7 +2589,7 @@ async fn test_ontology_duplicate_specifier_is_rejected(pool: db::testing::Pool) 
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_invalid_specifier_syntax_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2614,7 +2614,7 @@ async fn test_ontology_invalid_specifier_syntax_is_rejected(pool: db::testing::P
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_nested_list_is_unsupported(pool: db::testing::Pool) {
     use arrow::array::Array;
 
@@ -2668,7 +2668,7 @@ async fn test_ontology_nested_list_is_unsupported(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_plain_list_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2733,7 +2733,7 @@ async fn test_ontology_plain_list_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_plain_list_neq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2801,7 +2801,7 @@ async fn test_ontology_plain_list_neq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_plain_list_eq_over_max_size_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2837,7 +2837,7 @@ async fn test_ontology_plain_list_eq_over_max_size_is_rejected(pool: db::testing
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_plain_list_bool_eq(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2911,7 +2911,7 @@ async fn test_ontology_plain_list_bool_eq(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_list_bool_specifiers(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -2999,7 +2999,7 @@ async fn test_ontology_list_bool_specifiers(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_list_of_struct_bool(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3045,7 +3045,7 @@ async fn test_ontology_list_of_struct_bool(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_scalar_outside(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3142,7 +3142,7 @@ async fn test_ontology_scalar_outside(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_any_outside(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3235,7 +3235,7 @@ async fn test_ontology_any_outside(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_all_outside(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3306,7 +3306,7 @@ async fn test_ontology_all_outside(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_text_comparison_ascii(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3343,7 +3343,7 @@ async fn test_ontology_text_comparison_ascii(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_max_aggregator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3399,7 +3399,7 @@ async fn test_ontology_max_aggregator(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_min_aggregator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3451,7 +3451,7 @@ async fn test_ontology_min_aggregator(pool: db::testing::Pool) {
 
     server.shutdown().await;
 }
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_text_aggregator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3554,7 +3554,7 @@ async fn test_ontology_text_aggregator(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_range_aggregator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3620,7 +3620,7 @@ async fn test_ontology_range_aggregator(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_count_aggregator(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3707,7 +3707,7 @@ async fn test_ontology_count_aggregator(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_count_aggregator_nan(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3773,7 +3773,7 @@ async fn test_ontology_count_aggregator_nan(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_list_field(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3874,7 +3874,7 @@ async fn test_ontology_aggregator_list_field(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_list_of_structs(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -3976,7 +3976,7 @@ async fn test_ontology_aggregator_list_of_structs(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_mean(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4033,7 +4033,7 @@ async fn test_ontology_aggregator_mean(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_var_std(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4111,7 +4111,7 @@ async fn test_ontology_aggregator_var_std(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_first_last(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4199,7 +4199,7 @@ async fn test_ontology_aggregator_first_last(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_rate(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4258,7 +4258,7 @@ async fn test_ontology_aggregator_rate(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_multiple_chunks(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4328,7 +4328,7 @@ async fn test_ontology_aggregator_multiple_chunks(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_mean_multiple_chunks(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4425,7 +4425,7 @@ async fn test_ontology_aggregator_mean_multiple_chunks(pool: db::testing::Pool) 
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_rejects_unsupported_predicates(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4476,7 +4476,7 @@ async fn test_ontology_aggregator_rejects_unsupported_predicates(pool: db::testi
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_bool_aggregator_is_rejected(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4523,7 +4523,7 @@ async fn test_ontology_bool_aggregator_is_rejected(pool: db::testing::Pool) {
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregated_and_regular_predicates(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4629,7 +4629,7 @@ async fn test_ontology_aggregated_and_regular_predicates(pool: db::testing::Pool
     server.shutdown().await;
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_aggregator_rejected_by_clusterize(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -4692,7 +4692,7 @@ async fn test_ontology_aggregator_rejected_by_clusterize(pool: db::testing::Pool
 
 /// A topic or sequence filter matching no topic restricts the ontology search to no
 /// topic, with regular and with aggregated predicates.
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_ontology_empty_topic_filter_matches_nothing(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())

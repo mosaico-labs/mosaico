@@ -70,7 +70,7 @@ After every commit, and after every change to the docs, check that the `AGENTS.m
 - Bump the version of `mosaicod` or of the SDK.
 - Edit a migration that has been released. Add a new one.
 - Edit or recreate a `CHANGELOG.md`. Release notes are generated.
-- Hand-edit generated code (`sdk/python/testing/unit/sdk/proto/*_pb2.py*`, `mosaicod/crates/mosaicod-db/.sqlx/`).
+- Hand-edit generated code (`sdk/python/testing/unit/sdk/proto/*_pb2.py*`, `mosaicod/crates/mosaicod-db-postgres/.sqlx/`).
 - Add anyone to `CONTRIBUTORS.md`. Maintainers do it after the CLA is signed.
 - Commit `.env` files or credentials.
 

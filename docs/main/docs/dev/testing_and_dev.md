@@ -44,7 +44,7 @@ cargo install sqlx-cli
 Run the following command to update the cache:
 
 ```bash
-cd mosaicod/crates/mosaicod-db
+cd mosaicod/crates/mosaicod-db-postgres
 cargo sqlx prepare -- --features postgres
 ```
 
@@ -53,7 +53,7 @@ cargo sqlx prepare -- --features postgres
 As detailed in the [Setup](../daemon/install.md) guide, the build process validates queries against the schema. Ensure your local database is synchronized with the latest migrations:
 
 ```bash 
-cd mosaicod/crates/mosaicod-db
+cd mosaicod/crates/mosaicod-db-postgres
 cargo sqlx migrate run
 ```
 
@@ -154,10 +154,10 @@ Every run writes its report in the description of the issue titled `Miri Executi
 Two kinds of tests cannot run under Miri, so they are ignored under Miri with a short reason:
 
 - Miri interprets the Rust code, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. For example, Miri cannot execute the HTTP client, since it calls aws-lc, which is written in C. Miri has an experimental `-Zmiri-native-lib` flag that calls a C library directly, but Miri does not check that code.
-- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So no `#[sqlx::test]` can run under Miri.
+- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So database tests cannot run under Miri with PostgreSQL.
 
 ```rust
-#[sqlx::test(migrator = "db::testing::MIGRATOR")]
+#[db::testing::test]
 #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
 ```
 

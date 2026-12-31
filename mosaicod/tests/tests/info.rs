@@ -47,7 +47,7 @@ fn error_code(error: &responses::BatchItemError) -> Code {
     Code::try_from(error.code).unwrap()
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_sequence_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -96,7 +96,7 @@ async fn test_sequence_info(pool: db::testing::Pool) {
     assert_eq!(error_code(error), Code::InvalidArgument);
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_topic_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -147,7 +147,7 @@ async fn test_topic_info(pool: db::testing::Pool) {
     assert_eq!(error_code(error), Code::InvalidArgument);
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_user_metadata(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())
@@ -192,7 +192,7 @@ async fn test_user_metadata(pool: db::testing::Pool) {
     assert_eq!(error(&response.items[3]), Code::InvalidArgument);
 }
 
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_batch_limits(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
     let mut client = common::ClientBuilder::new(common::HOST, server.port())

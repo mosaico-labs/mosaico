@@ -4,7 +4,7 @@ use tests::{self, actions, common};
 // ===========================================================================
 // Get server info tests
 // ===========================================================================
-#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+#[db::testing::test]
 async fn test_get_server_info(pool: db::testing::Pool) {
     let server = common::ServerBuilder::new(common::HOST, pool).build().await;
 

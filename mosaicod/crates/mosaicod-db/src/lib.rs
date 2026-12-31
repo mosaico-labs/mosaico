@@ -1,14 +1,17 @@
-mod core;
-pub use core::{AsExec, Config, Cx, Database, Tx, UNREGISTERED};
+//! Database operations provided by the PostgreSQL adapter.
+//!
+//! ## Feature flags
+//!
+//! | name | description | default |
+//! |------|-------------|---------|
+//! | `postgres` | Enable PostgreSQL query operations. | |
+//! | `testing` | Enable database test utilities. | |
 
-mod error;
-pub use error::Error;
+pub use mosaicod_db_postgres::*;
 
-mod sql;
-#[cfg(any(test, feature = "testing"))]
-pub use core::testing;
-
-mod trace;
-
-pub use sql::*;
-pub use trace::SPAN_TARGET;
+/// Utilities for testing database operations.
+#[cfg(feature = "testing")]
+pub mod testing {
+    pub use mosaicod_db_postgres::testing::*;
+    pub use mosaicod_db_test_macros::test;
+}
