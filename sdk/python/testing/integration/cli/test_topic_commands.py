@@ -356,7 +356,8 @@ class TestTopicMcat:
             ["topic", "mcat", handler_str],
             env=cli_env,
         )
-        assert "not found" in result.output.lower() or "error" in result.output.lower()
+        assert result.exit_code == 1
+        assert "not found" in result.output.lower()
 
     def test_mcat_invalid_handler_format(
         self,
