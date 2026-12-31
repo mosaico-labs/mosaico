@@ -137,9 +137,8 @@ impl query::CompileClause for SqlQueryCompiler {
             query::Op::Match(v) => {
                 let value: query::Value = v.into();
                 if let query::Value::Text(text) = value {
-                    let regex_pattern = query::wildcard_to_posix_regex(text.as_str())
-                        .map_err(|e| query::regex_to_query_error(e, field.to_owned()))?
-                        .to_string();
+                    let regex_pattern =
+                        query::glob_to_regex(&query::parse_glob(&text, field.to_owned())?);
 
                     let clause = format!(
                         "mosaico_regex_match({field}, {})",
@@ -213,12 +212,12 @@ mod internal {
                     // e.g. `task_*` -> `$ ? (@.type() == "object").keyvalue()
                     //                     ? (@.key like_regex "(?s)^task_.*$").value`
                     _ if name.contains('*') => {
-                        let regex = query::wildcard_to_posix_regex(name)
-                            .map_err(|e| query::regex_to_query_error(e, subfield.to_owned()))?;
+                        let regex =
+                            query::glob_to_regex(&query::parse_glob(name, subfield.to_owned())?);
                         write!(
                             path,
                             r#" ? (@.type() == "object").keyvalue() ? (@.key like_regex {}).value"#,
-                            jsonpath_string(regex.as_str())
+                            jsonpath_string(&regex)
                         )
                     }
                     // A regular key. The quotes let it contain characters such as `-`
@@ -404,13 +403,8 @@ mod internal {
                 query::Op::Match(v) => {
                     let value: query::Value = v.into();
                     if let query::Value::Text(text) = value {
-                        if text.is_empty() {
-                            return Err(query::Error::empty_pattern(field.to_owned()));
-                        }
-
-                        let regex_pattern = query::wildcard_to_posix_regex(text.as_str())
-                            .map_err(|e| query::regex_to_query_error(e, field.to_owned()))?
-                            .to_string();
+                        let regex_pattern =
+                            query::glob_to_regex(&query::parse_glob(&text, field.to_owned())?);
 
                         let placeholder = self.consume_placeholder();
 

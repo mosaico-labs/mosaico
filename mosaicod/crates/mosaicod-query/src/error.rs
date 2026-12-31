@@ -103,17 +103,3 @@ impl core::error::PublicError for Error {
         }
     }
 }
-
-/// Converts a [`regex::Error`](crate::regex::Error) into an [`Error`] adding the field name to the error description.
-pub fn regex_to_query_error(regex_err: super::regex::Error, field: String) -> Error {
-    match regex_err {
-        super::regex::Error::EmptyPattern => Error::empty_pattern(field),
-        super::regex::Error::PatternTooLong => Error::pattern_too_long(field),
-        super::regex::Error::MalformedPattern(err) => {
-            Error::malformed_pattern(field.to_owned(), err.to_string())
-        }
-        err @ (super::regex::Error::UnclosedClass
-        | super::regex::Error::InvalidRange(..)
-        | super::regex::Error::NulCharacter) => Error::malformed_pattern(field, err.to_string()),
-    }
-}
