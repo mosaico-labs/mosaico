@@ -1,11 +1,14 @@
-use mosaicod_query as query;
+use mosaicod_query_model as query;
+
+use super::clause::{CompileClause, CompiledClause};
+use super::placeholder::Placeholder;
 
 pub struct JsonQueryCompiler {
     internal: internal::JsonQueryCompiler,
 }
 
 impl JsonQueryCompiler {
-    pub fn new(placeholder: query::Placeholder) -> Self {
+    pub fn new(placeholder: Placeholder) -> Self {
         Self {
             internal: internal::JsonQueryCompiler::new(placeholder),
         }
@@ -23,11 +26,11 @@ impl JsonQueryCompiler {
 }
 
 pub struct SqlQueryCompiler {
-    placeholder: query::Placeholder,
+    placeholder: Placeholder,
 }
 
 impl SqlQueryCompiler {
-    pub fn new(placeholder: query::Placeholder) -> Self {
+    pub fn new(placeholder: Placeholder) -> Self {
         Self { placeholder }
     }
 
@@ -37,12 +40,12 @@ impl SqlQueryCompiler {
     }
 }
 
-impl query::CompileClause for SqlQueryCompiler {
+impl CompileClause for SqlQueryCompiler {
     fn compile_clause<V>(
         &mut self,
         field: &str,
         op: query::Op<V>,
-    ) -> Result<query::CompiledClause, query::Error>
+    ) -> Result<CompiledClause, query::Error>
     where
         V: Into<query::Value> + query::IsSupportedOp,
     {
@@ -53,50 +56,39 @@ impl query::CompileClause for SqlQueryCompiler {
         let r = match op {
             query::Op::Eq(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
-                    format!("{field} = {}", self.consume_placeholder()),
-                    vec![v],
-                )
+                CompiledClause::new(format!("{field} = {}", self.consume_placeholder()), vec![v])
             }
             query::Op::Neq(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
+                CompiledClause::new(
                     format!("{field} != {}", self.consume_placeholder()),
                     vec![v],
                 )
             }
             query::Op::Leq(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
+                CompiledClause::new(
                     format!("{field} <= {}", self.consume_placeholder()),
                     vec![v],
                 )
             }
             query::Op::Geq(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
+                CompiledClause::new(
                     format!("{field} >= {}", self.consume_placeholder()),
                     vec![v],
                 )
             }
             query::Op::Lt(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
-                    format!("{field} < {}", self.consume_placeholder()),
-                    vec![v],
-                )
+                CompiledClause::new(format!("{field} < {}", self.consume_placeholder()), vec![v])
             }
             query::Op::Gt(v) => {
                 let v: query::Value = v.into();
-                query::CompiledClause::new(
-                    format!("{field} > {}", self.consume_placeholder()),
-                    vec![v],
-                )
+                CompiledClause::new(format!("{field} > {}", self.consume_placeholder()), vec![v])
             }
-            query::Op::Ex => {
-                query::CompiledClause::new(format!("({field}) IS NOT NULL"), Vec::new())
-            }
-            query::Op::Nex => query::CompiledClause::new(format!("({field}) IS NULL"), Vec::new()),
+            query::Op::Ex => CompiledClause::new(format!("({field}) IS NOT NULL"), Vec::new()),
+            query::Op::Nex => CompiledClause::new(format!("({field}) IS NULL"), Vec::new()),
             query::Op::Between(range) => {
                 let min: query::Value = range.min.into();
                 let max: query::Value = range.max.into();
@@ -106,7 +98,7 @@ impl query::CompileClause for SqlQueryCompiler {
 
                 let clause = format!("({field} >= {pmin}) AND ({field} <= {pmax})");
 
-                query::CompiledClause::new(clause, vec![min, max])
+                CompiledClause::new(clause, vec![min, max])
             }
             query::Op::Outside(range) => {
                 let min: query::Value = range.min.into();
@@ -117,7 +109,7 @@ impl query::CompileClause for SqlQueryCompiler {
 
                 let clause = format!("(({field} < {pmin}) OR ({field} > {pmax}))");
 
-                query::CompiledClause::new(clause, vec![min, max])
+                CompiledClause::new(clause, vec![min, max])
             }
             query::Op::In(items) => {
                 if items.is_empty() {
@@ -131,7 +123,7 @@ impl query::CompileClause for SqlQueryCompiler {
 
                 let clause = format!("{} IN ({})", field, placeholders.join(", "));
 
-                query::CompiledClause::new(clause, values)
+                CompiledClause::new(clause, values)
             }
 
             query::Op::Match(v) => {
@@ -145,7 +137,7 @@ impl query::CompileClause for SqlQueryCompiler {
                         "mosaico_regex_match({field}, {})",
                         self.consume_placeholder()
                     );
-                    query::CompiledClause::new(clause, vec![query::Value::Text(regex_pattern)])
+                    CompiledClause::new(clause, vec![query::Value::Text(regex_pattern)])
                 } else {
                     return Err(query::Error::unsupported_op(field.to_owned()));
                 }
@@ -157,12 +149,10 @@ impl query::CompileClause for SqlQueryCompiler {
 }
 
 mod internal {
-    use mosaicod_query::Placeholder;
-
     use super::*;
 
     pub struct JsonQueryCompiler {
-        placeholder: query::Placeholder,
+        placeholder: Placeholder,
         field: String,
     }
 
@@ -252,12 +242,12 @@ mod internal {
         literal
     }
 
-    impl query::CompileClause for JsonQueryCompiler {
+    impl CompileClause for JsonQueryCompiler {
         fn compile_clause<V>(
             &mut self,
             field: &str,
             op: query::Op<V>,
-        ) -> Result<query::CompiledClause, query::Error>
+        ) -> Result<CompiledClause, query::Error>
         where
             V: Into<query::Value> + query::IsSupportedOp,
         {
@@ -271,7 +261,7 @@ mod internal {
                 query::Op::Eq(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ == $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -282,7 +272,7 @@ mod internal {
                 query::Op::Neq(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ != $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -293,7 +283,7 @@ mod internal {
                 query::Op::Leq(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ <= $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -304,7 +294,7 @@ mod internal {
                 query::Op::Geq(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ >= $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -315,7 +305,7 @@ mod internal {
                 query::Op::Lt(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ < $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -326,7 +316,7 @@ mod internal {
                 query::Op::Gt(v) => {
                     let v: query::Value = v.into();
                     let placeholder = self.consume_placeholder();
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ > $val)', jsonb_build_object('val', {}))",
                             self.field, field, placeholder
@@ -334,14 +324,14 @@ mod internal {
                         vec![v],
                     )
                 }
-                query::Op::Ex => query::CompiledClause::new(
+                query::Op::Ex => CompiledClause::new(
                     format!(
                         "COALESCE(jsonb_path_exists({}, '{}'), false)",
                         self.field, field,
                     ),
                     Vec::new(),
                 ),
-                query::Op::Nex => query::CompiledClause::new(
+                query::Op::Nex => CompiledClause::new(
                     format!(
                         "COALESCE(NOT jsonb_path_exists({}, '{}'), true)",
                         self.field, field,
@@ -355,7 +345,7 @@ mod internal {
                     let pmin = self.consume_placeholder();
                     let pmax = self.consume_placeholder();
 
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ >= $min && @ <= $max)', jsonb_build_object('min', {}, 'max', {}))",
                             self.field, field, pmin, pmax
@@ -370,7 +360,7 @@ mod internal {
                     let pmin = self.consume_placeholder();
                     let pmax = self.consume_placeholder();
 
-                    query::CompiledClause::new(
+                    CompiledClause::new(
                         format!(
                             "jsonb_path_exists({}, '{} ? (@ < $min || @ > $max)', jsonb_build_object('min', {}, 'max', {}))",
                             self.field, field, pmin, pmax
@@ -399,7 +389,7 @@ mod internal {
                         "jsonb_path_exists({}, '{} ? ({})', jsonb_build_object({}))",
                         self.field, field, condition, placeholders
                     );
-                    query::CompiledClause::new(clause, values)
+                    CompiledClause::new(clause, values)
                 }
                 query::Op::Match(v) => {
                     let value: query::Value = v.into();
@@ -428,7 +418,7 @@ mod internal {
                             jsonpath_string(&regex_pattern)
                         );
 
-                        query::CompiledClause::new(clause, vec![query::Value::Text(value)])
+                        CompiledClause::new(clause, vec![query::Value::Text(value)])
                     } else {
                         return Err(query::Error::unsupported_op(field.to_owned()));
                     }
@@ -444,13 +434,14 @@ mod internal {
 mod tests {
     use std::collections::HashMap;
 
-    use mosaicod_query::{ClausesCompiler, Op};
+    use mosaicod_query_model::Op;
 
+    use super::super::clause::ClausesCompiler;
     use super::*;
 
     #[test]
     fn unsupported_op() {
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut fmt = SqlQueryCompiler::new(placeholder);
 
         let qr = ClausesCompiler::new()
@@ -463,7 +454,7 @@ mod tests {
 
     #[test]
     fn topic_fields() {
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut fmt = SqlQueryCompiler::new(placeholder);
 
         let qr = ClausesCompiler::new()
@@ -520,7 +511,7 @@ mod tests {
             ]),
         )]);
 
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 
@@ -554,7 +545,7 @@ mod tests {
             ("other_field".to_owned(), query::Op::Nex),
         ]);
 
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 
@@ -588,7 +579,7 @@ mod tests {
             query::Op::Match(query::Value::Text("truck".to_owned())),
         )]);
 
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 
@@ -615,7 +606,7 @@ mod tests {
 
     #[test]
     fn user_metadata_match_escapes_the_regex_in_the_jsonpath() {
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 
@@ -644,7 +635,7 @@ mod tests {
             ("a.*".to_owned(), query::Op::Ex),
         ]);
 
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 
@@ -680,7 +671,7 @@ mod tests {
             ),
         ]);
 
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut jqc = JsonQueryCompiler::new(placeholder);
         let fmt = jqc.with_field("topic.user_metadata".to_owned());
 

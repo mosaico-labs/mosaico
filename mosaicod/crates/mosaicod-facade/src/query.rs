@@ -7,8 +7,8 @@ use mosaicod_core::types::SequenceTopicGroupSet;
 use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_db::{ChunkToScan, sequences_group_from_topics};
-use mosaicod_query as query;
-use mosaicod_query::{OntologyPredicateGroup, TimeseriesEngineRef};
+use mosaicod_query::TimeseriesEngineRef;
+use mosaicod_query_model::{self as query_model, OntologyPredicateGroup};
 
 use super::Error;
 
@@ -24,15 +24,15 @@ const BATCH_SIZE: usize = 4096;
 /// [`OntologyPredicateGroup::split_by_aggregator`].
 struct TagGroup {
     tag: String,
-    aggregated: OntologyPredicateGroup<query::Value>,
-    plain: OntologyPredicateGroup<query::Value>,
+    aggregated: OntologyPredicateGroup<query_model::Value>,
+    plain: OntologyPredicateGroup<query_model::Value>,
 }
 
 /// Runs [`db::topic_ids_from_aggregated_filters`] on batches of `on_topic_ids`, with at most
 /// `max_concurrent` queries at a time.
 async fn aggregated_candidates(
     database: &db::Database,
-    predicate_group: OntologyPredicateGroup<query::Value>,
+    predicate_group: OntologyPredicateGroup<query_model::Value>,
     on_topic_ids: Vec<i32>,
     max_concurrent: usize,
 ) -> Result<Vec<i32>> {
@@ -55,7 +55,7 @@ async fn aggregated_candidates(
 /// chunks that may match.
 async fn chunks_candidates(
     database: &db::Database,
-    predicate_group: OntologyPredicateGroup<query::Value>,
+    predicate_group: OntologyPredicateGroup<query_model::Value>,
     on_topic_ids: Vec<i32>,
     max_concurrent: usize,
 ) -> Result<Vec<ChunkToScan>> {
@@ -81,7 +81,7 @@ async fn chunks_candidates(
 /// others go through [`scan_topic`], at most `max_concurrent` at a time.
 async fn filtered_chunk_candidates(
     ts_gw: TimeseriesEngineRef,
-    predicate_group: OntologyPredicateGroup<query::Value>,
+    predicate_group: OntologyPredicateGroup<query_model::Value>,
     on_chunks: Vec<ChunkToScan>,
     max_concurrent: usize,
 ) -> Result<Vec<i32>> {
@@ -137,7 +137,7 @@ async fn sequence_topic_group_candidates(
 async fn scan_topic(
     chunks: Vec<ChunkToScan>,
     ts_engine: TimeseriesEngineRef,
-    predicates: OntologyPredicateGroup<query::Value>,
+    predicates: OntologyPredicateGroup<query_model::Value>,
 ) -> std::result::Result<Option<i32>, Error> {
     for chunk in chunks {
         let serialization_format = chunk.serialization_format().ok_or_else(|| {
@@ -162,8 +162,8 @@ async fn scan_topic(
 impl Query {
     /// Perform a query in the system.
     pub async fn query(
-        filter: query::Filter,
-        ts_gw: query::TimeseriesEngineRef,
+        filter: query_model::Filter,
+        ts_gw: TimeseriesEngineRef,
         db: db::Database,
     ) -> Result<types::SequenceTopicGroupSet> {
         let max_concurrent = default::params().max_concurrent_chunk_queries.value.get();

@@ -12,7 +12,7 @@ use mosaicod_ext::arrow_filter::{Cluster, ClusteringError, topic_filter_clusteri
 use mosaicod_facade::{self as facade};
 use mosaicod_grpc_common::{self as grpc_common, AuthContext};
 use mosaicod_marshal::{self as marshal, ActionResponse, requests};
-use mosaicod_query as query;
+use mosaicod_query_model as query_model;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::{Instrument, error, info, trace, warn};
@@ -188,7 +188,7 @@ pub async fn query_by_timestamp(
     context: &facade::Context,
     locator: &types::TopicLocator,
     ts: Option<types::TimestampRange>,
-    ontology_filter: query::OntologyFilter,
+    ontology_filter: query_model::OntologyFilter,
 ) -> grpc_common::Result<SendableRecordBatchStream> {
     let params = facade::topic::streaming_read_prepare(context, locator).await?;
     let format = params.properties.serialization_format;
@@ -263,7 +263,7 @@ async fn spawn_cluster_stream(
     ctx: &facade::Context,
     topic_locator: TopicLocator,
     clustering_dt_ns: u64,
-    ontology_filter: query::OntologyFilter,
+    ontology_filter: query_model::OntologyFilter,
     timestamp_range: Option<types::TimestampRange>,
 ) -> grpc_common::Result<ReceiverStream<ClusteringResult>> {
     if let Some(ts_range) = &timestamp_range

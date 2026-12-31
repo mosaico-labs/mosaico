@@ -38,8 +38,8 @@ pub enum Error {
     // Not found
     NotFound,
 
-    /// The query received contains an unsupported operation.
-    QueryError(mosaicod_query::Error),
+    /// A query filter could not be decoded, validated or applied.
+    QueryError(mosaicod_query_model::Error),
 }
 
 impl Error {
@@ -123,8 +123,8 @@ impl From<sqlx::migrate::MigrateError> for Error {
     }
 }
 
-impl From<mosaicod_query::Error> for Error {
-    fn from(value: mosaicod_query::Error) -> Self {
+impl From<mosaicod_query_model::Error> for Error {
+    fn from(value: mosaicod_query_model::Error) -> Self {
         Self::QueryError(value)
     }
 }

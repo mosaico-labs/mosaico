@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 
 use mosaicod_core::types;
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 
 use super::builders::column_match;
+use super::clause::CompileClause;
+use super::placeholder::Placeholder;
 use super::stats_kind::StatsKind;
 
 /// Builds the query returning the ids of the topics whose aggregated values satisfy
@@ -16,7 +18,7 @@ impl TopicAggregateQueryBuilder {
         on_topic_ids: Vec<i32>,
         field_kinds: &HashMap<String, StatsKind>,
     ) -> Result<(String, Vec<query::Value>), query::Error> {
-        let placeholder = query::Placeholder::new();
+        let placeholder = Placeholder::new();
         let mut values = Vec::new();
 
         // Check if some topic ids from topic filter
@@ -75,8 +77,7 @@ impl TopicAggregateQueryBuilder {
                 .ok_or_else(|| aggr_err(query::AggregatorError::UnsupportedAggregator))?;
 
             let (having, mut having_values) =
-                query::CompileClause::compile_clause(&mut having_compiler, &aggregate, op)?
-                    .into_parts();
+                having_compiler.compile_clause(&aggregate, op)?.into_parts();
             values.append(&mut having_values);
 
             clauses.push(format!(
