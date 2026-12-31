@@ -172,12 +172,8 @@ impl Cleanup {
 
         let start_time = jiff::Timestamp::now();
 
-        // The advisory lock and the guarded insert must run on the same connection within the
-        // same transaction, otherwise the lock is released before the insert is guarded by it,
-        // defeating its purpose when multiple servers race to start a cleanup at the same time.
         let mut tx = self.db.transaction().await?;
-
-        db::acquire_transaction_lock(&mut tx, 777777).await?;
+        db::cleanup_exclusive(&mut tx).await?;
 
         let latest_cleanup_log = db::cleanup_log_latest(&mut tx).await?;
 

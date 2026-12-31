@@ -176,8 +176,9 @@ cargo install sqlx-cli
 cp env.devel .env
 
 # Apply the database migrations
-cd crates/mosaicod-db
-cargo sqlx migrate run 
+cd crates/mosaicod-db-postgres
+cargo sqlx migrate run
+cd ../..
 
 # And finally you can build mosaicod 
 cargo build --release --bin mosaicod
