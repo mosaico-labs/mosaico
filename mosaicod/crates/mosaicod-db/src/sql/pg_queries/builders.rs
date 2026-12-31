@@ -1,5 +1,6 @@
-use mosaicod_query as query;
+use mosaicod_query_model as query;
 
+use super::clause::{ClausesCompiler, CompileClause, CompiledClause};
 use super::stats_kind::StatsKind;
 
 /// Builds the query returning the chunks that may match every predicate in a filter,
@@ -99,7 +100,7 @@ impl ChunkQueryBuilder {
             ));
         }
 
-        let qr = query::ClausesCompiler::new()
+        let qr = ClausesCompiler::new()
             .ontology_predicate_group(filter, &mut qb_chunk)
             .compile()?;
 
@@ -260,12 +261,12 @@ fn make_proof(
     })
 }
 
-impl query::CompileClause for ChunkQueryBuilder {
+impl CompileClause for ChunkQueryBuilder {
     fn compile_clause<V>(
         &mut self,
         field: &str,
         op: query::Op<V>,
-    ) -> Result<query::CompiledClause, query::Error>
+    ) -> Result<CompiledClause, query::Error>
     where
         V: Into<query::Value> + query::IsSupportedOp,
     {
@@ -591,7 +592,7 @@ impl query::CompileClause for ChunkQueryBuilder {
         self.proofs.push(proof);
 
         // The column placeholders are consumed first, so their values come first
-        Ok(query::CompiledClause::new(
+        Ok(CompiledClause::new(
             candidate,
             col_values.into_iter().chain(values).collect(),
         ))

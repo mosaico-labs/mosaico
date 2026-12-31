@@ -14,6 +14,13 @@ pub async fn lock_topic_table(tx: &mut Tx<'_>) -> Result<i32, Error> {
     sqlx::query("LOCK TABLE topic_t IN ACCESS EXCLUSIVE MODE")
         .execute(tx.as_exec())
         .await?;
+    backend_pid(tx).await
+}
+
+/// Returns the PID of the transaction's PostgreSQL connection.
+/// # Errors
+/// Returns a database error if the lookup fails.
+pub async fn backend_pid(tx: &mut Tx<'_>) -> Result<i32, Error> {
     Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(tx.as_exec())
         .await?)

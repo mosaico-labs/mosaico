@@ -1,6 +1,6 @@
-use super::{Error, IsSupportedOp, OntologyPredicateGroup, Op, Value};
-
-const EMPTY_CLAUSE: &str = "()";
+use mosaicod_query_model::{
+    AggregatorError, Error, IsSupportedOp, OntologyPredicateGroup, Op, Value,
+};
 
 pub struct CompiledClause {
     pub clause: String,
@@ -10,17 +10,6 @@ pub struct CompiledClause {
 impl CompiledClause {
     pub fn new(clause: String, values: Vec<Value>) -> Self {
         Self { clause, values }
-    }
-
-    pub fn empty() -> Self {
-        Self {
-            clause: EMPTY_CLAUSE.to_owned(),
-            values: Vec::new(),
-        }
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.clause == EMPTY_CLAUSE
     }
 
     pub fn into_parts(self) -> (String, Vec<Value>) {
@@ -47,22 +36,12 @@ impl CompilerResult {
             values: Vec::new(),
         }
     }
-
-    pub fn is_unfiltered(&self) -> bool {
-        self.clauses.is_empty()
-    }
 }
 
 #[derive(Debug)]
 pub struct ClausesCompiler {
     result: CompilerResult,
     error: Option<Error>,
-}
-
-impl Default for ClausesCompiler {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl ClausesCompiler {
@@ -88,7 +67,6 @@ impl ClausesCompiler {
             return self;
         }
 
-        // Unwrap here is safe since we checked the error above
         let (clause, mut values) = result.unwrap().into_parts();
 
         self.result.clauses.push(clause);
@@ -97,7 +75,6 @@ impl ClausesCompiler {
         self
     }
 
-    // es: field = topic.user_metadata
     pub fn ontology_predicate_group<F, V>(
         mut self,
         filter: OntologyPredicateGroup<V>,
@@ -118,7 +95,7 @@ impl ClausesCompiler {
             if aggr.is_some() {
                 self.error = Some(Error::AggregatorError {
                     field: ontology_field.field_str(),
-                    err: super::AggregatorError::UnexpectedAggregator,
+                    err: AggregatorError::UnexpectedAggregator,
                 });
                 return self;
             }

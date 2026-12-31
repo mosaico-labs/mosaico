@@ -100,8 +100,11 @@ async fn test_session_finalize(pool: db::testing::Pool) {
     ));
 
     // The discarded session is gone: finalizing it again finds nothing.
-    let res = actions::session_finalize(&mut client, &session_uuid).await;
-    assert_eq!(res.unwrap_err().code(), tonic::Code::NotFound);
+    let err = actions::session_finalize(&mut client, &session_uuid)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::NotFound);
+    assert!(err.message().contains(&session_uuid.to_string()));
 
     server.shutdown().await;
 }
