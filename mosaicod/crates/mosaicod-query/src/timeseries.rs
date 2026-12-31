@@ -24,11 +24,14 @@ use datafusion::prelude::*;
 use datafusion::scalar::ScalarValue;
 use mosaicod_config::default;
 use mosaicod_core::{constants, types};
+use mosaicod_query_model::{
+    self as query_model, IndexSpecifier, OntologyField, OntologyPredicateGroup, Op, Value,
+};
 use mosaicod_rw::ToParquetProperties;
 use mosaicod_store as store;
 use tracing::trace;
 
-use super::{Error, IndexSpecifier, OntologyField, OntologyPredicateGroup, Op, Value};
+use super::Error;
 
 /// The folder of a topic grows during the upload, so its listing is never cached.
 const LISTING_CACHE_BYTES: usize = 0;
@@ -381,7 +384,7 @@ fn field_schema_is_list(field: &OntologyField, schema: &Schema) -> Result<bool, 
         element,
         DataType::List(_) | DataType::LargeList(_) | DataType::FixedSizeList(_, _)
     ) {
-        return Err(Error::unsupported_op(field.field()));
+        return Err(query_model::Error::unsupported_op(field.field()).into());
     }
 
     Ok(true)
@@ -408,7 +411,7 @@ fn plain_list_op_to_df_expr<V: Into<Value>>(
     Ok(match op {
         Op::Eq(v) => Some(list_value_eq_expr(arr, v.into(), field_name)?),
         Op::Neq(v) => Some(list_value_eq_expr(arr, v.into(), field_name)?.not()),
-        _ => return Err(Error::unsupported_op(field_name.to_owned())),
+        _ => return Err(query_model::Error::unsupported_op(field_name.to_owned()).into()),
     })
 }
 
@@ -437,7 +440,7 @@ fn list_value_eq_expr(arr: Expr, v: Value, field_name: &str) -> Result<Expr, Err
 
     let max = default::params().max_size_plain_list_eq.value.get();
     if len > max {
-        return Err(Error::list_too_large(field_name.to_owned(), max));
+        return Err(query_model::Error::list_too_large(field_name.to_owned(), max).into());
     }
 
     let len_check = cardinality(arr.clone()).eq(lit(len as u64));
@@ -483,11 +486,11 @@ fn scalar_op_to_df_expr<V: Into<Value>>(expr: Expr, op: Op<V>) -> Result<Option<
         }
         Op::Match(v) => {
             let Value::Text(text) = v.into() else {
-                return Err(Error::unsupported_op(expr.to_string()));
+                return Err(query_model::Error::unsupported_op(expr.to_string()).into());
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, expr.to_string()))?
+            let regex_pattern = query_model::wildcard_to_posix_regex(text.as_str())
+                .map_err(|e| query_model::regex_to_query_error(e, expr.to_string()))?
                 .to_string();
 
             regexp_like(expr, value_to_df_expr(regex_pattern.into()), None)
@@ -533,11 +536,11 @@ fn any_op_to_df_expr<V: Into<Value>>(arr: Expr, op: Op<V>) -> Result<Option<Expr
         }
         Op::Match(v) => {
             let Value::Text(text) = v.into() else {
-                return Err(Error::unsupported_op(arr.to_string()));
+                return Err(query_model::Error::unsupported_op(arr.to_string()).into());
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, arr.to_string()))?
+            let regex_pattern = query_model::wildcard_to_posix_regex(text.as_str())
+                .map_err(|e| query_model::regex_to_query_error(e, arr.to_string()))?
                 .to_string();
 
             let x = lambda_var("x");
@@ -599,11 +602,11 @@ fn all_op_to_df_expr<V: Into<Value>>(arr: Expr, op: Op<V>) -> Result<Option<Expr
             // all elements match <-> no element fails to match
 
             let Value::Text(text) = v.into() else {
-                return Err(Error::unsupported_op(arr.to_string()));
+                return Err(query_model::Error::unsupported_op(arr.to_string()).into());
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, arr.to_string()))?
+            let regex_pattern = query_model::wildcard_to_posix_regex(text.as_str())
+                .map_err(|e| query_model::regex_to_query_error(e, arr.to_string()))?
                 .to_string();
 
             let x = lambda_var("x");
@@ -725,11 +728,11 @@ fn struct_elem_predicate<V: Into<Value>>(
         }
         Op::Match(v) => {
             let Value::Text(text) = v.into() else {
-                return Err(Error::unsupported_op(field_segments.join(".")));
+                return Err(query_model::Error::unsupported_op(field_segments.join(".")).into());
             };
 
-            let regex_pattern = super::regex::wildcard_to_posix_regex(text.as_str())
-                .map_err(|e| super::regex_to_query_error(e, field_segments.join(".")))?
+            let regex_pattern = query_model::wildcard_to_posix_regex(text.as_str())
+                .map_err(|e| query_model::regex_to_query_error(e, field_segments.join(".")))?
                 .to_string();
 
             regexp_like(make_fe(), value_to_df_expr(regex_pattern.into()), None)
@@ -780,13 +783,13 @@ where
 
     for predicate in filter.into_iter() {
         let (field, op, aggr) = predicate.into_parts();
-        // Only plain predicates are allowed here: aggregated predicates must be split out with
-        // `split_by_aggregator` and compiled by `TopicAggregateQueryBuilder`
+        // Aggregated predicates must be removed before evaluating individual samples.
         if aggr.is_some() {
-            return Err(Error::AggregatorError {
+            return Err(query_model::Error::AggregatorError {
                 field: field.field_str(),
-                err: super::AggregatorError::UnexpectedAggregator,
-            });
+                err: query_model::AggregatorError::UnexpectedAggregator,
+            }
+            .into());
         }
         let parsed = field.field_path();
 
@@ -801,10 +804,11 @@ where
             }?,
             Some(IndexSpecifier::At(i)) => {
                 if !field_schema_is_list(&field, schema)? {
-                    return Err(Error::bad_field_with_message(
+                    return Err(query_model::Error::bad_field_with_message(
                         field.to_string(),
                         "expected list type in `schema'".to_owned(),
-                    ));
+                    )
+                    .into());
                 } else {
                     // DataFusion array_element uses 1-indexing; apply any sub-field after indexing.
                     let arr = list_col_expr(&field);
@@ -815,10 +819,11 @@ where
             }?,
             Some(IndexSpecifier::Any) => {
                 if !field_schema_is_list(&field, schema)? {
-                    return Err(Error::bad_field_with_message(
+                    return Err(query_model::Error::bad_field_with_message(
                         field.to_string(),
                         "expected list type in `schema'".to_owned(),
-                    ));
+                    )
+                    .into());
                 } else {
                     let arr = list_col_expr(&field);
                     let sub = inner_field_segs(&field);
@@ -831,10 +836,11 @@ where
             }?,
             Some(IndexSpecifier::All) => {
                 if !field_schema_is_list(&field, schema)? {
-                    return Err(Error::bad_field_with_message(
+                    return Err(query_model::Error::bad_field_with_message(
                         field.to_string(),
                         "expected list type in `schema'".to_owned(),
-                    ));
+                    )
+                    .into());
                 } else {
                     let arr = list_col_expr(&field);
                     let sub = inner_field_segs(&field);
@@ -877,9 +883,9 @@ mod tests {
     use datafusion::datasource::listing::ListingTableUrl;
     use mosaicod_core::traits::AsyncWriteToPath;
     use mosaicod_ext::arrow;
+    use mosaicod_query_model::Range;
     use mosaicod_store as store;
 
-    use super::super::Range;
     use super::*;
 
     async fn write_dummy_file(store: &store::Store, file_path: &str) {

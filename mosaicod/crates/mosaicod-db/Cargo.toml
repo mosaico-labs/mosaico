@@ -8,30 +8,12 @@ homepage.workspace = true
 repository.workspace = true
 license.workspace = true
 
-[lib]
-name = "mosaicod_db"
-
 [features]
-testing = []
-postgres = []
+postgres = ["mosaicod-db-postgres/postgres"]
+testing = ["mosaicod-db-postgres/testing"]
 
 [dependencies]
-mosaicod-core = { workspace = true }
-mosaicod-marshal = { workspace = true }
-mosaicod-query = { workspace = true }
-
-futures = { workspace = true }
-log = { workspace = true }
-tracing = { workspace = true }
-sqlx = { workspace = true }
-url = { workspace = true }
-uuid = { workspace = true }
-serde_json = { workspace = true }
-jiff = { workspace = true }
-
-[dev-dependencies]
-tokio = { workspace = true }
-tracing-subscriber = { workspace = true }
+mosaicod-db-postgres = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,0 +1,38 @@
+[package]
+name = "mosaicod-db-postgres"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lib]
+name = "mosaicod_db_postgres"
+
+[features]
+testing = []
+postgres = ["dep:mosaicod-marshal", "dep:uuid"]
+
+[dependencies]
+mosaicod-core = { workspace = true }
+mosaicod-db-model = { workspace = true }
+mosaicod-marshal = { workspace = true, optional = true }
+mosaicod-query-model = { workspace = true }
+
+futures = { workspace = true }
+log = { workspace = true }
+tracing = { workspace = true }
+sqlx = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true, optional = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+jiff = { workspace = true }
+tokio = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[lints]
+workspace = true

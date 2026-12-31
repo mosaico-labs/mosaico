@@ -44,7 +44,7 @@ cargo install sqlx-cli
 Run the following command to update the cache:
 
 ```bash
-cd mosaicod/crates/mosaicod-db
+cd mosaicod/crates/mosaicod-db-postgres
 cargo sqlx prepare -- --features postgres
 ```
 
@@ -53,7 +53,7 @@ cargo sqlx prepare -- --features postgres
 As detailed in the [Setup](../daemon/install.md) guide, the build process validates queries against the schema. Ensure your local database is synchronized with the latest migrations:
 
 ```bash 
-cd mosaicod/crates/mosaicod-db
+cd mosaicod/crates/mosaicod-db-postgres
 cargo sqlx migrate run
 ```
 

@@ -2820,12 +2820,32 @@ dependencies = [
 name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
+ "mosaicod-db-postgres",
+]
+
+[[package]]
+name = "mosaicod-db-model"
+version = "0.10.0"
+dependencies = [
+ "jiff",
+ "mosaicod-core",
+ "mosaicod-marshal",
+ "serde_json",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mosaicod-db-postgres"
+version = "0.10.0"
+dependencies = [
  "futures",
  "jiff",
  "log",
  "mosaicod-core",
+ "mosaicod-db-model",
  "mosaicod-marshal",
- "mosaicod-query",
+ "mosaicod-query-model",
  "serde_json",
  "sqlx",
  "tokio",
@@ -2865,6 +2885,7 @@ dependencies = [
  "mosaicod-ext",
  "mosaicod-marshal",
  "mosaicod-query",
+ "mosaicod-query-model",
  "mosaicod-rw",
  "mosaicod-store",
  "serde_json",
@@ -2935,6 +2956,7 @@ dependencies = [
  "mosaicod-hook",
  "mosaicod-marshal",
  "mosaicod-query",
+ "mosaicod-query-model",
  "mosaicod-store",
  "semver",
  "tokio",
@@ -2990,7 +3012,7 @@ dependencies = [
  "mosaicod-core",
  "mosaicod-ext",
  "mosaicod-proto",
- "mosaicod-query",
+ "mosaicod-query-model",
  "prost",
  "semver",
  "serde",
@@ -3036,14 +3058,23 @@ dependencies = [
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-ext",
+ "mosaicod-query-model",
  "mosaicod-rw",
  "mosaicod-store",
  "parquet",
- "regex",
  "thiserror",
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "mosaicod-query-model"
+version = "0.10.0"
+dependencies = [
+ "mosaicod-core",
+ "regex",
+ "thiserror",
 ]
 
 [[package]]
