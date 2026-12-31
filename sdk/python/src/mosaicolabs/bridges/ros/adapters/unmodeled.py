@@ -14,6 +14,9 @@ T = TypeVar("T", bound=Unmodeled)
 
 _UNMODELED_ADAPTERS_REGISTRY: Dict[str, Type["UnmodeledAdapter"]] = {}
 
+_NUMPY_DTYPES: Dict[str, str] = {"char": "uint8"}
+"""The NumPy type of each ROS base type whose name NumPy does not know."""
+
 
 def pack_unmodeled(
     raw_data: dict[str, Any], msg_def: Fielddefs, typestore: Typestore
@@ -91,7 +94,8 @@ def pack_unmodeled(
                 # list of strings does not need to be converted to np.array
                 if inner_item_type != "string":
                     raw_data[field_name] = np.array(
-                        raw_data[field_name], dtype=inner_item_type
+                        raw_data[field_name],
+                        dtype=_NUMPY_DTYPES.get(inner_item_type, inner_item_type),
                     )
 
             elif item_node_type is Nodetype.NAME and isinstance(item_content, str):
