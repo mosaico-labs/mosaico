@@ -101,6 +101,7 @@ impl AuthContext {
 
     /// Returns the [`Decision`] of [`Authorizer::authorize_resource`] on a sequence, for the
     /// endpoints that report a denied sequence without failing the call: batch items.
+    #[must_use]
     pub fn decide_sequence(&self, sequence: &SequenceLocator) -> Decision {
         self.authorizer
             .authorize_resource(self.endpoint, AuthResource::Sequence(sequence))
@@ -109,6 +110,7 @@ impl AuthContext {
     /// Returns the [`Decision`] of [`Authorizer::authorize_resource`] on a topic, for the
     /// endpoints that report a denied topic without failing the call: batch items and
     /// filtered lists.
+    #[must_use]
     pub fn decide_topic(&self, topic: &TopicLocator) -> Decision {
         self.authorizer
             .authorize_resource(self.endpoint, AuthResource::Topic(topic))

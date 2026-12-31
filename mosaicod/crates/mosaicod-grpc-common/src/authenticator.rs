@@ -36,6 +36,7 @@ pub struct PassthroughAuthenticator;
 
 impl PassthroughAuthenticator {
     /// Returns the factory of the authenticator.
+    #[must_use]
     pub fn factory() -> AuthenticatorFactory {
         Arc::new(|_| Arc::new(Self))
     }

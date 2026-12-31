@@ -34,32 +34,32 @@ where
             ErrorKind::AlreadyExists(_) => Code::AlreadyExists,
             ErrorKind::Unimplemented => Code::Unimplemented,
             ErrorKind::Internal(_) => Code::Internal,
-            ErrorKind::BadUuid(_) => Code::InvalidArgument,
-            ErrorKind::BadRequest(_) => Code::InvalidArgument,
-            ErrorKind::BadHeader(_) => Code::InvalidArgument,
+            ErrorKind::BadUuid(_)
+            | ErrorKind::BadRequest(_)
+            | ErrorKind::BadHeader(_)
+            | ErrorKind::BadTimestampRange(_)
+            | ErrorKind::MissingSchema
+            | ErrorKind::MissingDescriptor
+            | ErrorKind::BadLocator(_)
+            | ErrorKind::MissingHeader
+            | ErrorKind::UnsupportedLocator(_)
+            | ErrorKind::UnsupportedOperation
+            | ErrorKind::UnsupportedDescriptor
+            | ErrorKind::UnsupportedSchema(_)
+            | ErrorKind::UnsupportedOntologyType(_)
+            | ErrorKind::UnsupportedTime(_)
+            | ErrorKind::LocatorKindMismatch(_, _) => Code::InvalidArgument,
             ErrorKind::NotFound(_) => Code::NotFound,
-            ErrorKind::BadTimestampRange(_) => Code::InvalidArgument,
-            ErrorKind::BadLocator(_) => Code::InvalidArgument,
             ErrorKind::Unauthorized(_) => Code::PermissionDenied,
             ErrorKind::Unauthenticated(_) => Code::Unauthenticated,
-            ErrorKind::MissingSchema => Code::InvalidArgument,
-            ErrorKind::MissingDescriptor => Code::InvalidArgument,
             ErrorKind::StreamError(_) => Code::Cancelled,
-            ErrorKind::MissingHeader => Code::InvalidArgument,
-            ErrorKind::TopicAlreadyFinalized(_) => Code::FailedPrecondition,
-            ErrorKind::TopicUploadInProgress(_) => Code::FailedPrecondition,
-            ErrorKind::MissingDoPut(_) => Code::FailedPrecondition,
-            ErrorKind::SessionAlreadyFinalized(_) => Code::FailedPrecondition,
-            ErrorKind::SequenceNotEmpty(_) => Code::FailedPrecondition,
+            ErrorKind::TopicAlreadyFinalized(_)
+            | ErrorKind::TopicUploadInProgress(_)
+            | ErrorKind::MissingDoPut(_)
+            | ErrorKind::SessionAlreadyFinalized(_)
+            | ErrorKind::SequenceNotEmpty(_) => Code::FailedPrecondition,
             ErrorKind::UnsupportedStreamMessage => Code::Aborted,
-            ErrorKind::UnsupportedLocator(_) => Code::InvalidArgument,
-            ErrorKind::UnsupportedOperation => Code::InvalidArgument,
-            ErrorKind::UnsupportedDescriptor => Code::InvalidArgument,
-            ErrorKind::UnsupportedSchema(_) => Code::InvalidArgument,
-            ErrorKind::UnsupportedOntologyType(_) => Code::InvalidArgument,
             ErrorKind::InvalidConfiguration(_) => Code::Unknown,
-            ErrorKind::UnsupportedTime(_) => Code::InvalidArgument,
-            ErrorKind::LocatorKindMismatch(_, _) => Code::InvalidArgument,
         }
     }
 
@@ -83,8 +83,17 @@ where
 
 pub trait ToStatusExt<T> {
     /// Logs the result error and converts to a [`tonic::Status`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error converted to a [`tonic::Status`].
     fn log_to_status(self) -> std::result::Result<T, tonic::Status>;
-    /// Convert the result error into a [`tonic::Status`].
+
+    /// Converts the result error into a [`tonic::Status`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error converted to a [`tonic::Status`].
     fn to_status(self) -> std::result::Result<T, tonic::Status>;
 }
 
@@ -93,11 +102,12 @@ where
     E: PublicErrorGrpcExt + Send + Sync,
 {
     fn to_status(self) -> std::result::Result<T, tonic::Status> {
-        self.map_err(|e| e.to_status())
+        self.map_err(PublicErrorGrpcExt::to_status)
     }
 
     fn log_to_status(self) -> std::result::Result<T, tonic::Status> {
-        self.inspect_err(|e| e.log()).map_err(|e| e.to_status())
+        self.inspect_err(PublicErrorGrpcExt::log)
+            .map_err(PublicErrorGrpcExt::to_status)
     }
 }
 
@@ -116,14 +126,17 @@ pub enum ErrorKind {
 pub struct Error(ErrorKind);
 
 impl Error {
+    #[must_use]
     pub fn invalid_notification_type(ntype: &str) -> Self {
         Self(ErrorKind::InvalidNotificationType(ntype.to_string()))
     }
 
+    #[must_use]
     pub fn semaphore_closed() -> Self {
         Self(ErrorKind::SemaphoreClosed)
     }
 
+    #[must_use]
     pub fn not_a_semver(msg: String) -> Error {
         Self(ErrorKind::NotASemVer(msg))
     }
