@@ -1654,7 +1654,20 @@ def test_close_during_finish(
 ) -> None:
     with connect(host="127.0.0.1", port=proxy.port) as proxied:
         seq = proxied.sequence_create(name, {})
-        closer = threading.Timer(0.3, proxied.close)
+
+        def close_when_locked() -> None:
+            # Closing before the server is done would cancel the finish
+            deadline = time.monotonic() + 10
+            try:
+                while time.monotonic() < deadline:
+                    sessions = client.sequence_handler(name).sessions
+                    if sessions and all(session.locked for session in sessions):
+                        break
+                    time.sleep(0.01)
+            finally:
+                proxied.close()
+
+        closer = threading.Thread(target=close_when_locked, daemon=True)
         try:
             with pytest.raises(m.MosaicoError, match="may stay open"):
                 with seq:
@@ -1664,7 +1677,6 @@ def test_close_during_finish(
                     proxy.hold_replies()
                     closer.start()
         finally:
-            closer.cancel()
             proxy.release_replies()
     assert (
         f"the write session '{seq.session_locator}' may have been left open on the server"
