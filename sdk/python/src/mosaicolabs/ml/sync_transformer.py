@@ -213,9 +213,12 @@ class SyncTransformer(BaseEstimator, TransformerMixin):
 
             s_ts = np.concatenate((np.atleast_1d(last_ts), current_ts))
 
-            # Prevent numpy from flattening the last_val if it's an array itself
-            # (which happens when the dataframe column dtype is 'object')
-            if current_val.dtype == object:
+            # Prevent numpy from flattening the carried value if it's an array/sequence
+            # (e.g. when the next chunk's column is all-NaN float and not object dtype)
+            if (
+                isinstance(last_val, (np.ndarray, list, tuple))
+                or current_val.dtype == object
+            ):
                 last_val_arr = np.empty(1, dtype=object)
                 last_val_arr[0] = last_val
                 s_val = np.concatenate((last_val_arr, current_val))
