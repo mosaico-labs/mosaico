@@ -16,16 +16,19 @@ impl Default for Uuid {
 
 impl Uuid {
     /// Creates a new v4 UUID.
+    #[must_use]
     pub fn new() -> Self {
         Self(uuid::Uuid::new_v4())
     }
 
     /// Checks if the UUID is in a valid range.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         !(self.0.is_nil() || self.0.is_max())
     }
 
     /// Return a non hyphened string.
+    #[must_use]
     pub fn non_hyphened_string(&self) -> String {
         self.0.simple().to_string()
     }

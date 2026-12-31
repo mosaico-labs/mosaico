@@ -28,7 +28,7 @@ impl std::fmt::Display for ResourceKind {
             ResourceKind::Session => "Session",
             ResourceKind::Topic => "Topic",
         };
-        write!(f, "{}", kind)
+        write!(f, "{kind}")
     }
 }
 
@@ -129,14 +129,16 @@ pub struct TopicPathInStore(String);
 impl TopicPathInStore {
     fn generate_random_folder_name() -> String {
         let id = ulid::Ulid::generate();
-        format!("{}{}", TOPIC_FOLDER_PREFIX, id)
+        format!("{TOPIC_FOLDER_PREFIX}{id}")
     }
 
     #[allow(clippy::new_without_default)]
+    #[must_use]
     pub fn new() -> Self {
         Self(Self::generate_random_folder_name())
     }
 
+    #[must_use]
     pub fn root(&self) -> &path::Path {
         path::Path::new(&self.0)
     }
@@ -172,11 +174,13 @@ impl TopicPathInStore {
     /// ```txt, ignore
     /// sequence/my/topic/data
     /// ```
+    #[must_use]
     pub fn data_folder_path(&self) -> path::PathBuf {
         self.root().join("data")
     }
 
     /// Return the full path of the metadata file.
+    #[must_use]
     pub fn path_metadata(&self) -> path::PathBuf {
         self.root().join("metadata.json")
     }
@@ -294,6 +298,7 @@ pub struct SessionLocator {
 
 impl SessionLocator {
     /// Creates a new session locator for the given parent sequence.
+    #[must_use]
     pub fn new(parent: SequenceLocator) -> Self {
         Self {
             name: ulid::Ulid::generate().to_string(),
@@ -412,10 +417,12 @@ pub struct SequencePathInStore(String);
 
 impl SequencePathInStore {
     #[allow(clippy::new_without_default)]
+    #[must_use]
     pub fn new() -> Self {
         Self(Self::generate_random_folder_name())
     }
 
+    #[must_use]
     pub fn root(&self) -> &path::Path {
         path::Path::new(&self.0)
     }
@@ -423,6 +430,7 @@ impl SequencePathInStore {
     /// Returns the location of the metadata file associated with the sequence.
     ///
     /// The metadata file may or may not exist, no check performed by this function.
+    #[must_use]
     pub fn path_metadata(&self) -> path::PathBuf {
         let mut path = self.root().join("metadata");
         path.set_extension(constants::ext::JSON);
@@ -431,7 +439,7 @@ impl SequencePathInStore {
 
     fn generate_random_folder_name() -> String {
         let id = ulid::Ulid::generate();
-        format!("{}{}", SEQUENCE_FOLDER_PREFIX, id)
+        format!("{SEQUENCE_FOLDER_PREFIX}{id}")
     }
 }
 
@@ -477,10 +485,12 @@ pub struct SequenceTopicGroup {
 }
 
 impl SequenceTopicGroup {
+    #[must_use]
     pub fn new(sequence: SequenceLocator, topics: Vec<(TopicLocator, String)>) -> Self {
         Self { sequence, topics }
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (SequenceLocator, Vec<(TopicLocator, String)>) {
         (self.sequence, self.topics)
     }
@@ -495,11 +505,13 @@ impl SequenceTopicGroup {
 pub struct SequenceTopicGroupSet(Vec<SequenceTopicGroup>);
 
 impl SequenceTopicGroupSet {
+    #[must_use]
     pub fn new(groups: Vec<SequenceTopicGroup>) -> Self {
         Self(groups)
     }
 
     /// Returns and empty group set.
+    #[must_use]
     pub fn empty() -> Self {
         Self(Vec::new())
     }
@@ -518,6 +530,7 @@ impl SequenceTopicGroupSet {
     ///
     /// let merged = set_a.merge(set_b);
     /// ```
+    #[must_use]
     pub fn merge(self, mut groups: Self) -> Self {
         let max_capacity = groups.0.len().max(self.0.len());
         let mut result = Vec::with_capacity(max_capacity);

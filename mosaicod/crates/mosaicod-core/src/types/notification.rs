@@ -1,4 +1,4 @@
-use super::*;
+use super::{DateTime, Locator, Uuid};
 
 #[derive(Debug)]
 pub enum NotificationType {
@@ -20,8 +20,7 @@ impl std::str::FromStr for NotificationType {
         match value {
             "error" => Ok(Self::Error),
             _ => Err(std::io::Error::other(format!(
-                "unknown notification type `{}`",
-                value
+                "unknown notification type `{value}`"
             ))),
         }
     }

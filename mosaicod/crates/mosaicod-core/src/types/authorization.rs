@@ -45,6 +45,7 @@ pub enum Endpoint {
 
 impl Endpoint {
     /// Returns the endpoint name used by clients.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::ListFlights => "list_flights",

@@ -1,6 +1,11 @@
 use rand::{RngExt, distr::Alphabetic, distr::Alphanumeric};
 
 /// Generates a random string containing alphabetic chars of a given `length`.
+///
+/// # Panics
+///
+/// Panics if `length` is zero.
+#[must_use]
 pub fn alphabetic(length: usize) -> String {
     assert!(length > 0);
 
@@ -11,6 +16,11 @@ pub fn alphabetic(length: usize) -> String {
 }
 
 /// Generates a random string containing alphanumeric chars, of a given `length`.
+///
+/// # Panics
+///
+/// Panics if `length` is zero.
+#[must_use]
 pub fn alphanumeric(length: usize) -> String {
     assert!(length > 0);
 
@@ -35,7 +45,7 @@ mod tests {
 
         // If providing a 0 length the function needs to panic
         let result = panic::catch_unwind(|| {
-            super::alphabetic(0);
+            let _ = super::alphabetic(0);
         });
         assert!(result.is_err());
     }

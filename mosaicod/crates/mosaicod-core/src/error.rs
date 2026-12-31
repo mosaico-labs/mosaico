@@ -45,11 +45,11 @@ impl std::fmt::Display for dyn PublicError + Send + Sync {
             client_string.push('.');
         }
 
+        write!(f, "{client_string}")?;
         if let Some(link) = self.documentation_link() {
-            client_string.push_str(&format!(" See {link} for more details."));
+            write!(f, " See {link} for more details.")?;
         }
-
-        write!(f, "{}", client_string)
+        Ok(())
     }
 }
 
@@ -159,34 +159,42 @@ pub enum ErrorKind {
 pub struct Error(ErrorKind);
 
 impl Error {
+    #[must_use]
     pub fn kind(&self) -> &ErrorKind {
         &self.0
     }
 
+    #[must_use]
     pub fn not_found(resource: String) -> Self {
         Self(ErrorKind::NotFound(resource))
     }
 
+    #[must_use]
     pub fn already_exists(resource: String) -> Self {
         Self(ErrorKind::AlreadyExists(resource))
     }
 
+    #[must_use]
     pub fn session_already_finalized(uuid: String) -> Self {
         Self(ErrorKind::SessionAlreadyFinalized(uuid))
     }
 
+    #[must_use]
     pub fn topic_upload_in_progress(locator: String) -> Self {
         Self(ErrorKind::TopicUploadInProgress(locator))
     }
 
+    #[must_use]
     pub fn topic_already_finalized(locator: String) -> Self {
         Self(ErrorKind::TopicAlreadyFinalized(locator))
     }
 
+    #[must_use]
     pub fn missing_doput(locator: String) -> Self {
         Self(ErrorKind::MissingDoPut(locator))
     }
 
+    #[must_use]
     pub fn sequence_not_empty(locator: String) -> Self {
         Self(ErrorKind::SequenceNotEmpty(locator))
     }
@@ -195,85 +203,103 @@ impl Error {
         Self(ErrorKind::StreamError(err.to_string()))
     }
 
+    #[must_use]
     pub fn unauthorized(msg: String) -> Self {
         Self(ErrorKind::Unauthorized(msg))
     }
 
+    #[must_use]
     pub fn unauthenticated(msg: String) -> Self {
         Self(ErrorKind::Unauthenticated(msg))
     }
 
+    #[must_use]
     pub fn unimplemented() -> Self {
         Self(ErrorKind::Unimplemented)
     }
 
+    #[must_use]
     pub fn locator_kind_mismatch(locator: String, kind: String) -> Self {
         Self(ErrorKind::LocatorKindMismatch(locator, kind))
     }
 
+    #[must_use]
     pub fn bad_locator(locator: String) -> Self {
         Self(ErrorKind::BadLocator(locator))
     }
 
+    #[must_use]
     pub fn bad_uuid(uuid: String) -> Self {
         Self(ErrorKind::BadUuid(uuid))
     }
 
+    #[must_use]
     pub fn bad_timestamp_range(ts_range: types::TimestampRange) -> Self {
         Self(ErrorKind::BadTimestampRange(ts_range.to_string()))
     }
 
+    #[must_use]
     pub fn bad_request(msg: String) -> Self {
         Self(ErrorKind::BadRequest(msg))
     }
 
+    #[must_use]
     pub fn bad_header(msg: String) -> Self {
         Self(ErrorKind::BadHeader(msg))
     }
 
+    #[must_use]
     pub fn missing_schema() -> Self {
         Self(ErrorKind::MissingSchema)
     }
 
+    #[must_use]
     pub fn missing_header() -> Self {
         Self(ErrorKind::MissingHeader)
     }
 
+    #[must_use]
     pub fn missing_descriptor() -> Self {
         Self(ErrorKind::MissingDescriptor)
     }
 
     /// Used when a configuration variable is missing or is unable to read.
+    #[must_use]
     pub fn invalid_configuration(var_name: String, why: String) -> Self {
-        Self(ErrorKind::InvalidConfiguration(format!(
-            "{var_name}, {why}"
-        )))
+        Self(ErrorKind::InvalidConfiguration([var_name, why].join(", ")))
     }
 
+    #[must_use]
     pub fn unsupported_descriptor() -> Self {
         Self(ErrorKind::UnsupportedDescriptor)
     }
 
+    #[must_use]
     pub fn unsupported_stream_message() -> Self {
         Self(ErrorKind::UnsupportedStreamMessage)
     }
 
+    #[must_use]
     pub fn unsupported_locator(locator: String) -> Self {
         Self(ErrorKind::UnsupportedLocator(locator))
     }
 
+    #[must_use]
     pub fn unsupported_operation() -> Self {
         Self(ErrorKind::UnsupportedOperation)
     }
 
+    #[must_use]
     pub fn unsupported_schema(msg: String) -> Self {
         Self(ErrorKind::UnsupportedSchema(msg))
     }
 
+    #[must_use]
     pub fn unsupported_time(msg: String) -> Self {
         Self(ErrorKind::UnsupportedTime(msg))
     }
 
+    #[must_use]
     pub fn internal(details: Option<String>) -> Self {
         let msg = if let Some(details) = details {
             details
@@ -284,10 +310,12 @@ impl Error {
         Self(ErrorKind::Internal(msg))
     }
 
+    #[must_use]
     pub fn to_public_error(self) -> BoxPublicError {
         self.into()
     }
 
+    #[must_use]
     pub fn unsupported_ontology_type(ontology_type: String) -> Self {
         Self(ErrorKind::UnsupportedOntologyType(ontology_type))
     }

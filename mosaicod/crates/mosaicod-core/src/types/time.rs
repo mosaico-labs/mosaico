@@ -14,6 +14,11 @@ impl Timestamp {
     ///
     /// This function will panic if the system clock is set to a time prior to the
     /// Unix Epoch (January 1, 1970).
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "preserve the existing nanosecond conversion until overflow handling is defined"
+    )]
     pub fn now() -> Self {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -24,6 +29,7 @@ impl Timestamp {
         Self(now)
     }
 
+    #[must_use]
     pub fn as_i64(self) -> i64 {
         self.0
     }
@@ -37,6 +43,10 @@ impl std::fmt::Display for Timestamp {
 
 impl std::ops::Add<std::time::Duration> for Timestamp {
     type Output = Self;
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "preserve the existing nanosecond conversion until overflow handling is defined"
+    )]
     fn add(self, rhs: std::time::Duration) -> Self::Output {
         Self(self.0 + (rhs.as_nanos() as i64))
     }
@@ -82,6 +92,7 @@ pub struct TimestampRange {
 }
 
 impl TimestampRange {
+    #[must_use]
     pub fn unbounded() -> Self {
         Self {
             start: None,
@@ -89,6 +100,7 @@ impl TimestampRange {
         }
     }
 
+    #[must_use]
     pub fn between(start: Timestamp, end: Timestamp) -> Self {
         Self {
             start: Some(start),
@@ -96,6 +108,7 @@ impl TimestampRange {
         }
     }
 
+    #[must_use]
     pub fn starting_at(start: Timestamp) -> Self {
         Self {
             start: Some(start),
@@ -103,6 +116,7 @@ impl TimestampRange {
         }
     }
 
+    #[must_use]
     pub fn ending_at(end: Timestamp) -> Self {
         Self {
             start: None,
@@ -111,11 +125,13 @@ impl TimestampRange {
     }
 
     /// Returns true if both start and end are unbounded.
+    #[must_use]
     pub fn is_unbounded(&self) -> bool {
         self.start.is_none() && self.end.is_none()
     }
 
     /// Check if the timestamp range is empty (i.e. start >= end).
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         match (self.start, self.end) {
             (Some(start), Some(end)) => start >= end,
@@ -149,10 +165,12 @@ impl std::fmt::Debug for TimestampRange {
 pub struct DateTime(jiff::Timestamp);
 
 impl DateTime {
+    #[must_use]
     pub fn now() -> Self {
         Self(jiff::Timestamp::now())
     }
 
+    #[must_use]
     pub fn fmt_to_ms(&self) -> String {
         self.0.strftime("%Y%m%d%H%M%S%3f").to_string()
     }
@@ -185,11 +203,11 @@ mod tests {
         let ts_lb_ub = TimestampRange::between(lb.into(), ub.into());
         assert!(!ts_lb_ub.is_unbounded());
 
-        let ts_ub = TimestampRange::ending_at(ub.into());
-        assert!(!ts_ub.is_unbounded());
+        let ending_at = TimestampRange::ending_at(ub.into());
+        assert!(!ending_at.is_unbounded());
 
-        let ts_lb = TimestampRange::starting_at(lb.into());
-        assert!(!ts_lb.is_unbounded());
+        let starting_at = TimestampRange::starting_at(lb.into());
+        assert!(!starting_at.is_unbounded());
 
         assert!(TimestampRange::unbounded().is_unbounded());
     }

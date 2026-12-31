@@ -20,6 +20,7 @@ pub enum HookEvent {
 
 impl HookEvent {
     /// The event's name, as sent to hooks.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Self::TopicUploaded(_) => "topic_uploaded",

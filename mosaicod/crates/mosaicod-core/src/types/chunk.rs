@@ -10,6 +10,7 @@ pub struct OntologyModelStats {
 }
 
 impl OntologyModelStats {
+    #[must_use]
     pub fn empty() -> Self {
         Self {
             cols: BTreeMap::new(),
@@ -27,10 +28,12 @@ pub enum Stats {
 }
 
 impl Stats {
+    #[must_use]
     pub fn is_unsupported(&self) -> bool {
         matches!(self, Stats::Unsupported)
     }
 
+    #[must_use]
     pub fn is_list(&self) -> bool {
         matches!(self, Stats::ListNumeric(_) | Stats::ListTextual(_))
     }
@@ -59,7 +62,17 @@ impl Default for NumericStats {
     }
 }
 
+// Both halves are exact in f64, so only the final addition rounds.
+fn sample_count_as_f64(count: i64) -> f64 {
+    let bytes = count.to_be_bytes();
+    let (words, _) = bytes.as_chunks::<4>();
+    let high = i32::from_be_bytes(words[0]);
+    let low = u32::from_be_bytes(words[1]);
+    f64::from(high) * 2.0_f64.powi(32) + f64::from(low)
+}
+
 impl NumericStats {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             min: NUMERIC_MIN_PLACEHOLDER,
@@ -110,10 +123,11 @@ impl NumericStats {
             (Some(mean_a), Some(m2_a)) => {
                 let delta = mean - mean_a;
 
-                let weight = count as f64 / n as f64;
+                let weight = sample_count_as_f64(count) / sample_count_as_f64(n);
                 (
                     mean_a + delta * weight,
-                    m2_a + m2 + delta * delta * self.valid_sample_count as f64 * weight,
+                    m2_a + m2
+                        + delta * delta * sample_count_as_f64(self.valid_sample_count) * weight,
                 )
             }
             // Moments already discarded as not finite
@@ -148,6 +162,7 @@ impl Default for TextualStats {
 }
 
 impl TextualStats {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             min: None,
@@ -161,10 +176,9 @@ impl TextualStats {
     }
 
     /// Evaluates a new text value and updates the column statistics.
-    /// If the provided value is [`None`], it is condered a null value.
-    pub fn eval(&mut self, val: &Option<&str>) {
+    /// If the provided value is [`None`], it is considered a null value.
+    pub fn eval(&mut self, val: Option<&str>) {
         if let Some(val) = val {
-            let val = *val;
             match &self.min {
                 Some(current_min) if current_min.as_str() <= val => {}
                 _ => self.min = Some(val.to_owned()),
@@ -205,9 +219,9 @@ mod tests {
     #[test]
     fn text_stats_empty_string_is_valid_min() {
         let mut stats = TextualStats::new();
-        stats.eval(&Some(""));
-        stats.eval(&Some("a"));
-        stats.eval(&Some("b"));
+        stats.eval(Some(""));
+        stats.eval(Some("a"));
+        stats.eval(Some("b"));
 
         assert_eq!(stats.min.as_deref(), Some(""));
         assert_eq!(stats.max.as_deref(), Some("b"));
@@ -217,9 +231,9 @@ mod tests {
     #[test]
     fn text_stats_normal_values() {
         let mut stats = TextualStats::new();
-        stats.eval(&Some("b"));
-        stats.eval(&Some("a"));
-        stats.eval(&Some("c"));
+        stats.eval(Some("b"));
+        stats.eval(Some("a"));
+        stats.eval(Some("c"));
 
         assert_eq!(stats.min.as_deref(), Some("a"));
         assert_eq!(stats.max.as_deref(), Some("c"));
@@ -228,8 +242,8 @@ mod tests {
     #[test]
     fn text_stats_only_nulls() {
         let mut stats = TextualStats::new();
-        stats.eval(&None);
-        stats.eval(&None);
+        stats.eval(None);
+        stats.eval(None);
 
         assert_eq!(stats.min, None);
         assert_eq!(stats.max, None);

@@ -16,6 +16,7 @@ pub enum InstanceKindError {
 }
 
 impl InstanceKindError {
+    #[must_use]
     pub fn unknown_kind(kind_name: &str) -> Self {
         Self::UnknownKind(kind_name.to_owned())
     }
@@ -34,7 +35,7 @@ pub enum InstanceKind {
 }
 
 impl InstanceKind {
-    fn name(&self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             InstanceKind::Server => "server",
             InstanceKind::Cleanup => "cleanup",
