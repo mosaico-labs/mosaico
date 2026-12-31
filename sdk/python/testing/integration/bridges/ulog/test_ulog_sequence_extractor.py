@@ -80,6 +80,7 @@ def extractor_config(mosaico_client, ulog_config, default_ulog_extractor_config)
             mosaico_client.sequence_delete(sequence_name)
 
 
+@pytest.mark.connection
 def test_ulog_round_trip(ulog_file, extractor_config):
     """
     A log injected into Mosaico and extracted back, read with pyulog, differs from the

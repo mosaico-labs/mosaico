@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from typer.testing import CliRunner
 
 from mosaicolabs_cli.main import app
@@ -10,6 +11,7 @@ from testing.integration.config import (
 
 
 class TestSequenceLs:
+    @pytest.mark.connection
     def test_ls_returns_all_sequences(
         self,
         cli_runner: CliRunner,
@@ -266,6 +268,7 @@ class TestSequenceLs:
 
 
 class TestSequenceStat:
+    @pytest.mark.connection
     def test_stat_existing_sequence(
         self,
         cli_runner: CliRunner,

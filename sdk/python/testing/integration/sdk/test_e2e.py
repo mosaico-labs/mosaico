@@ -7,7 +7,8 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
-from typing import Any, Dict, List, Optional, Tuple, Type, cast
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type, cast
 
 import numpy as np
 import pyarrow as pa
@@ -58,6 +59,7 @@ from .conftest import Connect, Proxy
 N = 2500
 
 
+@pytest.mark.connection
 def test_roundtrip(client: m.MosaicoClient, name: str) -> None:
     with client.sequence_create(name, {"driver": "a", "n": 1}) as seq:
         topic = seq.topic_create("imu", {"rate": 1000}, IMU)
@@ -1296,6 +1298,83 @@ def test_ctrl_c_in_topic_finalize(client: m.MosaicoClient, name: str) -> None:
     )
 
 
+@contextmanager
+def interrupt_when_stalled(
+    proxy: Proxy, progress: Callable[[], int], minimum: int = 0
+) -> Iterator[None]:
+    """
+    Hold the replies of the server and send Ctrl+C once `progress` has reached `minimum`
+    and stopped growing. The replies restart shortly after, as an interrupted upload waits
+    for the server to answer.
+    """
+    done = threading.Event()
+
+    def watch() -> None:
+        deadline = time.monotonic() + 30
+        last = -1
+        while time.monotonic() < deadline:
+            current = progress()
+            if current >= minimum and current == last:
+                break
+            last = current
+            if done.wait(0.5):
+                return
+        os.kill(os.getpid(), signal.SIGINT)
+        done.wait(0.5)
+        proxy.release_replies()
+
+    proxy.hold_replies()
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        done.set()
+        watcher.join()
+        proxy.release_replies()
+
+
+@pytest.mark.connection
+@pytest.mark.parametrize("codec", ["lz4", "zstd", "gzip"])
+def test_ctrl_c_in_compressed_upload(
+    client: m.MosaicoClient,
+    name: str,
+    proxy: Proxy,
+    connect: Connect,
+    codec: str,
+    with_gzip: bool,
+) -> None:
+    if codec == "gzip" and not with_gzip:
+        pytest.skip("needs --gzip and a daemon with gzip enabled")
+    rows = 40
+    # Random bytes do not shrink when compressed. Without the replies of the server, the
+    # upload stops when the HTTP/2 window is full, so the interrupt always finds it open.
+    images = [
+        CompressedImage(data=os.urandom(256 << 10), format=ImageFormat.JPEG)
+        for _ in range(rows)
+    ]
+    with connect(host="127.0.0.1", port=proxy.port, compression=codec) as proxied:
+        seq = proxied.sequence_create(name, {})
+        with pytest.raises(KeyboardInterrupt):
+            with seq:
+                topic = seq.topic_create("/cam", {}, CompressedImage)
+                topic.set_flush_policy(max_bytes=0)
+                upload_started = sum(proxy.upstream) + (32 << 10)
+                with interrupt_when_stalled(
+                    proxy, lambda: sum(proxy.upstream), upload_started
+                ):
+                    for i, image in enumerate(images):
+                        topic.push(Message(timestamp_ns=T0 + i, data=image))
+                    topic.finalize()
+    assert seq.status is SessionStatus.Error
+    assert topic.status is TopicWriterStatus.FinalizedWithError
+    assert "interrupted" in (topic.last_error or "")
+    handler = client.sequence_handler(name)
+    assert all(session.locked for session in handler.sessions)
+    stored = handler.topic_handler("/cam", ontology_type=CompressedImage).to_arrow()
+    assert stored.num_rows < rows
+
+
 def test_ctrl_c_in_topic_error(client: m.MosaicoClient, name: str) -> None:
     seq = client.sequence_create(name, {})
     topics: List[m.TopicWriter] = []
@@ -1680,6 +1759,7 @@ def test_close_during_finish(
     assert handler.topic_handler("/imu", ontology_type=IMU).to_arrow().num_rows == 10
 
 
+@pytest.mark.connection
 def test_cut_during_finish(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -1861,6 +1941,7 @@ def write_blobs(
                 )
 
 
+@pytest.mark.connection
 def test_read_connection_lost(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -1902,6 +1983,7 @@ def test_copy_connection_lost(
             pass
 
 
+@pytest.mark.connection
 def test_ctrl_c_in_read(
     client: m.MosaicoClient, name: str, proxy: Proxy, connect: Connect
 ) -> None:
@@ -1924,6 +2006,42 @@ def test_ctrl_c_in_read(
         assert rows < BLOB_ROWS
         rows += sum(batch.num_rows for batch in stream)
     assert rows == BLOB_ROWS
+
+
+@pytest.mark.connection
+def test_gzip_read_interrupted(
+    client: m.MosaicoClient,
+    name: str,
+    proxy: Proxy,
+    connect: Connect,
+    with_gzip: bool,
+) -> None:
+    if not with_gzip:
+        pytest.skip("needs --gzip and a daemon with gzip enabled")
+    # Random bytes do not shrink when compressed.
+    images = [os.urandom(256 << 10) for _ in range(40)]
+    with client.sequence_create(name, {}) as seq:
+        topic = seq.topic_create("/cam", {}, CompressedImage)
+        topic.set_flush_policy(max_bytes=0)
+        for i, data in enumerate(images):
+            image = CompressedImage(data=data, format=ImageFormat.JPEG)
+            topic.push(Message(timestamp_ns=T0 + i, data=image))
+    with connect(host="127.0.0.1", port=proxy.port, read_window_size=64 << 10) as gz:
+        stream = gz.topic_handler(
+            name, "/cam", ontology_type=CompressedImage
+        ).get_batch_streamer()
+        read: List[bytes] = []
+        with pytest.raises(KeyboardInterrupt):
+            with interrupt_when_stalled(proxy, lambda: len(read)):
+                for batch in stream:
+                    read += batch.column("data").to_pylist()
+        read += next(stream).column("data").to_pylist()
+        proxy.close()
+        with pytest.raises(m.ConnectError):
+            for batch in stream:
+                read += batch.column("data").to_pylist()
+    assert len(read) < len(images)
+    assert read == images[: len(read)]
 
 
 def test_signal_error_c_stream(
@@ -2479,6 +2597,7 @@ def test_push_timestamp_out_of_range(client: m.MosaicoClient, name: str) -> None
                 assert topic.status is TopicWriterStatus.Active
 
 
+@pytest.mark.connection
 def test_gzip_roundtrip(connect: Connect, name: str, with_gzip: bool) -> None:
     if not with_gzip:
         pytest.skip("needs --gzip and a daemon with gzip enabled")
@@ -2528,6 +2647,7 @@ def test_png_roundtrip(client: m.MosaicoClient, name: str) -> None:
             assert bytes(image.to_linear_pixels()) == frame.tobytes()
 
 
+@pytest.mark.connection
 def test_notifications(client: m.MosaicoClient, name: str) -> None:
     assert not client.sequence_exists(name)
     with pytest.raises(m.SequenceNotFoundError):
@@ -2834,6 +2954,7 @@ def test_merge_fixed_window(
     assert single == [msg.data for msg in messages["imu"]]
 
 
+@pytest.mark.connection
 def test_merge_many_lanes(client: m.MosaicoClient, name: str, connect: Connect) -> None:
     keys = [f"imu{i}" for i in range(10)]
     with connect(max_streams_per_connection=3) as small:

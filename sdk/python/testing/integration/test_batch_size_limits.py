@@ -21,6 +21,7 @@ from mosaicolabs.models.core import Message
 from mosaicolabs.models.sensors import CompressedImage, ImageFormat
 
 
+@pytest.mark.connection
 def test_topic_writer_splits_oversized_uploads_into_multiple_batches(
     mosaico_client: MosaicoClient,
 ):

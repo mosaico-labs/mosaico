@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from typer.testing import CliRunner
 
 from mosaicolabs_cli.main import app
@@ -8,6 +9,7 @@ from testing.integration.helpers import topic_list
 
 
 class TestTopicLs:
+    @pytest.mark.connection
     def test_ls_returns_topics(
         self,
         cli_runner: CliRunner,
@@ -164,6 +166,7 @@ class TestTopicLs:
 
 
 class TestTopicStat:
+    @pytest.mark.connection
     def test_stat_existing_topic(
         self,
         cli_runner: CliRunner,
@@ -258,6 +261,7 @@ class TestTopicStat:
 
 
 class TestTopicMcat:
+    @pytest.mark.connection
     def test_mcat_outputs_json_lines(
         self,
         cli_runner: CliRunner,

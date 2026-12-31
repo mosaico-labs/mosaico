@@ -157,11 +157,7 @@ def _shut(sock: socket.socket) -> None:
 
 
 @pytest.fixture
-def proxy(host: str, port: int, with_tls: bool) -> Iterator[Proxy]:
-    if with_tls:
-        pytest.skip(
-            "proxied clients connect to 127.0.0.1, which the TLS certificate does not cover"
-        )
+def proxy(host: str, port: int) -> Iterator[Proxy]:
     value = Proxy(host, port)
     yield value
     value.close()

@@ -7,6 +7,8 @@ from mosaicolabs.models.sensors.imu import IMU
 from mosaicolabs.query.builders import QuerySequence
 from testing.integration.config import UPLOADED_GPS_TOPIC, UPLOADED_SEQUENCE_NAME
 
+pytestmark = pytest.mark.connection
+
 
 # --- Helpers ---
 def _test_read_pass(client: MosaicoClient):
