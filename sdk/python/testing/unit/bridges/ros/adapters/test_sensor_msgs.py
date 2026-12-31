@@ -69,6 +69,7 @@ from testing.unit.bridges.ros.adapters.helper import (
     assert_compressed_image,
     assert_gps,
     assert_gps_status,
+    assert_header,
     assert_image,
     assert_imu,
     assert_joy,
@@ -1341,6 +1342,18 @@ class TestOverrideAdapter:
         self, pcl, adapter: PointCloudAdapterBase, typestore: Typestore
     ):
         ros_msg = adapter.to_ros(pcl, typestore)
+        self.assert_pcl(adapter, pcl, ros_msg)
+
+    @pytest.mark.parametrize("typestore", ROS_TYPESTORE_TO_TEST)
+    @pytest.mark.parametrize("pcl, adapter", PCL_ADAPTER_PAIR)
+    def test_to_ros_w_header(
+        self, pcl, adapter: PointCloudAdapterBase, typestore: Typestore, ms_header
+    ):
+        pcl_w_header = pcl.model_copy(update={"header": ms_header})
+
+        ros_msg = adapter.to_ros(pcl_w_header, typestore)
+
+        assert_header(ms_header, asdict(ros_msg.header))
         self.assert_pcl(adapter, pcl, ros_msg)
 
     @pytest.mark.parametrize("pcl, adapter", PCL_ADAPTER_PAIR)
