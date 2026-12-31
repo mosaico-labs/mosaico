@@ -301,7 +301,7 @@ struct DatabaseParams {
     max_connections: Param<NonZero<u32>>,
 }
 
-/// `skip_db_config` makes the URL optional, see [`DefaultConfig::testing`].
+/// `skip_db_config` makes the URL optional when testing.
 fn database_params(
     env: &Env,
     cfg: &DatabaseConfig,

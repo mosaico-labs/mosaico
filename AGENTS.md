@@ -10,7 +10,7 @@ Mosaico is a data platform for robotics and Physical AI. This monorepo holds:
 | `docs/main/` | User docs, Docusaurus, published at docs.mosaico.dev. |
 | `docs/py/` | Python SDK API reference, MkDocs + mkdocstrings, published at docs.mosaico.dev/python-sdk. |
 | `docker/` | `devel/` compose for manual development, `testing/` compose used by the test scripts, `dockerfiles/`. |
-| `scripts/` | `tests` (all test suites) and `dev_env` (throwaway local daemon). |
+| `scripts/` | `tests` (all test suites), `dev_env` (throwaway local daemon), `check_db_boundary.py` (database dependency and feature checks), `check_integration_inventory.py` (compiled integration suite registration), and `test_check_db_boundary.py` (tests for those checks, feature and integration suite declarations and the database test attribute). |
 | `.agents/` | User-facing Agent Skills and their evals, for people *using* Mosaico. Not contributor instructions. |
 
 The SDK talks to the daemon over Apache Arrow Flight (gRPC). Control calls are Flight `do_action`, data goes through `do_put` / `do_get`, and the protobuf messages from `proto/` travel inside the Flight fields.
@@ -70,7 +70,7 @@ After every commit, and after every change to the docs, check that the `AGENTS.m
 - Bump the version of `mosaicod` or of the SDK.
 - Edit a migration that has been released. Add a new one.
 - Edit or recreate a `CHANGELOG.md`. Release notes are generated.
-- Hand-edit generated code (`sdk/python/testing/unit/sdk/proto/*_pb2.py*`, `mosaicod/crates/mosaicod-db/.sqlx/`).
+- Hand-edit generated code (`sdk/python/testing/unit/sdk/proto/*_pb2.py*`, `mosaicod/crates/mosaicod-db-postgres/.sqlx/`).
 - Add anyone to `CONTRIBUTORS.md`. Maintainers do it after the CLA is signed.
 - Commit `.env` files or credentials.
 

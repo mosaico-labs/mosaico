@@ -1,0 +1,49 @@
+[package]
+name = "tests"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+autotests = false
+
+# The contract suite is compiled into a single binary.
+[[test]]
+name = "integration"
+path = "tests/main.rs"
+
+[dev-dependencies]
+mosaicod-config = { workspace = true, features = ["testing"] }
+mosaicod-api-key = { workspace = true }
+mosaicod-core = { workspace = true }
+mosaicod-db = { workspace = true, features = ["testing"] }
+mosaicod-store = { workspace = true, features = ["testing"] }
+mosaicod-grpc = { workspace = true }
+mosaicod-grpc-common = { workspace = true }
+mosaicod-facade = { workspace = true }
+mosaicod-hook = { workspace = true }
+mosaicod-test-support = { workspace = true, features = ["testing"] }
+mosaicod-ext = { workspace = true, features = ["testing"] }
+mosaicod-marshal = { workspace = true}
+mosaicod-proto = { workspace = true }
+mosaicod-task = { workspace = true}
+mosaicod-rw = { workspace = true}
+
+arrow-flight = { workspace = true }
+prost = { workspace = true }
+tonic = { workspace = true }
+tonic-health = { workspace = true }
+tokio = { workspace = true, features = ["macros", "time"] }
+tokio-util = { workspace = true }
+serde_json = { workspace = true }
+rand = { workspace = true }
+futures = { workspace = true }
+arrow = { workspace = true, features = ["prettyprint"] }
+url = { workspace = true }
+ulid = { workspace = true }
+httpmock = { workspace = true }
+
+[lints]
+workspace = true

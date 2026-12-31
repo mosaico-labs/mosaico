@@ -11,7 +11,8 @@ license.workspace = true
 name = "mosaicod"
 
 [features]
-default = ["usage-reporting"]
+default = ["postgres", "usage-reporting"]
+postgres = ["mosaicod-commands/postgres"]
 usage-reporting = ["mosaicod-commands/usage-reporting"]
 
 [dependencies]

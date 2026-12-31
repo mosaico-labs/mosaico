@@ -14,7 +14,7 @@ name = "mosaicod_task"
 [dependencies]
 mosaicod-config = { workspace = true }
 mosaicod-core = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-db = { workspace = true }
 mosaicod-os = { workspace = true }
 mosaicod-instance-registry = { workspace = true }
 mosaicod-store = { workspace = true }
@@ -28,9 +28,8 @@ datafusion = { workspace = true }
 futures = { workspace = true }
 
 [dev-dependencies]
-mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
+mosaicod-db = { workspace = true, features = ["testing"] }
 mosaicod-store = { workspace = true, features = ["testing"] }
-sqlx = { workspace = true }
 rand = { workspace = true }
 
 [lints]

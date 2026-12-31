@@ -6,7 +6,9 @@ Rust daemon. Read the root `AGENTS.md` first. This file adds what is specific to
 
 Run from `mosaicod/`. The checks to run before opening a PR, the same ones CI runs, are in "Checks to run locally before opening a PR" in `CONTRIBUTING.md`.
 
-- `cargo test` needs Postgres and `DATABASE_URL`: the `#[sqlx::test]` tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up.
+- The binary enables `postgres` by default. When selecting individual packages that depend on `mosaicod-db`, pass `--features mosaicod-db/postgres`.
+- When testing the selector on its own, run `cargo test -p mosaicod-db --features mosaicod-db/postgres,mosaicod-db/testing` to include the database test harness.
+- `cargo test` needs Postgres and `DATABASE_URL`: database tests create a throwaway database each. `../scripts/tests --mosaicod` sets everything up and checks the compiled integration suites before running tests.
 - Run the daemon: start `docker/devel`, `cp env.devel .env` (the daemon loads `.env` from the working directory, and needs the database and store settings), then `cargo run -- server`. It listens on 6726, the default port of the SDK and CLI. Other subcommands: `cleanup`, `store-optimizer`, `ps`, `api-key`, `hook`.
 
 ## Crate layout
@@ -20,9 +22,13 @@ Internal crates live in `crates/`, the binary in `bin/mosaicod`, cross-crate int
 | `mosaicod-api-key` | API keys: tokens, permissions, their storage, the `ApiKeyAuthenticator` of the server and the `PermissionsAuthorizer` that applies them. |
 | `mosaicod-proto` | Prost types generated from `../proto`. No logic. |
 | `mosaicod-marshal` | Conversions between proto/JSON and domain types. Serialization dependencies go here. |
-| `mosaicod-db` | Postgres via sqlx: queries in `src/sql/pg_queries/` (feature `postgres`), migrations in `migrations/`. |
+| `mosaicod-db` | Selects the database adapter at compile time and re-exports its API. |
+| `mosaicod-db-test-macros` | Test attribute for an isolated, migrated database. |
+| `mosaicod-db-model` | Database records and their conversions to domain types. |
+| `mosaicod-db-postgres` | PostgreSQL via sqlx: queries in `src/sql/pg_queries/`, migrations in `migrations/`. |
 | `mosaicod-store`, `mosaicod-rw` | Object store wrapper, Parquet chunk read/write. |
-| `mosaicod-query` | Query IR on DataFusion. |
+| `mosaicod-query-model` | Filter predicates, operators and validation shared by the protocol converters and query backends. |
+| `mosaicod-query` | Executes time series queries with DataFusion. |
 | `mosaicod-facade` | Business logic and transactions across DB and store. |
 | `mosaicod-grpc-flight`, `mosaicod-grpc-common`, `mosaicod-grpc` | Arrow Flight endpoints and actions, auth layer and error mapping, server startup. |
 | `mosaicod-hook`, `mosaicod-task`, `mosaicod-instance-registry` | Webhooks, background tasks (cleanup, store optimizer), instance heartbeat. |
@@ -35,12 +41,12 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - After adding or changing a `query!` / `query_as!` / `query_scalar!` macro, regenerate the offline cache and commit it. Builds use `SQLX_OFFLINE=true`, so a stale cache breaks CI and the Docker build:
 
   ```bash
-  cd crates/mosaicod-db
+  cd crates/mosaicod-db-postgres
   cargo sqlx migrate run
-  cargo sqlx prepare -- --features postgres
+  cargo sqlx prepare
   ```
 
-- Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
+- Create migrations with `cargo sqlx migrate add -t <snake_name>` in `crates/mosaicod-db-postgres`. Migrations are forward-only SQL with a leading `--` comment that explains the change. Tables use the `_t` suffix.
 - Never modify a released migration, not even a comment: sqlx checksums make the daemon refuse to start.
 - Schema, config and store layout changes are breaking changes (see "Breaking changes" in the "Use conventional PR titles" section of `CONTRIBUTING.md`): document the upgrade steps in `docs/main/docs/daemon/migration.md`.
 - DB functions are free async functions named `<entity>_<verb>` (`api_key_create`, `session_find_by_id`) that usually take `exe: &mut impl AsExec`. New operations that must hold locks across statements take `tx: &mut Tx<'_>` so the locks last until commit or rollback. Use `Database::transaction()` for writes and `connection()` for reads.
@@ -62,13 +68,13 @@ Don't put logic in the gRPC crates that belongs in the facade, and inject depend
 - A new crate sets `publish.workspace = true`, otherwise `cargo deny` rejects its path dependencies without a version.
 - A dependency's license must be in the `allow` list of `deny.toml`.
 - Every crate sets `[lints] workspace = true`, so Cargo's `unused_dependencies` lint (set to `deny` in the workspace) fails the build on an unused dependency with stable Rust, as in CI. Remove it, or move it to `[dev-dependencies]` if only tests use it.
-- rustc's `-Wunused-crate-dependencies` (`.cargo/config.toml`) is also on and checks each target on its own: the integration tests in `tests/tests/` share one test target, whose `main.rs` starts with `#![allow(unused_crate_dependencies)]`.
+- rustc's `-Wunused-crate-dependencies` (`.cargo/config.toml`) is also on and checks each target on its own. Each integration suite compiles into one test target. Only the contract suite's `main.rs` allows `unused_crate_dependencies`.
 
 ## Tests
 
-- Unit tests: `#[cfg(test)] mod tests` at the bottom of the source file. Use `#[sqlx::test(migrator = "...::testing::MIGRATOR")]` when a database is needed, `#[tokio::test]` otherwise.
-- The weekly `miri` workflow runs the unit tests under Miri. A test that cannot run under Miri gets `#[cfg_attr(miri, ignore = "...")]` with the reason: every `#[sqlx::test]`, because sqlx calls `getpwuid_r`, which Miri does not emulate, and every test that executes code compiled from C, such as aws-lc through the HTTP client.
-- Integration tests: `tests/tests/*.rs`, using the helpers in `tests/src/` (`common::ServerBuilder`, `ClientBuilder`, `actions`).
+- Unit tests: `#[cfg(test)] mod tests` at the bottom of the source file. Use `#[db::testing::test]` when a database is needed outside the adapter, `#[sqlx::test]` with its migrator inside the adapter, and `#[tokio::test]` otherwise.
+- The weekly `miri` workflow runs the unit tests under Miri. A test that cannot run under Miri gets `#[cfg_attr(miri, ignore = "...")]` with the reason: every database test, because sqlx calls `getpwuid_r`, which Miri does not emulate, and every test that executes code compiled from C, such as aws-lc through the HTTP client.
+- Integration tests: `tests/contract/tests/` for tests shared by all backends, `tests/postgres/tests/` for tests that require PostgreSQL, and `tests/support/src/` for fixtures shared by the suites. The suites enable the support crate's `testing` feature through their dev-dependencies. See `tests/README.md` for the layout and commands.
 - Test helpers in library crates sit behind `#[cfg(any(test, feature = "testing"))]`.
 - Config is a process-wide `OnceLock`: in tests use `mosaicod_config::testing::load()`.
 

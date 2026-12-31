@@ -182,9 +182,9 @@ mod tests {
         (*db::testing::Database::new(pool)).clone()
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn auth_policy_create_and_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn auth_policy_create_and_delete(pool: db::testing::Pool) {
         let db = test_db(pool);
 
         let (key, token) = create(
@@ -219,11 +219,9 @@ mod tests {
 
             assert!(res_policy.is_err());
         }
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn authenticate_checks_payload(pool: db::testing::Pool) {
         let db = test_db(pool);

@@ -5,8 +5,8 @@ use thiserror::Error;
 pub const INSTANCE_HEARTBEAT_INTERVAL_SECS: u64 = 30;
 
 /// After this many seconds without a heartbeat, an instance's registry row is permanently
-/// deleted. Much larger than `INSTANCE_STALE_THRESHOLD_SECS` (in `mosaicod-db`) so a "stale" instance can still
-/// be inspected for a while before its row disappears.
+/// deleted. Much larger than `INSTANCE_STALE_THRESHOLD_SECS` (in `mosaicod-db-model`) so a "stale"
+/// instance can still be inspected for a while before its row disappears.
 pub const INSTANCE_REGISTRY_EXPIRY_THRESHOLD_SECS: i64 = 7 * 86400;
 
 #[derive(Debug, Error)]

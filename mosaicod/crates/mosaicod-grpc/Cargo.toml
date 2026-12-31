@@ -19,7 +19,7 @@ mosaicod-config = { workspace = true }
 mosaicod-grpc-common = { workspace = true }
 mosaicod-grpc-flight = { workspace = true }
 mosaicod-core = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-db = { workspace = true }
 mosaicod-instance-registry = { workspace = true }
 mosaicod-store = { workspace = true }
 mosaicod-ext = { workspace = true }
@@ -39,7 +39,6 @@ tracing = { workspace = true }
 mosaicod-config = { workspace = true, features = ["testing"] }
 mosaicod-store = { workspace = true, features = ["testing"] }
 mosaicod-db = { workspace = true, features = ["testing"] }
-sqlx = { workspace = true }
 
 [lints]
 workspace = true

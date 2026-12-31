@@ -2746,7 +2746,6 @@ dependencies = [
  "mosaicod-db",
  "mosaicod-grpc-common",
  "sha2",
- "sqlx",
  "subtle",
  "thiserror",
  "tracing",
@@ -2820,12 +2819,33 @@ dependencies = [
 name = "mosaicod-db"
 version = "0.10.0"
 dependencies = [
+ "mosaicod-db-postgres",
+ "mosaicod-db-test-macros",
+]
+
+[[package]]
+name = "mosaicod-db-model"
+version = "0.10.0"
+dependencies = [
+ "jiff",
+ "mosaicod-core",
+ "mosaicod-marshal",
+ "serde_json",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "mosaicod-db-postgres"
+version = "0.10.0"
+dependencies = [
  "futures",
  "jiff",
  "log",
  "mosaicod-core",
+ "mosaicod-db-model",
  "mosaicod-marshal",
- "mosaicod-query",
+ "mosaicod-query-model",
  "serde_json",
  "sqlx",
  "tokio",
@@ -2833,6 +2853,15 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "mosaicod-db-test-macros"
+version = "0.10.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2865,10 +2894,10 @@ dependencies = [
  "mosaicod-ext",
  "mosaicod-marshal",
  "mosaicod-query",
+ "mosaicod-query-model",
  "mosaicod-rw",
  "mosaicod-store",
  "serde_json",
- "sqlx",
  "tokio",
  "tracing",
  "ulid",
@@ -2891,7 +2920,6 @@ dependencies = [
  "mosaicod-instance-registry",
  "mosaicod-store",
  "mosaicod-usage",
- "sqlx",
  "tokio",
  "tokio-util",
  "tonic",
@@ -2935,6 +2963,7 @@ dependencies = [
  "mosaicod-hook",
  "mosaicod-marshal",
  "mosaicod-query",
+ "mosaicod-query-model",
  "mosaicod-store",
  "semver",
  "tokio",
@@ -2968,7 +2997,6 @@ dependencies = [
  "jiff",
  "mosaicod-core",
  "mosaicod-db",
- "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2990,7 +3018,7 @@ dependencies = [
  "mosaicod-core",
  "mosaicod-ext",
  "mosaicod-proto",
- "mosaicod-query",
+ "mosaicod-query-model",
  "prost",
  "semver",
  "serde",
@@ -3036,14 +3064,23 @@ dependencies = [
  "mosaicod-config",
  "mosaicod-core",
  "mosaicod-ext",
+ "mosaicod-query-model",
  "mosaicod-rw",
  "mosaicod-store",
  "parquet",
- "regex",
  "thiserror",
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "mosaicod-query-model"
+version = "0.10.0"
+dependencies = [
+ "mosaicod-core",
+ "regex",
+ "thiserror",
 ]
 
 [[package]]
@@ -3099,10 +3136,32 @@ dependencies = [
  "mosaicod-rw",
  "mosaicod-store",
  "rand 0.10.5",
- "sqlx",
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "mosaicod-test-support"
+version = "0.10.0"
+dependencies = [
+ "arrow-flight",
+ "jiff",
+ "mosaicod-api-key",
+ "mosaicod-config",
+ "mosaicod-core",
+ "mosaicod-db",
+ "mosaicod-facade",
+ "mosaicod-grpc",
+ "mosaicod-grpc-common",
+ "mosaicod-hook",
+ "mosaicod-instance-registry",
+ "mosaicod-query",
+ "mosaicod-store",
+ "tokio",
+ "tonic",
+ "tonic-health",
+ "url",
 ]
 
 [[package]]
@@ -4619,7 +4678,6 @@ dependencies = [
  "arrow-flight",
  "futures",
  "httpmock",
- "jiff",
  "mosaicod-api-key",
  "mosaicod-config",
  "mosaicod-core",
@@ -4629,23 +4687,39 @@ dependencies = [
  "mosaicod-grpc",
  "mosaicod-grpc-common",
  "mosaicod-hook",
- "mosaicod-instance-registry",
  "mosaicod-marshal",
  "mosaicod-proto",
- "mosaicod-query",
  "mosaicod-rw",
  "mosaicod-store",
  "mosaicod-task",
+ "mosaicod-test-support",
  "prost",
  "rand 0.10.5",
  "serde_json",
- "sqlx",
  "tokio",
  "tokio-util",
  "tonic",
  "tonic-health",
  "ulid",
  "url",
+]
+
+[[package]]
+name = "tests-postgres"
+version = "0.10.0"
+dependencies = [
+ "futures",
+ "mosaicod-config",
+ "mosaicod-core",
+ "mosaicod-db",
+ "mosaicod-ext",
+ "mosaicod-facade",
+ "mosaicod-grpc",
+ "mosaicod-query",
+ "mosaicod-store",
+ "mosaicod-test-support",
+ "tokio",
+ "tonic-health",
 ]
 
 [[package]]

@@ -835,7 +835,7 @@ mod tests {
         Context::new((*store).clone(), (*database).clone(), ts_gw)
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_create_and_delete(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -900,7 +900,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_notify_for_non_existent_topic(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -922,7 +922,7 @@ mod tests {
         assert!(matches!(res.kind(), core::ErrorKind::NotFound(_)));
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_notify_and_notify_purge(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1036,7 +1036,7 @@ mod tests {
 
     /// A topic whose upload has started (path_in_store set) but has no chunks yet must report an
     /// empty time window instead of failing, both for topic and sequence ranged info requests.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_info_ranged_without_chunks(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1130,7 +1130,7 @@ mod tests {
         .unwrap()
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn concurrent_topic_creations_share_the_session_lock(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1158,134 +1158,6 @@ mod tests {
             .await
             .expect("creating one topic must not block another")
             .unwrap();
-    }
-
-    mod postgres {
-        //! Tests that use PostgreSQL lock contention to control the order of operations.
-
-        use super::*;
-
-        const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(10);
-
-        /// The caller must bound the wait because a missing lock leaves no waiter to observe.
-        async fn wait_for_waiter(tx: &mut db::Tx<'_>, blocker: i32) -> i32 {
-            loop {
-                let waiter = db::testing::postgres::waiting_pid(tx, blocker)
-                    .await
-                    .unwrap();
-                if let Some(pid) = waiter {
-                    return pid;
-                }
-                tokio::time::sleep(LOCK_POLL_INTERVAL).await;
-            }
-        }
-
-        /// Pauses the first operation until PostgreSQL confirms that the second is waiting for it.
-        /// Both operations access the topic table after locking the session.
-        async fn race_on_session<A, B>(
-            database: &db::Database,
-            first: impl Future<Output = Result<A>>,
-            second: impl Future<Output = Result<B>>,
-        ) -> (Result<A>, Result<B>) {
-            let mut timeout_message = "first operation did not reach the topic table";
-            tokio::time::timeout(RACE_TIMEOUT, async {
-                let mut gate = database.transaction().await.unwrap();
-                let pid = db::testing::postgres::lock_topic_table(&mut gate)
-                    .await
-                    .unwrap();
-                tokio::pin!(first, second);
-                let first_pid = tokio::select! {
-                    result = &mut first => panic!(
-                        "first operation ended before reaching the topic table: {outcome:?}",
-                        outcome = result.map(|_| ())
-                    ),
-                    pid = wait_for_waiter(&mut gate, pid) => pid,
-                };
-                timeout_message = "second operation did not block on the session lock";
-                tokio::select! {
-                    result = &mut second => panic!(
-                        "second operation did not wait for the session: {outcome:?}",
-                        outcome = result.map(|_| ())
-                    ),
-                    _ = wait_for_waiter(&mut gate, first_pid) => (),
-                }
-                timeout_message = "session race did not finish after observing the session lock";
-                gate.rollback().await.unwrap();
-                futures::join!(first, second)
-            })
-            .await
-            .expect(timeout_message)
-        }
-
-        #[sqlx::test(migrator = "db::testing::MIGRATOR")]
-        #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-        async fn topic_creation_and_session_finalize_serialize(pool: db::testing::Pool) {
-            let (context, _store) = test_context_with_store(pool);
-            let sequence = "test_sequence".parse().unwrap();
-            sequence::try_create(&context, &sequence, None)
-                .await
-                .unwrap();
-            let (_, uuid) = session::try_create(&context, sequence).await.unwrap();
-            let locator = "test_sequence/first".parse().unwrap();
-            let (created, finalized) = Box::pin(race_on_session(
-                &context.db,
-                try_create(
-                    &context,
-                    &locator,
-                    &uuid,
-                    "dummy",
-                    types::Format::Default,
-                    None,
-                ),
-                session::finalize(&context, &uuid),
-            ))
-            .await;
-            let topic = created.unwrap();
-            let err = finalized
-                .err()
-                .expect("the new topic needs an upload")
-                .error();
-            assert!(matches!(err.kind(), core::ErrorKind::MissingDoPut(_)));
-
-            let writer = writer(context.clone(), locator, &topic, test_schema())
-                .await
-                .unwrap();
-            let err = tokio::time::timeout(RACE_TIMEOUT, session::finalize(&context, &uuid))
-                .await
-                .expect("session finalization blocked on an active upload")
-                .err()
-                .expect("upload still in progress")
-                .error();
-            assert!(matches!(
-                err.kind(),
-                core::ErrorKind::TopicUploadInProgress(_)
-            ));
-            writer.finalize().await.unwrap();
-
-            let late = "test_sequence/late".parse().unwrap();
-            let (finalized, created) = Box::pin(race_on_session(
-                &context.db,
-                session::finalize(&context, &uuid),
-                try_create(
-                    &context,
-                    &late,
-                    &uuid,
-                    "dummy",
-                    types::Format::Default,
-                    None,
-                ),
-            ))
-            .await;
-            assert!(matches!(
-                finalized.unwrap(),
-                session::FinalizeOutcome::Finalized(_)
-            ));
-            let err = created.unwrap_err().error();
-            assert!(matches!(
-                err.kind(),
-                core::ErrorKind::SessionAlreadyFinalized(_)
-            ));
-        }
     }
 
     /// Creates sequence, session and topic, and returns a writer for the topic.
@@ -1346,7 +1218,7 @@ mod tests {
         record.timestamp_range()
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_stores_range_of_written_data(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
@@ -1362,7 +1234,7 @@ mod tests {
         );
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_without_chunks_stores_no_range(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
@@ -1375,7 +1247,7 @@ mod tests {
 
     /// Regression test for #1103: the store listing missed the newest chunk file, and the
     /// range computed from the store covered only the older chunks.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_range_covers_chunk_missing_in_store(pool: db::testing::Pool) {
         let (context, store) = test_context_with_store(pool);
@@ -1395,7 +1267,7 @@ mod tests {
 
     /// Aborting the session while a topic is being uploaded deletes the topic: the writer
     /// fails when it finalizes.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_fails_after_session_abort(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);
@@ -1431,7 +1303,7 @@ mod tests {
 
     /// Finalization does not read the store: a topic whose data files can not be read is
     /// finalized with the range of its recorded chunks, not with an unbounded range.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_finalize_does_not_read_store(pool: db::testing::Pool) {
         let (context, store) = test_context_with_store(pool);
@@ -1505,7 +1377,7 @@ mod tests {
     }
 
     /// Deleting the last topic of a finalized session removes the session too.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_last_topic_removes_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1523,7 +1395,7 @@ mod tests {
     }
 
     /// Deleting the last topic of an open session keeps the session: topics can still be added.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_last_topic_keeps_open_session(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1536,7 +1408,7 @@ mod tests {
     }
 
     /// Two concurrent deletes of the last two topics of a finalized session leave no session.
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn topic_delete_concurrent_last_topics_remove_finalized_session(pool: db::testing::Pool) {
         let context = test_context(pool);
@@ -1552,7 +1424,7 @@ mod tests {
         assert!(!session_exists(&context, session_id).await);
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
     async fn sequence_read_info_matches_topic_read_info(pool: db::testing::Pool) {
         let (context, _store) = test_context_with_store(pool);

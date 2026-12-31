@@ -261,8 +261,10 @@ These are the checks CI runs. Run the ones for the components you changed before
 
 ```bash
 cargo +nightly fmt -- --check
+python3 ../scripts/test_check_db_boundary.py
+python3 ../scripts/check_db_boundary.py
 cargo clippy --all-targets -- -D warnings
-cargo clippy -p mosaicod-build -p mosaicod-config -p mosaicod-instance-registry -p mosaicod-os -p mosaicod-store --all-targets --no-deps -- -D warnings -W clippy::pedantic
+cargo clippy -p mosaicod-build -p mosaicod-config -p mosaicod-instance-registry -p mosaicod-os -p mosaicod-store --features mosaicod-db/postgres --all-targets --no-deps -- -D warnings -W clippy::pedantic
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 ../scripts/tests --mosaicod
 cargo deny --all-features --locked check bans licenses sources
@@ -270,6 +272,7 @@ cargo deny --all-features --locked check bans licenses sources
 
 - Install `cargo deny` with `cargo install --locked cargo-deny`
 - Format with `cargo +nightly fmt`: `rustfmt.toml` groups the imports with an option that stable rustfmt ignores
+- `check_db_boundary.py` checks that database dependencies stay behind the selector and the daemon builds with exactly one backend
 - The `cargo lint` alias is only a subset of these checks, not a replacement
 - `cargo doc` fails on any warning, private items included, so every intra-doc link must resolve
 

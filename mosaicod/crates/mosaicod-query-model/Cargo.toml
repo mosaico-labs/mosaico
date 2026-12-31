@@ -1,0 +1,18 @@
+[package]
+name = "mosaicod-query-model"
+version.workspace = true
+publish.workspace = true
+edition.workspace = true
+authors.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+mosaicod-core = { workspace = true }
+
+regex = { workspace = true, features = ["std"] }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

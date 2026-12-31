@@ -13,7 +13,7 @@ name = "mosaicod_api_key"
 
 [dependencies]
 mosaicod-core = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres"] }
+mosaicod-db = { workspace = true }
 mosaicod-grpc-common = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
@@ -23,8 +23,7 @@ subtle = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
-sqlx = { workspace = true }
-mosaicod-db = { workspace = true, features = ["postgres", "testing"] }
+mosaicod-db = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

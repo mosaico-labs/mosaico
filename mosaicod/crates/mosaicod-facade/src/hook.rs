@@ -85,9 +85,9 @@ mod tests {
         Context::new((*store).clone(), (*database).clone(), ts_gw)
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_list_delete(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn create_list_delete(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let first = create(&context, "http://hooks.internal:8080")
@@ -108,13 +108,11 @@ mod tests {
 
         delete(&context, &[first.id]).await.unwrap();
         assert_eq!(list(&context).await.unwrap(), vec![second]);
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_rejects_bad_urls(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn create_rejects_bad_urls(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         for url in ["not a url", "ftp://hooks.internal/", "file:///tmp/hook"] {
@@ -126,13 +124,11 @@ mod tests {
         }
 
         assert!(list(&context).await.unwrap().is_empty());
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn create_rejects_duplicates(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn create_rejects_duplicates(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         create(&context, "http://hooks.internal:80/").await.unwrap();
@@ -145,13 +141,11 @@ mod tests {
         assert!(matches!(err.kind(), ErrorKind::AlreadyExists(_)), "{err:?}");
 
         assert_eq!(list(&context).await.unwrap().len(), 1);
-
-        Ok(())
     }
 
-    #[sqlx::test(migrator = "db::testing::MIGRATOR")]
+    #[db::testing::test]
     #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
-    async fn delete_is_all_or_nothing(pool: db::testing::Pool) -> sqlx::Result<()> {
+    async fn delete_is_all_or_nothing(pool: db::testing::Pool) {
         let context = test_context(pool);
 
         let hook = create(&context, "http://hooks.internal/").await.unwrap();
@@ -170,7 +164,5 @@ mod tests {
         // A repeated id isn't reported as unknown after its first delete.
         delete(&context, &[hook.id, hook.id]).await.unwrap();
         assert!(list(&context).await.unwrap().is_empty());
-
-        Ok(())
     }
 }

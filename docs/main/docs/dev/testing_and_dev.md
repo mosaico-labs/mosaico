@@ -44,8 +44,8 @@ cargo install sqlx-cli
 Run the following command to update the cache:
 
 ```bash
-cd mosaicod/crates/mosaicod-db
-cargo sqlx prepare -- --features postgres
+cd mosaicod/crates/mosaicod-db-postgres
+cargo sqlx prepare
 ```
 
 ### Apply Migrations
@@ -53,7 +53,7 @@ cargo sqlx prepare -- --features postgres
 As detailed in the [Setup](../daemon/install.md) guide, the build process validates queries against the schema. Ensure your local database is synchronized with the latest migrations:
 
 ```bash 
-cd mosaicod/crates/mosaicod-db
+cd mosaicod/crates/mosaicod-db-postgres
 cargo sqlx migrate run
 ```
 
@@ -87,6 +87,8 @@ The daemon tests need a PostgreSQL database. The following command starts a Post
 ```bash
 ./scripts/tests --mosaicod
 ```
+
+The contract suite tests behavior shared by all database backends, and each backend suite tests behavior specific to that backend. See the [integration tests guide](https://github.com/mosaico-labs/mosaico/tree/main/mosaicod/tests) for package selection and shared fixtures.
 
 ### Linting
 
@@ -154,10 +156,10 @@ Every run writes its report in the description of the issue titled `Miri Executi
 Two kinds of tests cannot run under Miri, so they are ignored under Miri with a short reason:
 
 - Miri interprets the Rust code, so it cannot execute code compiled from C, apart from some functions of the C library that it emulates. For example, Miri cannot execute the HTTP client, since it calls aws-lc, which is written in C. Miri has an experimental `-Zmiri-native-lib` flag that calls a C library directly, but Miri does not check that code.
-- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So no `#[sqlx::test]` can run under Miri.
+- sqlx reads the user name with `getpwuid_r` when it parses the database URL, and Miri does not emulate this function. So database tests cannot run under Miri with PostgreSQL.
 
 ```rust
-#[sqlx::test(migrator = "db::testing::MIGRATOR")]
+#[db::testing::test]
 #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
 ```
 
@@ -166,7 +168,7 @@ To run the same check locally:
 ```bash
 rustup +nightly component add miri rust-src
 cd mosaicod
-MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --no-fail-fast
+MIRIFLAGS=-Zmiri-disable-isolation cargo +nightly miri test --workspace --exclude tests --exclude tests-postgres --no-fail-fast
 ```
 
 ## Developing the Python SDK

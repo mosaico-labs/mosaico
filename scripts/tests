@@ -170,9 +170,13 @@ run_mosaicod_tests() {
     cd "${MOSAICOD_PATH}"
 
     if $VERBOSE; then
+        cargo test --jobs 6 --no-run --message-format=json-render-diagnostics |
+            python3 "${FILE_DIR}/check_integration_inventory.py"
         cargo test --jobs 6
     else
         echo "Compiling, it may take some time ..."
+        cargo test --quiet --no-run --message-format=json-render-diagnostics |
+            python3 "${FILE_DIR}/check_integration_inventory.py"
         cargo test --quiet
     fi
 }
