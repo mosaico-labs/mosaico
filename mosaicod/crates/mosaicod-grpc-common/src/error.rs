@@ -86,13 +86,14 @@ pub trait ToStatusExt<T> {
     ///
     /// # Errors
     ///
-    /// Returns the error of the result, converted to a [`tonic::Status`]
+    /// Returns the error converted to a [`tonic::Status`].
     fn log_to_status(self) -> std::result::Result<T, tonic::Status>;
-    /// Convert the result error into a [`tonic::Status`].
+
+    /// Converts the result error into a [`tonic::Status`].
     ///
     /// # Errors
     ///
-    /// Returns the error of the result, converted to a [`tonic::Status`]
+    /// Returns the error converted to a [`tonic::Status`].
     fn to_status(self) -> std::result::Result<T, tonic::Status>;
 }
 
