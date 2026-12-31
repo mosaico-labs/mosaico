@@ -1603,6 +1603,10 @@ class ROIAdapter(ROSAdapterBase[ROI]):
         return super().schema_metadata(typestore, ros_msg_type, ros_version)
 
 
+def _nan_if_none(value: Optional[float]) -> float:
+    return math.nan if value is None else value
+
+
 @register_default_adapter(is_default=True)
 class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
     """
@@ -1801,11 +1805,11 @@ class BatteryStateAdapter(ROSAdapterBase[BatteryState]):
         battery_state_data, ms_header = cls.unpack_mosaico_msg(mosaico_data)
 
         # (If unmeasured NaN)
-        battery_temperature = battery_state_data.temperature or math.nan
-        battery_current = battery_state_data.current or math.nan
-        battery_charge = battery_state_data.charge or math.nan
-        battery_capacity = battery_state_data.capacity or math.nan
-        battery_design_capacity = battery_state_data.design_capacity or math.nan
+        battery_temperature = _nan_if_none(battery_state_data.temperature)
+        battery_current = _nan_if_none(battery_state_data.current)
+        battery_charge = _nan_if_none(battery_state_data.charge)
+        battery_capacity = _nan_if_none(battery_state_data.capacity)
+        battery_design_capacity = _nan_if_none(battery_state_data.design_capacity)
         battery_cell_voltage = battery_state_data.cell_voltage or []
         battery_cell_temperature = battery_state_data.cell_temperature or []
 
