@@ -33,7 +33,7 @@ The Watchdog scans a folder, subfolders included, looking for `.mcap`, `.bag` an
 
 * **Bridge selection**: ROS bags (`.bag` and `.db3` files, and `.mcap` files whose channels all use ROS 2 schemas) are ingested with the [ROS Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/ros/), every other `.mcap` file with the [MCAP Bridge](https://docs.mosaico.dev/python-sdk/SDK/bridges/mcap/).
 * **One sequence per file**: each sequence is named after the path of its file inside the folder, e.g. `run_01/drive.mcap` becomes `run_01-drive__mcap`.
-* **Memory of past runs**: files ingested successfully are listed in `.already_loaded.txt`, and files whose ingestion failed in `.quarantine_file.txt`, both inside the watched folder. Restarting the Watchdog never ingests the same file twice, and removing a line from `.quarantine_file.txt` makes the Watchdog try that file again.
+* **Memory of past runs**: the Watchdog records each file as `LOADED` or `QUARANTINED` in `.dataset_status.toml`, inside the watched folder. Restarting the Watchdog never ingests the same file twice, and deleting the entry of a file makes the Watchdog try it again.
 
 The Watchdog runs in one of two modes:
 
@@ -42,7 +42,7 @@ The Watchdog runs in one of two modes:
 
 ## Launching the Watchdog
 
-The Watchdog is launched with the [`mosaico watchdog monitor`](../cli/commands.md#mosaico-watchdog) command, which reaches the server through the active [connection profile](../cli/profiles.md). Its only required argument is the folder to watch, which must be writable, since the Watchdog keeps its state files there.
+The Watchdog is launched with the [`mosaico watchdog monitor`](../cli/commands.md#mosaico-watchdog) command, which reaches the server through the active [connection profile](../cli/profiles.md). Its only required argument is the folder to watch, which must be writable, since the Watchdog keeps its status file there.
 
 ```bash title="Launch the Watchdog"
 # Ingest every recording currently in the folder, then exit

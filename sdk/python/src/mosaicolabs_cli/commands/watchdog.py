@@ -100,7 +100,7 @@ def monitor(
 
     Every new .mcap, .bag and .db3 file in the folder, subfolders included, is injected as a new sequence.
 
-    The files already injected are listed in .already_loaded.txt and the quarantined ones in .quarantine_file.txt, both inside the folder, so the folder must be writable. A file listed in either is never injected again.
+    What happened to each file, loaded or quarantined, is recorded in .dataset_status.toml inside the folder, so the folder must be writable. A file recorded there is never injected again, until its entry is deleted.
     """
     profile = require_profile(ctx)
 
