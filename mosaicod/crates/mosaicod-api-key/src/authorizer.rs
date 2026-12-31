@@ -1,6 +1,8 @@
 //! Authorization of the calls with the permissions of an API key.
 
-use mosaicod_core::types::authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint};
+use mosaicod_core::types::authorization::{
+    AuthResource, Authorizer, Decision, Denial, Endpoint, FilterScope, LocatorFilter,
+};
 
 use crate::{Permission, Permissions};
 
@@ -33,6 +35,10 @@ impl Authorizer for PermissionsAuthorizer {
 
     fn authorize_resource(&self, _endpoint: Endpoint, _resource: AuthResource<'_>) -> Decision {
         Decision::Allow
+    }
+
+    fn locator_filter(&self, _endpoint: Endpoint, _scope: FilterScope) -> LocatorFilter {
+        LocatorFilter::allow_all()
     }
 }
 

@@ -37,17 +37,44 @@ pub fn parse_glob(pattern: &str, field: String) -> Result<Glob, Error> {
 pub fn glob_to_regex(glob: &Glob) -> String {
     let mut regex = String::with_capacity(glob.as_str().len() * 2);
     regex.push_str("(?s)^");
+    push_glob(glob, &mut regex);
+    regex.push('$');
+    regex
+}
+
+/// Converts `globs` into one regex matching the texts that one of them matches, or returns
+/// `None` if `globs` is empty.
+///
+/// Each glob is written as by [`glob_to_regex`], and the results are joined into
+/// `(?s)^(?:g1|g2|…)$`. A single regex, whatever the number of globs, lets an engine that
+/// caches compiled regexes compile it once. PostgreSQL accepts the `(?s)` flag only at the
+/// start of a regex, so the regexes of [`glob_to_regex`] can't be joined instead.
+pub fn globs_to_regex(globs: &[Glob]) -> Option<String> {
+    if globs.is_empty() {
+        return None;
+    }
+    let mut regex = String::from("(?s)^(?:");
+    for (index, glob) in globs.iter().enumerate() {
+        if index > 0 {
+            regex.push('|');
+        }
+        push_glob(glob, &mut regex);
+    }
+    regex.push_str(")$");
+    Some(regex)
+}
+
+/// Writes the parts of `glob` to `regex`, without the flag and the anchors.
+fn push_glob(glob: &Glob, regex: &mut String) {
     for part in glob.parts() {
         match part {
-            GlobPart::Literal(text) => text.chars().for_each(|c| push_literal(&mut regex, c)),
+            GlobPart::Literal(text) => text.chars().for_each(|c| push_literal(regex, c)),
             GlobPart::AnyString => regex.push_str(".*"),
             GlobPart::AnyChar => regex.push('.'),
             GlobPart::Digit => regex.push_str("[0-9]"),
-            GlobPart::Class(class) => push_class(class, &mut regex),
+            GlobPart::Class(class) => push_class(class, regex),
         }
     }
-    regex.push('$');
-    regex
 }
 
 /// Writes `c` to `regex`, escaping it if it is a character with a special meaning in a regex.
@@ -323,6 +350,48 @@ mod tests {
             );
         }
         assert!(!Regex::new(&to_regex("a#b")).unwrap().is_match("a\nb"));
+    }
+
+    // =========================================================================
+    // 6. LISTS OF GLOBS
+    // =========================================================================
+
+    fn globs(patterns: &[&str]) -> Vec<Glob> {
+        patterns.iter().map(|p| p.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn test_globs_are_joined_into_one_anchored_regex() {
+        let regex = globs_to_regex(&globs(&["robot_*", "test/cam?", "run_#"])).unwrap();
+        assert_eq!(regex, r"(?s)^(?:robot_.*|test/cam.|run_[0-9])$");
+
+        let regex = Regex::new(&regex).unwrap();
+        for matching in ["robot_1/cam", "test/camX", "run_7"] {
+            assert!(regex.is_match(matching), "{matching}");
+        }
+        // Each glob must match the whole text, not only its start or its end.
+        for other in ["xrobot_1", "evil_test/camX", "test/camXY", "run_77"] {
+            assert!(!regex.is_match(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn test_one_glob() {
+        assert_eq!(globs_to_regex(&globs(&["a*"])).unwrap(), "(?s)^(?:a.*)$");
+    }
+
+    #[test]
+    fn test_globs_do_not_reach_into_each_other() {
+        let regex = globs_to_regex(&globs(&["a*", "*b", "[|]", "x)|(.*"])).unwrap();
+        assert_eq!(regex, r"(?s)^(?:a.*|.*b|[|]|x\)\|\(\..*)$");
+        let regex = Regex::new(&regex).unwrap();
+        assert!(regex.is_match("|"));
+        assert!(!regex.is_match("y"));
+    }
+
+    #[test]
+    fn test_no_globs_give_no_regex() {
+        assert_eq!(globs_to_regex(&[]), None);
     }
 
     #[test]

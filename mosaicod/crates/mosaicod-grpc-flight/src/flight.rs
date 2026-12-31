@@ -119,7 +119,7 @@ impl Service {
         auth_ctx.authorize_call()?;
 
         let criteria = request.into_inner();
-        let stream = endpoint::list_flights(&self.context(), criteria).await?;
+        let stream = endpoint::list_flights(&self.context(), &auth_ctx, criteria).await?;
 
         // Convert the returned stream inner result error to tonis::Status
         let stream = stream.map(|item| item.log_to_status());

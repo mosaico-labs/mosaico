@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use mosaicod_core::types::{
     self,
-    authorization::{AuthResource, Authorizer, Decision, Denial, Endpoint},
+    authorization::{
+        AuthResource, Authorizer, Decision, Denial, Endpoint, FilterScope, LocatorFilter,
+    },
 };
 use mosaicod_db as db;
 use mosaicod_ext as ext;
@@ -14,20 +16,25 @@ use mosaicod_marshal::{
     requests,
     responses::{batch_item_error::Code, sequence_info_item, topic_info_item, user_metadata_item},
 };
-use tests::{actions, common};
+use mosaicod_proto::v1::{flight as proto_flight, query as proto_query};
+use prost::Message;
+use tests::{actions, common, filter};
 
 const SEQUENCE: &str = "test_sequence";
 const TOPIC: &str = "test_sequence/topic";
 const OTHER_TOPIC: &str = "test_sequence/other_topic";
 const REASON: &str = "denied by the test";
 
-/// Allows everything except the calls in `denied_calls` and the resources in `rules`.
+/// Allows everything except the calls in `denied_calls` and the resources in `rules`, and lets
+/// every resource through the locator filters except those in `filters`.
 #[derive(Clone, Default)]
 struct TestAuthorizer {
     denied_calls: Vec<Endpoint>,
     hidden_calls: Vec<Endpoint>,
     /// Endpoint, locator of the resource, and the decision for it.
     rules: Vec<(Endpoint, &'static str, Decision)>,
+    /// Endpoint, scope, and the locator filter for them.
+    filters: Vec<(Endpoint, FilterScope, LocatorFilter)>,
 }
 
 impl TestAuthorizer {
@@ -44,6 +51,11 @@ impl TestAuthorizer {
     fn hide(mut self, endpoint: Endpoint, locator: &'static str) -> Self {
         self.rules
             .push((endpoint, locator, Decision::Deny(Denial::HideResource)));
+        self
+    }
+
+    fn filter(mut self, endpoint: Endpoint, scope: FilterScope, filter: LocatorFilter) -> Self {
+        self.filters.push((endpoint, scope, filter));
         self
     }
 
@@ -74,6 +86,13 @@ impl Authorizer for TestAuthorizer {
             .iter()
             .find(|(e, l, _)| *e == endpoint && *l == locator)
             .map_or(Decision::Allow, |(_, _, decision)| decision.clone())
+    }
+
+    fn locator_filter(&self, endpoint: Endpoint, scope: FilterScope) -> LocatorFilter {
+        self.filters
+            .iter()
+            .find(|(e, s, _)| *e == endpoint && *s == scope)
+            .map_or(LocatorFilter::allow_all(), |(_, _, filter)| filter.clone())
     }
 }
 
@@ -521,6 +540,157 @@ async fn test_every_endpoint_checks_its_resource(pool: db::testing::Pool) {
     assert!(
         matches!(&items[0].result, Some(user_metadata_item::Result::Error(e)) if e.code == not_found),
         "topic_metadata"
+    );
+
+    server.shutdown().await;
+}
+
+fn patterns(allow: &[&str], deny: &[&str]) -> LocatorFilter {
+    LocatorFilter::patterns(
+        allow.iter().map(|p| p.parse().unwrap()).collect(),
+        deny.iter().map(|p| p.parse().unwrap()).collect(),
+    )
+}
+
+/// Lists the sequences in name order, `limit` at a time (0 for all), after `cursor` if given.
+async fn list_sequence_names(
+    client: &mut common::Client,
+    limit: u32,
+    cursor: Option<proto_flight::SequenceCursor>,
+) -> (Vec<String>, Option<proto_flight::SequenceCursor>) {
+    let start = match cursor {
+        Some(cursor) => proto_flight::list_flights_cmd::Start::Cursor(cursor),
+        None => {
+            proto_flight::list_flights_cmd::Start::OrderBy(proto_flight::SequenceOrder::Name as i32)
+        }
+    };
+    let cmd = proto_flight::ListFlightsCmd {
+        limit,
+        start: Some(start),
+    };
+    let infos = actions::list_flights(client, cmd.encode_to_vec())
+        .await
+        .unwrap();
+    let names = infos
+        .iter()
+        .map(|info| info.flight_descriptor.as_ref().unwrap().path[0].clone())
+        .collect();
+    let last_cursor = infos.last().map(|info| {
+        proto_flight::SequenceListItemAppMetadata::decode(info.app_metadata.as_ref())
+            .unwrap()
+            .cursor
+            .unwrap()
+    });
+    (names, last_cursor)
+}
+
+/// `list_flights` lists only the sequences passing the filter, and its pages are full.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_list_flights_lists_only_filtered_sequences(pool: db::testing::Pool) {
+    let authorizer = TestAuthorizer::default().filter(
+        Endpoint::ListFlights,
+        FilterScope::Sequence,
+        patterns(&["seq_*"], &["seq_b"]),
+    );
+    let (server, mut client) = start(pool, authorizer).await;
+    for name in ["seq_a", "seq_b", "seq_c", "other"] {
+        actions::sequence_create(&mut client, name, "")
+            .await
+            .unwrap();
+    }
+
+    let (all, _) = list_sequence_names(&mut client, 0, None).await;
+    assert_eq!(all, vec!["seq_a", "seq_c"]);
+
+    let (first, cursor) = list_sequence_names(&mut client, 1, None).await;
+    assert_eq!(first, vec!["seq_a"]);
+    let (second, _) = list_sequence_names(&mut client, 1, cursor).await;
+    assert_eq!(second, vec!["seq_c"]);
+
+    server.shutdown().await;
+}
+
+/// Runs `query` and returns the sorted locators of the topics found.
+async fn query_topics(client: &mut common::Client, query: proto_query::Filter) -> Vec<String> {
+    let mut topics: Vec<String> = actions::query(client, query)
+        .await
+        .unwrap()
+        .into_iter()
+        .flat_map(|item| item.topics.into_iter().map(|topic| topic.locator))
+        .collect();
+    topics.sort();
+    topics
+}
+
+fn by_sequence_name() -> proto_query::Filter {
+    proto_query::Filter {
+        sequence: Some(proto_query::SequenceFilter {
+            name: Some(filter::eq(SEQUENCE)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn by_data() -> proto_query::Filter {
+    proto_query::Filter {
+        ontology: Some(filter::ontology_filter([("mock.value", filter::ex())])),
+        ..Default::default()
+    }
+}
+
+/// `query` returns only the topics passing the filter of the topics, whatever its conditions,
+/// even without any.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_query_returns_only_filtered_topics(pool: db::testing::Pool) {
+    let authorizer = TestAuthorizer::default().filter(
+        Endpoint::Query,
+        FilterScope::Topic,
+        patterns(&["*"], &[OTHER_TOPIC]),
+    );
+    let (server, mut client) = start(pool, authorizer).await;
+    setup(&mut client).await;
+
+    assert_eq!(
+        query_topics(&mut client, by_sequence_name()).await,
+        vec![TOPIC]
+    );
+    assert_eq!(query_topics(&mut client, by_data()).await, vec![TOPIC]);
+    assert_eq!(
+        query_topics(&mut client, proto_query::Filter::default()).await,
+        vec![TOPIC]
+    );
+
+    server.shutdown().await;
+}
+
+/// `query` applies the filter of a scope only when one of its conditions uses it.
+#[sqlx::test(migrator = "mosaicod_db::testing::MIGRATOR")]
+async fn test_query_applies_the_scopes_of_its_conditions(pool: db::testing::Pool) {
+    let authorizer = TestAuthorizer::default()
+        .filter(
+            Endpoint::Query,
+            FilterScope::Sequence,
+            LocatorFilter::deny_all(),
+        )
+        .filter(
+            Endpoint::Query,
+            FilterScope::TopicData,
+            patterns(&[OTHER_TOPIC], &[]),
+        );
+    let (server, mut client) = start(pool, authorizer).await;
+    setup(&mut client).await;
+
+    // The condition on the sequence name asks for the filter of the sequences.
+    assert!(
+        query_topics(&mut client, by_sequence_name())
+            .await
+            .is_empty()
+    );
+    // The condition on the data asks for the filter of the topic data, not of the sequences.
+    assert_eq!(
+        query_topics(&mut client, by_data()).await,
+        vec![OTHER_TOPIC]
     );
 
     server.shutdown().await;

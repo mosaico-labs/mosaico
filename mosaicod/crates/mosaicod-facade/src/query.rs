@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use futures::TryStreamExt;
 use futures::stream::StreamExt;
 use mosaicod_config::default;
-use mosaicod_core::types::SequenceTopicGroupSet;
+use mosaicod_core::types::{SequenceTopicGroupSet, authorization::LocatorFilters};
 use mosaicod_core::{error::PublicResult as Result, types};
 use mosaicod_db as db;
 use mosaicod_db::{ChunkToScan, sequences_group_from_topics};
@@ -160,9 +160,16 @@ async fn scan_topic(
 }
 
 impl Query {
-    /// Perform a query in the system.
+    /// Perform a query in the system, among the topics whose locators pass `locator_filters`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a bad request error if a condition is invalid, for example one comparing a
+    /// sequence or topic field with an array value, and an internal error if the database or the
+    /// query engine fails.
     pub async fn query(
         filter: query::Filter,
+        locator_filters: &LocatorFilters,
         ts_gw: query::TimeseriesEngineRef,
         db: db::Database,
     ) -> Result<types::SequenceTopicGroupSet> {
@@ -198,6 +205,7 @@ impl Query {
                     top_filt.clone(),
                     Some(&tag_group.tag),
                     surviving_seq.as_deref(),
+                    locator_filters,
                 )
                 .await?;
 
@@ -246,8 +254,15 @@ impl Query {
             }
         } else {
             let mut cx = db.connection();
-            let on_topic_ids =
-                db::topic_from_query_filter(&mut cx, seq_filt, top_filt, None, None).await?;
+            let on_topic_ids = db::topic_from_query_filter(
+                &mut cx,
+                seq_filt,
+                top_filt,
+                None,
+                None,
+                locator_filters,
+            )
+            .await?;
 
             let (_, seq_group) =
                 sequence_topic_group_candidates(&db, on_topic_ids, max_concurrent).await?;

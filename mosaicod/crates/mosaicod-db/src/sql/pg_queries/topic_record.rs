@@ -1,9 +1,10 @@
-use mosaicod_core::types;
+use mosaicod_core::types::{self, authorization::LocatorFilters};
 use mosaicod_marshal as marshal;
 use mosaicod_query as query;
 use sqlx::{Row, postgres::PgRow};
 use tracing::{trace, warn};
 
+use super::{bind_locator_patterns, compile_locator_filters};
 use crate::{
     Error, TopicResult,
     core::{AsExec, DatabaseType},
@@ -449,13 +450,29 @@ pub(super) fn bind_filter_values<'q>(
     Ok(statement)
 }
 
+/// Returns the ids of the topics matching the sequence and topic filters of a query, among
+/// those whose locators pass `locator_filters`.
+///
+/// `ontology_tag` keeps only the topics with that ontology tag, and `on_sequences` only the
+/// topics of those sequences. A query without any condition returns every topic that passes
+/// `locator_filters`.
+///
+/// # Errors
+///
+/// Returns [`Error::QueryError`] if a condition cannot be turned into SQL, for example one
+/// comparing with an array value, and an error if the query fails.
 pub async fn topic_from_query_filter(
     exe: &mut impl AsExec,
     filter_seq: Option<query::SequenceFilter>,
     filter_top: Option<query::TopicFilter>,
     ontology_tag: Option<&str>,
     on_sequences: Option<&[i32]>,
+    locator_filters: &LocatorFilters,
 ) -> Result<Vec<i32>, Error> {
+    if locator_filters.denies_all() {
+        return Ok(Vec::new());
+    }
+
     let select = r#"
         SELECT topic.topic_id
         FROM topic_t topic
@@ -476,6 +493,21 @@ pub async fn topic_from_query_filter(
         let p = placeholder.consume();
         clauses.push(format!("topic.sequence_id = ANY(${p})"));
     }
+
+    let Some(sequences) = compile_locator_filters(
+        "sequence.locator_name",
+        locator_filters.sequences(),
+        placeholder.clone(),
+    ) else {
+        return Ok(Vec::new());
+    };
+    let Some(topics) =
+        compile_locator_filters("topic.locator_name", locator_filters.topics(), placeholder)
+    else {
+        return Ok(Vec::new());
+    };
+    clauses.extend_from_slice(&sequences.clauses);
+    clauses.extend_from_slice(&topics.clauses);
 
     let query = if clauses.is_empty() {
         select.to_owned()
@@ -506,6 +538,7 @@ pub async fn topic_from_query_filter(
     if let Some(seq_ids) = on_sequences {
         r = r.bind(seq_ids);
     }
+    let r = bind_locator_patterns(bind_locator_patterns(r, sequences), topics);
 
     let r = r.map(cast_topic_id).fetch_all(exe.as_exec()).await?;
     trace!("query returned {} results", r.len());
@@ -516,7 +549,10 @@ pub async fn topic_from_query_filter(
 mod tests {
     use std::collections::HashMap;
 
-    use mosaicod_core::types::MetadataBlob;
+    use mosaicod_core::types::{
+        MetadataBlob,
+        authorization::{FilterScope, LocatorFilter},
+    };
     use mosaicod_marshal as marshal;
     use sqlx::Pool;
 
@@ -529,8 +565,20 @@ mod tests {
         filter_seq: Option<query::SequenceFilter>,
         filter_top: Option<query::TopicFilter>,
     ) -> Result<Vec<schema::TopicRecord>, Error> {
+        topic_records_passing(cx, filter_seq, filter_top, &LocatorFilters::default()).await
+    }
+
+    /// Returns the topics matching the filters among those passing `locator_filters`, sorted by
+    /// id.
+    async fn topic_records_passing(
+        cx: &mut impl AsExec,
+        filter_seq: Option<query::SequenceFilter>,
+        filter_top: Option<query::TopicFilter>,
+        locator_filters: &LocatorFilters,
+    ) -> Result<Vec<schema::TopicRecord>, Error> {
         let mut ids: Vec<i32> =
-            topic_from_query_filter(cx, filter_seq, filter_top, None, None).await?;
+            topic_from_query_filter(cx, filter_seq, filter_top, None, None, locator_filters)
+                .await?;
         ids.sort_unstable();
 
         let mut topics = Vec::with_capacity(ids.len());
@@ -1067,5 +1115,106 @@ mod tests {
                 Err(Error::QueryError(query::Error::DeserializationError(_)))
             ));
         }
+    }
+
+    /// Returns the sorted locators of the topics matching `filter` among those passing
+    /// `locator_filters`.
+    async fn find_filtered(
+        cx: &mut impl AsExec,
+        filter: query::Filter,
+        locator_filters: LocatorFilters,
+    ) -> Vec<String> {
+        let mut names: Vec<String> =
+            topic_records_passing(cx, filter.sequence, filter.topic, &locator_filters)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|topic| topic.locator_name)
+                .collect();
+        names.sort();
+        names
+    }
+
+    fn patterns(allow: &[&str], deny: &[&str]) -> LocatorFilter {
+        LocatorFilter::patterns(
+            allow.iter().map(|p| p.parse().unwrap()).collect(),
+            deny.iter().map(|p| p.parse().unwrap()).collect(),
+        )
+    }
+
+    fn sequence_named(name: &str) -> query::Filter {
+        query::Filter {
+            sequence: Some(query::SequenceFilter {
+                name: Some(query::Op::Eq(name.into())),
+                created_at: None,
+                user_metadata: HashMap::new(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// The locator filters restrict the topics matched by the conditions of the query, on the
+    /// sequence and on the topic locators.
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_with_locator_filters(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        setup_fake_db(database.clone()).await;
+        let mut cx = database.connection();
+
+        let topics = LocatorFilters::from_iter([
+            (FilterScope::Topic, LocatorFilter::allow_all()),
+            (FilterScope::TopicMetadata, patterns(&["*"], &["*/topic2"])),
+        ]);
+        assert_eq!(
+            find_filtered(&mut cx, sequence_named("my_sequence"), topics).await,
+            vec!["my_sequence/topic"]
+        );
+
+        let sequences =
+            LocatorFilters::from_iter([(FilterScope::Sequence, patterns(&["my_sequence2"], &[]))]);
+        assert_eq!(
+            find_filtered(&mut cx, sequence_named("my_sequence"), sequences).await,
+            Vec::<String>::new()
+        );
+    }
+
+    /// Without conditions, a search returns every topic passing the locator filters.
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_without_conditions(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        setup_fake_db(database.clone()).await;
+        let mut cx = database.connection();
+
+        let sequences =
+            LocatorFilters::from_iter([(FilterScope::Sequence, patterns(&["my_sequence"], &[]))]);
+        assert_eq!(
+            find_filtered(&mut cx, query::Filter::default(), sequences).await,
+            vec!["my_sequence/topic", "my_sequence/topic2"]
+        );
+
+        assert_eq!(
+            find_filtered(&mut cx, query::Filter::default(), LocatorFilters::default()).await,
+            vec![
+                "my_sequence/topic",
+                "my_sequence/topic2",
+                "my_sequence2/topic"
+            ]
+        );
+    }
+
+    #[sqlx::test]
+    #[cfg_attr(miri, ignore = "Miri doesn't emulate getpwuid_r (sqlx user lookup)")]
+    async fn test_topic_from_query_filter_with_deny_all(pool: Pool<DatabaseType>) {
+        let database = testing::Database::new(pool);
+        setup_fake_db(database.clone()).await;
+        let mut cx = database.connection();
+
+        let deny_all = LocatorFilters::from_iter([(FilterScope::Topic, LocatorFilter::deny_all())]);
+        assert_eq!(
+            find_filtered(&mut cx, sequence_named("my_sequence"), deny_all).await,
+            Vec::<String>::new()
+        );
     }
 }
