@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+#
+# Runs the format and lint checks for the components that the commit changes.
+# rustfmt and ruff check a copy of the staged files. Clippy reads the working folder, where
+# the build cache is, so it also sees what is not staged.
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+source .githooks/common.sh
+
+root=$PWD
+
+staged() {
+    ! git diff --cached --quiet -- "$@"
+}
+
+mosaicod=false
+sdk_rust=false
+sdk_python=false
+clippy_sources=()
+if staged "${MOSAICOD[@]}"; then mosaicod=true; clippy_sources+=("${MOSAICOD[@]}"); fi
+if staged "${SDK_RUST[@]}"; then sdk_rust=true; clippy_sources+=("${SDK_RUST[@]}"); fi
+if staged "${SDK_PYTHON[@]}"; then sdk_python=true; fi
+
+if ! $mosaicod && ! $sdk_rust && ! $sdk_python; then
+    exit 0
+fi
+
+not_staged=""
+if [ ${#clippy_sources[@]} -gt 0 ]; then
+    not_staged=$(git diff --name-only -- "${clippy_sources[@]}"; git ls-files --others --exclude-standard -- "${clippy_sources[@]}")
+fi
+
+staged_copy=$(mktemp -d)
+trap 'rm -rf "$staged_copy"' EXIT
+staged_copy=$(cd "$staged_copy" && pwd -P)
+git ls-files -z -- mosaicod sdk proto | git checkout-index -z --stdin --prefix="$staged_copy/"
+
+clear_git_env
+
+# Runs a check in a folder of the copy. If it fails, prints how to fix the problems and stops.
+check_staged() {
+    local folder=$1 fix=$2
+    shift 2
+    if ! (cd "$staged_copy/$folder" && "$@") 2>&1 | sed "s|$staged_copy/||g"; then
+        echo "To fix it, run '$fix' in $folder/ and stage the changes." >&2
+        exit 1
+    fi
+}
+
+if $sdk_python; then
+    echo "== Python SDK: ruff"
+    ruff=(uv run --project "$root/sdk/python" --locked --only-group dev ruff)
+    check_staged sdk/python "uv run --locked --only-group dev ruff format ." "${ruff[@]}" format --check .
+    check_staged sdk/python "uv run --locked --only-group dev ruff check --fix ." "${ruff[@]}" check .
+fi
+
+if $mosaicod; then
+    echo "== mosaicod: format"
+    check_staged mosaicod "cargo +nightly fmt" cargo +nightly fmt -- --check
+fi
+
+if $sdk_rust; then
+    echo "== SDK Core: format"
+    check_staged sdk "cargo +nightly fmt" cargo +nightly fmt -- --check
+fi
+
+if [ -n "$not_staged" ]; then
+    echo "warning: clippy also sees these changes, which are not in the commit:" >&2
+    echo "$not_staged" | sed 's/^/  /' >&2
+fi
+
+if $mosaicod; then
+    echo "== mosaicod: clippy"
+    (
+        cd mosaicod
+        export SQLX_OFFLINE=true
+        cargo clippy --all-targets -- -D warnings
+        cargo clippy -p mosaicod-build -p mosaicod-config -p mosaicod-instance-registry -p mosaicod-os -p mosaicod-store --all-targets --no-deps -- -D warnings -W clippy::pedantic
+    )
+fi
+
+if $sdk_rust; then
+    echo "== SDK Core: clippy"
+    (
+        cd sdk
+        cargo clippy --all-targets -- -D warnings
+    )
+fi

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#
+# Runs the Rust documentation checks for the components that the pushed commits
+# change. The checks read the working folder, uncommitted changes included.
+
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+source .githooks/common.sh
+
+remote=$1
+mosaicod=false
+sdk_rust=false
+
+# Succeeds if a commit that the remote doesn't have yet changes one of the files.
+pushed() {
+    local commit=$1
+    shift
+    [ -n "$(git rev-list --max-count=1 "$commit" --not --remotes="$remote" -- "$@")" ]
+}
+
+# Git writes a line for each pushed ref. The commit is all zeros when the ref is deleted.
+while read -r _ commit _ _; do
+    if [[ $commit =~ ^0+$ ]]; then
+        continue
+    fi
+    if pushed "$commit" "${MOSAICOD[@]}"; then mosaicod=true; fi
+    if pushed "$commit" "${SDK_RUST[@]}"; then sdk_rust=true; fi
+done
+
+clear_git_env
+
+if $mosaicod; then
+    echo "== mosaicod: docs"
+    (
+        cd mosaicod
+        SQLX_OFFLINE=true RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+    )
+fi
+
+if $sdk_rust; then
+    echo "== SDK Core: docs"
+    (
+        cd sdk
+        RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
+    )
+fi
