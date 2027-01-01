@@ -2287,8 +2287,8 @@ class PointCloudAdapterBase(ROSAdapterBase[PointCloudModel]):
         RosPointField = typestore.types["sensor_msgs/msg/PointField"]
         RosPointCloud2 = typestore.types["sensor_msgs/msg/PointCloud2"]
 
-        # Exclude None fields; they won't appear in the PointCloud2 fields list.
-        model = pcl_data.model_dump(exclude_none=True)
+        # Exclude the header and None fields; they won't appear in the fields list.
+        model = pcl_data.model_dump(exclude={"header"}, exclude_none=True)
         pcl_dict = cls.encode(model)
 
         pointcloud = RosPointCloud2(
