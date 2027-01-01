@@ -80,9 +80,11 @@ class WatchdogConfig:
             until stopped. Default: `WatchdogMode.SINGLEPASS`
         polling_interval_s (float): Seconds between the start of two scans. Daemon mode
             only. Default: 5.0
-        glob_pattern (Optional[str]): Only files matching this glob pattern are injected; it
-            is matched at any depth (e.g. `"run_*/*.mcap"`). `None` keeps every file with a
-            supported extension. Default: None
+        glob_pattern (Optional[str]): Only files matching this glob pattern are injected;
+            it is matched against the path relative to `path_to_monitor`, where `**` matches
+            exactly one folder (e.g. `"run_*/*.mcap"` matches `run_01/x.mcap` but not
+            `a/b/run_01/x.mcap`). `None` keeps every file with a supported extension.
+            Default: None
         min_file_age_s (Optional[float]): Files modified less than this many seconds ago are
             skipped, since they may still be written; they are considered again at the next
             scan. `None` disables the check. Default: None
@@ -128,8 +130,9 @@ class WatchdogConfig:
     """Seconds between the start of two scans. Daemon mode only."""
 
     glob_pattern: Optional[str] = None
-    """Only files matching this glob pattern are injected; it is matched at any depth
-    (e.g. `"run_*/*.mcap"`). `None` keeps every file with a supported extension."""
+    """Only files matching this glob pattern are injected; it is matched against the path
+    relative to `path_to_monitor`, where `**` matches exactly one folder (e.g.
+    `"run_*/*.mcap"`). `None` keeps every file with a supported extension."""
 
     min_file_age_s: Optional[float] = None
     """Files modified less than this many seconds ago are skipped, since they may still be
@@ -481,7 +484,9 @@ def main():
     parser.add_argument(
         "--glob-pattern",
         default=None,
-        help="Only inject files matching this glob pattern, at any depth (e.g. 'run_*/*.mcap')",
+        help="Only inject files matching this glob pattern, matched against the path "
+        "relative to the folder, where '**' matches exactly one folder "
+        "(e.g. 'run_*/*.mcap')",
     )
     parser.add_argument(
         "--min-file-age",
