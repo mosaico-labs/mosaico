@@ -1,5 +1,6 @@
 //! Common functions shared between multiple commands.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
@@ -23,6 +24,30 @@ pub fn startup_time() -> &'static std::time::Instant {
     STARTUP_TIME.get().expect(
         "Startup time not initialized, plase call `common::pin_startup_time()` before accessing.",
     )
+}
+
+/// Builds the database configuration from the loaded [`default::Params`].
+pub(crate) fn db_config(max_connections: u32) -> Result<db::Config> {
+    let params = default::params();
+    let non_empty_path = |value: &str| (!value.is_empty()).then(|| PathBuf::from(value));
+
+    Ok(db::Config {
+        db_url: params.db_url.value.parse().map_err(|_| {
+            core::Error::invalid_configuration(
+                params.db_url.env.clone(),
+                "unable to parse".to_owned(),
+            )
+        })?,
+        user: params.db_user.value.clone(),
+        password: params.db_password.value.clone(),
+        max_connections,
+        tls: db::TlsConfig {
+            mode: params.db_tls_mode.value,
+            root_certificate_file: non_empty_path(&params.db_tls_root_certificate_file.value),
+            certificate_file: non_empty_path(&params.db_tls_certificate_file.value),
+            private_key_file: non_empty_path(&params.db_tls_private_key_file.value),
+        },
+    })
 }
 
 pub fn init_db(rt: &tokio::runtime::Runtime, config: &db::Config) -> Result<db::Database> {

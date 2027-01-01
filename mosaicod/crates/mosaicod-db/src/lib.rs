@@ -1,5 +1,5 @@
 mod core;
-pub use core::{AsExec, Config, Cx, Database, Tx, UNREGISTERED};
+pub use core::{AsExec, Config, Cx, Database, TlsConfig, Tx, UNREGISTERED};
 
 mod error;
 pub use error::Error;

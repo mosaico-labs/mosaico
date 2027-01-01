@@ -3,16 +3,17 @@
 use std::net::IpAddr;
 use std::num::NonZero;
 
-use mosaicod_core::error;
+use mosaicod_core::{error, types};
 use mosaicod_log as log;
-use url::{Url, form_urlencoded};
+use url::Url;
 
 use super::{
     CleanupConfig, ConfigFile, DEFAULT_API_KEY_ENABLED, DEFAULT_CLEANUP_RETENTION_DURATION,
-    DEFAULT_CLEANUP_TIME_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE,
-    DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE, DEFAULT_GZIP, DEFAULT_HEALTH_PORT, DEFAULT_HOST,
-    DEFAULT_LOG_FORMAT, DEFAULT_LOG_LEVEL, DEFAULT_MAX_BATCH_SIZE,
-    DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES, DEFAULT_MAX_CONNECTION_AGE,
+    DEFAULT_CLEANUP_TIME_INTERVAL, DEFAULT_CONNECT_TIMEOUT, DEFAULT_DB_TLS_CERT_FILE,
+    DEFAULT_DB_TLS_MODE, DEFAULT_DB_TLS_PRIVATE_KEY_FILE, DEFAULT_DB_TLS_ROOT_CERT_FILE,
+    DEFAULT_GRPC_MAX_DECODE_MESSAGE_SIZE, DEFAULT_GRPC_TARGET_ENCODE_MESSAGE_SIZE, DEFAULT_GZIP,
+    DEFAULT_HEALTH_PORT, DEFAULT_HOST, DEFAULT_LOG_FORMAT, DEFAULT_LOG_LEVEL,
+    DEFAULT_MAX_BATCH_SIZE, DEFAULT_MAX_CONCURRENT_CHUNK_QUERIES, DEFAULT_MAX_CONNECTION_AGE,
     DEFAULT_MAX_CONNECTION_AGE_GRACE, DEFAULT_MAX_DB_CONNECTIONS, DEFAULT_MAX_SIZE_PLAIN_LIST_EQ,
     DEFAULT_PARQUET_IN_MEMORY_ENCODING_BUFFER_SIZE, DEFAULT_PORT,
     DEFAULT_QUERY_ENGINE_MEMORY_POOL_SIZE, DEFAULT_SHUTDOWN_DELAY, DEFAULT_STORE_ACCESS_KEY,
@@ -21,14 +22,11 @@ use super::{
     DEFAULT_STORE_OPTIMIZER_TIME_INTERVAL, DEFAULT_STORE_REGION, DEFAULT_STORE_SECRET_KEY,
     DEFAULT_TLS_CERT_FILE, DEFAULT_TLS_ENABLED, DEFAULT_TLS_PRIVATE_KEY_FILE,
     DEFAULT_USAGE_REPORTING_ENABLED, DEFAULT_USAGE_REPORTING_ENDPOINT, DatabaseConfig,
-    LoggingConfig, Params, QueryEngineConfig, ServerConfig, ServerGrpcConfig, ServerTlsConfig,
-    StoreConfig, StoreOptimizerConfig, UsageReportingConfig,
+    DatabaseTlsConfig, LoggingConfig, Params, QueryEngineConfig, ServerConfig, ServerGrpcConfig,
+    ServerTlsConfig, StoreConfig, StoreOptimizerConfig, UsageReportingConfig,
 };
 use crate::builder::{ConfigSource, Env};
 use crate::param::{Hidden, Param};
-
-/// Query parameters kept in the database URL: the TLS settings.
-const DB_URL_QUERY_KEYS: &[&str] = &["sslmode", "sslrootcert", "sslcert", "sslkey"];
 
 /// Source of mosaicod's own parameters: the `[server]`, `[database]`, ... sections of
 /// `config.toml` and the `MOSAICOD_*` env vars. Builds [`Params`].
@@ -92,6 +90,7 @@ fn build_params(
     let tls = tls_params(env, &cfg.server.tls)?;
     let grpc = grpc_params(env, &cfg.server.grpc)?;
     let database = database_params(env, &cfg.database, skip_db_config)?;
+    let database_tls = database_tls_params(env, &cfg.database.tls)?;
     let store = store_params(env, &cfg.store)?;
     let query_engine = query_engine_params(env, &cfg.query_engine)?;
     let store_optimizer = store_optimizer_params(env, &cfg.store_optimizer)?;
@@ -138,6 +137,10 @@ fn build_params(
         db_user: database.user,
         db_password: database.password,
         max_db_connections: database.max_connections,
+        db_tls_mode: database_tls.mode,
+        db_tls_root_certificate_file: database_tls.root_certificate_file,
+        db_tls_certificate_file: database_tls.certificate_file,
+        db_tls_private_key_file: database_tls.private_key_file,
         store_endpoint: store.endpoint,
         store_bucket: store.bucket,
         store_region: store.region,
@@ -293,7 +296,7 @@ fn grpc_params(env: &Env, cfg: &ServerGrpcConfig) -> error::PublicResult<GrpcPar
     })
 }
 
-/// The parameters of the `[database]` section.
+/// The parameters of the `[database]` section, without its `[database.tls]` subsection.
 struct DatabaseParams {
     url: Param<String>,
     user: Param<String>,
@@ -330,6 +333,41 @@ fn database_params(
             env,
             cfg.max_connections,
             DEFAULT_MAX_DB_CONNECTIONS,
+        )?,
+    })
+}
+
+/// The parameters of the `[database.tls]` section.
+struct DatabaseTlsParams {
+    mode: Param<types::DbTlsMode>,
+    root_certificate_file: Param<String>,
+    certificate_file: Param<String>,
+    private_key_file: Param<String>,
+}
+
+fn database_tls_params(
+    env: &Env,
+    cfg: &DatabaseTlsConfig,
+) -> error::PublicResult<DatabaseTlsParams> {
+    Ok(DatabaseTlsParams {
+        mode: Param::optional("MOSAICOD_DB_TLS_MODE", env, cfg.mode, DEFAULT_DB_TLS_MODE)?,
+        root_certificate_file: Param::optional(
+            "MOSAICOD_DB_TLS_ROOT_CERT_FILE",
+            env,
+            cfg.root_certificate_file.clone(),
+            DEFAULT_DB_TLS_ROOT_CERT_FILE.to_owned(),
+        )?,
+        certificate_file: Param::optional(
+            "MOSAICOD_DB_TLS_CERT_FILE",
+            env,
+            cfg.certificate_file.clone(),
+            DEFAULT_DB_TLS_CERT_FILE.to_owned(),
+        )?,
+        private_key_file: Param::optional(
+            "MOSAICOD_DB_TLS_PRIVATE_KEY_FILE",
+            env,
+            cfg.private_key_file.clone(),
+            DEFAULT_DB_TLS_PRIVATE_KEY_FILE.to_owned(),
         )?,
     })
 }
@@ -513,24 +551,17 @@ fn usage_reporting_params(
     })
 }
 
-/// `raw` without its user, its password and every query parameter not in
-/// [`DB_URL_QUERY_KEYS`], so that the URL can be printed and logged. Returns `raw` unchanged if
-/// it isn't a valid URL.
+/// `raw` without its user, its password and its query parameters, so that the URL can be
+/// printed and logged. Returns `raw` unchanged if it isn't a valid URL.
 fn clean_db_url(raw: &str) -> String {
     let Ok(mut url) = Url::parse(raw) else {
         return raw.to_owned();
     };
-    let query = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs(
-            url.query_pairs()
-                .filter(|(key, _)| DB_URL_QUERY_KEYS.contains(&key.as_ref())),
-        )
-        .finish();
 
     // Both only fail for URLs without a host, which can't hold a user or password.
     let _ = url.set_username("");
     let _ = url.set_password(None);
-    url.set_query((!query.is_empty()).then_some(&query));
+    url.set_query(None);
     url.into()
 }
 
@@ -654,6 +685,12 @@ mod tests {
                 user: Some("dbuser".to_owned()),
                 password_file: Some(password_path.to_str().unwrap().to_owned()),
                 max_connections: NonZero::new(5),
+                tls: DatabaseTlsConfig {
+                    mode: Some(mosaicod_core::types::DbTlsMode::VerifyFull),
+                    root_certificate_file: Some("/ca.pem".to_owned()),
+                    certificate_file: Some("/client.pem".to_owned()),
+                    private_key_file: Some("/client.key".to_owned()),
+                },
             },
             ..Default::default()
         };
@@ -666,6 +703,10 @@ mod tests {
         assert_eq!(p.db_user.value, "dbuser");
         assert_eq!(p.db_password.value, "db-password-from-file");
         assert_eq!(p.max_db_connections.value.get(), 5);
+        assert_eq!(p.db_tls_mode.value, types::DbTlsMode::VerifyFull);
+        assert_eq!(p.db_tls_root_certificate_file.value, "/ca.pem");
+        assert_eq!(p.db_tls_certificate_file.value, "/client.pem");
+        assert_eq!(p.db_tls_private_key_file.value, "/client.key");
     }
 
     #[test]
@@ -763,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn db_url_keeps_only_tls_parameters() {
+    fn db_url_strips_credentials_and_all_query_parameters() {
         let p = params_from(&ConfigFile {
             database: DatabaseConfig {
                 url: Some(
@@ -776,9 +817,16 @@ mod tests {
             ..Default::default()
         });
 
-        assert_eq!(
-            p.db_url.value,
-            "postgresql://host:5432/db?sslmode=verify-full&sslrootcert=%2Fca.pem"
-        );
+        assert_eq!(p.db_url.value, "postgresql://host:5432/db");
+    }
+
+    #[test]
+    fn db_tls_uses_driver_defaults_when_unset() {
+        let p = params_from(&ConfigFile::default());
+
+        assert_eq!(p.db_tls_mode.value, types::DbTlsMode::DriverDefault);
+        assert_eq!(p.db_tls_root_certificate_file.value, "");
+        assert_eq!(p.db_tls_certificate_file.value, "");
+        assert_eq!(p.db_tls_private_key_file.value, "");
     }
 }
