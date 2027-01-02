@@ -1,4 +1,5 @@
 import pytest
+from mcap.writer import Writer
 
 from mosaicolabs.bridges.mcap import MCAPLoader
 
@@ -68,6 +69,25 @@ def test_msg_count(mcap_file):
     assert mcap_loader.msg_count(GPS_CHANNEL_NAME) == len(range(N_STEPS))
     assert mcap_loader.msg_count(MAGNETOMETER_CHANNEL_NAME) == len(range(N_STEPS))
     assert mcap_loader.msg_count("not_existing_channel") == 0
+
+
+def test_msg_count_with_empty_channel(tmp_path, channelname_to_jsonschema):
+    path = tmp_path / "empty_channel.mcap"
+    writer = Writer(str(path))
+    writer.start()
+    schema_id = writer.register_schema(
+        IMU_CHANNEL_NAME, "jsonschema", channelname_to_jsonschema[IMU_CHANNEL_NAME]
+    )
+    writer.register_channel("empty", "json", schema_id)
+    active = writer.register_channel(IMU_CHANNEL_NAME, "json", schema_id)
+    writer.add_message(active, log_time=1, data=b'{"calibrated":true}', publish_time=1)
+    writer.finish()
+
+    with MCAPLoader(path) as loader:
+        assert "empty" in loader.topics
+        assert loader.msg_count("empty") == 0
+        assert loader.msg_count(IMU_CHANNEL_NAME) == 1
+        assert loader.msg_count() == 1
 
 
 @pytest.mark.parametrize(
