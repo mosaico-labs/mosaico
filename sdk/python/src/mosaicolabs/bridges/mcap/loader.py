@@ -498,7 +498,8 @@ class MCAPLoader(AdaptedLoader[MCAPAdapterBase]):
                 for all accepted channels.
 
         Returns:
-            int: The total message count. Returns 0 (and logs an error) if the mcap file has
+            int: The message count, or 0 for a channel with no messages.
+                Returns 0 (and logs an error) if the mcap file has
                 no summary or statistics, if no channel is accepted, or if `topic` is not
                 a channel of the mcap file.
         """
@@ -530,7 +531,7 @@ class MCAPLoader(AdaptedLoader[MCAPAdapterBase]):
             )
             return 0
 
-        return mcap_statistics.channel_message_counts[channel.id]
+        return mcap_statistics.channel_message_counts.get(channel.id, 0)
 
     @property
     def duration(self) -> int:
