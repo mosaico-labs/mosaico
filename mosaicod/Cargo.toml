@@ -135,3 +135,16 @@ codegen-units = 1    # Better optimization (slower compile)
 inherits = "release"
 lto = "thin"
 opt-level = "s"
+
+# Keep gzip compression fast in CI full-stack tests without changing the dev profile.
+[profile.ci]
+inherits = "dev"
+
+[profile.ci.package.flate2]
+opt-level = 3
+
+[profile.ci.package.zlib-rs]
+opt-level = 3
+
+[profile.ci.package.crc32fast]
+opt-level = 3
